@@ -38,7 +38,7 @@ pub(super) fn detail_lines(app: &App, s: &ProjectSettings) -> Vec<(String, Style
 }
 
 /// "Claude Code · Skills".
-pub(super) fn group_title(app: &App, group: &Group<'_>) -> String {
+fn group_title(app: &App, group: &Group<'_>) -> String {
     format!("{} · {}", app.agent_name(group.agent), tr(group.category.label()))
 }
 

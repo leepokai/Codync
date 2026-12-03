@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, echoBot, frames, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /**
  * Where the two scrollers are, read from the box nearest `scope`.
@@ -45,15 +45,16 @@ const caretToEnd = (page: Page, scope = '') => page.evaluate((selector) => {
 }, scope)
 
 /**
- * Waits for the box's own height transition to finish, so a reading taken straight after a paste is
- * the settled layout and not a frame of the growth animation (the box slides up as it grows).
+ * Waits until the box and both scrollers hold still for several frames in a row, so a reading is the settled layout
+ * (the box slides up as it grows) and a key's effect, a scroll that chains out of the box included, has landed.
  */
 const settled = async (page: Page, scope = '') => {
   let last = (await read(page, scope))!
-  for (let i = 0; i < 40; i++) {
-    await page.waitForTimeout(150)
+  for (let still = 0, waited = 0; still < 6 && waited < 400; waited++) {
+    await frames(page)
     const now = (await read(page, scope))!
-    if (now.dockTop === last.dockTop && now.viewRoom === last.viewRoom) return now
+    const same = now.dockTop === last.dockTop && now.viewRoom === last.viewRoom && now.viewTop === last.viewTop && now.fieldTop === last.fieldTop
+    still = same ? still + 1 : 0
     last = now
   }
   return last
@@ -74,9 +75,8 @@ const pageUpToTop = async (page: Page, grown: { dockTop: number }, scope = '') =
   let now = (await read(page, scope))!
   while (now.fieldTop > 0 && pressed < 80) {
     await page.keyboard.press('PageUp')
-    await page.waitForTimeout(120)
     pressed++
-    now = (await read(page, scope))!
+    now = await settled(page, scope)
     expect(now.viewTop, 'PageUp chained out of the box into the conversation').toBe(0)
     expect(now.viewRoom, 'the conversation became scrollable while paging the box').toBeLessThanOrEqual(1)
     expect(Math.abs(now.dockTop - grown.dockTop), 'the box jumped away from the bottom').toBeLessThanOrEqual(6)
@@ -134,8 +134,7 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
       // One PageUp first: it brings the caret's own line to the top of the box, and must still move
       // nothing behind it.
       await page.keyboard.press('PageUp')
-      await page.waitForTimeout(250)
-      const first = (await read(page))!
+      const first = await settled(page)
       expect(first.viewTop, 'the first PageUp moved the conversation').toBe(0)
       expect(first.viewRoom, 'the first PageUp made the conversation scrollable').toBeLessThanOrEqual(1)
       expect(Math.abs(first.dockTop - grown.dockTop), 'the first PageUp moved the box').toBeLessThanOrEqual(6)
@@ -144,13 +143,18 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
       // and the box holds its place the whole way.
       await pageUpToTop(page, grown)
 
-      // And PageDown comes back down the field's own text, as it did before.
-      await page.keyboard.press('PageDown')
-      await expect.poll(async () => (await read(page))!.fieldTop, { timeout: 10_000 }).toBeGreaterThan(0)
-      const down = (await read(page))!
-      expect(down.viewTop, 'PageDown moved the conversation').toBe(0)
-      expect(down.viewRoom, 'PageDown made the conversation scrollable').toBeLessThanOrEqual(1)
-      expect(Math.abs(down.dockTop - grown.dockTop), 'PageDown left the box somewhere else').toBeLessThanOrEqual(6)
+      // And PageDown comes back down the field's own text, as it did before. From the top, the first press can move
+      // only the caret within the lines already in sight (how far a page goes is the engine's, and on CI's fonts it
+      // stayed inside the box), so it is pressed until the text scrolls, and nothing behind it may move on any press.
+      let down = (await read(page))!
+      for (let pressed = 0; down.fieldTop === 0 && pressed < 4; pressed++) {
+        await page.keyboard.press('PageDown')
+        down = await settled(page)
+        expect(down.viewTop, 'PageDown moved the conversation').toBe(0)
+        expect(down.viewRoom, 'PageDown made the conversation scrollable').toBeLessThanOrEqual(1)
+        expect(Math.abs(down.dockTop - grown.dockTop), 'PageDown left the box somewhere else').toBeLessThanOrEqual(6)
+      }
+      expect(down.fieldTop, 'PageDown scrolled the field').toBeGreaterThan(0)
 
       // Shrinking the draft back to two lines, then growing it again: neither direction may leave the view
       // scrollable, and the box follows the draft the way it always did.

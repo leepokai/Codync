@@ -56,8 +56,9 @@ it has no pointer tooltip or link-opening action.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
   that bot's main chat, and that turn's reply is an ordinary message to the user.
-- The rules reach the agent twice: the MCP server's instructions, and the frozen instruction
-  snapshot (`chat/context.rs`).
+- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
+  `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
+  own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the main chat. A name set this

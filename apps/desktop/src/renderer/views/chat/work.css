@@ -246,3 +246,10 @@
 .cut-in-pick:hover {
   background: rgba(var(--text-rgb), 0.11);
 }
+
+/* A message of the user's in a thread: Rewind beside it on hover, as in the chat. */
+.message-body:hover .work-thread-mine-actions,
+.work-thread-mine-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}

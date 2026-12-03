@@ -6,11 +6,12 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.1
+## 2.57.2
 ### zh-Hant
+- 選擇模型畫面的右下角、權限旁新增「摘要長對話」：可直接為這個 bot 設定對話在多大時摘要（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如「預設 · 400K」）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
 - bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
-- bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案：檔案依 agent 和種類（指示、設定、MCP 伺服器、技能…）分組並可收合，顯示數量與狀態，需要注意的群組會自動展開，檔案多時還能篩選。
+- bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案：檔案依 agent 和種類（指示、設定、MCP 伺服器、技能…）分組並可收合，顯示數量與狀態，需要注意的群組會自動展開，點 Claude Code、Codex 等 agent 名稱可把它整組收起成一行總數（這台裝置會記住），檔案多時還能篩選。
 - Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個 thread 所用帳號的方案用量（預設是每週用量；5 小時用量超過 75% 且更滿時改顯示它；超過 75% 變琥珀色，用完變紅色，讀不到最新用量時變灰），點一下可看每個時段的用量與重置時間，以及這個對話的上下文已用了多少；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
 - 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
@@ -28,11 +29,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 從 / 清單選的技能會變成訊息框開頭的一個標籤（圖示加名稱），不再是會被標出拼字錯誤的純文字；在標籤後面按刪除鍵會整個移除。送出的訊息也以同樣的標籤開頭。
 - 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
 - 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
+- 長按自己的訊息可「回溯到這裡」：這則訊息和之後的內容會從聊天中移除、文字回到輸入框，bot 從那裡接著聊；bot 的資料夾有當時的版本時，也可以連同資料夾一起還原。之後傳給其他 bot 的訊息、任務和例行工作會保留。
 
 ### en-US
+- The model panel now has Summarize long chats at its bottom right, beside the permissions: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (Default · 400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
 - When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
-- A bot's chat can use its default project's own agent settings again (.mcp.json, CLAUDE.md, .claude settings and skills, AGENTS.md, .codex/config.toml), linked live from the project, not copied: on for bots that already had a project, and new bots ask in their chat. The bot's own files come first, and a project MCP server that fails to start shows in the chat. Project agent settings in the bot's settings turns it off and lists the files, grouped by agent and kind (instructions, settings, MCP servers, skills…) in folding groups with a count and status; a group that needs a look opens by itself, and a filter finds a file in a long list.
+- A bot's chat can use its default project's own agent settings again (.mcp.json, CLAUDE.md, .claude settings and skills, AGENTS.md, .codex/config.toml), linked live from the project, not copied: on for bots that already had a project, and new bots ask in their chat. The bot's own files come first, and a project MCP server that fails to start shows in the chat. Project agent settings in the bot's settings turns it off and lists the files, grouped by agent and kind (instructions, settings, MCP servers, skills…) in folding groups with a count and status; a group that needs a look opens by itself, tapping an agent (Claude Code, Codex) folds all its groups into one line of totals (remembered on this device), and a filter finds a file in a long list.
 - A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how much of its account's plan is used (the weekly limit, or the 5-hour one once it's past 75% and fuller; amber past 75%, red when used up, grey when the reading is out of date), which opens every limit with when it resets, then how full the conversation's context is; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
 - A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
 - New in a bot's settings, under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.
@@ -50,6 +53,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A skill picked from the / list now sits at the start of the message box as one tag (its icon and name) instead of plain text with spelling marks; Delete right after it removes the whole tag. Sent messages lead with the same tag.
 - Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
 - Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
+- Long-press one of your messages and choose Rewind to here: it and everything after it leave the chat, its text comes back to the message box, and the bot carries on from there. When the bot's folder has a version from then, Rewind with folder brings that back too. Messages to other bots, tasks and routines started since stay.
 
 ## 2.56.0
 ### zh-Hant

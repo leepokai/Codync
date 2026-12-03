@@ -3,9 +3,16 @@ import SwiftUI
 
 /// When the bot's chat is summarized: by the agent (auto), or by Codync early, near the limit or at a size its window holds.
 struct CompactionPicker: View {
+    /// Where it sits: a settings row with its explanation, or a control at the bottom right of the model panel's card,
+    /// beside the permissions (`ModeMenu`).
+    enum Placement { case settingsRow, panel }
+
     @Binding var selection: CompactionThreshold
     /// Nil until the agent has told its window.
     let range: TokenRange?
+    /// The size the agent compacts at by the user's settings (`Bot.agentCompactSize`), shown beside Auto.
+    let own: Int?
+    var placement = Placement.settingsRow
     @State private var typing = false
     @State private var typed = ""
 
@@ -13,15 +20,12 @@ struct CompactionPicker: View {
         [(.off, "Auto (default)"), (.early, "Early"), (.nearLimit, "Near the limit")]
 
     var body: some View {
-        ValueRow("Summarize long chats",
-                 detail: "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.") {
-            DropdownMenu { items } label: {
-                HStack(spacing: 6) {
-                    Text(verbatim: label).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-                }
-                .foregroundStyle(Palette.text)
-                .outlinedPill()
+        Group {
+            switch placement {
+            case .panel: chip
+            case .settingsRow:
+                ValueRow("Summarize long chats",
+                         detail: "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.") { menu }
             }
         }
         .codyncDialog("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
@@ -31,6 +35,27 @@ struct CompactionPicker: View {
                 if let range, let tokens { selection = .tokens(range.fit(tokens)) }
             }]
         }
+    }
+
+    private var menu: some View {
+        DropdownMenu { items } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: label).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+            }
+            .foregroundStyle(Palette.text)
+            .outlinedPill()
+        }
+    }
+
+    /// The model panel's, as `ModeMenu`'s.
+    private var chip: some View {
+        DropdownMenu { items } label: {
+            PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: label)
+        }
+        .accessibilityLabel(L10n.tr("Summarize long chats"))
+        .accessibilityValue(label)
+        .help(L10n.tr("Summarize long chats"))
     }
 
     private var items: [MenuItem] {
@@ -52,6 +77,7 @@ struct CompactionPicker: View {
 
     private var label: String {
         if case .tokens(let tokens) = selection { return Self.size(tokens) }
+        if selection == .off, let own { return "\(L10n.tr("Default")) · \(Self.size(own))" }
         return L10n.tr((Self.presets.first { $0.0 == selection } ?? Self.presets[0]).1)
     }
 

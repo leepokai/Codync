@@ -797,8 +797,7 @@ Before anything changes, every config and routine it rewrites goes to `<data dir
 (logged). Per bot: its uploads move from `bots/<id>/uploads` into its own folder's `uploads` (`uploads::root`
 follows `workspace::is_managed`; one already there stays), each routine without a folder is stamped with the old
 `cwd` (so its runs keep working there, in a thread; not on a bot whose routines run in its chat, computer use or
-Manage the team on, which keep their tools and run at home), `sharedMemory` is stamped `false` where unset (it followed
-`is_managed`), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
+Manage the team on, which keep their tools and run at home), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
 `carry_in`), its sessions are let go, and the config is saved last. A failure is logged and the host starts; the
 next start finishes it. Groups, threads and the box of threads without a bot are left as they are; a working
 thread keeps its folder until its task ends. The harness's own memory and the Memory screen's Claude Code section
@@ -1151,7 +1150,8 @@ At host start (`work::restore`): tasks ended over 7 days ago leave the box for t
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
 works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
-turn its agent kept working on through the restart, with no resume prompt ([agents that outlive a host
+turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
+running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
 a report the second time. An ended task's undelivered report is sent again: to the bot, or, for a routine's run,
 as its message in the chat (posted once, by its entry id) and its saved outcome. A run the box no longer holds is

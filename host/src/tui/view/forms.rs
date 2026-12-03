@@ -43,10 +43,13 @@ fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
 }
 
-/// A compaction threshold as the apps name it: a choice, or the size as "120K".
-fn compaction_label(at: Threshold) -> String {
+/// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
+/// compacts at by the user's settings, after it ("Default · 400K").
+fn compaction_label(at: Threshold, own: Option<u64>) -> String {
     match at {
-        Threshold::Off => tr("Auto (default)").into_owned(),
+        Threshold::Off => {
+            own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
+        }
         Threshold::Early => tr("Early").into_owned(),
         Threshold::NearLimit => tr("Near the limit").into_owned(),
         Threshold::Tokens(n) => format!("{}K", n / 1000),
@@ -504,7 +507,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {
-                    Some(at) => (format!("‹ {} ›", compaction_label(at)), t.text),
+                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.agent_compact_size)), t.text),
                     None => ("—".to_owned(), t.dim),
                 };
                 put(buf, vx, y, vw, &value, style.patch(base));
@@ -712,4 +715,17 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
         if on_bots { "↑↓ move · space pick · tab name" } else { "tab next field" },
         t.dim.patch(t.panel),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_shows_the_size_the_agent_compacts_at_on_its_own() {
+        // The words are translated (and other tests switch the language), the size isn't.
+        assert!(compaction_label(Threshold::Off, Some(400_000)).ends_with(" · 400K"));
+        assert!(!compaction_label(Threshold::Off, None).contains('·'));
+        assert_eq!(compaction_label(Threshold::Tokens(300_000), Some(400_000)), "300K");
+    }
 }

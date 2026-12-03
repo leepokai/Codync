@@ -1513,7 +1513,7 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     // the report's turn.
     host.call("stop", json!({"botId": bot})).await;
     let heard = relayed_for(&host, &bot, "Notes").await;
-    assert!(heard.contains("<memory_update>") && heard.contains("- Works at night"), "{heard}");
+    assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
@@ -2940,4 +2940,40 @@ async fn slow_down_near_the_usage_limit_is_off_until_the_user_turns_it_on() {
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true, "saving another field keeps it");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": false})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], false);
+}
+
+#[tokio::test]
+async fn a_rewind_takes_a_thread_back_and_its_next_session_never_hears_what_was_taken_back() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("startThread", json!({"botId": bot, "text": "Look at the tests"})).await;
+    let done = result(&host, &bot, "Look at the tests", "Thread").await;
+    tell(&host, &bot, &done, "and delete them").await;
+    result(&host, &bot, "Look at the tests", "Thread and delete").await;
+    let written = |e: &Value| e["kind"] == "user" && e["data"]["text"] == "and delete them";
+    let point = transcript(&host, &bot, &done).await.into_iter().find(written).expect("the message")["id"].clone();
+
+    let asked = json!({"botId": bot, "taskId": done["id"], "entryId": point});
+    assert_eq!(host.call("rewindPoint", asked.clone()).await["folder"], false, "a thread's folder never goes back");
+    let rewound = host.call("rewind", asked.clone()).await;
+    assert_eq!((&rewound["text"], &rewound["folder"]), (&json!("and delete them"), &json!("kept")));
+    let left = transcript(&host, &bot, &done).await;
+    assert!(!left.iter().any(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains("delete"))), "{left:?}");
+    assert!(host.refused("rewind", asked).await.contains("taken back"), "a message taken back is gone");
+
+    tell(&host, &bot, &done, "and keep them").await;
+    result(&host, &bot, "Look at the tests", "Thread and keep").await;
+    let prompt = thread_prompts(&host, &bot).pop().expect("a prompt")["text"].as_str().expect("text").to_owned();
+    assert!(prompt.contains("and keep them") && !prompt.contains("delete"), "{prompt}");
+}
+
+#[tokio::test]
+async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let group = host.call("createBot", json!({"name": "Group", "kind": "group", "members": [bot]})).await;
+    let in_group = host.refused("rewind", json!({"botId": group["bot"]["id"], "entryId": "x"})).await;
+    assert!(in_group.contains("only a bot's own chat"), "{in_group}");
+    let unknown = host.refused("rewind", json!({"botId": bot, "entryId": "nowhere"})).await;
+    assert!(unknown.contains("isn't in this chat"), "{unknown}");
 }

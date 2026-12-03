@@ -10,7 +10,7 @@ use crate::service;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -24,6 +24,7 @@ mod bots;
 mod dot;
 mod groups;
 mod lead;
+pub(crate) mod once;
 mod order;
 mod patch;
 pub(crate) mod projects;
@@ -69,7 +70,7 @@ pub struct Runtime {
 }
 
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     /// The agent's id for it.
@@ -83,7 +84,7 @@ pub struct BackgroundTask {
     pub started_at: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     Shell,
@@ -260,6 +261,7 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
@@ -663,6 +665,17 @@ impl Hub {
             let _ = self.events.send(entry_event(e));
         }
         Ok(e)
+    }
+
+    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
+    /// client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let _g = self.emit_lock.locked();
+        let rewound = self.store.rewind_entries(bot, from_seq)?;
+        for e in &rewound {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(rewound)
     }
 
     /// Changes part of an entry and broadcasts it, reading and writing under the emission lock: an edit made

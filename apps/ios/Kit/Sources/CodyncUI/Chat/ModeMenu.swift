@@ -18,19 +18,29 @@ struct ModeMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: selected.icon).font(.caption)
-                Text(verbatim: selected.shownLabel).lineLimit(1)
-                Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
-            }
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
+            PanelChipLabel(icon: selected.icon, value: selected.shownLabel)
         }
         .accessibilityLabel(L10n.tr("Permissions"))
         .accessibilityValue(selected.shownLabel)
         .help(L10n.tr("Permissions"))
+    }
+}
+
+/// A menu's button at the bottom of a model panel: an icon, the value and a chevron for the menu opening upward.
+struct PanelChipLabel: View {
+    let icon: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.caption)
+            Text(verbatim: value).lineLimit(1)
+            Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.secondary)
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
     }
 }
 

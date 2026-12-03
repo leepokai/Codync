@@ -224,6 +224,32 @@ impl Store {
         Ok(updated)
     }
 
+    /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
+    /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let mut c = self.db.locked();
+        let tx = c.transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare(&format!(
+                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut updated = Vec::with_capacity(ids.len());
+        for id in ids {
+            let rev = next_rev(&tx)?;
+            tx.execute(
+                "UPDATE entries SET rev = ?2, updated_at = ?3,
+                   data = json_set(data, '$.removed', json('true'), '$.rewound', json('true')) WHERE id = ?1",
+                params![id, rev, now_ms()],
+            )?;
+            updated.push(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?);
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
     /// Moves an entry back in time, for tests of what happens to old entries.
     #[cfg(test)]
     pub fn backdate_entry(&self, id: &str, created_at: i64) {
@@ -534,7 +560,8 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 ORDER BY seq DESC LIMIT 1"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 AND {NOT_REMOVED}
+                 ORDER BY seq DESC LIMIT 1"
             ),
             params![lane.chat, kind.as_str(), after_seq],
             row_entry,

@@ -2,8 +2,9 @@ import CodyncKit
 import SwiftUI
 
 /// Bot settings' Project agent settings, under Workspace: the switch for using the default project's agent settings
-/// in the chat (saved at once, not with the form), then the project's agent files by agent and category, each group
-/// folded unless it has a problem; past a few files a field filters them.
+/// in the chat (saved at once, not with the form), then the project's agent files by agent (each agent folds, kept on
+/// this device) and category (each group folded unless it has a problem); past a few files a field filters them,
+/// opening whatever matches.
 struct ProjectAgentSettings: View {
     let bot: Bot
     let settings: ProjectSettings
@@ -12,6 +13,8 @@ struct ProjectAgentSettings: View {
     @State private var filter = ""
     /// The user's own fold or unfold, by group id, over the default (open when it has a problem).
     @State private var folds: [String: Bool] = [:]
+    /// Agents folded on this device (every bot's), newline-joined agent ids.
+    @AppStorage("foldedProjectAgents") private var foldedAgents = ""
 
     var body: some View {
         let query = settings.activeFilter(filter)
@@ -35,10 +38,14 @@ struct ProjectAgentSettings: View {
                 Text(L10n.tr("No files match")).font(.caption).foregroundStyle(Palette.secondary)
             }
             ForEach(ProjectSettingsGroup.byAgent(groups), id: \.agent) { agent in
-                AgentHeading(agent: agent.agent).transition(.opacity)
-                ForEach(agent.groups) { group in
-                    ProjectFileGroup(group: group, isExpanded: expanded(group, filtering: !query.isEmpty))
-                        .transition(.opacity)
+                let filtering = !query.isEmpty
+                let open = expanded(agent.agent, filtering: filtering)
+                AgentHeading(agent: agent.agent, groups: agent.groups, isExpanded: open).transition(.opacity)
+                if open.wrappedValue {
+                    ForEach(agent.groups) { group in
+                        ProjectFileGroup(group: group, isExpanded: expanded(group, filtering: filtering))
+                            .transition(.opacity)
+                    }
                 }
             }
         }
@@ -53,21 +60,50 @@ struct ProjectAgentSettings: View {
             set: { folds[group.id] = $0 }
         )
     }
+
+    /// Open while filtering (a tap meanwhile changes nothing); else unless folded on this device.
+    private func expanded(_ agent: String, filtering: Bool) -> Binding<Bool> {
+        Binding(
+            get: { filtering || !foldedAgentSet.contains(agent) },
+            set: { open in
+                guard !filtering else { return }
+                var set = foldedAgentSet
+                if open { set.remove(agent) } else { set.insert(agent) }
+                foldedAgents = set.sorted().joined(separator: "\n")
+            }
+        )
+    }
+
+    private var foldedAgentSet: Set<String> { Set(foldedAgents.split(separator: "\n").map(String.init)) }
 }
 
-/// An agent's heading over its groups: its icon and name.
+/// An agent's heading over its groups (its icon and name), which folds them all; folded, it sums up their statuses.
 private struct AgentHeading: View {
     let agent: String
+    let groups: [ProjectSettingsGroup]
+    @Binding var isExpanded: Bool
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: 8) {
-            AgentIcon(registry: model.agentRegistry(agent), size: 16)
-            Text(verbatim: model.backendName(agent)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+        Disclosure(isExpanded: $isExpanded) {
+            EmptyView()
+        } label: {
+            HStack(spacing: 8) {
+                AgentIcon(registry: model.agentRegistry(agent), size: 16)
+                Text(verbatim: model.backendName(agent)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                Spacer(minLength: 8)
+                if !isExpanded {
+                    Text(verbatim: summary)
+                        .font(.caption).lineLimit(1)
+                        .foregroundStyle(groups.contains(where: \.hasProblem) ? Palette.attention : Palette.secondary)
+                        .transition(.opacity)
+                }
+            }
+            .accessibilityAddTraits(.isHeader)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
+
+    private var summary: String { summaryText(groups.flatMap(\.files).statusSummary) }
 }
 
 /// One agent's files of one category: a foldable heading with the count and a summary of their statuses, then the
@@ -96,9 +132,12 @@ private struct ProjectFileGroup: View {
         }
     }
 
-    private var summary: String {
-        group.summary.map { L10n.fill(L10n.tr($0.key), ["count": "\($0.count)"]) }.joined(separator: " · ")
-    }
+    private var summary: String { summaryText(group.summary) }
+}
+
+/// A status summary as one line: each phrase with its count, joined by " · ".
+private func summaryText(_ counts: [(key: String, count: Int)]) -> String {
+    counts.map { L10n.fill(L10n.tr($0.key), ["count": "\($0.count)"]) }.joined(separator: " · ")
 }
 
 /// One of the project's agent files: its name and status; `.mcp.json` lists its servers. Long press copies its path.

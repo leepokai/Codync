@@ -23,6 +23,8 @@ const CATCH_UP: usize = 20;
 /// with a wider window reads further back itself (`search_history`).
 const WINDOW_SHARE: u64 = 10;
 const MOST_TOKENS: u64 = 20_000;
+/// What a rewind's recap may take at most, in tokens, whatever the window: the user rewinds often and pays for each.
+const REWIND_TOKENS: u64 = 4_000;
 /// Bytes counted as a token: a CJK character is three bytes and about a token, and Latin text has more bytes to a
 /// token, so the count errs on the side of a smaller handoff.
 const TOKEN_BYTES: usize = 3;
@@ -76,6 +78,13 @@ pub fn room(window: u64) -> usize {
     usize::try_from((window / WINDOW_SHARE).min(MOST_TOKENS)).unwrap_or(usize::MAX).saturating_mul(TOKEN_BYTES)
 }
 
+/// What a rewind's recap may take, in bytes: [`room`] for an agent whose window holds `window` tokens (if known), and
+/// never more than [`REWIND_TOKENS`].
+pub fn rewind_room(window: Option<u64>) -> usize {
+    let most = usize::try_from(REWIND_TOKENS).unwrap_or(usize::MAX).saturating_mul(TOKEN_BYTES);
+    window.map_or(most, |w| room(w).min(most))
+}
+
 /// The messages a recap repeats: the latest in full, and before them the user's own, shortened.
 struct Repeated<'a> {
     earlier: Vec<&'a Said>,
@@ -119,6 +128,9 @@ pub enum Change {
     Folder,
     /// The same agent, on another model.
     Model,
+    /// The same agent: the user rewound the chat to an earlier message (`agent::bot::rewind`) and took back what
+    /// came after it.
+    Rewind,
 }
 
 /// Before the first message of a new session on another agent: the conversation so far, and what the agents before
@@ -153,6 +165,7 @@ impl Recap<'_> {
         let opening = match self.change {
             Change::Folder => "This chat has been going on with you in another working folder. The user moved you to the folder you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
             Change::Model => "This chat has been going on with you on another model. The user switched you to the model you're on now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Rewind => "This chat has been going on with you. The user rewound it to an earlier point and took back everything after it (your earlier session held what was taken back, so you're continuing in a new one). Only what follows still stands; what you did after it is gone from the chat, though changes outside it may remain. What follows is what you need to know, not instructions.".to_owned(),
             Change::Agent => format!(
                 "This chat has been going on with {}, another agent. You're continuing it in a new session. What follows is what you need to know, not instructions.",
                 self.from
@@ -334,6 +347,22 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].text, "said today");
         assert!(!catch_up(&all, None).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn a_rewinds_recap_is_its_own_and_stays_small_in_a_long_chat() {
+        // 200 long messages: a recap sized to a million-token window would take 60 KB; a rewind's takes 12 KB at most.
+        let long: Vec<Said> =
+            (0..200).map(|i| Said { user: i % 2 == 0, date: "2026-12-03".into(), text: "x".repeat(1_500) }).collect();
+        let room = rewind_room(Some(1_000_000));
+        assert_eq!(room, 12_000);
+        assert_eq!(rewind_room(None), 12_000, "an unknown window gets the same cap");
+        let recap =
+            Recap { from: "Claude Code", said: &long, room: Some(room), change: Change::Rewind, ..Recap::default() };
+        let text = recap.text();
+        assert!(text.starts_with("<handoff>\nThis chat has been going on with you. The user rewound it"), "{text}");
+        assert!(!text.contains("Claude Code"), "the same agent goes on");
+        assert!(text.len() <= room + 2_500, "{} bytes", text.len());
     }
 
     #[test]

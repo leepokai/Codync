@@ -88,20 +88,30 @@ impl ClaudeHome {
             Self::ConfigDir(dir) => dir.join(".claude.json"),
         }
     }
+
+    /// Where Claude Code compacts the model `names` name on its own by this login's `settings.json`
+    /// ([`own_compact_window`](crate::acp::claude::own_compact_window)). Blocking: it reads the file.
+    pub fn own_compact_window(&self, names: &[&str]) -> Option<u64> {
+        crate::acp::claude::own_compact_window(&read_json(&self.settings()), names)
+    }
+}
+
+/// `file` as JSON; null when it is missing or doesn't parse.
+fn read_json(file: &Path) -> Value {
+    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
 /// The project servers the user turned off in Claude Code (`disabledMcpjsonServers`), which it doesn't start: in the
 /// project's `.claude/settings.json` and `.claude/settings.local.json`, and the login's (`user`) `settings.json` and
 /// its `.claude.json`'s entry for the project (where `/mcp` keeps them). Blocking: it reads them.
 pub fn disabled(project: &Path, user: Option<&ClaudeHome>) -> HashSet<String> {
-    let read = |file: &Path| -> Value {
-        std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
-    };
-    let mut lists =
-        vec![read(&project.join(".claude/settings.json")), read(&project.join(".claude/settings.local.json"))];
+    let mut lists = vec![
+        read_json(&project.join(".claude/settings.json")),
+        read_json(&project.join(".claude/settings.local.json")),
+    ];
     if let Some(user) = user {
-        lists.push(read(&user.settings()));
-        lists.push(read(&user.state())["projects"][project.to_string_lossy().as_ref()].clone());
+        lists.push(read_json(&user.settings()));
+        lists.push(read_json(&user.state())["projects"][project.to_string_lossy().as_ref()].clone());
     }
     lists
         .iter()

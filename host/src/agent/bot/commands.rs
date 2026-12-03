@@ -10,6 +10,7 @@ use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 /// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
 const BUILT_IN: [&str; 3] = ["fast", "side", "servers"];
@@ -76,27 +77,38 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
         .collect()
 }
 
-/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent keeps it (the bot's folder,
-/// then the user's own). Blocking: it looks at the disk.
-pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<std::path::PathBuf> {
+/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent itself would take it from
+/// (`codync_agent::skill_files`). Blocking: it looks at the disk.
+pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
 }
 
+/// The agent's skills a message names as `/<name>` words ([`listed_skills`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NamedSkills {
+    /// By name with their `SKILL.md`: the ones a message may name later in its text (`market::expand_command`).
+    pub found: Vec<(String, PathBuf)>,
+    /// Listed as skills, but their `SKILL.md` is gone by now: they go as plain text.
+    pub gone: Vec<String>,
+}
+
 /// The agent's skills `text` names as `/<name>` words, among those `cfg`'s bot lists for the agent it runs on now (a
-/// fallback's while it answers), by name with their `SKILL.md`: the ones a message may name later in its text
-/// (`market::expand_command`). Only a named skill's file is looked up, so a message without one touches no disk.
-pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> Vec<(String, std::path::PathBuf)> {
+/// fallback's while it answers). Only a named skill's file is looked up, so a message without one touches no disk.
+pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> NamedSkills {
     let named: HashSet<&str> = crate::market::slash_words(text).collect();
     if named.is_empty() {
-        return Vec::new();
+        return NamedSkills::default();
     }
     let agent = hub.running_agent(cfg);
-    listed(&hub.store, cfg, &agent)
-        .into_iter()
-        .filter(|c| c.skill && named.contains(c.name.as_str()))
-        .filter_map(|c| skill_file(cfg, &agent, &c.name).map(|file| (c.name, file)))
-        .collect()
+    let mut skills = NamedSkills::default();
+    for command in listed(&hub.store, cfg, &agent).into_iter().filter(|c| c.skill && named.contains(c.name.as_str())) {
+        match skill_file(cfg, &agent, &command.name) {
+            Some(file) => skills.found.push((command.name, file)),
+            None => skills.gone.push(command.name),
+        }
+    }
+    skills
 }
 
 impl Actor {
@@ -194,11 +206,15 @@ mod tests {
         let tidy = AgentCommand { name: "tidy".into(), description: String::new(), hint: None, skill: true };
         let saved = Listed { agent: "codex".into(), commands: vec![tidy] };
         hub.store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
-        assert!(listed_skills(&hub, &cfg, "fix /tidy now").is_empty(), "on its own agent, codex's list isn't its");
+        assert_eq!(
+            listed_skills(&hub, &cfg, "fix /tidy now"),
+            NamedSkills::default(),
+            "on its own agent, codex's list isn't its"
+        );
         let step = crate::hub::AgentStep { agent: "codex".into(), ..crate::hub::AgentStep::new(&cfg, 1, None) };
         hub.set_runtime("b", |rt| rt.agent_step = Some(step));
-        assert_eq!(listed_skills(&hub, &cfg, "fix /tidy now"), [("tidy".to_owned(), file.clone())]);
-        assert!(listed_skills(&hub, &cfg, "fix it now").is_empty(), "a message naming none");
+        assert_eq!(listed_skills(&hub, &cfg, "fix /tidy now").found, [("tidy".to_owned(), file.clone())]);
+        assert_eq!(listed_skills(&hub, &cfg, "fix it now"), NamedSkills::default(), "a message naming none");
         let e = hub
             .add_entry(
                 &crate::store::Lane::main("b"),
@@ -210,6 +226,9 @@ mod tests {
         let prompt = crate::chat::prompt::of_entry(&hub, &cfg, &e);
         let read = format!("the user picked the \"tidy\" skill for this message. Read {} first", file.display());
         assert!(prompt.contains(&read), "{prompt}");
+        std::fs::remove_file(&file).unwrap();
+        let gone = listed_skills(&hub, &cfg, "fix /tidy now");
+        assert_eq!((gone.found.len(), gone.gone), (0, vec!["tidy".to_owned()]), "its file deleted since");
         let _ = std::fs::remove_dir_all(&project);
     }
 }

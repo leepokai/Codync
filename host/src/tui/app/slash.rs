@@ -186,11 +186,12 @@ impl App {
     /// one of Codync's skills (the agent's own command, its skills included) has none; one later in the text counts only in the user's own words (`market::Words`) and
     /// on a host that reads it there, the host's rule (`market::expand_command`).
     pub fn skill_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
-        if crate::market::slash_command(text).is_some_and(|(name, _)| !self.is_codync_skill(name)) {
+        let commands = self.all_commands();
+        if crate::market::slash_command(text).is_some_and(|(name, _)| !is_codync_skill(&commands, name)) {
             return vec![(false, text)];
         }
-        let ids: Vec<String> = self.skill_ids().collect();
-        let is_skill = |word: &str| word.strip_prefix('/').is_some_and(|id| ids.iter().any(|s| s == id));
+        let is_skill =
+            |word: &str| word.strip_prefix('/').is_some_and(|id| commands.iter().any(|c| c.is_skill() && c.name == id));
         let later =
             words == crate::market::Words::User && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
         let (mut pieces, mut from, mut start) = (Vec::new(), 0, 0);
@@ -213,22 +214,12 @@ impl App {
         pieces
     }
 
-    /// The ids of the skills the chat offers, Codync's and the agent's own.
-    fn skill_ids(&self) -> impl Iterator<Item = String> {
-        self.all_commands().into_iter().filter(SlashCommand::is_skill).map(|c| c.name)
-    }
-
-    /// `id` is one of Codync's skills the chat offers: the only kind that may lead a message.
-    fn is_codync_skill(&self, id: &str) -> bool {
-        self.all_commands().iter().any(|c| c.action == SlashAction::Skill && c.name == id)
-    }
-
     /// The skill leading the draft as one chip: its `/<id>` and then the space the list fills in (`/name` alone is still
     /// being written, and `/name` and a new line is no chip).
     fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && self.is_codync_skill(name)).then_some(Chip { head, rest })
+        (rest.starts_with(' ') && is_codync_skill(&self.all_commands(), name)).then_some(Chip { head, rest })
     }
 
     /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
@@ -397,6 +388,11 @@ impl App {
             self.call("skills", json!({}), After::Skills);
         }
     }
+}
+
+/// `id` is one of Codync's skills among `commands`: the only kind that may lead a message.
+fn is_codync_skill(commands: &[SlashCommand], id: &str) -> bool {
+    commands.iter().any(|c| c.action == SlashAction::Skill && c.name == id)
 }
 
 /// A group's Fast mode: on when every member offering it has it on; then the first member whose

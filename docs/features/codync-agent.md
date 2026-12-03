@@ -376,6 +376,11 @@ Two agents lose servers an app asks for, and the crate gets them through.
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+- **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
+  `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
+  (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
+  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  [commands](marketplace.md#commands).
 
 ## The agent's own memory
 

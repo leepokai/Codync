@@ -324,10 +324,16 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
 }
 
 /// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
-/// composer chip), and how many: Codync's (`skills`) and the agent's own named later in the text (`agent_skills`).
+/// composer chip), and how many: Codync's (`skills`), the agent's own named later in the text (`agent_skills`), and
+/// those of the agent's whose file was gone, so they went as plain text (`agent_skills_missing`).
 /// Never which skills: a custom one's name can be the user's own.
 pub fn skill_command_sent(hub: &Hub, asked: crate::market::SkillsAsked) {
-    let p = json!({"place": asked.place, "skills": asked.skills, "agent_skills": asked.agent_skills});
+    let p = json!({
+        "place": asked.place,
+        "skills": asked.skills,
+        "agent_skills": asked.agent_skills,
+        "agent_skills_missing": asked.agent_skills_missing,
+    });
     capture(hub, Event::SkillCommandSent, p.as_object().cloned().unwrap_or_default());
 }
 

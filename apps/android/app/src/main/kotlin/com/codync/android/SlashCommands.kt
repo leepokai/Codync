@@ -23,6 +23,8 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
      * mid-text; other commands stay text.
      */
     val isSkill: Boolean get() = skill != null
+    /** One of Codync's skills, the only kind that may lead a message (or a chip draft). */
+    val isCodyncSkill: Boolean get() = isSkill && agent == null
 }
 
 /**
@@ -121,7 +123,7 @@ internal object SlashCommands {
      */
     fun chip(text: String, commands: List<SlashCommand>): LeadingCommand? {
         val match = CHIP.find(text) ?: return null
-        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isSkill && it.agent == null } ?: return null
+        val command = commands.firstOrNull { it.name == match.groupValues[1] && it.isCodyncSkill } ?: return null
         return LeadingCommand(command, text.substring(match.value.length))
     }
 
@@ -157,7 +159,7 @@ internal object SlashCommands {
 
     /** The skills that are chips in [commands]: what [skillWords] looks for (iOS `skills(in:)`). */
     fun chipSkills(commands: List<SlashCommand>): ChipSkills {
-        val (agent, codync) = commands.filter { it.isSkill }.partition { it.agent != null }
+        val (codync, agent) = commands.filter { it.isSkill }.partition { it.isCodyncSkill }
         return ChipSkills(codync.mapTo(HashSet()) { it.name }, agent.mapTo(HashSet()) { it.name })
     }
 

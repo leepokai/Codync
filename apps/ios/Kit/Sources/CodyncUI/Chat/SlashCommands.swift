@@ -24,6 +24,11 @@ struct SlashCommand: Identifiable, Equatable {
         case .fast, .side, .agent: false
         }
     }
+
+    /// One of Codync's skills, the only kind that may lead a message (or a chip draft).
+    var isCodyncSkill: Bool {
+        if case .skill = action { true } else { false }
+    }
 }
 
 /// The skills a chip may stand for, by id: Codync's, which may also lead a message, and the agent's own, which count only
@@ -139,7 +144,7 @@ enum SlashCommands {
         let name = body.prefix { !$0.isWhitespace }
         let after = body[name.endIndex...]
         guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name && $0.action == .skill($0.name) }) else { return nil }
+              let command = commands.first(where: { $0.name == name && $0.isCodyncSkill }) else { return nil }
         return (command, String(after.dropFirst()))
     }
 
@@ -158,7 +163,7 @@ enum SlashCommands {
     /// The skills among `commands`: what a chip may stand for.
     static func skills(in commands: [SlashCommand]) -> ChipSkills {
         commands.filter(\.isSkill).reduce(into: ChipSkills(codync: [])) { skills, command in
-            if case .skill = command.action { skills.codync.insert(command.name) } else { skills.agent.insert(command.name) }
+            if command.isCodyncSkill { skills.codync.insert(command.name) } else { skills.agent.insert(command.name) }
         }
     }
 

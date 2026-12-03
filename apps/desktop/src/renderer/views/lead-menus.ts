@@ -15,7 +15,9 @@ export function pauseItems(bot: Bot, store: BotStore): MenuItem[] {
   return [
     {
       title: bot.paused ? 'Resume bot' : 'Pause bot',
-      icon: bot.paused ? 'play' : 'pause',
+      // `pause` and `play` are not icon names. On Windows the fallback is an empty circle.
+      // `pause.circle` and `play.circle` are the circled glyphs (bars, or the play triangle).
+      icon: bot.paused ? 'play.circle' : 'pause.circle',
       action: () => store.setPaused(bot, !bot.paused),
     },
   ]

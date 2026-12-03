@@ -6,9 +6,10 @@ import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageMenuTest {
@@ -54,6 +55,27 @@ class MessageMenuTest {
         assertFalse(host("2.48.0").supportsReplyPart)
         assertTrue(host("2.48.1").supportsReplyPart)
         assertFalse(host(null).supportsReplyPart)
+    }
+
+    @Test fun `a stored stub offers no Select Text in either bubble's menu`() {
+        fun stub(kind: String) = Entry("e", 1, "b", rev = 1, kind = kind, data = buildJsonObject {
+            put("text", STORED_STUB_ID)
+            put("storedOnly", true)
+            put("storedChars", 40_000)
+            if (kind == "agent") put("final", true)
+        })
+        assertTrue(stub("user").isStoredStub)
+        assertTrue(stub("user").text.isNotBlank())
+        assertFalse(MessageMenu.offersSelectText(stub("user"), replyable = true))
+        assertFalse(MessageMenu.offersSelectText(stub("agent"), replyable = true))
+        val userSelect = ({ }).takeIf { MessageMenu.offersSelectText(stub("user"), replyable = true) }
+        val agentSelect = ({ }).takeIf { MessageMenu.offersSelectText(stub("agent"), replyable = true) }
+        assertNull(userSelect)
+        assertNull(agentSelect)
+        assertEquals(listOf("Copy", "Reply"), MessageMenu(null, reply = {}, trace = null, selectText = userSelect)
+            .textItems(MenuItem("Copy") {}).map { it.title })
+        assertEquals(listOf("Copy", "Reply"), MessageMenu(null, reply = {}, trace = null, selectText = agentSelect)
+            .textItems(MenuItem("Copy") {}).map { it.title })
     }
 
     @Test fun `a sent message has no Show what it did`() {

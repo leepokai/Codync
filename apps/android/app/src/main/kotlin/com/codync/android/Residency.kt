@@ -122,7 +122,9 @@ internal class KeptRow(
  * slice a card that is still pending needs. Only a candidate whose status neither source settles draws on its own half
  * of the reserve ([unprovenReserve]). A queued user message past the edge is kept too, as a stub record outside the
  * transcript budget: the queue strip reads only these resident entries, and paging cannot bring a message back once
- * the 480,000-character cap is spent. Nothing else past the edge is kept, and
+ * the 480,000-character cap is spent. A pending choice card, a notice whose data says it is a decision, joins from the
+ * same reserve as a pending approval and is marked past the window, so the next read can replace that stub. Nothing
+ * else past the edge is kept, and
  * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
  * oversized head drops that row.
  */
@@ -139,14 +141,14 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     var pastEdge = false
     val rows = newestFirst.iterator()
     /**
-     * Whether [entry], built from [row]'s slices, joins the window past the budget's edge and is charged for it. Only an
-     * approval is kept there, and one whose status says it was already settled is not. The status the stub itself holds
-     * comes first; one the head cut off is the row's own, resolved before the walk ([StoredRow.resolvedStatus]), so the
-     * cards that were answered long ago cannot spend the slice a card that is still pending needs. Only a candidate
-     * whose status neither source settles draws on the unproven slice.
+     * Whether [entry], built from [row]'s slices, joins the window past the budget's edge and is charged for it. An
+     * approval or a choice card is kept there, and one whose status says it was already settled is not. The status the
+     * stub itself holds comes first; one the head cut off is the row's own, resolved before the walk
+     * ([StoredRow.resolvedStatus]), so the cards that were answered long ago cannot spend the slice a card that is
+     * still pending needs. Only a candidate whose status neither source settles draws on the unproven slice.
      */
     fun keepFromReserve(row: StoredRow, entry: Entry): Boolean {
-        if (!entry.isApprovalStub) return false
+        if (!entry.isApprovalStub && !(entry.isStoredStub && entry.isDecision)) return false
         val status = entry.status ?: row.resolvedStatus
         if (status != null && status != "pending") return false
         val cost = retainedStubChars(entry)
@@ -214,12 +216,13 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         // shows its window's rows is at the same edge.
         if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
         if (pastEdge) {
-            // Past the edge a pending approval joins from the reserve, and a queued message joins as its own stub.
-            // The walk does not stop when the reserve is spent: an older queued message can still sit further on in
-            // the caller's bounded sequence. Any other row is left out, so the chat still stops at the budget it counted.
+            // Past the edge a pending approval or a pending choice joins from the reserve, and a queued message
+            // joins as its own stub. The walk does not stop when the reserve is spent: an older queued message can
+            // still sit further on in the caller's bounded sequence. Any other row is left out, so the chat still
+            // stops at the budget it counted.
             if (keepQueued(row)) continue
             if (reserve <= 0 && unproven <= 0) continue
-            if (!row.namesPermission()) continue
+            if (!row.namesPermission() && !row.namesDecision()) continue
             val entry = boundedEntry(
                 row.text.take(PAYLOAD_HEAD_CHARS),
                 row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
@@ -279,8 +282,18 @@ internal const val UNPROVEN_RESERVE_CHARS = APPROVAL_RESERVE_CHARS / 2
  */
 internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RESERVE_CHARS
 
-/** Whether [this] row's own fields name a permission: the only row the reserve past [windowRows]' edge admits. */
+/** Whether [this] row's own fields name a permission: one row the reserve past [windowRows]' edge admits. */
 private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"
+
+/**
+ * Whether [this] row is a choice card. [Entry.isDecision] reads `data.decision`, which is not a top-level field, so
+ * the head's complete `data` members are what say so. A flag the head cuts off is not read, and that card is not
+ * admitted from the slice.
+ */
+private fun StoredRow.namesDecision(): Boolean {
+    if (headFields(text)["kind"] != "notice") return false
+    return (completeDataFields(text)["decision"] as? JsonPrimitive)?.booleanOrNull == true
+}
 
 /**
  * A user message the host has not given to the agent yet. Production fills [resolvedStatus] from the SQL projection
@@ -422,15 +435,17 @@ private fun boundedEntry(
  * from the whole row, so the id is kept only where the head or the tail holds it: a call id the row writes behind a large
  * member of its own (a long quote) is not. `files` and `voiceNote` are the player and the Download action: a long
  * caption pushes them out of the head and the 128-character tail, so they are read from the last [STUB_MEDIA_CHARS].
- * Their text counts in [retainedStubChars].
+ * `attachments` are the user's uploads, the cards and the image viewer, and a long message pushes them out the same
+ * way. `decision` marks a notice as a choice card, so a stub kept past the window is still one when its row is read
+ * back. Their text counts in [retainedStubChars].
  */
 private val STUB_KEPT_KEYS = setOf(
     "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
-    "files", "voiceNote",
+    "files", "voiceNote", "attachments", "decision",
 )
 
 /** Copied from the long media suffix only. Everything else still comes from the head or the 128-character tail. */
-private val STUB_MEDIA_KEYS = setOf("files", "voiceNote")
+private val STUB_MEDIA_KEYS = setOf("files", "voiceNote", "attachments")
 
 /**
  * The boolean control fields a stub keeps, and the only ones it reads from the whole row ([StoredRow.controlFlags]).
@@ -548,7 +563,7 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     val kept = LinkedHashMap<String, JsonElement>()
     for ((key, value) in completeDataFields(head)) if (key in fromHead) kept[key] = value
     for ((key, value) in trailingDataFields(tail)) if (key in fromTail && key !in kept) kept[key] = value
-    // The longer suffix is only for the player and Download. A status that the short tail cannot see stays unseen.
+    // The longer suffix is only for the player, Download, and the user's attachments. A status the short tail cannot see stays unseen.
     val suffix = mediaSuffix
     if (suffix != null) {
         for ((key, value) in trailingDataFields(suffix)) {

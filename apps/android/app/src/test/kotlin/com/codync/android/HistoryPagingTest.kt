@@ -1170,6 +1170,147 @@ class HistoryPagingTest {
         assertEquals(kept.cost, retainedStubChars(kept.entry))
     }
 
+    @Test fun `a pending choice older than the rows that fill the budget is still kept`() {
+        val conversation = (2L..301L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        }
+        fun choice(seq: Long, status: String) = WireJson.encodeToString(row(seq, "notice").copy(createdAt = seq, data = buildJsonObject {
+            put("decision", true)
+            put("status", status)
+            put("question", "Which branch?")
+            put("choices", buildJsonArray { add(JsonPrimitive("Ship")); add(JsonPrimitive("Wait")) })
+            put("text", "Which branch?")
+        }))
+        val kept = windowRows((listOf(choice(1, "pending")) + conversation).reversed().asSequence().map(::storedRow),
+            Residency.DEFAULT_WINDOW, 160_000)
+        val entries = kept.map { it.entry }
+        val card = entries.singleOrNull { it.isDecision }
+        assertNotNull("a pending choice older than the budget's rows is still in the window", card)
+        assertEquals("pending", card!!.status)
+        assertEquals(1L, card.seq)
+        assertTrue(card.isBeyondWindow)
+        assertFalse(card.isQueuedOutsideWindow)
+        assertTrue(card.isStoredStub)
+        val charged = kept.filterNot { it.entry.isBeyondWindow || it.entry.isQueuedOutsideWindow }.sumOf { it.cost.toLong() }
+        assertTrue(charged <= 160_000L)
+        val floor = entries.windowFloor()
+        assertNotNull(floor)
+        assertTrue("the choice does not pin the paging floor", floor!! > 1L)
+        val answered = windowRows((listOf(choice(1, "answered")) + conversation).reversed().asSequence().map(::storedRow),
+            Residency.DEFAULT_WINDOW, 160_000).map { it.entry }
+        assertTrue(answered.none { it.seq == 1L || it.isDecision })
+        val plain = WireJson.encodeToString(row(1, "notice").copy(data = buildJsonObject { put("text", "hello") }))
+        val plainKept = windowRows((listOf(plain) + conversation).reversed().asSequence().map(::storedRow),
+            Residency.DEFAULT_WINDOW, 160_000).map { it.entry }
+        assertTrue(plainKept.none { it.seq == 1L })
+    }
+
+    @Test fun `a pending choice kept past the edge is read whole and keeps the marker`() {
+        val stub = Entry("ask", 1, "a", rev = 1, kind = "notice", data = buildJsonObject {
+            put("storedOnly", true)
+            put("text", STORED_STUB_ID)
+            put("storedChars", 80)
+            put("status", "pending")
+            put("decision", true)
+            put("beyondWindow", true)
+        })
+        val full = Entry("ask", 1, "a", rev = 1, kind = "notice", data = buildJsonObject {
+            put("decision", true)
+            put("status", "pending")
+            put("question", "Which branch?")
+            put("choices", buildJsonArray { add(JsonPrimitive("Ship")); add(JsonPrimitive("Wait")) })
+            put("text", "Which branch?")
+        })
+        val payload = WireJson.encodeToString(full)
+        var reads = 0
+        val kept = answerableRows(listOf(KeptRow(stub, 40)), 480_000) { bot, id ->
+            reads++
+            check(bot == "a" && id == "ask")
+            payload
+        }
+        assertEquals(1, reads)
+        val card = kept.single().entry
+        assertFalse(card.isStoredStub)
+        assertTrue(card.isBeyondWindow)
+        assertTrue(card.isDecision)
+        assertEquals("Which branch?", card.data["question"]?.jsonPrimitive?.content)
+        assertEquals(listOf("Ship", "Wait"), card.choices)
+        val huge = Entry("ask", 1, "a", rev = 1, kind = "notice", data = buildJsonObject {
+            put("storedOnly", true)
+            put("text", STORED_STUB_ID)
+            put("storedChars", 300_000)
+            put("status", "pending")
+            put("decision", true)
+        })
+        var refused = 0
+        val stayed = answerableRows(listOf(KeptRow(row(10, "user"), 400_000), KeptRow(huge, 60)), 480_000) { _, _ ->
+            refused++
+            "x".repeat(300_000)
+        }
+        assertEquals("a choice the read budget cannot hold is never materialized", 0, refused)
+        assertTrue(stayed.last().entry.isStoredStub)
+    }
+
+    @Test fun `a long user message keeps its attachment cards`() {
+        val id = "55555555-5555-5555-5555-555555555555"
+        val name = "p".repeat(180) + ".png"
+        val size = 120_034L
+        val payload = WireJson.encodeToString(row(3, "user").copy(data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS))
+            put("attachments", buildJsonArray {
+                add(buildJsonObject { put("id", id); put("name", name); put("size", size) })
+            })
+        }))
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertFalse("the head stops inside the message", "\"attachments\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertFalse("the 128-character tail does not hold the cards", "\"attachments\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        assertTrue("the cards still end inside the media suffix",
+            payload.length - payload.lastIndexOf("\"attachments\"") <= STUB_MEDIA_CHARS)
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single()
+        val entry = kept.entry
+        assertTrue(entry.isStoredStub)
+        assertEquals(id, entry.attachments.single().id)
+        assertEquals(name, entry.attachments.single().name)
+        assertEquals(size, entry.attachments.single().size)
+        assertFalse("the message stays in storage", "U".repeat(32) in entry.text)
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        val expected = sentence.length + id.length + name.length + size.toString().length
+        assertEquals(expected, kept.cost)
+        assertEquals(expected, retainedStubChars(entry))
+        val older = WireJson.encodeToString(row(1, "user"))
+        val photo = storedRow(payload)
+        val olderRow = storedRow(older)
+        assertEquals(listOf(3L), windowRows(sequenceOf(photo, olderRow), 10, kept.cost.toLong()).map { it.entry.seq })
+        assertEquals(listOf(1L, 3L),
+            windowRows(sequenceOf(photo, olderRow), 10, kept.cost.toLong() + older.length).map { it.entry.seq })
+    }
+
+    @Test fun `a caption that mentions attachments does not replace the real cards`() {
+        val id = "66666666-6666-6666-6666-666666666666"
+        val decoy = """"attachments":[{"id":"wrong","name":"nope.png","size":1}]"""
+        val payload = WireJson.encodeToString(row(4, "user").copy(data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS) + decoy)
+            put("attachments", buildJsonArray {
+                add(buildJsonObject { put("id", id); put("name", "shot.png"); put("size", 12) })
+            })
+        }))
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single().entry
+        assertEquals(id, entry.attachments.single().id)
+        assertEquals("shot.png", entry.attachments.single().name)
+    }
+
+    @Test fun `an oversized user message with no upload does not grow an attachments key`() {
+        val payload = WireJson.encodeToString(row(7, "user").copy(data = buildJsonObject {
+            put("text", "U".repeat(PER_MESSAGE_CHARS))
+        }))
+        val kept = windowRows(sequenceOf(storedRow(payload)), 10, Long.MAX_VALUE).single()
+        assertTrue(kept.entry.attachments.isEmpty())
+        assertNull(kept.entry.data["attachments"])
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        assertEquals(sentence.length, kept.cost)
+        assertEquals(kept.cost, retainedStubChars(kept.entry))
+    }
+
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)
 
     /** `data` of one voice note, in the host's order: caption, final, files, then the flag. */

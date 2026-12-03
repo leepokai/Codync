@@ -449,10 +449,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
 }
 
 /**
- * [rows] with each approval the computer still waits on read whole through [read], when that row fits in [budget]
- * together with every retained row. An answered or expired card stays the stub [windowRows] already counted. One row
- * at a time, newest first, so the card on screen gets the room. An approval whose row is gone stays a stub; one whose
- * stored row cannot be read says so on its card instead of failing silently.
+ * [rows] with each approval or choice the computer still waits on read whole through [read], when that row fits in
+ * [budget] together with every retained row. An answered or expired card stays the stub [windowRows] already counted.
+ * One row at a time, newest first, so the card on screen gets the room. An approval whose row is gone stays a stub;
+ * one whose stored row cannot be read says so on its card instead of failing silently. A choice whose row cannot be
+ * read stays the stub, without that approval marker.
  *
  * Separate from [MirrorDatabase] so the walk can be checked without SQLite: [read] is the only way a row's body is
  * touched, and a row the budget refuses must never reach it.
@@ -462,7 +463,8 @@ internal fun answerableRows(rows: List<KeptRow>, budget: Long, read: (botId: Str
     var spent = kept.sumOf { it.cost.toLong() }
     for (index in kept.indices.reversed()) {
         val row = kept[index]
-        if (!row.entry.isApprovalStub) continue
+        val choice = row.entry.isStoredStub && row.entry.isDecision
+        if (!row.entry.isApprovalStub && !choice) continue
         // Routing metadata the schema could not trust (too long, or a NUL that hides its real length) keeps the stub:
         // the row is not brought back as an answerable card under a route nothing proved.
         if (row.routingAmbiguous) continue
@@ -477,6 +479,10 @@ internal fun answerableRows(rows: List<KeptRow>, budget: Long, read: (botId: Str
         val payload = try {
             read(row.entry.botId, row.entry.id)
         } catch (error: Exception) {
+            if (choice) {
+                android.util.Log.e("Codync", "Couldn't load stored decision ${row.entry.id} in ${row.entry.botId}", error)
+                continue
+            }
             android.util.Log.e("Codync", "Couldn't load stored approval ${row.entry.id} in ${row.entry.botId}", error)
             reportReadFailure(row.entry.id, ApprovalReadFailure.Load)
             kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)
@@ -488,6 +494,10 @@ internal fun answerableRows(rows: List<KeptRow>, budget: Long, read: (botId: Str
         val decoded = try {
             WireJson.decodeFromString<Entry>(payload)
         } catch (error: Exception) {
+            if (choice) {
+                android.util.Log.e("Codync", "Couldn't read stored decision ${row.entry.id} in ${row.entry.botId}", error)
+                continue
+            }
             android.util.Log.e("Codync", "Couldn't read stored approval ${row.entry.id} in ${row.entry.botId}", error)
             reportReadFailure(row.entry.id, ApprovalReadFailure.Decode)
             kept[index] = KeptRow(row.entry.withApprovalReadFailure(), row.cost, row.routingThread)

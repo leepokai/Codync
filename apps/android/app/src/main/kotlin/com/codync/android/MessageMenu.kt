@@ -33,8 +33,11 @@ internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)
         /** A message of a thread's own transcript: its copy items alone, no reactions, reply or steps. */
         val copyOnly = MessageMenu(reactions = null, reply = null, trace = null)
 
-        /** Select Text goes where Reply does, on a message with text of its own (an artifact card's is only its title). */
-        fun offersSelectText(entry: Entry, replyable: Boolean) = replyable && entry.text.isNotBlank() && entry.artifact == null
+        /** Select Text goes where Reply does, on a message with text of its own (an artifact card's is only its title).
+         *  A stored stub's text is the marker `stored-stub`, so selecting it would quote that marker. Both bubbles
+         *  build this menu through [of]. */
+        fun offersSelectText(entry: Entry, replyable: Boolean) =
+            replyable && !entry.isStoredStub && entry.text.isNotBlank() && entry.artifact == null
     }
 }
 

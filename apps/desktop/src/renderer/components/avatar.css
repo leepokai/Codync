@@ -24,6 +24,9 @@
   font-weight: 700;
   color: var(--secondary);
 }
+/* Needs-you and unread stay bottom-right. While the pause mark is drawn on a lead, the disc
+   hangs just below the frame (statusBadgeBottom) so that mark is not painted over. A lead who
+   is not paused keeps the disc in the corner. The provider logo keeps the bottom-left. */
 .avatar-badge {
   position: absolute;
   right: 0;

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, type CSSProperties } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { outsideStatus } from '@shared/work'
-import { crownSize, pauseMarkSize, pauseMarkTop } from '../lib/avatar-marks'
+import { crownSize, needsYouDisc, pauseMarkSize, pauseMarkTop, statusBadgeBottom, unreadDisc } from '../lib/avatar-marks'
 import { dotGrid, dotRadius } from '../lib/dot-grid'
 import { avatarColor, palette, useDark, usePixelRatio, useReduceMotion } from '../lib/theme'
 import { Icon } from './Icon'
@@ -320,11 +320,11 @@ export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }:
         </span>
       ) : null}
       {outsideStatus(bot) === 'needsInput' ? (
-        <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
+        <div className="avatar-badge needs-you" style={{ width: needsYouDisc(size), height: needsYouDisc(size), bottom: statusBadgeBottom(size, needsYouDisc(size), bot.lead === true, bot.paused === true && !isGroup(bot)) }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
       ) : bot.unread > 0 ? (
-        <div className="avatar-badge unread" style={{ width: size * 0.28, height: size * 0.28 }} />
+        <div className="avatar-badge unread" style={{ width: unreadDisc(size), height: unreadDisc(size), bottom: statusBadgeBottom(size, unreadDisc(size), bot.lead === true, bot.paused === true && !isGroup(bot)) }} />
       ) : null}
     </div>
   )

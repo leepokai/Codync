@@ -33,3 +33,44 @@ export function pauseMarkSize(size: number) {
 export function pauseMarkTop(size: number, lead: boolean) {
   return lead ? crownSize(size) * 0.62 : 0
 }
+
+/** Windows and Linux draw the pause glyph through the Lucide fallback, at 1.2× the requested size (Icon.tsx). */
+export const LUCIDE_FALLBACK_SCALE = 1.2
+/** The pause disc's ring (avatar.css, box-shadow 0 0 0 1px). */
+export const PAUSE_RING_PX = 1
+/** The status disc's ring (avatar.css, box-shadow 0 0 0 2px). */
+export const STATUS_RING_PX = 2
+/** Clear pixels kept between those two painted rings. */
+export const STATUS_CLEAR_GAP_PX = 1
+
+/** Painted width of the pause mark, including the Lucide fallback scale. */
+export function pauseRenderedSize(size: number) {
+  return pauseMarkSize(size) * LUCIDE_FALLBACK_SCALE
+}
+
+/** The needs-you disc's width. */
+export function needsYouDisc(size: number) {
+  return size * 0.36
+}
+
+/** The unread disc's width. */
+export function unreadDisc(size: number) {
+  return size * 0.28
+}
+
+/** CSS `bottom` for a bottom-right status disc. Zero when its painted ring already clears the pause
+ *  mark. Negative when a lead's pause mark, nudged down under the crown, would cover it: the disc
+ *  hangs just below the frame instead of sliding into the provider logo or the crown. */
+export function statusDiscBottom(size: number, disc: number, lead: boolean) {
+  const pausePaintedBottom = pauseMarkTop(size, lead) + pauseRenderedSize(size) + PAUSE_RING_PX
+  const naturalTop = size - disc
+  const neededTop = pausePaintedBottom + STATUS_RING_PX + STATUS_CLEAR_GAP_PX
+  const shift = neededTop - naturalTop
+  return shift > 0 ? -shift : 0
+}
+
+/** CSS `bottom` for the status disc. The disc stays in the corner unless the pause mark is actually
+ *  drawn; a lead who is not paused does not hang it. */
+export function statusBadgeBottom(size: number, disc: number, lead: boolean, paused: boolean) {
+  return paused ? statusDiscBottom(size, disc, lead) : 0
+}

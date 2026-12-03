@@ -1,9 +1,10 @@
 # A picture a bot shared, on the phones: a tap opens it full size, a double tap zooms it, Copy image copies it (the button
 # says Copied), holding it opens the menu with Copy image and Copy name. On iPhone Download fetches it and opens the share
-# sheet (Save to Files, Save Image), after which its card says Downloaded; on Android Share opens the share sheet and
-# Download saves it to the phone's Downloads/Codync, after which its card says Saved to Downloads. The phone must already be signed in and paired with the host (a worktree's
-# sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the
-# flow makes its own bot there:
+# sheet (Save to Files, Save Image), after which its card says Downloaded; on Android Share opens the share sheet,
+# Download saves it to the phone's Downloads/Codync, after which its card says Saved to Downloads, and holding the card
+# or its Library row offers Share. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
+# makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags attachments \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FILE_AGENT="$PWD/host/tests/fixtures/file_agent.py" apps/maestro
@@ -39,8 +40,8 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "The files are ready."
     timeout: 20000
-# The picture comes first, above its name on the card. On Android the card is one element ("chart.png, <size>"), so
-# the tap goes to the picture, in the card's top left.
+# The picture comes first, above its name on the card. On Android the card is one element ("chart.png, <size>"), whose
+# middle is the picture.
 - runFlow:
     when:
       platform: iOS
@@ -52,8 +53,7 @@ onFlowComplete:
     when:
       platform: Android
     commands:
-      - tapOn:
-          point: "25%,32%"
+      - tapOn: "chart.png, .*"
 - extendedWaitUntil:
     visible: "Copy image"
     timeout: 10000
@@ -86,6 +86,17 @@ onFlowComplete:
           timeout: 20000
       - tapOn: "Close"
       - assertVisible: ".*Saved to Downloads"
+      # Holding the card offers Share too.
+      - longPressOn: "chart.png, .*"
+      - assertVisible: "Share"
+      - back
+      # The Library's row for the file holds Download and Share.
+      - tapOn: "${output.bot.name}, view details"
+      - tapOn: "Library"
+      - longPressOn: "chart.png.*"
+      - assertVisible: "Download"
+      - assertVisible: "Share"
+      - back
 - runFlow:
     when:
       platform: iOS

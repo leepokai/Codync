@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 @Composable internal fun SharedImageSheet(file: SharedFile?, entry: Entry, menu: MessageMenu, state: AppState, store: AppStore, dismiss: () -> Unit) {
     ImageSheet(file, { it.imageSource(entry.id, store) }, menu, state, store, dismiss,
         detail = { shown -> state.fileDownloads[shown.id]?.takeIf { it != FileDownloadState.Saved(FileDestination.Share) }?.let { detail(shown, it) } }) { shown ->
-        ShareButton(entry, shown, store)
+        if (state.fileDownloads[shown.id] !is FileDownloadState.Downloading) ShareButton(entry, shown, store)
         DownloadButton(entry, shown, state, store, inViewer = true)
     }
 }

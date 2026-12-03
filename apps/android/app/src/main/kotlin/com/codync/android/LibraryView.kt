@@ -100,8 +100,7 @@ import com.kyant.shapes.RoundedRectangle
     val save = { store.toggleFile(item.entryId, botId, item.file) }
     val busy = download is FileDownloadState.Downloading
     LibraryRow(Modifier.contextActions(onClick = save) {
-        listOf(MenuItem(if (busy) "Cancel download" else "Download", icon = if (busy) "xmark" else "arrow.down.to.line", action = save),
-            shareItem { store.shareFile(item.entryId, botId, item.file) })
+        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(item.entryId, botId, item.file) }
     },
         { Symbol(AttachmentIcon.symbol(item.file.name), size = 22.dp, tint = Palette.secondary) }) {
         NameAndDetail(item.file.name, detail(item.file, download, tr = translator()))

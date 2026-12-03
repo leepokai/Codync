@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -22,54 +23,66 @@ private fun downloadKey(fileId: String) = "file:$fileId"
 
 /**
  * Downloads `file` (shared in message `entryId` of chat `botId`) and saves it to Downloads, or ([to] Share) opens the share
- * sheet if that chat is still on screen by then. `ended` (iOS `FileDownloads.save`) hears once how the download ended,
- * saved (`null`) or failed; never on a cancel.
+ * sheet if that chat is still on screen by then. `ended` (iOS `FileDownloads.save`) hears once how it ended, saved (`null`)
+ * or failed; never on a cancel.
  */
 internal fun AppStore.saveFile(entryId: String, botId: String, file: SharedFile, to: FileDestination = FileDestination.Downloads,
-    ended: ((ImageError?) -> Unit)? = null) {
+    ended: ((FileSaveError?) -> Unit)? = null) {
     val running = state.value.busy.filter { it.startsWith("file:") }
     if (running.isNotEmpty()) {
-        if (downloadKey(file.id) !in running) {
-            setDownload(file.id, FileDownloadState.Failed("Finish the current download first."))
-            Analytics.capture(AnalyticsEvent.ChatFileSaved(to, FileSaveError.Busy))
-            ended?.invoke(ImageError.Transfer)
-        }
+        if (downloadKey(file.id) !in running) endSave(file.id, to, FileSaveError.Busy, ended)
         return
     }
     action(downloadKey(file.id)) {
-        val folder = withContext(Dispatchers.IO) { attachments.shareFolder() }
-        val saved = try {
+        val failure = try {
+            val folder = withContext(Dispatchers.IO) { attachments.shareFolder() }
             setDownload(file.id, FileDownloadState.Downloading(0))
-            HostFiles(ready()).downloadShared(entryId, file, folder) { setDownload(file.id, FileDownloadState.Downloading(it)) }
+            val saved = HostFiles(ready()).downloadShared(entryId, file, folder) { setDownload(file.id, FileDownloadState.Downloading(it)) }
+            deliver(saved, folder, file, botId, to)
         } catch (cancelled: CancellationException) {
             setDownload(file.id, null)
             throw cancelled
         } catch (error: Exception) {
-            setDownload(file.id, FileDownloadState.Failed(error.message ?: "Couldn't download the file."))
+            setDownload(file.id, FileDownloadState.Failed(error.message ?: FileSaveError.Transfer.message))
             Analytics.capture(AnalyticsEvent.ChatFileSaved(to, FileSaveError.Transfer))
-            ended?.invoke(ImageError.Transfer)
+            ended?.invoke(FileSaveError.Transfer)
             return@action
         }
-        ended?.invoke(null)
-        val failure = when (to) {
-            FileDestination.Downloads -> try {
-                withContext(Dispatchers.IO) { attachments.saveToDownloads(saved, file.name); folder.deleteRecursively() }
-                null
-            } catch (error: Exception) {
-                android.util.Log.w("Codync", "Save to Downloads failed: ${error.javaClass.simpleName}")
-                FileSaveError.Write to "Couldn't save the file to Downloads."
-            }
-            FileDestination.Share -> try {
-                if (showing(botId)) attachments.open(saved, file.name)
-                null
-            } catch (error: Exception) {
-                android.util.Log.w("Codync", "Share sheet failed: ${error.javaClass.simpleName}")
-                FileSaveError.Share to "Couldn't open the share sheet."
-            }
-        }
-        setDownload(file.id, failure?.let { FileDownloadState.Failed(it.second) } ?: FileDownloadState.Saved(to))
-        Analytics.capture(AnalyticsEvent.ChatFileSaved(to, failure?.first))
+        // A Share whose chat was left before its download ended opens no sheet, so it reports nothing.
+        if (failure == null && to == FileDestination.Share && !showing(botId)) setDownload(file.id, FileDownloadState.Saved(to))
+        else endSave(file.id, to, failure, ended)
     }
+}
+
+/** Hands a downloaded file to [to]: a copy in Downloads (its temporary folder deleted after), or the share sheet if the chat is
+ *  on screen. Returns why that failed. */
+private suspend fun AppStore.deliver(saved: File, folder: File, file: SharedFile, botId: String, to: FileDestination): FileSaveError? =
+    when (to) {
+        FileDestination.Downloads -> try {
+            withContext(Dispatchers.IO) {
+                try { attachments.saveToDownloads(saved, file.name) } finally { folder.deleteRecursively() }
+            }
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w("Codync", "Save to Downloads failed: ${error.javaClass.simpleName}")
+            FileSaveError.Write
+        }
+        FileDestination.Share -> try {
+            if (showing(botId)) attachments.open(saved, file.name)
+            null
+        } catch (error: Exception) {
+            android.util.Log.w("Codync", "Share sheet failed: ${error.javaClass.simpleName}")
+            FileSaveError.Share
+        }
+    }
+
+/** Shows and reports how a save ended. */
+private fun AppStore.endSave(fileId: String, to: FileDestination, failure: FileSaveError?, ended: ((FileSaveError?) -> Unit)?) {
+    setDownload(fileId, failure?.let { FileDownloadState.Failed(it.message) } ?: FileDownloadState.Saved(to))
+    Analytics.capture(AnalyticsEvent.ChatFileSaved(to, failure))
+    ended?.invoke(failure)
 }
 
 /** A file's one download control (iOS `FileDownloads.toggle`): saves it to Downloads, or cancels the download under way. */

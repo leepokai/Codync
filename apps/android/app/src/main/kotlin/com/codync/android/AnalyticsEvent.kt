@@ -163,7 +163,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A file a bot shared in a chat saved to the phone's Downloads, or handed to the share sheet ([to]), once its download
      *  ends (a cancel reports nothing); never its name or content. */
     data class ChatFileSaved(val to: FileDestination, val error: FileSaveError? = null) : AnalyticsEvent("chat_file_saved") {
-        override val properties get() = mapOf("to" to JsonPrimitive(if (to == FileDestination.Downloads) "downloads" else "share"),
+        override val properties get() = mapOf("to" to JsonPrimitive(when (to) { FileDestination.Downloads -> "downloads"; FileDestination.Share -> "share" }),
             "outcome" to JsonPrimitive(if (error == null) "done" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
     }
     /** A connector's detail sheet opened, and what it showed then; nothing connects until Connect. */
@@ -450,9 +450,10 @@ internal enum class ImageError(override val wire: String) : CatalogValue {
 }
 
 /** Why a chat file's save failed: another download was running, the download broke, Downloads refused the copy, or no
- *  share sheet opened. */
-internal enum class FileSaveError(override val wire: String) : CatalogValue {
-    Busy("busy"), Transfer("transfer"), Write("write"), Share("share")
+ *  share sheet opened; with what its card says (a broken download says the host's reason when it gives one). */
+internal enum class FileSaveError(override val wire: String, val message: String) : CatalogValue {
+    Busy("busy", "Finish the current download first."), Transfer("transfer", "Couldn't download the file."),
+    Write("write", "Couldn't save the file to Downloads."), Share("share", "Couldn't open the share sheet.")
 }
 
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */

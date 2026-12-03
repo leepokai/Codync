@@ -108,6 +108,12 @@ fn fan_out(
     let mut outputs = outputs.lock().unwrap_or_else(PoisonError::into_inner);
     outputs.retain(|o| o.upgrade().is_some());
     for out in outputs.iter().filter_map(WeakRef::upgrade) {
+        // A pipeline that has not reached PLAYING yet must not receive live buffers: doing so
+        // makes appsrc warn about `do-timestamp=TRUE before PLAYING` and piles up frames that
+        // negotiate too late. Drop them; the source sends a fresh frame 30 times a second.
+        if out.current_state() != gst::State::Playing {
+            continue;
+        }
         if out.caps().is_none_or(|c| c.as_ref() != caps) {
             out.set_caps(Some(&caps.to_owned()));
         }
@@ -138,20 +144,42 @@ mod tests {
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&src, sink.upcast_ref()]).unwrap();
         src.link(&sink).unwrap();
-        pipeline.set_state(gst::State::Playing).unwrap();
-
         let caps = gst::Caps::builder("video/x-raw")
             .field("format", "BGRx")
             .field("width", 2)
             .field("height", 2)
             .field("framerate", gst::Fraction::new(30, 1))
             .build();
+        // A frame offered before the first PLAYING transition must be dropped, not queued for
+        // later: real captures keep producing frames, and stale ones must not appear on resume.
+        let early = gst::Buffer::from_slice(vec![2u8; 16]);
+        fan_out(&capture.outputs, &early, &caps);
+
+        pipeline.set_state(gst::State::Playing).unwrap();
+
         let frame = gst::Buffer::from_slice(vec![0u8; 16]);
         fan_out(&capture.outputs, &frame, &caps);
         let sample = sink
             .try_pull_sample(gst::ClockTime::from_seconds(2))
             .expect("the output got the frame");
         assert_eq!(sample.caps(), Some(&*caps));
+        assert_eq!(sample.buffer().map(gst::BufferRef::size), Some(16));
+
+        pipeline.set_state(gst::State::Paused).unwrap();
+        let frame = gst::Buffer::from_slice(vec![1u8; 16]);
+        fan_out(&capture.outputs, &frame, &caps);
+        pipeline.set_state(gst::State::Playing).unwrap();
+        assert!(
+            sink.try_pull_sample(gst::ClockTime::from_mseconds(200))
+                .is_none(),
+            "resuming playback without another frame proves the paused frame was not queued"
+        );
+
+        let fresh = gst::Buffer::from_slice(vec![3u8; 16]);
+        fan_out(&capture.outputs, &fresh, &caps);
+        let sample = sink
+            .try_pull_sample(gst::ClockTime::from_seconds(2))
+            .expect("a fresh frame still arrives after resuming");
         assert_eq!(sample.buffer().map(gst::BufferRef::size), Some(16));
 
         pipeline.set_state(gst::State::Null).unwrap();

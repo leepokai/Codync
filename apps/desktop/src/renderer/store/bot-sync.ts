@@ -83,6 +83,7 @@ export class BotSync extends BotMirror {
   private closeEvents: (() => void) | null = null
   private closePresence: (() => void) | null = null
   private eventsLoop = 0
+  protected streamGeneration = 0
   private eventStream: EventStream | null = null
   private paused = false
   private rewound = false
@@ -92,7 +93,7 @@ export class BotSync extends BotMirror {
   private replayRev = Infinity
   private catchUpLeft: number | null = null
   private readonly replaySendReceipts = new Map<string, ReplayedSend>()
-  private readonly deletedBotRevisions = new Map<string, number>()
+  protected readonly deletedBotRevisions = new Map<string, number>()
   private readonly completionsBeforeLive = new Set<string>()
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
@@ -257,6 +258,7 @@ export class BotSync extends BotMirror {
   }
 
   private clearEventStream() {
+    this.streamGeneration++
     this.pendingCompletionReplies.clear()
     if (this.eventStream) {
       this.eventStream = null

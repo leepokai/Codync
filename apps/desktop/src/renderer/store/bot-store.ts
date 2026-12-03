@@ -1154,9 +1154,26 @@ export class BotStore extends BotSync {
     const epoch = this.mirrorEpoch
     const client = await this.ready()
     this.checkMirror(epoch)
+    const generation = this.currentEventStream ? this.streamGeneration : null
+    const hostId = this.hostId
     const res = await client.call<{ bot: Bot }>(method, draft)
     this.checkMirror(epoch)
-    return this.putHostBot(normalizeBot(res.bot))
+    const bot = normalizeBot(res.bot)
+    if (generation !== this.streamGeneration) {
+      const checking = this.streamGeneration
+      const current = this.client
+      if (!current) throw new Error(trNow('Try again'))
+      const head = await current.call<Pick<Hello, 'hostId' | 'rev'>>('hello')
+      if (head.hostId !== hostId || !Number.isSafeInteger(head.rev) || head.rev < bot.rev) throw new Error(trNow('Try again'))
+      // A restored host can pass the save's revision with other writes. Only an existing bot has a library.
+      if (method === 'createBot') await current.library(bot.id)
+      this.checkMirror(epoch)
+      if (checking !== this.streamGeneration) throw new Error(trNow('Try again'))
+    }
+    const deletionRev = this.deletedBotRevisions.get(bot.id)
+    if (deletionRev !== undefined && bot.rev <= deletionRev) throw new Error(trNow('Try again'))
+    const present = this.bots.get(bot.id)
+    return present && present.rev > bot.rev ? present : this.putHostBot(bot)
   }
 
   /** Shows the agent list a call answered with. */

@@ -1,6 +1,7 @@
 //! Host messages: the event stream and command replies.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ use super::{
     After, App, Bot, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SendReceiptCheck, Status, merge_toggles,
 };
 
+const SEND_EVENT_GRACE: Duration = Duration::from_secs(2);
 const UNCONFIRMED_SEND: &str = "Couldn't confirm the send. Draft kept. Enter retries.";
 
 fn chat_turn_started_at(bot: &Bot) -> Option<i64> {
@@ -945,7 +947,11 @@ impl App {
         let direct = matches!(sent.receipt, SendReceiptCheck::Direct(connection) if self.send_receipts.confirm(connection, evidence));
         if let Some((bot, row)) = entry {
             if direct {
-                sent.receipt = SendReceiptCheck::AwaitingStream { id: row.id.clone(), seq: row.seq };
+                sent.receipt = SendReceiptCheck::AwaitingStream {
+                    id: row.id.clone(),
+                    seq: row.seq,
+                    check_at: Instant::now() + SEND_EVENT_GRACE,
+                };
                 match held {
                     None => self.insert_missing_entry(bot, row),
                     Some(seen) if self.send_receipts.awaiting_stream(&bot, seen) => {}
@@ -971,7 +977,7 @@ impl App {
         self.send_receipt_ready = false;
         for send in self.sends.values_mut() {
             match &mut send.receipt {
-                SendReceiptCheck::AwaitingStream { id, seq } => {
+                SendReceiptCheck::AwaitingStream { id, seq, .. } => {
                     send.receipt = SendReceiptCheck::Pending { id: std::mem::take(id), seq: *seq, request: None };
                 }
                 SendReceiptCheck::Pending { request, .. } => *request = None,
@@ -981,15 +987,22 @@ impl App {
         }
     }
 
-    fn start_send_checks(&mut self) {
+    pub(super) fn start_send_checks(&mut self) {
         // Give counted replay a chance to confirm the send directly.
-        if !self.send_receipt_ready
+        if self.sends.is_empty()
+            || !self.send_receipt_ready
             || (self.replay_sends.is_some() && self.catch_up_left.is_some())
             || !self.send_receipts.is_current(self.send_receipt_connection)
         {
             return;
         }
+        let now = Instant::now();
         for (key, send) in &mut self.sends {
+            if let SendReceiptCheck::AwaitingStream { id, seq, check_at } = &mut send.receipt
+                && *check_at <= now
+            {
+                send.receipt = SendReceiptCheck::Pending { id: std::mem::take(id), seq: *seq, request: None };
+            }
             let SendReceiptCheck::Pending { seq, request, .. } = &mut send.receipt else { continue };
             if request.is_some() {
                 continue;
@@ -3352,6 +3365,88 @@ mod tests {
             assert_eq!(app.drafts.get("a").map(|d| d.text.as_str()), edited.then_some("Next message"));
             assert_eq!(app.files.get("a").map(Vec::as_slice), edited.then_some(["next.txt".into()].as_slice()));
         }
+    }
+
+    #[tokio::test]
+    async fn retrying_a_saved_chat_message_finishes_without_a_second_event() {
+        use axum::{Json, Router, routing::post};
+        use crossterm::event::{KeyCode, KeyEvent};
+
+        let (sent, mut sends) = unbounded_channel::<(Value, oneshot::Sender<Value>)>();
+        let routes = Router::new().route(
+            "/api/send",
+            post(move |Json(body): Json<Value>| {
+                let (reply, result) = oneshot::channel();
+                sent.send((body, reply)).unwrap();
+                async move { Json(result.await.unwrap()) }
+            }),
+        );
+        let (client, mut streams, mut pages) = stream_with_routes("2.54.0", routes).await;
+        let (tx, mut messages) = unbounded_channel();
+        let mut app = App::new(client.clone(), tx.clone(), String::new());
+        client.spawn_stream(tx);
+        let original = expect_stream(&mut streams, 0).await;
+        replay_through_300(&original);
+        read_events(&mut app, &mut messages, 3).await;
+        app.selected = Some("a".into());
+        app.typing = true;
+        app.drafts.insert("a".into(), Editor::with("Send receipt"));
+        let enter = KeyEvent::from(KeyCode::Enter);
+        app.on_key(enter);
+        let (first, reply) = tokio::time::timeout(Duration::from_secs(2), sends.recv()).await.unwrap().unwrap();
+        let mut row = send_receipt_entry(305)["entry"].clone();
+        row["data"]["clientNonce"] = first["clientNonce"].clone();
+        let saved = json!({"entry": row});
+
+        drop(original);
+        let resumed = expect_stream(&mut streams, 301).await;
+        resumed.send(restore_hello(305, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        reply.send(saved.clone()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let msg = messages.recv().await.unwrap();
+                let answered = matches!(msg, Msg::Reply(After::Sent { .. }, _));
+                app.on_msg(msg);
+                if answered {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the first send returns after reconnect");
+        receipt_page(&mut pages).await.send((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "Try again"}))).unwrap();
+        read_receipt_check(&mut app, &mut messages).await;
+        assert_eq!(app.drafts["a"].text, "Send receipt");
+        assert!(!app.sends["a"].is_busy());
+
+        app.on_key(enter);
+        let (retry, reply) = tokio::time::timeout(Duration::from_secs(2), sends.recv()).await.unwrap().unwrap();
+        assert_eq!(retry, first, "a retry reuses the saved message's nonce");
+        reply.send(saved).unwrap();
+        let mut ticks = tokio::time::interval(Duration::from_millis(50));
+        let (query, reply) = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                tokio::select! {
+                    page = pages.recv() => break page.unwrap(),
+                    msg = messages.recv() => app.on_msg(msg.unwrap()),
+                    _ = ticks.tick() => app.tick(),
+                }
+            }
+        })
+        .await
+        .expect("a duplicate send without another event checks the stored message");
+        assert_eq!(query, json!({"botId": "a", "beforeSeq": 302, "limit": 1}));
+        reply.send((StatusCode::OK, json!({"entries": [row]}))).unwrap();
+        read_receipt_check(&mut app, &mut messages).await;
+        assert_eq!(seqs(&app), [300, 301]);
+        assert!(!app.drafts.contains_key("a"));
+        app.drafts.insert("a".into(), Editor::with("Next message"));
+        app.on_key(enter);
+        let (next, reply) = tokio::time::timeout(Duration::from_secs(2), sends.recv()).await.unwrap().unwrap();
+        assert_eq!(next["text"], "Next message");
+        assert_ne!(next["clientNonce"], first["clientNonce"]);
+        reply.send(json!({})).unwrap();
     }
 
     #[tokio::test]

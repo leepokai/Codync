@@ -446,10 +446,11 @@ test('a settings response cannot consume a later live completion event', async (
 test('a bot save answered after subscribing keeps chat and pending sends on a normal reconnect', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let answerSave!: (answer: unknown) => void
+  let hostRev = 100
   const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method) => {
     if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
     if (method === 'send') return new Promise(() => {})
-    return hostHello
+    return { ...hostHello, hostId: 'host', rev: hostRev }
   })
   await connect(100, 2)
   update('a', 99, 'idle')
@@ -463,7 +464,8 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
   const opened = nextStream()
   t.mock.timers.tick(1000)
   await opened
-  answerSave({ bot: { id: 'a', name: 'Renamed', rev: 101 } })
+  hostRev = 101
+  answerSave({ bot: { id: 'a', name: 'Renamed', rev: hostRev } })
   assert.equal((await saving).rev, 101)
   send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 0 })
   await nextTurn()
@@ -477,6 +479,80 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
     name: 'Renamed',
     entries: [['history', undefined], ['local-pending', 'sending']],
   })
+})
+
+for (const host of ['restored', 'restored then active', 'healthy'] as const) {
+  test(`a late create reply on a ${host} host agrees with its roster`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let hostRev = 100
+    let answerCreate!: (answer: unknown) => void
+    let sends = 0
+    const { store, connect, update, send, drop, nextStream, requests } = storeWithStream(t, async (method, body) => {
+      if (method === 'createBot') return new Promise((resolve) => { answerCreate = resolve })
+      if (method === 'send') { sends++; return new Promise(() => {}) }
+      if (method === 'library') {
+        assert.deepEqual(body, { botId: 'later' })
+        if (host !== 'healthy') throw new HostError(400, 'unknown bot')
+        return { items: [] }
+      }
+      return { ...hostHello, hostId: 'host', rev: hostRev }
+    })
+    const history = { type: 'entry', entry: restoredEntry('history', 100, 'Earlier message') }
+    await connect(100, 2)
+    update('a', 99, 'idle')
+    send(history)
+    store.send('Pending message', 'a', { nonce: 'pending' })
+    store.composerDrafts.set('a', 'Next draft')
+    const saving = store.save({ ...draftOf(store.bots.get('a')!), id: undefined, name: 'Later' })
+      .then((bot) => bot.id, (error: Error) => error.message)
+    await nextTurn()
+    assert.equal(sends, 1)
+
+    drop()
+    await nextTurn()
+    hostRev = 120
+    const opened = nextStream()
+    t.mock.timers.tick(1000)
+    await opened
+    assert.deepEqual(requests, [0, 100])
+    if (host === 'healthy') hostRev = 130
+    if (host === 'restored then active') hostRev = 140
+    answerCreate({ bot: { id: 'later', name: 'Later', rev: 130 } })
+    await nextTurn()
+    send({ type: 'hello', hostId: 'host', rev: 120, catchUp: 0 })
+    await nextTurn()
+    const expectedSave = { restored: 'Try again', 'restored then active': 'unknown bot', healthy: 'later' }
+    assert.equal(await saving, expectedSave[host])
+    assert.equal(store.bots.has('later'), host === 'healthy', 'the roster agrees with the reconnected host')
+    assert.deepEqual(requests, [0, 100])
+    assert.deepEqual(store.allEntries('a').map(({ id, data }) => [id, data.status]), [['history', undefined], ['local-pending', 'sending']])
+    assert.equal(store.composerDrafts.get('a'), 'Next draft')
+    assert.equal(sends, 1)
+  })
+}
+
+test('a bot deleted while confirming a late save stays off the roster', async (t) => {
+  let answerCreate!: (answer: unknown) => void
+  let answerLibrary!: (answer: unknown) => void
+  const { store, connect, update, send } = storeWithStream(t, async (method) => {
+    if (method === 'createBot') return new Promise((resolve) => { answerCreate = resolve })
+    if (method === 'library') return new Promise((resolve) => { answerLibrary = resolve })
+    return { ...hostHello, hostId: 'host', rev: 131 }
+  })
+  await connect(130, 1)
+  update('a', 130, 'idle')
+  const saving = store.save({ ...draftOf(store.bots.get('a')!), id: undefined, name: 'Later' })
+    .then((bot) => bot.id, (error: Error) => error.message)
+  await nextTurn()
+
+  await connect(131, 0)
+  answerCreate({ bot: { id: 'later', name: 'Later', rev: 131 } })
+  await nextTurn()
+  assert.ok(answerLibrary)
+  send({ type: 'bot', rev: 132, bot: { id: 'later', rev: 132, deleted: true } })
+  answerLibrary({ items: [] })
+
+  assert.deepEqual({ outcome: await saving, visible: store.bots.has('later') }, { outcome: 'Try again', visible: false })
 })
 
 test('a restore drops a bot saved ahead of the desktop event cursor', async (t) => {

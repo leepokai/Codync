@@ -117,7 +117,7 @@ impl PendingSend {
         match &entry.data["clientNonce"] {
             Value::Null => matches!(
                 &self.receipt,
-                SendReceiptCheck::AwaitingStream { id, seq } | SendReceiptCheck::Pending { id, seq, .. }
+                SendReceiptCheck::AwaitingStream { id, seq, .. } | SendReceiptCheck::Pending { id, seq, .. }
                     if *seq == entry.seq && *id == entry.id
             ),
             nonce => nonce.as_str() == Some(self.nonce.as_str()),
@@ -136,7 +136,7 @@ impl PendingSend {
 enum SendReceiptCheck {
     Direct(u64),
     Unverified,
-    AwaitingStream { id: String, seq: i64 },
+    AwaitingStream { id: String, seq: i64, check_at: Instant },
     Pending { id: String, seq: i64, request: Option<uuid::Uuid> },
 }
 
@@ -632,6 +632,7 @@ impl App {
         if let Some(id) = self.thread_to_mark() {
             self.mark_read(id);
         }
+        self.start_send_checks();
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }

@@ -22,10 +22,9 @@ pub use tools::{INSTRUCTIONS, call as tool_call, tools};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 
-/// Whether a bot uses the memory all bots share. Unless the user chose, a bot in its own workspace does and one
-/// working in a project folder doesn't.
+/// Whether a bot uses the memory all bots share: unless the user turned it off, it does.
 pub fn shared(cfg: &BotConfig) -> bool {
-    cfg.shared_memory.unwrap_or_else(|| crate::agent::workspace::is_managed(cfg))
+    cfg.shared_memory.unwrap_or(true)
 }
 
 /// The memory section of a bot's instructions: each `MEMORY.md` it sees, then the index of its notes.
@@ -340,6 +339,19 @@ mod tests {
         let due = change_notice(store, cfg, session)?;
         mark_announced(store, &cfg.id, session, &due.revision).unwrap();
         Some(due)
+    }
+
+    #[test]
+    fn a_bot_uses_the_shared_memory_wherever_it_works_unless_turned_off() {
+        let cfg = |shared: serde_json::Value| -> BotConfig {
+            serde_json::from_value(serde_json::json!({
+                "id": "5f0c7a52-0000-4000-8000-000000000004", "name": "Fixer", "backend": "claude",
+                "cwd": "/projects/api", "sharedMemory": shared,
+            }))
+            .unwrap()
+        };
+        assert!(shared(&cfg(serde_json::Value::Null)), "unset is on, even in a project folder");
+        assert!(!shared(&cfg(serde_json::json!(false))));
     }
 
     #[test]

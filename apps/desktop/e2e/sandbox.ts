@@ -1,4 +1,4 @@
-import { chromium, expect, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -113,6 +113,22 @@ export async function setPref(page: Page, key: string, value: unknown) {
   }, [key, JSON.stringify(value)] as const)
 }
 
+/** Runs the spec's tests with the app in English, putting back the sandbox's language after them. */
+export function useEnglish() {
+  test.beforeAll(async () => {
+    const { browser, page } = await attach()
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    await browser.close()
+  })
+  test.afterAll(async () => {
+    const { browser, page } = await attach()
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  })
+}
+
 /** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
 export async function withPrefs(page: Page, prefs: Record<string, unknown>) {
   const keys = Object.keys(prefs)
@@ -191,6 +207,10 @@ export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers
 
 /** The page a rail entry other than Bots and Threads shows. */
 export const appPage = (page: Page) => page.locator('.app-page')
+
+/** The Bots list's row for the bot named `name`. */
+export const rosterRow = (page: Page, name: string) =>
+  page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })
 
 /** The side panel shown (a hidden one stays in the page, inert). */
 export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })

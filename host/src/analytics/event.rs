@@ -158,6 +158,8 @@ pub enum Event {
     BotProjectRemoved,
     /// At host start, once: bots that worked in a project moved to their own folder, the project kept (`count`).
     BotProjectsMigrated,
+    /// At host start, once: bots that moving home had stamped `sharedMemory: false` use "yours" again (`count`).
+    SharedMemoryUnstamped,
     /// The user turned a bot's project agent settings on or off (`on`, `via`: `offer` | `settings`, `files`: how many
     /// the project has, `agent`; `agent::project_settings`).
     ProjectSettingsSet,
@@ -449,6 +451,7 @@ impl Event {
             Self::BotProjectAdded => "bot_project_added",
             Self::BotProjectRemoved => "bot_project_removed",
             Self::BotProjectsMigrated => "bot_projects_migrated",
+            Self::SharedMemoryUnstamped => "shared_memory_unstamped",
             Self::ProjectSettingsSet => "project_settings_set",
             Self::ProjectSettingsOffered => "project_settings_offered",
             Self::ProjectSettingsMigrated => "project_settings_migrated",

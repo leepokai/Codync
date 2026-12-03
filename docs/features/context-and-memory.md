@@ -71,9 +71,13 @@ a routine's runs stand is that routine's [progress note](routines.md#progress-no
 Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/memory` runs them in the host.
 
 - **Two layers, two kinds of file.** Each layer is a folder: "yours", shared by every bot that uses it, in
-  `<data>/shared-memory/`, and one per bot in `<data>/bots/<id>/bot-memory/`. A bot in its own workspace uses
-  "yours" by default and one in a project folder doesn't (a bot moved home from a project at host start keeps it off:
-  the move stamps `sharedMemory: false`); the user switches it per bot (`sharedMemory`).
+  `<data>/shared-memory/`, and one per bot in `<data>/bots/<id>/bot-memory/`. Every bot uses "yours"
+  unless the user turns it off for that bot (`sharedMemory`, unset = on); a thread takes its bot's value when it
+  starts. A bot moved home from a project by an earlier host was stamped `false`; once, at host start
+  (`hub/projects/unstamp.rs`, kv `projects.sharedMemoryUnstamped`), a bot whose move backup
+  has no `sharedMemory` and is still `false` gets it unset again, with the threads it opened since
+  (`shared_memory_unstamped`), and their sessions hear of "yours" as after `updateBot` (`memory::shared_switched`). A bot
+  the user turned off after its move can't be told from a stamped one and is unset too.
   - `MEMORY.md`: the short version, one short fact per line (at most 150 tokens a line), the way a project keeps
     its `CLAUDE.md` short and its `docs/` detailed. Caps count tokens (one per CJK character, one per four others):
     400 for "yours", 1,200 per bot. It may be empty. Dreaming keeps it within its cap (below).

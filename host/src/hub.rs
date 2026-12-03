@@ -24,6 +24,7 @@ mod bots;
 mod dot;
 mod groups;
 mod lead;
+pub(crate) mod once;
 mod order;
 mod patch;
 pub(crate) mod projects;
@@ -260,6 +261,7 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;

@@ -191,7 +191,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
     createdBy: raw.createdBy ?? null,
-    sharedMemory: raw.sharedMemory ?? raw.managedWorkspace ?? false,
+    sharedMemory: raw.sharedMemory ?? true,
     harnessMemory: raw.harnessMemory ?? null,
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     compaction: raw.compaction ?? null,

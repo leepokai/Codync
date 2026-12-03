@@ -797,8 +797,7 @@ Before anything changes, every config and routine it rewrites goes to `<data dir
 (logged). Per bot: its uploads move from `bots/<id>/uploads` into its own folder's `uploads` (`uploads::root`
 follows `workspace::is_managed`; one already there stays), each routine without a folder is stamped with the old
 `cwd` (so its runs keep working there, in a thread; not on a bot whose routines run in its chat, computer use or
-Manage the team on, which keep their tools and run at home), `sharedMemory` is stamped `false` where unset (it followed
-`is_managed`), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
+Manage the team on, which keep their tools and run at home), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
 `carry_in`), its sessions are let go, and the config is saved last. A failure is logged and the host starts; the
 next start finishes it. Groups, threads and the box of threads without a bot are left as they are; a working
 thread keeps its folder until its task ends. The harness's own memory and the Memory screen's Claude Code section

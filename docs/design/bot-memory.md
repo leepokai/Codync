@@ -195,7 +195,7 @@ per CJK character, one per four Latin characters.
 
 | Layer | Folder | Default | Scope |
 |---|---|---|---|
-| **Yours** | `<data>/shared-memory/` | On for personal bots, off for project bots | Shared by all bots |
+| **Yours** | `<data>/shared-memory/` | On, unless the user turns it off for a bot | Shared by all bots |
 | **This bot** | `<data>/bots/<id>/bot-memory/` | Always on | One bot; wins over "yours" when they conflict |
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming

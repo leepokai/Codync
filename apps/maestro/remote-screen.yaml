@@ -37,6 +37,12 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 # The chat's Computer button opens the screen full screen.
 - tapOn: "Computer"
+# Android's first immersive screen shows a system hint over it.
+- runFlow:
+    when:
+      visible: "Got it"
+    commands:
+      - tapOn: "Got it"
 - extendedWaitUntil:
     visible: "Rotate"
     timeout: 60000

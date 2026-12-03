@@ -24,6 +24,14 @@ class RosterSectionsTest {
         assertEquals(listOf(pinned, loose, work1, work2, personal), shownBots(roster, order = listOf("", "Work", "Personal")))
     }
 
+    @Test fun theHiddenSectionListsEachOwnersHiddenBotsByNameNeverThePlainBox() {
+        val owners = mapOf(
+            "mac" to listOf(Bot("z", name = "Zed", hidden = true), Bot("s", name = "Shown"), Bot("box", plain = true, hidden = true)),
+            "mini" to listOf(Bot("a", name = "alpha", hidden = true, section = "Work")),
+        )
+        assertEquals(listOf("mini" to "a", "mac" to "z"), hiddenRoster(owners.keys.toList()) { owners.getValue(it) }.map { (o, b) -> o to b.id })
+    }
+
     @Test fun searchFindsBotsByNameInTheListsOrderFoldedSectionsIncluded() {
         val bots = listOf(Bot("a", name = "Alpha", section = "Work"), Bot("b", name = "Beta"), Bot("g", name = "Gamma", section = "Work"))
         assertEquals(listOf("g"), shownBots(bots, order = listOf("", "Work"), query = "ma").map(Bot::id))

@@ -126,6 +126,10 @@ export type AnalyticsEvent =
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
+  /** The Bots list's Hidden section was unfolded (`open`) or folded. */
+  | { event: 'hidden_section_toggled'; open: boolean }
+  /** A hidden bot was shown again from its row's menu in the Hidden section. */
+  | { event: 'bot_unhidden'; source: 'list' }
   | { event: 'desktop_notifications_set'; on: boolean }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }

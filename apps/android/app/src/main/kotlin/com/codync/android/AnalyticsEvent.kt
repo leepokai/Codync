@@ -220,6 +220,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
+    /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
+    data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
+        override val properties get() = mapOf("open" to JsonPrimitive(open))
+    }
+    /** A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section (iOS `botUnhidden(.list)`). */
+    data object BotUnhiddenFromList : AnalyticsEvent("bot_unhidden") {
+        override val properties get() = mapOf("source" to JsonPrimitive("list"))
+    }
     /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
      *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {

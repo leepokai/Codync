@@ -36,6 +36,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 修正：bot 詳情在有開發伺服器開了很多埠時，整頁會比螢幕還寬（標題被切掉、停止按鈕看不到）；點「專案」旁的 + 會讓 app 卡住。
 - 不在家時（透過 Cloudflare、Tailscale 或直接經網路）看電腦螢幕更順：以最長邊 1600 像素傳送，網路很慢時降到 1280，畫面不再一頓一頓；捲動也不會再被遺失的封包卡住。在同一個 Wi-Fi 下照樣是全解析度。
 - 網路斷線時，bot 和 thread 不再改用備援 agent（斷線時每個 agent 都一樣連不上），而是顯示「這台電腦離線了」並等網路恢復；網路回來後訊息自動重送，從清單第一個 agent（bot 自己的）開始。改用的備援需要登入、而前面的 agent 只是暫時達上限時，也會等前面的 agent 恢復後自動重送，不再卡在「需要你登入」。
+- 隱藏的 bot 改放在 Bots 列表底部的「已隱藏」區段（預設收合，標示數量），不再藏在管理電腦裡；點一下照常打開聊天，長按選「取消隱藏」就回到列表。
 
 ### en-US
 - Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
@@ -66,6 +67,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Fixed: a bot's details page could get wider than the screen when one of its dev servers listened on many ports (headings cut off, Stop buttons out of reach), and tapping + next to Projects froze the app.
 - Remote screen is smoother away from home (through Cloudflare, over Tailscale or straight over the internet): it's sent at up to 1600 pixels on its longest side, 1280 on a very slow link, so it keeps moving instead of stuttering, and scrolling no longer waits behind a lost packet. On the same Wi-Fi it stays at full sharpness.
 - When your computer loses its network, a bot or thread no longer moves on to a fallback agent (every agent fails the same way offline): it says the computer is offline and waits, and once the network is back your messages go out again on the first agent of the list, the bot's own. A fallback that needs a sign-in while an agent above it only hit a limit no longer leaves the thread waiting on you: it goes back to that agent once it recovers.
+- Hidden bots now sit in a Hidden section at the bottom of the Bots list (folded, with a count) instead of Manage computers: tap one to open its chat, or touch and hold it and choose Unhide to bring it back.
 
 ## 2.56.0
 ### zh-Hant

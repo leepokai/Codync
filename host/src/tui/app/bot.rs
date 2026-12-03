@@ -51,6 +51,8 @@ pub struct Bot {
     /// Where the user dragged it (see `App::roster`).
     pub position: i64,
     pub hidden: bool,
+    /// The computer's box of threads without a bot (`plain`): always hidden, never listed.
+    pub plain: bool,
     /// Its roster section; `None` for none (the host trims and checks the name).
     pub section: Option<String>,
     pub notify: bool,
@@ -300,6 +302,7 @@ impl Bot {
             lead: v["lead"] == true,
             position: v["position"].as_i64().unwrap_or(0),
             hidden: v["hidden"].as_bool().unwrap_or(false),
+            plain: v["plain"] == true,
             section: v["section"].as_str().map(str::to_owned),
             notify: v["notify"].as_bool().unwrap_or(true),
             computer: v["computer"].as_bool().unwrap_or(false),

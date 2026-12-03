@@ -36,6 +36,8 @@ struct BotListView: View {
     @AppStorage("collapsedRosterSections") private var collapsedRosterSections = ""
 
     @AppStorage("rosterSectionOrder") private var sectionOrderData = Data()
+    /// Where the Hidden section is unfolded on this device (`HiddenRoster`): folded until then.
+    @AppStorage(HiddenRoster.storageKey) private var openHidden = ""
     /// How the computers' bots interleave with Group by computer off, on this device only.
     @AppStorage(MergedRoster.storageKey) private var mergedOrder = ""
     /// The filter menu's layout: a heading per computer, and the bots in no section under a heading per status group.
@@ -180,13 +182,30 @@ struct BotListView: View {
             }
         }
         if merged {
-            return shownStores.flatMap(pinLines) + sectionLines(MergedRoster.scope)
+            return shownStores.flatMap(pinLines) + sectionLines(MergedRoster.scope) + hiddenLines(MergedRoster.scope, shownStores)
         }
         return shownStores.flatMap { store -> [RosterLine] in
             let id = store.computer.id
-            let rows = grouped && collapsedIDs.contains(id) ? [] : pinLines(store) + sectionLines(id)
+            let rows = grouped && collapsedIDs.contains(id) ? [] : pinLines(store) + sectionLines(id) + hiddenLines(id, [store])
             return grouped ? [.computer(id, store)] + rows : rows
         }
+    }
+
+    /// The Hidden section of `stores`' bots at the bottom of `scope` (a computer, or the merged list): its heading and,
+    /// unfolded, its dimmed rows; nothing while no bot is hidden.
+    private func hiddenLines(_ scope: ComputerID, _ stores: [BotStore]) -> [RosterLine] {
+        let items = HiddenRoster.items(stores, accountId: accounts.accountId)
+        guard !items.isEmpty else { return [] }
+        let open = HiddenRoster.isOpen(scope, stored: openHidden)
+        let heading = RosterLine.hidden(RosterSection(name: L10n.tr("Hidden"), count: items.count, dot: nil, folded: !open), scope)
+        guard open else { return [heading] }
+        return [heading] + items.compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.hiddenBot(item, $0) } }
+    }
+
+    private func toggleHidden(_ scope: ComputerID) {
+        let stored = HiddenRoster.toggled(scope, stored: openHidden)
+        Analytics.shared.capture(.hiddenSectionToggled(open: HiddenRoster.isOpen(scope, stored: stored)))
+        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { openHidden = stored }
     }
 
     /// A computer's pinned workflows.
@@ -233,7 +252,8 @@ struct BotListView: View {
                     ForEach(shownStores, id: \.computer.id) { updateCard($0) }
                 }
                 // A computer waiting for an update has its card instead; its bots aren't known yet.
-                if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil }) {
+                // Only hidden bots: the Hidden section is the list.
+                if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
                     // Computers that turned this iPhone away count as none: the way on is in Computers.
                     EmptyRoster(canCreate: !availableStores.isEmpty, hasComputer: accounts.computers.contains { !accounts.isStale($0.id) },
                                 create: newBot, showComputers: { app.showComputers = true })
@@ -265,6 +285,16 @@ struct BotListView: View {
                             Color.clear.frame(height: 0)
                         } else {
                             workflowRow(id, store: store).moveDisabled(true)
+                        }
+                    case let .hidden(section, scope):
+                        if movingComputer { Color.clear.frame(height: 0) } else {
+                            RosterSectionHeader(section: section, hasMenu: false, toggle: { toggleHidden(scope) }).moveDisabled(true)
+                        }
+                    case let .hiddenBot(item, store):
+                        if movingComputer || movingSection == scope(item.ref.computerId) {
+                            Color.clear.frame(height: 0)
+                        } else {
+                            hiddenRow(item, store: store).moveDisabled(true)
                         }
                     }
                 }
@@ -415,7 +445,7 @@ struct BotListView: View {
             }
             // Grouped by status, a bot dropped in another group goes back to its own.
             apply(dropped, animated: merged || byStatus)
-        case .workflow, .status:
+        case .workflow, .status, .hidden, .hiddenBot:
             break
         case .section, .label:
             guard let computer = before[from].sectionComputer else { return }
@@ -547,6 +577,32 @@ struct BotListView: View {
                 items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item })
             }
             return items
+        }
+    }
+
+    /// A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again. It doesn't move.
+    private func hiddenRow(_ item: RosterItem, store: BotStore) -> some View {
+        let bot = item.bot
+        return Button { accounts.selection = item.ref } label: {
+            BotRow(bot: bot, agent: nil)
+                .environment(store)
+                .opacity(0.5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accounts.computers.count > 1 ? "\(bot.name), on \(store.hostName)" : bot.name)
+        .contextActions {
+            // Never the lead (it can't be hidden), so Delete is always offered.
+            [
+                MenuItem("Unhide", icon: "eye") {
+                    Analytics.shared.capture(.botUnhidden(.list))
+                    withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.setHidden(bot, false) }
+                },
+                bot.isGroup
+                    ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
+                    : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
+                MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
+                MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item },
+            ]
         }
     }
 

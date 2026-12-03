@@ -419,6 +419,7 @@ impl App {
             KeyCode::Char('W') => self.ask_rename_section(),
             KeyCode::Char('E') => self.open_all_work(),
             KeyCode::Char('z') => self.toggle_section(),
+            KeyCode::Char('H') => self.unhide(),
             KeyCode::Char('c') => self.copy_last(),
             _ => {}
         }
@@ -467,6 +468,10 @@ impl App {
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);
+                        self.focus = Focus::Roster;
+                    }
+                    Some(Click::Hidden) => {
+                        self.click_hidden();
                         self.focus = Focus::Roster;
                     }
                     None => {

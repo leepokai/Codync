@@ -9,6 +9,13 @@ public struct RosterSection: Sendable {
     public let dot: NotificationDot?
     public let folded: Bool
 
+    public init(name: String, count: Int, dot: NotificationDot?, folded: Bool) {
+        self.name = name
+        self.count = count
+        self.dot = dot
+        self.folded = folded
+    }
+
     /// Section names as the roster lists them: the way the user's language sorts ("İş" in Turkish),
     /// "work" before "Work", digits one by one ("Sprint 10" before "Sprint 2"), as every client does.
     public static func sorted(_ names: some Sequence<String>) -> [String] {

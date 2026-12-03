@@ -3,7 +3,7 @@ import CodyncUI
 import SwiftUI
 
 /// The Settings tab: what belongs to this iPhone alone (appearance, language, the lead shortcuts call,
-/// notification permission, analytics, Start over). Each computer's own settings (voice chat, push, connection, hidden bots) are in
+/// notification permission, analytics, Start over). Each computer's own settings (voice chat, push, connection) are in
 /// Computer management (`ComputersView`).
 struct SettingsView: View {
     @Environment(AppStore.self) private var app

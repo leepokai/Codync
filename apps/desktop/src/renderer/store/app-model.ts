@@ -187,11 +187,6 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => store.roster)
   }
 
-  /** Every computer's bots hidden from the roster, computer by computer, by name. */
-  get hiddenBots(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.hiddenBots)
-  }
-
   /** Every computer's box of threads without a bot, where one started. */
   get plainBoxes(): RosterItem[] {
     return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))

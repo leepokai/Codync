@@ -20,6 +20,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     app.hits.roster = r;
     let focused = app.focus == Focus::Roster || narrow;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
     let x0 = r.x;
     let wd = r.width;
     if narrow {
@@ -32,7 +33,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     }
     let top = r.y + if narrow { 1 } else { 2 };
     let bottom = r.bottom().saturating_sub(1);
-    if bots.is_empty() {
+    if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
             let mut m = vec![(e.clone(), t.amber)];
             if app.url.contains("127.0.0.1") || app.url.contains("localhost") {
@@ -55,14 +56,15 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     }
     // Lines: a label takes one row, a bot two and a gap.
     let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
+    let lines = roster_lines(&shown, &hidden.iter().collect::<Vec<_>>(), &app.folded, app.hidden_open);
     let mut rows: Vec<u16> = vec![];
     let mut y = 0u16;
     for line in &lines {
         rows.push(y);
         y += extent(line).0;
     }
-    let cursor = cursor_line(&lines, app.selected.as_ref().and_then(|s| bots.iter().find(|b| &b.id == s)));
+    let cursor =
+        cursor_line(&lines, app.selected.as_ref().and_then(|s| bots.iter().chain(&hidden).find(|b| &b.id == s)));
     let view_h = bottom.saturating_sub(top);
     let offset = cursor.map_or(0, |i| rows[i] + extent(&lines[i]).0).saturating_sub(view_h);
     let bar = if focused { t.bold } else { t.secondary };
@@ -82,6 +84,9 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             RosterLine::Section { name, bots: count, dot, folded, .. } => {
                 let dot = dot.filter(|_| *folded);
                 section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, name, *count, dot, *folded);
+            }
+            RosterLine::Hidden { bots: count, open, .. } => {
+                section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, &tr("Hidden"), *count, None, !open);
             }
             RosterLine::Bot(b) => bot_row(buf, Rect::new(x0, yy, wd, 2), app, b, cursor_bar),
         }
@@ -173,6 +178,10 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     if let Some(dot) = b.dot {
         rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
     }
+    // A hidden bot's row (the Hidden section's) is dimmed.
+    if b.hidden {
+        restyle(buf, row, Style::default().add_modifier(Modifier::DIM));
+    }
 }
 
 /// A one-line preview without Markdown punctuation: its first line (also how a reply's quote shows).
@@ -216,8 +225,9 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
     let t = theme();
     app.hits.roster = r;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
     let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
+    let lines = roster_lines(&shown, &hidden.iter().collect::<Vec<_>>(), &app.folded, app.hidden_open);
     let cursor = cursor_line(&lines, app.bot());
     let cells = stops(&lines);
     let at = cells.iter().position(|&(i, _)| Some(i) == cursor).unwrap_or(0);
@@ -241,6 +251,7 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
             RosterLine::Section { bots: count, dot, .. } => {
                 compact_section(buf, row, *count, dot.map(|d| (DOT, dot_style(d))));
             }
+            RosterLine::Hidden { bots: count, .. } => compact_section(buf, row, *count, None),
             RosterLine::Bot(b) => {
                 put_line(buf, r.x + 1, y, 2, &avatar(app, b));
                 let (g, gs) = glyph(app, b.roster_mark());

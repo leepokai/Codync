@@ -202,6 +202,7 @@ pub enum Reported {
         opened: bool,
     },
     WhatsNewShown,
+    IslandCompositionReset,
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -906,6 +907,7 @@ mod tests {
                 Event::KofiInviteAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,

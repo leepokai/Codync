@@ -342,11 +342,11 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
             val busy = download is FileDownloadState.Downloading
             val save = { store.toggleFile(entry.id, entry.botId, voiceNote) }
             // Its Download follows Copy, as on desktop and iPhone.
-            val downloadItem = MenuItem(if (busy) "Cancel download" else "Download", icon = if (busy) "xmark" else "arrow.down.to.line", action = save)
             Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() },
                     preview = { VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = true) },
-                    items = { menu.textItems(textCopyItem(context, entry.text), listOf(downloadItem)) })) {
+                    items = { menu.textItems(textCopyItem(context, entry.text),
+                        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(entry.id, entry.botId, voiceNote) }) })) {
                 VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = false)
             }
         }

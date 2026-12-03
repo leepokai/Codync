@@ -15,6 +15,7 @@ use crate::hub::Hub;
 use crate::store::{Lane, Store, now_ms};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 const PREFIX: &str = "fallback.resend.";
@@ -229,6 +230,28 @@ pub fn let_go(hub: &Hub, bot: &str) -> Result<bool> {
         Until::Time { .. } => crate::analytics::resend(hub, crate::analytics::Resend::Cancelled),
     }
     Ok(true)
+}
+
+/// The user rewound bot (or thread) `bot`'s chat and took back `gone`: those messages of its waiting turn never go
+/// out again; a turn left with none of its messages, or (waiting for a time) none of its notices, doesn't wait any more.
+pub fn withdraw(hub: &Arc<Hub>, bot: &str, gone: &HashSet<&str>) -> Result<()> {
+    let Some(mut pending) = saved(&hub.store, bot) else { return Ok(()) };
+    let before = pending.entries.len();
+    pending.entries.retain(|e| !gone.contains(e.as_str()));
+    if pending.entries.len() == before {
+        return Ok(());
+    }
+    pending.notices.retain(|n| !gone.contains(n.as_str()));
+    // With no message left, or no notice left to tell of a wait for a time (and offer Cancel), nothing waits any
+    // more. A wait for the network has no notice of its own.
+    let untold = matches!(pending.until, Until::Time { .. }) && pending.notices.is_empty();
+    if pending.entries.is_empty() || untold {
+        return let_go(hub, bot).map(drop);
+    }
+    hub.store.kv_set_json(&key(bot), &pending)?;
+    // The timer armed before sees a different turn saved and lets this one go out instead.
+    arm(hub, bot.to_owned(), pending);
+    Ok(())
 }
 
 /// Every notice of `pending` reads `state` now, at its time; one of a wait for a time that a wait for the network took

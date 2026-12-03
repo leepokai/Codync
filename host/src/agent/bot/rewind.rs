@@ -180,6 +180,10 @@ impl Actor {
         let gone: HashSet<&str> = removed.iter().map(|e| e.id.as_str()).collect();
         // Messages that waited after it never go out.
         self.queue.retain(|q| !matches!(q, Queued::User { entry_id, .. } if gone.contains(entry_id.as_str())));
+        // Nor do those waiting to go out again once a limit resets.
+        if let Err(error) = crate::agent::fallback::resend::withdraw(&self.hub, &self.cfg.id, &gone) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't withdraw a waiting resend");
+        }
         if self.cfg.is_thread() {
             // The task's next report and a session that picks it up again no longer quote what was taken back.
             let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && e.data["from"] != "host");

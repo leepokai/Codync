@@ -153,7 +153,7 @@ class SlashCommandsTest {
         assertEquals("merge " to 6, deleted("merge /pdf", "merge /pd"))
         assertEquals("a leading one too", " merge" to 0, deleted("/pdf merge", "/pd merge"))
         assertEquals("an agent's skill", "fix  now" to 4, deleted("fix /tidy now", "fix /tid now"))
-        assertNull("leading, an agent's skill is its command: no chip", deleted("/tidy x", "/tid x"))
+        assertEquals("leading, an agent's skill is a chip too", " x" to 0, deleted("/tidy x", "/tid x"))
         assertNull("inside a word", deleted("a/pdf", "a/pd"))
         assertNull("not a skill", deleted("/pdfs", "/pdf"))
         assertNull("not at its end", deleted("/pdf x", "/df x"))
@@ -176,9 +176,10 @@ class SlashCommandsTest {
         val chips = SlashCommands.chipSkills(all)
         assertEquals("the agent's skill is a chip, its other commands text", ChipSkills(setOf("pdf"), setOf("tidy")), chips)
         assertEquals(listOf(4 until 9), SlashCommands.skillWords("fix /tidy now", chips, later = true))
-        assertEquals("starting it, the agent's skill is its command: the message goes as typed", emptyList<IntRange>(),
+        assertEquals("starting it, the agent's skill is a chip that goes as typed, so nothing after it asks", listOf(0 until 5),
             SlashCommands.skillWords("/tidy this with /pdf", chips, later = true))
-        assertNull("no chip leads a bubble for it", SlashCommands.chip("/tidy this", all))
+        assertEquals("typed in full", listOf(0 until 5), SlashCommands.skillWords("/tidy", chips, later = false))
+        assertEquals("it leads its bubble as a chip", "this", SlashCommands.chip("/tidy this", all)?.rest)
         assertTrue("picking it fills it in", all.first { it.name == "tidy" }.fills)
         assertEquals("a group has no agent commands", listOf("pdf"),
             SlashCommands.list(Bot("g", "Team", kind = "group", members = listOf("b"), agentCommands = bot.agentCommands), "", skills, listOf(bot),

@@ -57,6 +57,13 @@ class AnalyticsTest {
             assertEquals("""{"action":"download","from":"viewer","outcome":"failed","error":"$wire"}""",
                 json(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error)))
         }
+        assertEquals("chat_file_saved", AnalyticsEvent.ChatFileSaved(FileDestination.Downloads).name)
+        assertEquals("""{"to":"downloads","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads)))
+        assertEquals("""{"to":"share","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Share)))
+        for ((error, wire) in listOf(FileSaveError.Busy to "busy", FileSaveError.Transfer to "transfer", FileSaveError.Write to "write",
+            FileSaveError.Share to "share")) {
+            assertEquals("""{"to":"downloads","outcome":"failed","error":"$wire"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads, error)))
+        }
         assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)

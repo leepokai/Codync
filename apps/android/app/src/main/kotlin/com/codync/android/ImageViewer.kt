@@ -39,10 +39,11 @@ import kotlinx.coroutines.launch
     ImageSheet(file, { it.imageSource(botId, store) }, menu, state, store, dismiss)
 }
 
-/** An image a bot shared full size, in a sheet while `file` is set, with its card's Download button by the close button. */
+/** An image a bot shared full size, in a sheet while `file` is set, with its Share and Download buttons by the close button. */
 @Composable internal fun SharedImageSheet(file: SharedFile?, entry: Entry, menu: MessageMenu, state: AppState, store: AppStore, dismiss: () -> Unit) {
     ImageSheet(file, { it.imageSource(entry.id, store) }, menu, state, store, dismiss,
-        detail = { shown -> state.fileDownloads[shown.id]?.takeIf { it !is FileDownloadState.Saved }?.let { detail(shown, it) } }) { shown ->
+        detail = { shown -> state.fileDownloads[shown.id]?.takeIf { it != FileDownloadState.Saved(FileDestination.Share) }?.let { detail(shown, it) } }) { shown ->
+        if (state.fileDownloads[shown.id] !is FileDownloadState.Downloading) ShareButton(entry, shown, store)
         DownloadButton(entry, shown, state, store, inViewer = true)
     }
 }

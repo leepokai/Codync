@@ -30,7 +30,7 @@ Rules every change follows, in every part of the repository (host, iOS, desktop,
 - **Names say intent**, not type or mechanics (`pendingApprovals`, not `list2` or `dataArray`). Booleans read as questions (`isConnected`, `hasUnread`).
 - **Comments explain why**, never restate what the code does. A comment that explains *what* means the code needs a better name or an extracted function. A comment that justifies a workaround ("for now", a timer that waits for something to settle) is an escape hatch: fix the cause, or turn the rule it bends into a [lint rule](#lint-rules).
 - **Delete dead code.** No commented-out code, unused parameters, stale feature flags or `TODO` without a reason. Git keeps the history.
-- **Errors are never swallowed.** Handle, propagate with context, or log with `tracing`/`Logger`; an empty `catch` or `let _ =` on a `Result` needs a comment saying why it is safe (on the desktop, ESLint rejects an empty `catch` unless its disable comment gives the reason).
+- **Errors are never swallowed.** Handle, propagate with context, or log with `tracing`/`Logger` (host levels: [logging](logging.md)); an empty `catch` or `let _ =` on a `Result` needs a comment saying why it is safe (on the desktop, ESLint rejects an empty `catch` unless its disable comment gives the reason).
 
 ## Lint rules
 

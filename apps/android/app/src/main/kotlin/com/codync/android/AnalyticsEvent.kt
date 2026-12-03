@@ -160,6 +160,12 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("action" to action.json, "from" to from.json,
             "outcome" to JsonPrimitive(if (error == null) "done" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
     }
+    /** A file a bot shared in a chat saved to the phone's Downloads, or handed to the share sheet ([to]), once its download
+     *  ends (a cancel reports nothing); never its name or content. */
+    data class ChatFileSaved(val to: FileDestination, val error: FileSaveError? = null) : AnalyticsEvent("chat_file_saved") {
+        override val properties get() = mapOf("to" to JsonPrimitive(when (to) { FileDestination.Downloads -> "downloads"; FileDestination.Share -> "share" }),
+            "outcome" to JsonPrimitive(if (error == null) "done" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
+    }
     /** A connector's detail sheet opened, and what it showed then; nothing connects until Connect. */
     data class ConnectorDetailOpened(val from: ConnectorFrom, val state: ConnectorState) : AnalyticsEvent("connector_detail_opened") {
         override val properties get() = mapOf("from" to from.json, "state" to state.json)
@@ -441,6 +447,13 @@ internal enum class ImageFrom(override val wire: String) : CatalogValue { Viewer
 /** Why a picture action failed: its file isn't there, couldn't be read, the clipboard refused it, or a download failed. */
 internal enum class ImageError(override val wire: String) : CatalogValue {
     Unavailable("unavailable"), Convert("convert"), Clipboard("clipboard"), Transfer("transfer")
+}
+
+/** Why a chat file's save failed: another download was running, the download broke, Downloads refused the copy, or no
+ *  share sheet opened; with what its card says (a broken download says the host's reason when it gives one). */
+internal enum class FileSaveError(override val wire: String, val message: String) : CatalogValue {
+    Busy("busy", "Finish the current download first."), Transfer("transfer", "Couldn't download the file."),
+    Write("write", "Couldn't save the file to Downloads."), Share("share", "Couldn't open the share sheet.")
 }
 
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */

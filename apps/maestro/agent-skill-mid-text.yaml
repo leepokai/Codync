@@ -66,4 +66,7 @@ onFlowComplete:
     file: agent-skill-mid-text.js
     env:
       VERIFY: "/tidy please"
+# The bubble leads with the chip (labeled `/tidy`), the words beside it.
+- assertVisible: "/tidy"
+- assertVisible: ".*please"
 - takeScreenshot: agent-skill-leading-bubble

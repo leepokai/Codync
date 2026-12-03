@@ -188,25 +188,20 @@ impl App {
     /// there, the host's rule (`market::expand_command`).
     pub fn skill_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
         let commands = self.all_commands();
-        if let Some((name, _)) = crate::market::slash_command(text)
-            && !is_codync_skill(&commands, name)
-        {
-            if !commands.iter().any(|c| c.is_skill() && c.name == name) {
-                return vec![(false, text)];
-            }
-            let (head, rest) = text.split_at(1 + name.len());
-            return [(true, head), (false, rest)].into_iter().filter(|(_, piece)| !piece.is_empty()).collect();
+        let lead = crate::market::slash_command(text).map(|(name, _)| name);
+        if lead.is_some_and(|name| !is_skill(&commands, name)) {
+            return vec![(false, text)];
         }
-        let is_skill =
-            |word: &str| word.strip_prefix('/').is_some_and(|id| commands.iter().any(|c| c.is_skill() && c.name == id));
-        let later =
-            words == crate::market::Words::User && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
+        let agent_led = lead.is_some_and(|name| !is_codync_skill(&commands, name));
+        let later = !agent_led
+            && words == crate::market::Words::User
+            && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
         let (mut pieces, mut from, mut start) = (Vec::new(), 0, 0);
         for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
             if !c.is_whitespace() {
                 continue;
             }
-            if (start == 0 || later) && is_skill(&text[start..i]) {
+            if (start == 0 || later) && text[start..i].strip_prefix('/').is_some_and(|id| is_skill(&commands, id)) {
                 if from < start {
                     pieces.push((false, &text[from..start]));
                 }
@@ -226,8 +221,7 @@ impl App {
     fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && self.all_commands().iter().any(|c| c.is_skill() && c.name == name))
-            .then_some(Chip { head, rest })
+        (rest.starts_with(' ') && is_skill(&self.all_commands(), name)).then_some(Chip { head, rest })
     }
 
     /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
@@ -396,6 +390,11 @@ impl App {
             self.call("skills", json!({}), After::Skills);
         }
     }
+}
+
+/// `id` is a skill among `commands`, Codync's or the agent's own.
+fn is_skill(commands: &[SlashCommand], id: &str) -> bool {
+    commands.iter().any(|c| c.is_skill() && c.name == id)
 }
 
 /// `id` is one of Codync's skills among `commands`: the only kind the host reads leading a message with more after it.
@@ -571,7 +570,13 @@ mod tests {
         );
         assert_eq!(app.skill_pieces("/eli5", crate::market::Words::User), [(true, "/eli5")], "typed in full");
         assert_eq!(app.skill_pieces("/compact /pdf", crate::market::Words::User), [(false, "/compact /pdf")]);
-        assert_eq!(app.draft_chip("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip, Backspace takes it whole");
+        assert_eq!(app.draft_chip("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip");
+        app.drafts.insert("b".into(), super::Editor { text: "/eli5".into(), cursor: 5 });
+        assert!(app.chip_key(key(KeyCode::Backspace)), "typed in full, Backspace takes it whole");
+        assert_eq!(app.draft().text, "");
+        app.drafts.insert("b".into(), super::Editor { text: "/eli5 x".into(), cursor: 6 });
+        assert!(app.chip_key(key(KeyCode::Backspace)), "right after the chip and its space");
+        assert_eq!(app.draft().text, "x");
         app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
         assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace takes it whole");
         assert_eq!(app.draft().text, "explain ");

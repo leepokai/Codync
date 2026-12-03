@@ -65,16 +65,12 @@ export type DraftPiece = { kind: 'text'; text: string } | { kind: 'skill'; id: s
  */
 export function draftPieces(draft: string, skills: ChipSkills): DraftPiece[] {
   const leading = /^\/(\S*)/.exec(draft)?.[1]
-  const lead = leading === undefined ? undefined : skills.get(leading)?.source
-  if (leading !== undefined && lead === 'agent') {
-    const rest = draft.slice(leading.length + 1)
-    return [{ kind: 'skill', id: leading, text: `/${leading}` }, ...(rest ? [{ kind: 'text' as const, text: rest }] : [])]
-  }
-  if (leading !== undefined && lead !== 'codync') return [{ kind: 'text', text: draft }]
+  if (leading !== undefined && !skills.has(leading)) return [{ kind: 'text', text: draft }]
+  const agentLed = leading !== undefined && skills.get(leading)?.source === 'agent'
   const pieces: DraftPiece[] = []
   let from = 0
   for (const m of draft.matchAll(/(?<=^|\s)\/(\S+)/g)) {
-    if (!skills.has(m[1]!)) continue
+    if (!skills.has(m[1]!) || (agentLed && m.index > 0)) continue
     if (m.index > from) pieces.push({ kind: 'text', text: draft.slice(from, m.index) })
     pieces.push({ kind: 'skill', id: m[1]!, text: m[0] })
     from = m.index + m[0].length

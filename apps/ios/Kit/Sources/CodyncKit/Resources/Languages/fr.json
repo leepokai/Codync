@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "Conversation revenue en arrière ; le dossier n'a pas de version de ce moment-là",
   "Rewound the chat; the folder couldn't go back": "Conversation revenue en arrière ; le dossier n'a pas pu revenir",
   "Rewound": "Revenu en arrière",
-  "Only your own messages can be rewound to": "Vous ne pouvez revenir qu'à vos propres messages"
+  "Only your own messages can be rewound to": "Vous ne pouvez revenir qu'à vos propres messages",
+  "Share": "Partager",
+  "Saved to Downloads": "Enregistré dans Téléchargements",
+  "Couldn't save the file to Downloads.": "Impossible d’enregistrer le fichier dans Téléchargements.",
+  "Couldn't open the share sheet.": "Impossible d’ouvrir la feuille de partage."
 }

@@ -7,6 +7,12 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.57.3
+### zh-Hant
+- 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
+### en-US
+- Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
+
 ## 2.57.2
 ### zh-Hant
 - 壓縮對話移到模型面板底部中間。

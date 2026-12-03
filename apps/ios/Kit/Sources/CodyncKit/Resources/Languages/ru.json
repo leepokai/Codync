@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "Чат откачен; у папки нет версии того времени",
   "Rewound the chat; the folder couldn't go back": "Чат откачен; папку вернуть не удалось",
   "Rewound": "Откачено",
-  "Only your own messages can be rewound to": "Откатиться можно только к своим сообщениям"
+  "Only your own messages can be rewound to": "Откатиться можно только к своим сообщениям",
+  "Share": "Поделиться",
+  "Saved to Downloads": "Сохранено в «Загрузки»",
+  "Couldn't save the file to Downloads.": "Не удалось сохранить файл в «Загрузки».",
+  "Couldn't open the share sheet.": "Не удалось открыть меню «Поделиться»."
 }

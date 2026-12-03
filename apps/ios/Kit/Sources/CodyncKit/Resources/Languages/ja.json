@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "チャットを巻き戻しました。フォルダには当時のバージョンがありません",
   "Rewound the chat; the folder couldn't go back": "チャットを巻き戻しました。フォルダは戻せませんでした",
   "Rewound": "巻き戻しました",
-  "Only your own messages can be rewound to": "巻き戻せるのは自分のメッセージだけです"
+  "Only your own messages can be rewound to": "巻き戻せるのは自分のメッセージだけです",
+  "Share": "共有",
+  "Saved to Downloads": "ダウンロードに保存済み",
+  "Couldn't save the file to Downloads.": "ファイルをダウンロードに保存できませんでした。",
+  "Couldn't open the share sheet.": "共有シートを開けませんでした。"
 }

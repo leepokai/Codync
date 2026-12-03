@@ -2700,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "Chat zurückgespult; der Ordner hat keine Version von damals",
   "Rewound the chat; the folder couldn't go back": "Chat zurückgespult; der Ordner konnte nicht zurückgesetzt werden",
   "Rewound": "Zurückgespult",
-  "Only your own messages can be rewound to": "Nur zu deinen eigenen Nachrichten kann zurückgespult werden"
+  "Only your own messages can be rewound to": "Nur zu deinen eigenen Nachrichten kann zurückgespult werden",
+  "Share": "Teilen",
+  "Saved to Downloads": "In Downloads gesichert",
+  "Couldn't save the file to Downloads.": "Die Datei konnte nicht in Downloads gesichert werden.",
+  "Couldn't open the share sheet.": "Das Teilen-Menü konnte nicht geöffnet werden."
 }

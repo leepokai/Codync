@@ -2,10 +2,6 @@
 //! fixture agent: it waits on a choice card even when the bot approves tool requests automatically, the user's answer
 //! goes back as `accept`, Stop as `cancel`, and a form no card can show faithfully is declined.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -13,7 +9,7 @@ use std::time::{Duration, Instant};
 /// A bot running the fixture that approves tool requests by itself.
 async fn auto_bot(host: &Host) -> String {
     let bot = host.fixture_bot("Hermes", "elicitation_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     bot
 }
 
@@ -28,7 +24,7 @@ async fn card(host: &Host, bot: &str) -> Value {
         let history = host.call("history", json!({"botId": bot})).await;
         let found = history["entries"]
             .as_array()
-            .unwrap()
+            .expect("entries is a list")
             .iter()
             .find(|e| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending");
         if let Some(card) = found {
@@ -68,7 +64,7 @@ async fn an_agents_question_waits_for_the_user_whatever_the_approval_setting() {
     let asked = card(&host, &bot).await;
     assert_eq!(asked["data"]["question"], "Which database?", "{asked}");
     assert_eq!(asked["data"]["choices"], json!([]));
-    assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "needsInput");
+    assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "needsYou");
     let init = host.requests(&bot, "initialize");
     assert_eq!(init[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}}), "{init:?}");
     tokio::time::sleep(Duration::from_millis(500)).await;

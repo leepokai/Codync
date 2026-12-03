@@ -36,19 +36,22 @@ struct Payload {
     exp: i64,
 }
 
-/// The cloud's public key: this build's environment, or `CODYNC_DEVICE_CERT_KEY` for a self-hosted cloud.
-#[cfg(not(test))]
+/// The cloud's public key: the built-in one, or `CODYNC_DEVICE_CERT_KEY` for a self-hosted cloud.
 fn cloud_key() -> Option<[u8; 32]> {
-    let key =
-        std::env::var("CODYNC_DEVICE_CERT_KEY").unwrap_or_else(|_| Environment::current().device_cert_key().into());
+    let key = std::env::var("CODYNC_DEVICE_CERT_KEY").unwrap_or_else(|_| built_in_key());
     crypto::unb64_n::<32>(&key).ok()
+}
+
+/// This build's environment's key.
+#[cfg(not(test))]
+fn built_in_key() -> String {
+    Environment::current().device_cert_key().into()
 }
 
 /// Tests sign certificates with [`TEST_CLOUD_SEED`].
 #[cfg(test)]
-#[expect(clippy::unnecessary_wraps, reason = "the same signature as the build's")]
-fn cloud_key() -> Option<[u8; 32]> {
-    Some(ed25519_dalek::SigningKey::from_bytes(&TEST_CLOUD_SEED).verifying_key().to_bytes())
+fn built_in_key() -> String {
+    crypto::b64(&ed25519_dalek::SigningKey::from_bytes(&TEST_CLOUD_SEED).verifying_key().to_bytes())
 }
 
 #[cfg(test)]

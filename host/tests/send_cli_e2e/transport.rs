@@ -1,10 +1,5 @@
 //! Controlled transport failures and event ordering that a fast real host cannot guarantee.
 
-#![allow(
-    clippy::disallowed_methods,
-    reason = "integration tests can't reach the host binary's LockExt; a panic is the test's failure report"
-)]
-
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,9 +9,9 @@ use axum::{Json, Router};
 use futures::{Stream, StreamExt};
 use serde_json::{Value, json};
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex, broadcast};
 use tokio_stream::wrappers::BroadcastStream;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,18 +49,18 @@ impl MockHost {
     pub async fn start(mode: Mode, token: &str) -> Self {
         let (events, _) = broadcast::channel(32);
         let state = Shared { mode, token: token.to_owned(), requests: Arc::new(Mutex::new(Vec::new())), events };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port().to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a free local port");
+        let port = listener.local_addr().expect("a bound listener has an address").port().to_string();
         let app =
             Router::new().route("/events", get(events_stream)).route("/api/send", post(send)).with_state(state.clone());
         let task = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
+            axum::serve(listener, app).await.expect("serve the mock host");
         });
         Self { port, state, task }
     }
 
-    pub fn requests(&self) -> Vec<Value> {
-        self.state.requests.lock().unwrap().clone()
+    pub async fn requests(&self) -> Vec<Value> {
+        self.state.requests.lock().await.clone()
     }
 }
 
@@ -90,8 +85,9 @@ async fn events_stream(State(state): State<Shared>) -> Sse<impl Stream<Item = Re
     let receiver = state.events.subscribe();
     // `rev` is ahead of the catch-up, as after a write no event carries (a memory file, say).
     let head = if state.mode == Mode::PriorApproval {
-        vec![json!({"type":"hello","rev":9,"catchUp":2}), bot("needsInput", 1), permission("pending", 2)]
+        vec![json!({"type":"hello","rev":9,"catchUp":2}), bot("needsYou", 1), permission("pending", 2)]
     } else if state.mode == Mode::ApprovalOutsideCatchUp {
+        // A host before 2.57.0 says `needsInput`.
         vec![json!({"type":"hello","rev":9,"catchUp":1}), bot("needsInput", 1)]
     } else {
         vec![json!({"type":"hello","rev":9,"catchUp":1}), bot("idle", 1)]
@@ -103,7 +99,7 @@ async fn events_stream(State(state): State<Shared>) -> Sse<impl Stream<Item = Re
 
 async fn send(State(state): State<Shared>, Json(body): Json<Value>) -> Response {
     let attempt = {
-        let mut requests = state.requests.lock().unwrap();
+        let mut requests = state.requests.lock().await;
         requests.push(body);
         requests.len()
     };

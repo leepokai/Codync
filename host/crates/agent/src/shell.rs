@@ -78,7 +78,6 @@ pub fn user_env() -> Option<Vec<(String, String)>> {
 
 /// Windows: the host's own. A process started at sign-in already has the user's variables.
 #[cfg(windows)]
-#[allow(clippy::unnecessary_wraps, reason = "the Unix signature")]
 pub fn user_env() -> Option<Vec<(String, String)>> {
     Some(std::env::vars().collect())
 }
@@ -136,13 +135,13 @@ fn parse_env(dump: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Windows: the user's and the machine's PATH from the registry. A running process keeps the
-/// PATH it started with, so a CLI whose installer just added its folder is only seen there.
+/// Windows: the machine's and the user's PATH from the registry, in the order Windows gives a new process. A running
+/// process keeps the PATH it started with, so a CLI whose installer just added its folder is only seen there.
 #[cfg(windows)]
 pub fn user_path() -> Option<String> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let read = "[Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')";
+    let read = "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
     let out = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", read])
         .stdin(std::process::Stdio::null())
@@ -193,6 +192,19 @@ pub fn env_prefix<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> St
 /// needs this for npm's `.cmd` shims, which `CreateProcess` won't find by name.
 pub fn program(name: &str) -> PathBuf {
     crate::backends::which(name).unwrap_or_else(|| name.into())
+}
+
+/// Like [`program`], searching `path` instead of the host's search path when set (e.g. a server's own `PATH`).
+/// A name containing a path separator stays as given.
+pub fn program_in(name: &str, path: Option<&str>) -> PathBuf {
+    let has_sep = name.contains('/') || (cfg!(windows) && name.contains('\\'));
+    if has_sep {
+        return PathBuf::from(name);
+    }
+    match path {
+        Some(path) => crate::backends::which_in(name, std::ffi::OsStr::new(path)).unwrap_or_else(|| name.into()),
+        None => program(name),
+    }
 }
 
 /// Drop CSI colour sequences (`ESC [ … m`). Other characters stay, including

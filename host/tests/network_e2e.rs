@@ -2,10 +2,6 @@
 //! with deterministic ACP agents: a bot on one computer finds and messages a bot on the other,
 //! that computer's user approves its tool call, and the reply comes back as the sender's turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -28,9 +24,9 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-network-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
-        let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
+        let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
         Self { child, home, base, token }
     }
 
@@ -43,8 +39,8 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
-        (response.status().is_success(), response.json().await.unwrap())
+            .expect("the request reaches the server");
+        (response.status().is_success(), response.json().await.expect("the response is JSON"))
     }
 
     async fn call(&self, method: &str, body: Value) -> Value {
@@ -63,15 +59,16 @@ impl Host {
     /// Stops the host, lets `change` edit its database while it's down, and starts it again on the same data.
     async fn restart(&mut self, change: impl FnOnce(&rusqlite::Connection)) {
         common::stop(&mut self.child);
-        change(&rusqlite::Connection::open(self.home.join("codync.db")).unwrap());
+        change(&rusqlite::Connection::open(self.home.join("codync.db")).expect("open the host's store"));
         (self.child, self.base) = common::serve(&self.home).await;
     }
 
     /// The saved networks (kv `networks`).
     fn saved_networks(&self) -> Value {
-        let db = rusqlite::Connection::open(self.home.join("codync.db")).unwrap();
-        let text: String = db.query_row("SELECT v FROM kv WHERE k = 'networks'", [], |row| row.get(0)).unwrap();
-        serde_json::from_str(&text).unwrap()
+        let db = rusqlite::Connection::open(self.home.join("codync.db")).expect("open the host's store");
+        let text: String =
+            db.query_row("SELECT v FROM kv WHERE k = 'networks'", [], |row| row.get(0)).expect("read the host's store");
+        serde_json::from_str(&text).expect("valid JSON")
     }
 
     /// The first network's rules, once its node has started.
@@ -95,19 +92,21 @@ impl Host {
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "permission": "ask", "notify": false,
+                    "name": name, "backend": "custom", "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
             .await;
-        result["bot"]["id"].as_str().unwrap().to_owned()
+        result["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
         tokio::time::timeout(Duration::from_secs(40), async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
-                if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
+                if let Some(entry) =
+                    history["entries"].as_array().expect("entries is a list").iter().find(|e| predicate(e))
+                {
                     return entry.clone();
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -133,8 +132,8 @@ async fn two_computers() -> (Host, Host, String, String) {
     assert_eq!(desk.call("networkStatus", json!({})).await["joined"], false);
     let created = desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
     assert_eq!(created["computer"], "desk");
-    assert!(created["recoveryCode"].as_str().unwrap().len() > 60);
-    let invite = desk.call("networkInvite", json!({})).await["invite"].as_str().unwrap().to_owned();
+    assert!(created["recoveryCode"].as_str().expect("recoveryCode is a string").len() > 60);
+    let invite = desk.call("networkInvite", json!({})).await["invite"].as_str().expect("invite is a string").to_owned();
     let joined = laptop.call("networkJoin", json!({"invite": invite, "name": "laptop", "connector": "private"})).await;
     let home = &joined["networks"][0];
     assert_eq!((home["computer"].as_str(), home["role"].as_str()), (Some("laptop"), Some("member")));
@@ -244,7 +243,7 @@ async fn network_event(base: String, token: String, predicate: impl Fn(&Value) -
         .bearer_auth(token)
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     let mut body = res.bytes_stream();
     let mut buf = String::new();
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -266,7 +265,12 @@ async fn network_event(base: String, token: String, predicate: impl Fn(&Value) -
 
 /// A computer in the view's first network.
 fn computer<'a>(view: &'a Value, name: &str) -> &'a Value {
-    view["networks"][0]["computers"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()
+    view["networks"][0]["computers"]
+        .as_array()
+        .expect("computers is a list")
+        .iter()
+        .find(|c| c["name"] == name)
+        .expect("the view lists that computer")
 }
 
 #[tokio::test]
@@ -345,13 +349,14 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
 fn list_modes(host: &Host, bot: &str, ids: &[&str]) {
     let modes: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
     let listed = json!({"modes": {"currentModeId": ids[0], "availableModes": modes}});
-    std::fs::write(common::folder(&host.home, bot).join("modes.json"), listed.to_string()).unwrap();
+    std::fs::write(common::folder(&host.home, bot).join("modes.json"), listed.to_string())
+        .expect("write the test file");
 }
 
 /// The modes the host switched a bot's agent to, in order.
 fn switched(host: &Host, bot: &str) -> Vec<String> {
     let log = std::fs::read_to_string(common::folder(&host.home, bot).join("modes.jsonl")).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    log.lines().map(|l| serde_json::from_str(l).expect("valid JSON")).collect()
 }
 
 #[tokio::test]
@@ -359,7 +364,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
     list_modes(&laptop, "Lead", &["bypassPermissions", "default"]);
-    desk.call("updateBot", json!({"id": reviewer, "permission": "auto"})).await;
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
     let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
     let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
 
@@ -426,7 +431,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
 async fn a_computer_no_rule_matches_works_under_auto() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default", "auto"]);
-    desk.call("updateBot", json!({"id": reviewer, "permission": "auto"})).await;
+    desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
     let view = desk.call("setNetworkRules", json!({"rules": []})).await;
     assert_eq!(view["networks"][0]["defaultAccess"], "auto");
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION review"})).await;
@@ -683,11 +688,20 @@ async fn hook(home: &std::path::Path, port: &str, agent: &str, stdin: &str, env:
         .stdout(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).await.unwrap();
-    let output = tokio::time::timeout(Duration::from_secs(20), child.wait_with_output()).await.unwrap().unwrap();
+        .expect("start the process");
+    child
+        .stdin
+        .take()
+        .expect("the child's stdin is piped")
+        .write_all(stdin.as_bytes())
+        .await
+        .expect("write to the pipe");
+    let output = tokio::time::timeout(Duration::from_secs(20), child.wait_with_output())
+        .await
+        .expect("finish within the timeout")
+        .expect("run the hook");
     assert!(output.status.success(), "a hook never fails its agent's step");
-    String::from_utf8(output.stdout).unwrap()
+    String::from_utf8(output.stdout).expect("the output is UTF-8")
 }
 
 #[tokio::test]

@@ -76,7 +76,7 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot
 /// (a thread without a bot: its agent) and the title over how it stands, its pull request (a tap opens it), and one
-/// capsule with Try again after a failure, the ring of how full its conversation is, and ⋯ (Rename, Details, Stop,
+/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
 /// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
 /// another bot's request, why it is read only, and Stop while it runs.
@@ -92,6 +92,8 @@ struct ThreadChatView: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
+    /// The message of the user's a rewind waits to be confirmed for.
+    @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
     @State private var renaming: ThreadRename?
@@ -147,6 +149,7 @@ struct ThreadChatView: View {
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
@@ -177,16 +180,17 @@ struct ThreadChatView: View {
         model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
     }
 
-    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how full its
-    /// conversation is (when its agent says; a tap explains it), and ⋯ with the rest of what can be done to it.
+    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
+    /// its account has used (when the computer reads that plan; a tap opens every window and its context), and ⋯ with
+    /// the rest of what can be done to it.
     @ViewBuilder private func barActions(_ task: WorkTask) -> some View {
         if let bot, let quick = WorkSections(bot.work).quickAction(for: task, maxThreads: bot.maxThreads) {
             Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
                 .disabled(model.isOffline)
                 .accessibilityIdentifier("thread-quick-action")
         }
-        if let context = task.context {
-            Button { showingUsage = true } label: { ContextRing(context: context) }
+        if let plan = task.plan {
+            Button { showingUsage = true } label: { UsageRing(plan: plan) }
                 .accessibilityIdentifier("thread-usage")
         }
         DropdownMenu(items: { menu(task) }) {
@@ -203,7 +207,8 @@ struct ThreadChatView: View {
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
-            act: { act($0, on: task) }
+            act: { act($0, on: task) },
+            switchBack: model.switchBack(of: task, botId: botId)
         ).items
     }
 
@@ -239,6 +244,11 @@ struct ThreadChatView: View {
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
 
+    /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
+    private func rewindable(_ e: Entry) -> Bool {
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+    }
+
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
         let live = task.status.isLive
@@ -264,7 +274,7 @@ struct ThreadChatView: View {
     /// The bot as the working line reads it, with the thread's own activity and time.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
-        bot.status = task.status == .needsYou ? "needsInput" : "working"
+        bot.status = task.status == .needsYou ? "needsYou" : "working"
         bot.activity = task.activity
         bot.startedAt = task.startedAt
         return bot
@@ -293,6 +303,7 @@ struct ThreadChatView: View {
             } else {
                 // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                 ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                        rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                         openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) })
             }
         }
@@ -394,8 +405,8 @@ struct ThreadComposerChips: View {
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
         HStack(spacing: 8) {
-            // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
-            if model.switchesThreadModels, task.model != nil {
+            // A thread on a fallback's default model names none: the chip shows Default.
+            if model.switchesThreadModels {
                 ThreadModelChip(botId: bot.id, task: task, agent: agent)
             } else {
                 HStack(spacing: 6) {

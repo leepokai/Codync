@@ -1,8 +1,5 @@
 //! A real host and fake ACP agent exercised through the non-interactive CLI.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
 #[path = "send_cli_e2e/support.rs"]
 mod support;
 #[path = "send_cli_e2e/transport.rs"]
@@ -271,7 +268,7 @@ async fn an_ambiguous_send_response_is_retried_with_the_same_nonce() {
     let host = Host::start().await;
     let mock = MockHost::start(Mode::DroppedResponse, &host.token).await;
     json_output(&host.run(&["--port", &mock.port, "--bot", "Transport", "--json", "test"]).await, 0);
-    let requests = mock.requests();
+    let requests = mock.requests().await;
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0]["clientNonce"], requests[1]["clientNonce"]);
     assert!(uuid::Uuid::parse_str(requests[0]["clientNonce"].as_str().unwrap()).is_ok());
@@ -287,7 +284,7 @@ async fn a_refused_request_does_not_retry_or_reveal_the_token() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("denied [redacted]"));
     assert!(!stderr.contains(&host.token));
-    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(mock.requests().await.len(), 1);
 }
 
 #[tokio::test]
@@ -301,7 +298,7 @@ async fn lost_events_fail_after_acceptance_without_stopping_the_bot() {
     assert_eq!(result["notices"][0], "the host event stream disconnected: it fell behind");
     assert!(!String::from_utf8_lossy(&output.stderr).contains(&host.token));
     assert!(!String::from_utf8_lossy(&output.stdout).contains(&host.token));
-    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(mock.requests().await.len(), 1);
 }
 
 #[tokio::test]

@@ -189,6 +189,10 @@ extension BotStore {
             hello?.name = name
         case let .autoOrder(on):
             hello?.autoOrder = on
+        case let .botThreadStatus(on):
+            hello?.botThreadStatus = on
+        case let .autoResend(on):
+            hello?.autoResend = on
         case let .threadKeepDays(days):
             hello?.threadKeepDays = days
             resetOlderThreads()

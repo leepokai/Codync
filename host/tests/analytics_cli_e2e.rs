@@ -1,10 +1,6 @@
 //! `codync-host analytics on|off` against a real host: the running host hears the change, a
 //! stopped one reads it when it starts, and a host running on another port is never written behind.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::json;
 use std::path::Path;
@@ -21,11 +17,16 @@ fn analytics(home: &Path, sharing: &str, port: &str) -> Result<(), String> {
 
 /// A port nothing answers on.
 fn free_port() -> String {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a free local port")
+        .local_addr()
+        .expect("a bound listener has an address")
+        .port()
+        .to_string()
 }
 
 async fn sharing(host: &Host) -> bool {
-    host.call("hello", json!({})).await["analytics"].as_bool().unwrap()
+    host.call("hello", json!({})).await["analytics"].as_bool().expect("analytics is a boolean")
 }
 
 #[tokio::test]

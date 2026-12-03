@@ -3,10 +3,6 @@
 //! starts a thread, waits on it, reads it, writes to it and stops another; a retry with the same request id starts
 //! or sends nothing more; a narrowed call can't write; a revoked token stops at once.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -23,8 +19,13 @@ async fn task(host: &Host, bot: &str, id: &str, check: impl Fn(&Value) -> bool) 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let snapshot = host.snapshot().await;
-        let row = snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap();
-        let found = row["work"].as_array().unwrap().iter().find(|t| t["id"] == id && check(t)).cloned();
+        let row = snapshot["bots"]
+            .as_array()
+            .expect("bots is a list")
+            .iter()
+            .find(|b| b["id"] == bot)
+            .expect("the bot is in the snapshot");
+        let found = row["work"].as_array().expect("work is a list").iter().find(|t| t["id"] == id && check(t)).cloned();
         if let Some(found) = found {
             return found;
         }
@@ -37,7 +38,7 @@ async fn task(host: &Host, bot: &str, id: &str, check: impl Fn(&Value) -> bool) 
 /// one too) at `access`.
 async fn app(host: &Host, label: &str, access: &str) -> (String, Value) {
     let made = host.call("mcpClientCreate", json!({"label": label, "access": access})).await;
-    let token = made["token"].as_str().unwrap().to_owned();
+    let token = made["token"].as_str().expect("token is a string").to_owned();
     assert!(token.starts_with("cdy_mcp_"), "{made}");
     assert_eq!(made["command"], format!("CODYNC_MCP_TOKEN={token} codync-host mcp network"));
     (token, made["client"].clone())
@@ -46,7 +47,7 @@ async fn app(host: &Host, label: &str, access: &str) -> (String, Value) {
 fn with(thread: &Value, more: Value) -> Value {
     let mut args = thread.clone();
     let Value::Object(more) = more else { panic!("arguments are an object") };
-    args.as_object_mut().unwrap().extend(more);
+    args.as_object_mut().expect("an object").extend(more);
     args
 }
 

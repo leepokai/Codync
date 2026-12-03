@@ -33,6 +33,7 @@ mod launch;
 mod lifecycle;
 mod modes;
 mod queue;
+mod rewind;
 mod session;
 mod sign_in;
 mod steer;
@@ -44,11 +45,12 @@ pub use cmd::Cmd;
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::listed as agent_commands;
-pub use compaction::{context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, owe_move, owe_switch};
+pub use compaction::{agents_own_size, context_window, offers_threshold};
+pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
+pub use rewind::{Rewound, point as rewind_point};
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
@@ -125,6 +127,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
+        told: None,
+        turn_reminders: 0,
+        turn_context_bytes: 0,
         announce: None,
         first_prompt: None,
         turn: None,
@@ -159,11 +164,13 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         exit_tail: None,
         agent_error: None,
         restart_before_turn: false,
+        restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
+        rewinding: None,
     };
     let task = tokio::spawn(actor.run(rx, interrupted, kept));
     BotHandle { tx, task }
@@ -196,7 +203,6 @@ pub(crate) enum ServerWatch {
     Seen,
 }
 
-#[allow(clippy::struct_excessive_bools, reason = "independent facts about the agent process")]
 pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
@@ -281,10 +287,6 @@ enum Seg {
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "these flags describe independent actor concerns, not interchangeable states"
-)]
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.
@@ -334,6 +336,11 @@ struct Actor {
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     turn_memory_revision: String,
+    /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
+    told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
+    /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
+    turn_reminders: usize,
+    turn_context_bytes: usize,
     /// A profile update this turn carried, recorded once the agent got it.
     announce: Option<(Snapshot, Identity)>,
     /// The snapshot of a new session's first prompt, marked delivered once the agent answered it.
@@ -403,6 +410,9 @@ struct Actor {
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     restart_before_turn: bool,
+    /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
+    /// work in the background then, which a restart would end; the turn after checks again.
+    restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     restart_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
@@ -413,6 +423,8 @@ struct Actor {
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
     prompt_id: Option<i64>,
+    /// A rewind waiting for the running turn to end (`rewind`).
+    rewinding: Option<rewind::Pending>,
 }
 
 struct RoutineCompletion {
@@ -482,6 +494,8 @@ impl Actor {
             self.resume_interrupted(Lane::main(&self.cfg.id), &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
+        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
+            self.take_idle(kept).await;
         } else if let Some(kept) = &kept {
             self.drop_kept(kept, Unkept::NotResumed).await;
         }

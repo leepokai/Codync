@@ -1,10 +1,6 @@
 //! Voice calls on a real host driving scripted agents: what a call hands the bot, and the replies to it, are the
 //! call's while it lasts; a reply to a typed message, or one after the call ended, shows in the chat as usual.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -15,7 +11,8 @@ async fn wait_for(host: &Host, chat: &str, seen: usize, pred: impl Fn(&Value) ->
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": chat})).await;
-        if let Some(e) = history["entries"].as_array().unwrap().iter().filter(|e| pred(e)).nth(seen) {
+        if let Some(e) = history["entries"].as_array().expect("entries is a list").iter().filter(|e| pred(e)).nth(seen)
+        {
             return e.clone();
         }
         assert!(Instant::now() < deadline, "timed out; history: {history}");
@@ -38,7 +35,7 @@ async fn cue(events: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, call: &st
         let event =
             tokio::time::timeout_at(deadline, events.recv()).await.expect("no cue in time").expect("stream ended");
         if event["type"] == "call" && event["call"] == call && event["kind"] == kind {
-            return event["text"].as_str().unwrap().to_owned();
+            return event["text"].as_str().expect("text is a string").to_owned();
         }
     }
 }
@@ -52,7 +49,7 @@ async fn replies_are_the_calls_while_it_lasts() {
     let host = Host::start().await;
     // Each turn asks to edit a file, then answers with how it was approved.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent), "permission": "ask",
+    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent),
         "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     let mut events = host.events().await;

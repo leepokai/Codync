@@ -2,6 +2,7 @@
 //! and sent over GStreamer `webrtcbin` with negotiated trickle ICE, plus one-off JPEG stills.
 
 use crate::backend::{Backend, Display};
+use crate::encoding::{Encoding, encoder, set_bitrate};
 use crate::negotiation::ice_uri;
 use crate::video::{h264_format, h264_payload};
 use crate::{Helper, input};
@@ -12,17 +13,6 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
-/// Hardware encoders first; x264 is the always-there fallback.
-const ENCODERS: &[&str] = &[
-    "vah264lpenc",
-    "vah264enc",
-    "nvh264enc",
-    "vaapih264enc",
-    "x264enc",
-    "openh264enc",
-];
-const BITRATE_KBPS: u32 = 8000;
-
 pub struct Session {
     pub(super) pipeline: gst::Pipeline,
     pub(super) webrtc: gst::Element,
@@ -30,6 +20,10 @@ pub struct Session {
     pub(super) incoming: Option<Mutex<crate::candidates::Candidates>>,
     /// Applies the viewer's messages (`spawn_messages`); None in a bare session.
     pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    /// Into that task: the host's `tune`.
+    messages: mpsc::UnboundedSender<Incoming>,
+    /// ICE connected once already (`Sessions::connected`).
+    pub(super) connected: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -45,6 +39,8 @@ impl Session {
             webrtc,
             incoming,
             task: None,
+            messages: mpsc::unbounded_channel().0,
+            connected: std::sync::atomic::AtomicBool::default(),
         }
     }
 
@@ -65,19 +61,15 @@ impl Session {
         let scale = make("videoscale")?;
         let size = make("capsfilter")?;
         let rate = make("videorate")?;
-        let fps = config["maxFramerate"].as_i64().unwrap_or(60).clamp(1, 60);
-        rate.set_property("max-rate", i32::try_from(fps)?);
+        let encoding = Encoding::new(config);
+        rate.set_property("max-rate", encoding.fps);
         rate.set_property("drop-only", true);
         let convert2 = make("videoconvert")?;
         let format = h264_format()?;
         let queue = make("queue")?;
         queue.set_property_from_str("leaky", "downstream");
         queue.set_property("max-size-buffers", 2u32);
-        let bitrate = config["maxBitrateBps"]
-            .as_u64()
-            .unwrap_or(u64::from(BITRATE_KBPS) * 1000)
-            .clamp(100_000, u64::from(BITRATE_KBPS) * 1000);
-        let encoder = encoder(u32::try_from(bitrate / 1000)?)?;
+        let encoder = encoder(encoding.bitrate_kbps)?;
         let parse = make("h264parse")?;
         let pay = make("rtph264pay")?;
         pay.set_property("config-interval", -1i32);
@@ -133,9 +125,13 @@ impl Session {
             frame: None,
             shown: None,
             fit: None,
+            encoder: encoder.clone(),
+            rate: rate.clone(),
+            encoding,
         };
         let channels: Arc<Mutex<Vec<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
         let task = spawn_messages(helper.clone(), id.clone(), view, channels.clone(), rx);
+        let messages = tx.clone();
         webrtc.connect("on-data-channel", false, {
             let channels = channels.clone();
             move |values| {
@@ -171,7 +167,14 @@ impl Session {
             webrtc,
             incoming: trickle.then(Mutex::default),
             task: Some(task),
+            messages,
+            connected: std::sync::atomic::AtomicBool::default(),
         })
+    }
+
+    /// The host's encoding for the path this session found.
+    pub fn tune(&self, encoding: Encoding) {
+        let _ = self.messages.send(Incoming::Tune(encoding));
     }
 
     pub fn close(self) {
@@ -195,6 +198,10 @@ fn spawn_messages(
                 Incoming::Frame(frame) => {
                     view.frame = Some(frame);
                     view.resize();
+                    continue;
+                }
+                Incoming::Tune(encoding) => {
+                    view.tune(encoding);
                     continue;
                 }
                 Incoming::Viewer(msg) => msg,
@@ -235,6 +242,8 @@ enum Incoming {
     Viewer(Value),
     /// The capture source's frame size, sent whenever the source (re)negotiates.
     Frame((f64, f64)),
+    /// The host's encoding for the session's path.
+    Tune(Encoding),
 }
 
 /// Reports each frame size the capture source negotiates into `convert`. Weak: `View` holds
@@ -274,6 +283,9 @@ struct View {
     shown: Option<(f64, f64, f64, f64)>,
     /// The longest and shortest side the viewer shows the picture at, once it said.
     fit: Option<(f64, f64)>,
+    encoder: gst::Element,
+    rate: gst::Element,
+    encoding: Encoding,
 }
 
 impl View {
@@ -321,7 +333,15 @@ impl View {
         Ok(())
     }
 
-    /// Sets the crop and output size for the shown region, the frame size and the viewer's size.
+    fn tune(&mut self, encoding: Encoding) {
+        self.rate.set_property("max-rate", encoding.fps);
+        set_bitrate(&self.encoder, encoding.bitrate_kbps);
+        self.encoding = encoding;
+        self.resize();
+    }
+
+    /// Sets the crop and output size for the shown region, the frame size, the viewer's size and the
+    /// host's long-edge cap.
     fn resize(&self) {
         let (dw, dh) = (self.display.width, self.display.height);
         let (fw, fh) = self.frame.unwrap_or((dw, dh));
@@ -334,21 +354,31 @@ impl View {
             .set_property("right", (to_i32(fw) - px(x + w)).max(0));
         self.crop
             .set_property("bottom", (to_i32(fh) - px(y + h)).max(0));
-        if let Some((long, short)) = self.fit {
-            let (cw, ch) = (w * factor, h * factor);
-            let fit = (long.min(3840.0) / cw.max(ch))
-                .min(short.min(2160.0) / cw.min(ch))
-                .min(1.0);
-            let even = |v: f64| (to_i32(v * fit) / 2 * 2).max(2);
-            self.size.set_property(
-                "caps",
-                gst::Caps::builder("video/x-raw")
-                    .field("width", even(cw))
-                    .field("height", even(ch))
-                    .build(),
-            );
-        }
+        let (width, height) = output_size(
+            (w * factor, h * factor),
+            self.fit,
+            self.encoding.max_long_edge,
+        );
+        self.size.set_property(
+            "caps",
+            gst::Caps::builder("video/x-raw")
+                .field("width", width)
+                .field("height", height)
+                .build(),
+        );
     }
+}
+
+/// The size a `width`×`height` crop is sent at: within the viewer's `fit` (long, short; 4K until it says),
+/// the host's long-edge `cap` and the crop itself, in even pixels for 4:2:0.
+fn output_size((cw, ch): (f64, f64), fit: Option<(f64, f64)>, cap: Option<f64>) -> (i32, i32) {
+    let (long, short) = fit.unwrap_or((3840.0, 2160.0));
+    let long = long.min(3840.0).min(cap.unwrap_or(f64::INFINITY));
+    let scale = (long / cw.max(ch))
+        .min(short.min(2160.0) / cw.min(ch))
+        .min(1.0);
+    let even = |v: f64| (to_i32(v * scale) / 2 * 2).max(2);
+    (even(cw), even(ch))
 }
 
 /// Swaps `old` for `new` in front of `convert`; on failure the old source is put back.
@@ -383,10 +413,10 @@ fn replace_source(
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "screen sizes are a few thousand pixels"
+    reason = "float to integer, which std can't check: clamped to i32"
 )]
 fn to_i32(v: f64) -> i32 {
-    v.round() as i32
+    v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 /// A clipboard or input message from `owner`'s viewer, on the current backend.
@@ -440,36 +470,10 @@ async fn set_clipboard(backend: &Backend, text: &str) -> Result<()> {
     ))
 }
 
-fn make(name: &str) -> Result<gst::Element> {
+pub(crate) fn make(name: &str) -> Result<gst::Element> {
     gst::ElementFactory::make(name)
         .build()
         .with_context(|| format!("GStreamer element {name} is missing"))
-}
-
-fn encoder(bitrate_kbps: u32) -> Result<gst::Element> {
-    let name = ENCODERS
-        .iter()
-        .find(|n| gst::ElementFactory::find(n).is_some())
-        .ok_or_else(|| {
-            anyhow!("no H.264 encoder: install gstreamer1.0-plugins-ugly (x264) or a VA-API driver")
-        })?;
-    let e = make(name)?;
-    match *name {
-        "x264enc" => {
-            e.set_property_from_str("tune", "zerolatency");
-            e.set_property_from_str("speed-preset", "veryfast");
-            e.set_property("bitrate", bitrate_kbps);
-            e.set_property("key-int-max", 120u32);
-        }
-        "openh264enc" => e.set_property("bitrate", bitrate_kbps * 1000),
-        _ => {
-            if e.has_property("bitrate") {
-                e.set_property_from_str("bitrate", &bitrate_kbps.to_string());
-            }
-        }
-    }
-    tracing::info!(encoder = name, "video encoder");
-    Ok(e)
 }
 
 /// One still for agents: `width`×`height` JPEG, base64.
@@ -501,9 +505,24 @@ pub async fn screenshot(src: gst::Element, width: u32, height: u32) -> Result<St
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::candidates::Candidate;
+
+    #[test]
+    fn the_long_edge_cap_bounds_the_picture_before_the_viewer_says_its_size() {
+        let crop = (2560.0, 1600.0);
+        assert_eq!(output_size(crop, None, None), (2560, 1600));
+        assert_eq!(output_size(crop, None, Some(1600.0)), (1600, 1000));
+        assert_eq!(
+            output_size(crop, Some((1280.0, 800.0)), Some(1600.0)),
+            (1280, 800)
+        );
+        assert_eq!(
+            output_size((1200.0, 750.0), None, Some(1600.0)),
+            (1200, 750),
+            "never scales up"
+        );
+    }
 
     #[tokio::test]
     async fn a_dropped_session_stops_its_message_task() {

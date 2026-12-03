@@ -15,10 +15,18 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var retry: Bool?
     /// notice: the bot moved to another agent of its chain, or back to its own.
     public var agentSwitch: AgentSwitch?
+    /// notice: every agent of the chain was out of usage, so the message goes out again on its own when a limit resets.
+    public var resend: Resend?
+    /// notice: a model reached its own limit, and another model of the same login carries on.
+    public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
     /// notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once.
     public var continueChain: Bool?
+    /// notice (info): offers the bot's chat this project's agent settings (`setProjectSettings`).
+    public var projectSettings: String?
+    /// The offer's answer: `on` or `off`; then it shows no actions.
+    public var projectSettingsAnswer: String?
     public var text: String?
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
@@ -92,6 +100,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var thread: ThreadRef?
     /// The task that thread works on.
     public var task: TaskRef?
+    /// user: the outside app that wrote it over MCP (host `work::external`).
+    public var mcp: MCPSender?
+
+    /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
+    /// words does a skill later in the text count (host `market::Words`).
+    public var userWrote: Bool { from != "host" && mcp == nil }
 
     public init(text: String? = nil, status: String? = nil, clientNonce: String? = nil) {
         self.text = text
@@ -150,6 +164,11 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
 
 /// A memory line from an older host, known only to keep it out of the chat.
 public struct MemoryLine: Codable, Hashable, Sendable {}
+
+/// The outside app that wrote a message over MCP.
+public struct MCPSender: Codable, Hashable, Sendable {
+    public var label: String
+}
 
 /// One bot's emoji on a message.
 public struct BotReaction: Codable, Hashable, Sendable {

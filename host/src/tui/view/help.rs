@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 87] = [
+const HELP: [(&str, &str, &str); 90] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -29,7 +29,9 @@ const HELP: [(&str, &str, &str); 87] = [
     ("CHAT", "n", "reject"),
     ("CHAT", "N", "reject and say why"),
     ("CHAT", "1…9", "pick an approval option"),
-    ("CHAT", "s", "stop the bot"),
+    ("CHAT", "p  n", "use the project's agent settings / not now (while offered)"),
+    ("CHAT", "s", "stop the bot, or cancel a resend that waits for a limit"),
+    ("CHAT", "esc esc", "stop the running turn"),
     ("CHAT", "S", "send the next queued message now"),
     ("CHAT", "D", "take back the last queued message"),
     ("CHAT", "B", "details: what the bot does in the background"),
@@ -47,6 +49,7 @@ const HELP: [(&str, &str, &str); 87] = [
     ("CHAT", "o", "picking an artifact: open it in the browser"),
     ("CHAT", "o", "picking: show a summary, handoff or note change"),
     ("CHAT", "q", "picking a quote: show the quoted message"),
+    ("CHAT", "z", "picking your message: rewind the chat to it"),
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
     ("CHAT", "↵", "picking a bot message: open its conversation"),
@@ -81,7 +84,7 @@ const HELP: [(&str, &str, &str); 87] = [
     ("BOTS", "F C D A", "details, on a task: first / cut in / drop / try again"),
     ("BOTS", "i S D", "a task's thread: write to it / send now / take back"),
     ("BOTS", "tab ↵", "a task's thread: pick what it put in the chat / show it there"),
-    ("BOTS", "b", "settings, on Agent: switch back to the bot's own agent"),
+    ("BOTS", "b F", "on a fallback: switch back; a pinned thread: follow the bot"),
     ("BOTS", "O", "computer: where it runs, use the computer"),
     ("BOTS", "L", "library: artifacts and files; open, save, rename"),
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),

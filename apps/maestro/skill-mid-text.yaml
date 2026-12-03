@@ -1,0 +1,37 @@
+# A / after a space mid-text lists only the bot's skills, and a tap puts `/<skill id> ` in place of it. Run it like
+# `side-question` (a signed-in, paired phone and a worktree's sandbox; the flow makes its own bot and skill there):
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: skill-mid-text.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: skill-mid-text.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Ask .*"
+- inputText: "hello /"
+- assertVisible: ${output.skill.name}
+- assertNotVisible: "Side question"
+- takeScreenshot: skill-mid-text-list
+- tapOn: ${output.skill.name}
+- assertNotVisible: "Checks the mid-text list"
+- assertVisible: "hello /${output.skill.id} ?"

@@ -15,6 +15,8 @@ struct ChatRow: View {
     /// Opens the message's text for selecting a part to reply to; offered with `reply`, on a message that has text.
     /// Nil where the computer's host takes no part.
     var selectText: (() -> Void)?
+    /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
+    var rewind: (() -> Void)?
     /// A failure notice's "Add a fallback": the bot's details.
     var addFallback: (() -> Void)?
     /// An artifact card's artifact, full size.
@@ -30,7 +32,7 @@ struct ChatRow: View {
         switch entry.kind {
         case "user":
             VStack(alignment: .trailing, spacing: 4) {
-                UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote)
+                UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
@@ -68,8 +70,18 @@ struct ChatRow: View {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
             } else if let change = entry.data.agentSwitch {
                 AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
+            } else if let resend = entry.data.resend, let line = resend.line() {
+                ResendRow(entry: entry, resend: resend, line: line).padding(.top, 10)
+            } else if let line = entry.data.modelFallback?.line() {
+                Label(line, systemImage: "arrow.turn.down.right")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
             } else if entry.data.continueChain == true {
                 ContinueChainRow(entry: entry).padding(.top, 10)
+            } else if entry.data.projectSettings != nil {
+                ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
             } else if entry.data.call != nil, let openCall {
                 CallLineRow(entry: entry, open: openCall).padding(.top, 6)
             } else {
@@ -145,6 +157,8 @@ struct UserBubble: View {
     var reply: (() -> Void)?
     var selectText: (() -> Void)?
     var openQuote: ((String) -> Void)?
+    /// Rewind to here, in the long-press menu.
+    var rewind: (() -> Void)?
     @Environment(BotStore.self) private var model
     /// The task's thread the message was written to: no reactions there, and Resend goes to the thread.
     @Environment(\.workThread) private var thread
@@ -165,10 +179,18 @@ struct UserBubble: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
-                    Text(text)
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .textSelection(.enabled)
+                    let commands = SlashCommands.all(for: entry.botId, in: model)
+                    let marks = SlashCommands.skillWords(text, skills: Set(commands.filter(\.isSkill).map(\.name)),
+                                                         later: entry.data.userWrote && readsMidText)
+                    if text.hasPrefix("/"), let chip = SlashCommands.chip(text, commands: commands) {
+                        let lead = text.count - chip.rest.count
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            SkillChip(command: chip.command)
+                            if !chip.rest.isEmpty { words(chip.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
+                        }
+                    } else {
+                        words(text, marks: marks)
+                    }
                 }
             }
                 .padding(.horizontal, 16)
@@ -177,8 +199,29 @@ struct UserBubble: View {
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
     }
 
+    /// Whether the computer's host reads a skill later in a message (an unknown version is taken as current).
+    private var readsMidText: Bool {
+        !((model.hostVersion?.version).map { AppVersion.isBelow($0, SlashCommands.midTextSkillHost) } ?? false)
+    }
+
+    /// The text, a skill it names later on (`marks`, character offsets) set off on the chip's fill.
+    private func words(_ text: String, marks: [Range<Int>] = []) -> some View {
+        var styled = AttributedString(text)
+        for mark in marks {
+            let start = styled.characters.index(styled.startIndex, offsetBy: mark.lowerBound)
+            let range = start..<styled.characters.index(start, offsetBy: mark.count)
+            styled[range].backgroundColor = Palette.field
+            styled[range].font = .body.weight(.medium)
+        }
+        return Text(styled)
+            .font(.body)
+            .foregroundStyle(Palette.text)
+            .textSelection(.enabled)
+    }
+
     private var menu: MessageMenu {
-        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText)
+        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
+                       more: rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? [])
     }
 
     @ViewBuilder private var status: some View {
@@ -378,10 +421,10 @@ struct WorkingIndicator: View {
 
     private var status: some View {
         HStack(spacing: 8) {
-            ThinkingOrb(state: bot.needsInput ? .listening : .working, size: 16, color: bot.needsInput ? Palette.warning : Palette.secondary)
+            ThinkingOrb(state: bot.needsYou ? .listening : .working, size: 16, color: bot.needsYou ? Palette.warning : Palette.secondary)
             Text(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
                 .font(.subheadline)
-                .foregroundStyle(bot.needsInput ? Palette.warning : Palette.secondary)
+                .foregroundStyle(bot.needsYou ? Palette.warning : Palette.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
             if let started = bot.startedAt {
@@ -480,5 +523,6 @@ extension ChatRow: @MainActor Equatable {
     static func == (a: Self, b: Self) -> Bool {
         a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup
             && a.chat?.isWorking == b.chat?.isWorking && (a.reply == nil) == (b.reply == nil)
+            && (a.rewind == nil) == (b.rewind == nil)
     }
 }

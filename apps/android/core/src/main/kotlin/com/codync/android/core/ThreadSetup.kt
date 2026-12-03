@@ -53,12 +53,13 @@ data class ThreadSetup(
         }
     }
 
-    data class Approval(val permission: String? = null, val mode: String? = null) {
+    /** The mode it works in ([ModeChoice]); null: the agent's default. */
+    data class Approval(val mode: String? = null) {
         companion object {
             /** As the host sends it; null for none. */
             fun decode(value: JsonElement?): Approval? {
                 val fields = value as? JsonObject ?: return null
-                return Approval(fields.text("permission"), fields.text("mode"))
+                return Approval(fields.text("mode"))
             }
         }
     }
@@ -71,7 +72,6 @@ data class ThreadSetup(
         model?.let { put("model", it.body()) }
         approval?.let { approval ->
             put("approval", buildJsonObject {
-                approval.permission?.let { put("permission", it) }
                 approval.mode?.let { put("mode", it) }
             })
         }
@@ -80,12 +80,11 @@ data class ThreadSetup(
     companion object {
         /**
          * A thread without a bot on [login]'s agent, in [home] (null or "": a folder the computer picks), on [model],
-         * approved as [approval] (the last one's); null: it asks, in the agent's Auto mode, as a new bot does (the
-         * desktop's `PLAIN_APPROVAL`).
+         * in [approval]'s mode (the last one's); null: the agent's Auto mode, as a new bot (the desktop's `PLAIN_APPROVAL`).
          */
         fun plain(login: Login, home: String?, model: String?, options: Map<String, String>, approval: Approval? = null) = ThreadSetup(
             backend = login.backend, loginProfile = login.loginProfile.orEmpty(), cwd = home?.takeIf { it.isNotEmpty() },
-            model = Model.of(model, options), approval = approval ?: Approval(permission = "ask", mode = "auto"),
+            model = Model.of(model, options), approval = approval ?: Approval(AgentMode.AUTO),
         )
 
         /** As the host sends it (`lastPlainThread`'s `setup`; iOS's `Decodable`); null for none. */
@@ -123,8 +122,8 @@ data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
 }
 
 /**
- * What the bot's threads start on, as the host starts them (`fallback::threads`; iOS `Bot.threadsAgent`): in Advisor
- * mode its threads' agent, else its own; with that agent's login and model.
+ * What the bot's threads start on, as the host starts them (`fallback::threads`; iOS `Bot.threadsAgent`): with Thread
+ * settings on its threads' agent, else its own; with that agent's login and model.
  */
 val Bot.threadsAgent: Fallback
     get() = threadAgent ?: Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile?.ifEmpty { null })

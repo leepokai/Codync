@@ -2,21 +2,12 @@
 //! a fixture agent and a stateful MCP server: the agent starts again with a recap of the chat, and its next tool call
 //! reaches the server with the new key.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::disallowed_methods,
-    reason = "integration tests can't reach the host binary's LockExt; a panic is the test's failure report"
-)]
-
-mod common;
-
 use axum::{Json, Router, http::HeaderMap, http::StatusCode, response::IntoResponse, routing};
 use common::host::Host;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 /// A streamable HTTP server like the SDKs' stateful ones: `initialize` opens a session, and any other request without
 /// one is a bad request. `whoami` answers the key it was sent.
@@ -28,13 +19,13 @@ async fn stateful_server() -> String {
             let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
             if msg["method"] == "initialize" {
                 let session = uuid::Uuid::new_v4().to_string();
-                sessions.lock().unwrap().insert(session.clone());
+                sessions.lock().await.insert(session.clone());
                 let result = json!({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                     "serverInfo": {"name": "keyed", "version": "1"}});
                 let reply = Json(json!({"jsonrpc": "2.0", "id": msg["id"], "result": result}));
                 return ([("mcp-session-id", session)], reply).into_response();
             }
-            if !header("mcp-session-id").is_some_and(|s| sessions.lock().unwrap().contains(&s)) {
+            if !sessions.lock().await.contains(&header("mcp-session-id").unwrap_or_default()) {
                 return (StatusCode::BAD_REQUEST, Json(json!({"error": "No valid session ID provided"})))
                     .into_response();
             }
@@ -46,8 +37,8 @@ async fn stateful_server() -> String {
             Json(json!({"jsonrpc": "2.0", "id": msg["id"], "result": result})).into_response()
         }
     };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a free local port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("a bound listener has an address"));
     tokio::spawn(async move { axum::serve(listener, Router::new().route("/mcp", routing::post(mcp))).await });
     url
 }
@@ -55,9 +46,10 @@ async fn stateful_server() -> String {
 /// The text of `bot`'s newest final reply.
 async fn last_reply(host: &Host, bot: &str) -> String {
     let history = host.call("history", json!({"botId": bot})).await;
-    let entries = history["entries"].as_array().unwrap();
-    let reply = entries.iter().rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true).unwrap();
-    reply["data"]["text"].as_str().unwrap().to_owned()
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let reply =
+        entries.iter().rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true).expect("the bot has replied");
+    reply["data"]["text"].as_str().expect("text is a string").to_owned()
 }
 
 #[tokio::test]

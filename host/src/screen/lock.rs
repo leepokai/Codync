@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// turns) still holds the computer.
 const AGENT_HOLD: Duration = Duration::from_secs(20);
 /// How long a computer call waits for another session's turn to give the computer back: less than Codex's MCP tool
-/// timeout (300 s, see `manage::APPROVAL_TIMEOUT`).
+/// timeout (300 s, see `own_action::APPROVAL_TIMEOUT`).
 pub const WAIT: Duration = Duration::from_mins(2);
 /// How often a waiting call, and the watch on a holder, look at the lock again.
 const RECHECK: Duration = Duration::from_secs(2);
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(hub.screen.claim(me("thread"), false, |_| true).unwrap(), Claim::Fresh);
         // A turn that starts waiting on the user gives it back too, and takes it again at its next call.
         hub.set_runtime("thread", |r| r.status = BotStatus::Working);
-        hub.set_runtime("thread", |r| r.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(hub.screen.claim(me("chat"), false, |_| true).unwrap(), Claim::Fresh);
         assert_eq!(hub.screen.claim(me("thread"), false, |_| true).unwrap(), Claim::Busy("Bot chat".into()));
         std::fs::remove_dir_all(&dir).unwrap();

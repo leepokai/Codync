@@ -2,17 +2,13 @@
 //! or the host's shutdown.
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::alive;
 use common::host::Host;
 use std::path::Path;
 use std::time::Duration;
 
 fn pid(folder: &Path, file: &str) -> String {
-    std::fs::read_to_string(folder.join(file)).unwrap().trim().to_owned()
+    std::fs::read_to_string(folder.join(file)).expect("read the file").trim().to_owned()
 }
 
 #[tokio::test]

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "test code: a panic is the failure report")]
-
 use super::*;
 use crate::screen::tests::retina;
 use crate::screen::viewer::{IceConfig, IceServer};

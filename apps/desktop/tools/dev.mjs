@@ -14,7 +14,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -33,9 +33,11 @@ const { values: flags } = parseArgs({
   },
 })
 
-/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its environment to every agent it runs. */
+/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its
+ *  environment to every agent it runs. So does the login profile mark of an agent this was started from
+ *  (`CODYNC_AGENT_ACCOUNT`): passed on, the sandbox's agents on their default login would take it for a profile's. */
 function childEnv() {
-  const { CODYNC_CLERK_SECRET_KEY: _key, ...env } = process.env
+  const { CODYNC_CLERK_SECRET_KEY: _key, CODYNC_AGENT_ACCOUNT: _profile, ...env } = process.env
   return env
 }
 
@@ -186,9 +188,10 @@ async function sandbox() {
   cloud = await sandboxCloud({ mode, root, home, port }).catch((e) => fail(`Local cloud: ${e.message}`))
   // CODYNC_VAULT: the credential key goes with the sandbox folder, so Keychain neither keeps it nor asks about it.
   const hostEnv = { ...childEnv(), CODYNC_HOME: home, CODYNC_VAULT: 'folder', ...cloud.hostEnv }
-  // --cdp: the stand-in agent CLIs come first on PATH, so the specs sign no real agent in
-  // (host/tests/fixtures/bin/README.md). They are scripts: not on Windows.
-  if (flags.cdp && !windows) hostEnv.PATH = [join(root, 'host/tests/fixtures/bin'), hostEnv.PATH].join(delimiter)
+  // --cdp: the stand-in agent CLIs lead the host's search path, ahead of the login shell's too
+  // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
+  // They are scripts: not on Windows.
+  if (flags.cdp && !windows) hostEnv.CODYNC_PATH_FIRST = join(root, 'host/tests/fixtures/bin')
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

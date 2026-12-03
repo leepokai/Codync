@@ -21,6 +21,11 @@
   font-size: var(--text-body);
   text-align: left;
 }
+/* The name takes the free space but keeps 80px; a server on many ports cuts its ports instead (the phones' rule). */
+.dev-server-open .dev-server-name {
+  flex: 1;
+  min-width: 80px;
+}
 .dev-server-open:hover .dev-server-name {
   text-decoration: underline;
   text-underline-offset: 2px;

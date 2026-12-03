@@ -48,7 +48,7 @@ export function UpdateBadge({ size }: { size: number }) {
 }
 
 function BadgeIcon({ updates, size }: { updates: UpdateState; size: number }) {
-  if (updates.installing) return <Spinner size={size * 0.5} />
+  if (updates.installing) return <Spinner size={size * 0.5} color="currentColor" />
   if (updates.downloadPercent !== null) return <ProgressRing value={updates.downloadPercent / 100} size={size * 0.5} />
   return <Icon name="arrow.down" size={size * 0.42} weight="semibold" />
 }

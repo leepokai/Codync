@@ -2,10 +2,6 @@
 //! fixture agent: a permission request it makes then gets the answer the bot's permission setting gives without a
 //! card, only for the bot's own session and not after the user stopped the turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -23,7 +19,7 @@ async fn nth_answer(host: &Host, bot: &str, nth: usize) -> Value {
     loop {
         if let Some(line) = std::fs::read_to_string(&file).ok().and_then(|log| log.lines().nth(nth).map(str::to_owned))
         {
-            return serde_json::from_str(&line).unwrap();
+            return serde_json::from_str(&line).expect("valid JSON");
         }
         assert!(Instant::now() < deadline, "the host never answered the permission request");
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -42,7 +38,7 @@ async fn a_permission_asked_after_the_turn_gets_the_bots_automatic_answer() {
     let early = answer_after(&host, &bot, "write the notes EARLY", 1).await;
     assert_eq!(early["result"]["outcome"]["outcome"], "cancelled", "{early}");
 
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     let approved = answer_after(&host, &bot, "write the notes", 2).await;
     assert_eq!(approved["result"]["outcome"], json!({"outcome": "selected", "optionId": "yes"}), "{approved}");
 

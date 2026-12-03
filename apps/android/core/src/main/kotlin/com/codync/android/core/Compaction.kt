@@ -29,6 +29,22 @@ sealed interface Compaction {
         is Tokens -> sizeLabel(tokens)
     }
 
+    /**
+     * The full choice, as its menu names it: [label], except Auto with the size the agent compacts at by the user's
+     * settings ([own]), which is "Default" with that size after it ("Default · 400K").
+     */
+    fun fullLabel(own: Long?): CompactionText = when {
+        this is Tokens -> CompactionText(label, verbatim = true)
+        this == Off && own != null -> CompactionText("Default", own = sizeLabel(own))
+        else -> CompactionText(label)
+    }
+
+    /** A model panel's short value: a size, Auto as the agent's own size [own] (else "Auto"), another preset's name. */
+    fun shortValue(own: Long?): CompactionText = when {
+        this == Off -> own?.let { CompactionText(sizeLabel(it), verbatim = true) } ?: CompactionText("Auto")
+        else -> fullLabel(own)
+    }
+
     companion object {
         fun sizeLabel(tokens: Long): String = "${tokens / 1000}K"
 
@@ -40,6 +56,10 @@ sealed interface Compaction {
         }
     }
 }
+
+/** A [Compaction] as the apps name it: an English phrase to translate, or a size shown as it is ([verbatim]); Auto with
+ *  the agent's own size also carries that size ([own], shown after "Default · "). */
+data class CompactionText(val title: String, val verbatim: Boolean = false, val own: String? = null)
 
 /** The sizes the bot's window allows (`compactionTokens`): [min] to [max] by [step], and the few a menu lists. */
 @Serializable

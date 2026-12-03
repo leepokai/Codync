@@ -27,8 +27,7 @@ data class Bot(
     val loginProfile: String? = null,
     val cwd: String = "",
     val managedWorkspace: Boolean = false,
-    val permission: String = "ask",
-    /** The agent mode it works in ([AgentMode]); null for the agent's default. */
+    /** The agent mode it works in ([AgentMode], its permissions); null for the agent's default. */
     val mode: String? = null,
     val model: String? = null,
     /** The model's own settings (effort, fast…): agent option id → value. */
@@ -60,6 +59,8 @@ data class Bot(
     val compaction: Compaction? = null,
     /** The sizes its agent's window allows; null until the agent has told its window. */
     val compactionTokens: CompactionTokens? = null,
+    /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+    val agentCompactSize: Long? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,
@@ -68,6 +69,7 @@ data class Bot(
     val workingChat: String? = null,
     val lastMessage: String? = null,
     val lastAt: Long = 0,
+    @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
     val backend: String = "",
@@ -92,9 +94,9 @@ data class Bot(
     val fallbacks: List<Fallback>? = null,
     /** The bot may set its own fallbacks, for example when the user asks it to; null from an older host. */
     val selfFallbacks: Boolean? = null,
-    /** Advisor mode: the agent its threads run on; null when they run on the bot's own. */
+    /** Thread settings: the agent its threads run on; null when they run on the bot's own. */
     val threadAgent: Fallback? = null,
-    /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+    /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
     val threadFallbacks: List<Fallback>? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
@@ -138,6 +140,8 @@ data class Bot(
     @Serializable(with = OutsideSerializer::class)
     val outside: Outside? = null,
     val customIcon: CustomIcon? = null,
+    /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
+    val projectSettings: ProjectSettings? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
@@ -169,7 +173,7 @@ data class Bot(
     val outsideStartedAt: Long? get() = if (outside != null) outside.startedAt else startedAt
 
     /** Working anywhere: its own chat, a room or a routine. */
-    val isWorking: Boolean get() = status in listOf("working", "needsInput")
+    val isWorking: Boolean get() = status in listOf("working", "needsYou")
     /** Working right now in this chat (its own, or a group it's in). */
     fun isWorking(chat: String): Boolean = isWorking && (workingChat ?: id) == chat
 }

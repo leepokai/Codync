@@ -188,8 +188,8 @@ versioned as for a new bot), and a "recap owed" mark the actor reads at start (t
 migration before the actor runs doesn't have). Groups and threads are not touched; a working thread keeps its folder
 until its task ends. Moving the bot home flips `workspace::is_managed`, so the migration also:
 
-- **Stamps `sharedMemory: false`** where unset (it is derived from `is_managed` when unset, `chat/memory/mod.rs`),
-  so a project bot doesn't silently start reading and writing "yours".
+- Leaves `sharedMemory` as it is: every bot uses "yours" unless the user turned it off. (It once stamped `false` where
+  unset; `unstamp_shared_memory` takes that back, once.)
 - **Moves its uploads**: `bots/<id>/uploads` into `workspace/uploads` (`uploads::root` changes with `is_managed`).
 - **Stamps each routine with the old folder**, so it keeps running where it did; not on a bot whose routines run in
   its chat (computer use, Manage the team), whose runs keep those tools and run at home.
@@ -199,7 +199,10 @@ until its task ends. Moving the bot home flips `workspace::is_managed`, so the m
 ### What the chat gives up
 
 At home the chat's agent no longer loads the project's `CLAUDE.md` / `AGENTS.md`, `.mcp.json`, project skills or
-the agent's memory for that folder; threads in the project still do. Questions about the code are answered by
+the agent's memory for that folder; threads in the project still do. **Built since:** the default project's agent
+config comes back to the chat as live links (on by default for bots that had a project, offered to new ones):
+[project agent settings](../features/project-agent-settings.md). The agent's own memory for the project folder
+doesn't. Questions about the code are answered by
 reading with explicit paths or by a thread. That is the point (daily context stays clean), and a visible change for
 users who chat with a "coding bot": the manual says it.
 
@@ -321,7 +324,7 @@ the **queue** and the bot's **view**.
 | Where the task lives | The bot's box | Same box, same `Task`, `source: user` |
 | Counts toward `maxThreads` | Yes | **No** |
 | Waits for the bot's own turn | Yes (`chat_free`) | **No**: nothing of that turn is in it, and stopping that turn can't drop it |
-| Near the usage limit | One thread at a time (unless Slow down near usage limit is off) | Unchanged |
+| Near the usage limit | One thread at a time, on a bot with Slow down near usage limit on (off unless turned on) | Unchanged |
 | Counts for side by side (worktrees) | Yes | Yes: two threads in one repository still need two folders |
 | In the bot's box summary, `work_status`, `recall_task` | Yes | **No** |
 | `steer_task` / `tell_thread` / `ask_thread` from the bot | Allowed | Refused: not the bot's |

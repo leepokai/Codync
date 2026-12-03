@@ -24,6 +24,8 @@ Screenshots and traces work the same headless: `page.screenshot()` and `trace: '
 
 `host/tests` drive real hosts against fake agents (the Python scripts in `tests/fixtures`). `tests/common` starts every test host with `CODYNC_AGENT_CHECKS=off`, as do `cloud/test/e2e/relay.e2e.ts` and `tools/check-connectors.py`, so it never runs the computer's agent CLIs for their sign-in and usage checks and never touches your logins. A test of those checks turns them back on (`tests/agent_checks_e2e.rs`). `tests/common` also sets `CODYNC_VAULT=folder`, so a test's credential key stays out of the system's credential store and goes with its data; `tools/check-connectors.py` keeps a real Keychain key on purpose. All three set `CODYNC_AGENT_SHIMS=off` too: a test host's agents stay its children, so a host stopped mid-turn leaves no agent running and its turn resumes the way a crash's does; `tests/agent_kept_e2e.rs` turns shims on to test [agents that outlive a host restart](../architecture/agent-shim.md).
 
+A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub's folder in `CODYNC_PATH_FIRST` (`common::PATH_FIRST`), not first on `PATH`: a host puts the login shell's `PATH` ahead of the one it started on, so a real CLI of the same name there would win over a stub on `PATH` (`tests/search_path_e2e.rs` checks that order).
+
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs only when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
@@ -36,7 +38,7 @@ Everyday tests use the fake agents, which only answer the way we expect. Every a
 2. A change touches how the host talks to an agent: ACP methods, sessions, turns.
 3. Before a release.
 
-Each check ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`).
+Each check runs its host with `CODYNC_AGENT_SHIMS=off`, so its agents stay its children ([agent shim](../architecture/agent-shim.md)), and ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`).
 
 ## Upstream agents
 
@@ -63,23 +65,41 @@ npm run dev -- --cdp   # the worktree's sandbox, DevTools on its port + 10000
 npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 ```
 
-`e2e/sandbox.ts` finds the sandbox from its `sandbox.json` and attaches to its main window; `e2e/smoke.spec.ts` checks the app renders and runs against the sandbox's own host. A spec reaches the main process only through the `window.codync` bridge, as the renderer does. Keys sent over the DevTools protocol never reach the app menu's shortcuts (⌘F, ⌘G): `e2e/find.spec.ts` picks those menu items through System Events instead, so it runs on macOS only and needs Accessibility access for the terminal running Playwright. Every unpackaged sandbox app is a process named "Electron", so it picks the attached app by the process ID its DevTools protocol reports (`SystemInfo.getProcessInfo`), never by name. One worker per worktree, since one app runs per sandbox; worktrees run in parallel with each other.
+`e2e/sandbox.ts` finds the sandbox from its `sandbox.json` and attaches to its main window; `e2e/smoke.spec.ts` checks the app renders and runs against the sandbox's own host. A spec reaches the main process only through the `window.codync` bridge, as the renderer does. Keys sent over the DevTools protocol never reach the app menu's shortcuts (⌘F, ⌘G): `e2e/find.spec.ts` picks those menu items through System Events instead, so it runs on macOS only and needs Accessibility access for the terminal running Playwright. Without the grants (an agent's session usually has none) its specs and `smoke.spec.ts`'s window check skip themselves, reported as skipped with the reason: `systemEventsAllowed()` in `e2e/system-events.ts` asks System Events once per worker and tells a missing grant (Accessibility -1719 / -25211, Automation -1743 / -1712, or no answer within 10 s) from any other error, which still fails. In CI it never skips: a runner without the grants fails these specs instead of passing without them. A run that skips them hasn't checked them: run them from a terminal that has the grant when a change touches the app menu or the headless window. Every unpackaged sandbox app is a process named "Electron", so it picks the attached app by the process ID its DevTools protocol reports (`SystemInfo.getProcessInfo`), never by name. One worker per worktree, since one app runs per sandbox; worktrees run in parallel with each other.
 
 A spec never assumes what an earlier one left in the sandbox. The details panel's layout (`prefs.panelLayout`) is shared by every bot and a new panel opens on its chooser alone, so a spec opens a view with `showView` (its tab when the pane has one, else the chooser) or `openDetails` (the panel, then a view), never by clicking a tab it expects to be there. A sandbox in no account (no Clerk test account, as in CI) would open on the welcome, so `attach()` goes on without one as its "Continue without an account" does; a signed-in sandbox clears that again. A login profile a spec made is removed with `dropLoginProfile`, which first leaves an open sign-in and then waits until the host lets go of it, so a failed run leaves nothing for the next one.
+
+A run's temporary files (Playwright's trace recordings of each test, about 10 GB over a full run) go in a folder of its own that its teardown deletes; what an interrupted run leaves, the daily [cleanup](dev-app.md#cleaning-up-leftovers) deletes.
+
+### Flaky specs
+
+What made specs fail on CI and pass here, and what now stands in its way (counts from the 46 failed `desktop-e2e` runs of 2026-11-30 to 2026-12-02):
+
+- **The time budget, not the app.** CI's macOS runners take about twice as long as a developer's Mac: the login profile and voice server specs took 22 to 30 s there against the 30 s default. `playwright.config.ts` gives a spec 60 s and an assertion 10 s; every wait is on a condition, so the budget costs nothing on a pass.
+- **A failure that took the next specs with it.** A spec stopped by its timeout never reaches its `finally`, so a model panel, menu or sign-in it left open took the next fourteen specs' clicks. `attach()` loads the page again whenever one is still open (`LEFT_OPEN`), and only then.
+- **Leftover bots.** A spec stopped midway leaves its bots, and a sandbox used for weeks gathered hundreds, each one more row and more to sync. `leftover-bots.ts` (the config's global setup) writes a note when a run starts (its process, its start, a time it touches every 30 s) and, when the run ends or gets SIGTERM, deletes the bots made since it started. A run killed outright (SIGKILL, a crash) is cleaned up by the next one, which deletes only the bots made while the dead run was alive, and bots named with a 13-digit `Date.now()` stamp. A second run started while one is going leaves every bot alone and says so. Bots a person makes in the sandbox during a run go with the run's.
+- **Fixed sleeps.** A wait for a state on time alone (`page.waitForTimeout`) is long enough on this Mac and too short on a loaded runner; ESLint refuses it in `e2e/` unless the line says why (a check that something does *not* happen within a time, or a duration the app itself needs). Wait on the state instead: `expect(locator)`, `expect.poll`, `expect(…).toPass`, or `animationsDone(locator)` and `frames(page, n)` from `sandbox.ts`.
+- **Reading another spec's leftovers once.** A value read from rows another spec left (their dots, their order) can change while the spec runs: read it again inside the poll that compares against it (`notification-dots.spec.ts`).
+- **Clicking a row mid-slide.** Reordered roster rows slide into place for 420 ms; a click mid-slide can land on the row sliding past. Wait for the rows' animations to finish and check the row reads selected before pressing keys (`merged-roster.spec.ts`).
+
+A retry is never the fix. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then `gh run view <id> --log-failed` and count the `✘` lines per spec; the failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
+
 ### In CI
 
-`.github/workflows/desktop-e2e.yml` runs the whole suite (`npm run e2e`) on a macOS runner, the way a worktree does: it builds the host the commit has (`tools/native-host.mjs dev`, cached), starts a headless `npm run dev -- --sandbox --cdp` (the checkout is a main checkout, so `--sandbox`; no Clerk key and no `--cloud`, so the sandbox is in no account and the specs that need the dev cloud or a real agent skip themselves), and when it fails prints the sandbox log and the host log's last 200 lines and uploads the Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report`). It runs:
+`.github/workflows/desktop-e2e.yml` runs the whole suite (`npm run e2e`) on macOS runners (the System Events specs included, never skipped there), the way a worktree does: a `host` job builds the host the commit has once (`tools/native-host.mjs dev`, on the dependency cache `rust-cache.yml` saves on `dev`) and hands it to two `e2e` shards (`--shard=1/2`, `2/2`: the spec files split between them), and each shard starts its own headless `npm run dev -- --sandbox --cdp` on that host (`CODYNC_HOST_BIN`; the checkout is a main checkout, so `--sandbox`; no Clerk key and no `--cloud`, so the sandbox is in no account and the specs that need the dev cloud or a real agent skip themselves).
 
-- on pull requests that change `apps/desktop/`, the stand-in agents (`host/tests/fixtures/`) or the workflow: the specs live there, and a UI change that breaks one shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 15 minutes of wall time (alongside the other checks) and one of the account's macOS runners.
+A shard that fails prints the sandbox log and the host log's last 200 lines and uploads its Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report-<shard>`). The built host is kept 7 days (artifact `desktop-e2e-host`), so "Re-run failed jobs" reruns a shard on it within a week; later, "Re-run all jobs" builds it again. Each spec has to pass on a fresh sandbox, whichever specs ran before it in its shard. It runs:
+
+- on pull requests that change `apps/desktop/`, the stand-in agents (`host/tests/fixtures/`) or the workflow: the specs live there, and a UI change that breaks one shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
 - nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): host changes reach every client, so the nightly run catches what a host-only PR broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
 
-The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it run in a 1024 × 674 window.
+The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
 ### Stand-in agents
 
 Some screens need an agent the host knows by name: an agent's sheet in Extensions, its sign-in terminal, its [login profiles](../features/login-profiles.md). A scripted agent on a custom command (the `echoBot` kind) can't reach them, and the real agents on the computer must not be signed in and out by a test: repeated automated sign-ins can get an account banned by its provider. So an e2e sandbox runs stand-ins of real agents' CLIs.
 
-**How it works.** The host finds an agent by its CLI's name on `PATH`. `npm run dev -- --cdp` puts `host/tests/fixtures/bin` first on the sandbox host's `PATH` (`apps/desktop/tools/dev.mjs`), so a script there named like an agent's CLI is that agent for this host: listed as installed, signed in by the host's own sign-in command, started by the host's own ACP command. Nothing in the host knows about the stand-ins, so a spec on one runs the same code a real agent does. Only a `--cdp` sandbox has them: a sandbox started without the flag, Codync Dev and every released build see the computer's real agents only.
+**How it works.** The host finds an agent by its CLI's name on `PATH`. `npm run dev -- --cdp` puts `host/tests/fixtures/bin` first on the sandbox host's search path, ahead of the login shell's `PATH` too (`CODYNC_PATH_FIRST`, set by `apps/desktop/tools/dev.mjs`), so a script there named like an agent's CLI is that agent for this host: listed as installed, signed in by the host's own sign-in command, started by the host's own ACP command. Nothing in the host knows about the stand-ins, so a spec on one runs the same code a real agent does. Only a `--cdp` sandbox has them: a sandbox started without the flag, Codync Dev and every released build see the computer's real agents only.
 
 The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: an agent whose account login profiles sign in in a terminal and keep the login as a file in the profile's folder. What each of its commands does, and how to try one by hand, is in [`host/tests/fixtures/bin/README.md`](../../host/tests/fixtures/bin/README.md).
 
@@ -89,7 +109,7 @@ The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: a
 
 **Not on a stand-in.** `e2e/usage-logins.spec.ts` (the limits per login) runs the computer's real Claude Code, and skips itself without it: the host reads the default login's limits with `claude -p /usage`, and runs the CLI's own checks on an empty throwaway login profile, which the spec marks signed in through the host's store. It never opens a sign-in.
 
-**Limits.** The stand-ins are Python scripts started by their `#!` line: they don't run on Windows, where `dev.mjs` leaves `PATH` alone and the spec is skipped. In a `--cdp` sandbox Devin shows as installed, and a real Devin on the computer is hidden behind the stand-in. Start the sandbox without `--cdp` to use the real one.
+**Limits.** The stand-ins are Python scripts started by their `#!` line: they don't run on Windows, where `dev.mjs` doesn't add them and the spec is skipped. In a `--cdp` sandbox Devin shows as installed, and a real Devin on the computer is hidden behind the stand-in. Start the sandbox without `--cdp` to use the real one.
 
 **Adding one.** The steps are in the same [README](../../host/tests/fixtures/bin/README.md#adding-a-stand-in): pick the catalog agent whose sign-in and login storage match the screen under test, name the script after its CLI, and add its row to the README's table.
 
@@ -138,12 +158,12 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 | Tool | In every `after-change` e2e | Why |
 | --- | --- | --- |
-| Playwright | The whole suite: `npm run e2e` | Each spec takes under a second, and each worktree has its own sandbox, so worktrees run it in parallel without waiting on each other. It is the regression net for host and shared-component changes, which reach every client. |
-| Maestro | Only the flows tagged `smoke` plus the tags of the areas the change touches: `--include-tags smoke,<area>,…` | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
+| Playwright | The specs [the plan](after-change-tiers.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) in the full tier, and in the standard tier for a shared component, an e2e helper or a path no spec maps to | The whole suite takes most of an after-change run (62% of its time in Nov 2026); a change's own specs catch its regressions, and the full tier and the nightly CI run stay the net for host and shared-component changes, which reach every client. |
+| Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `--include-tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
 | Maestro, whole suite | Not run anywhere for now | Decided on 2026-11-03 (see [Decisions](#decisions)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
-Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. The agent picks the area tags from the diff; a change it can't map to an area runs `smoke` only and says so in its report.
+Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/after-change/plan.mjs` picks the area tags from the diff ([how](after-change-tiers.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
 
 ## Writing and changing tests
 
@@ -155,7 +175,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 
 ## Decisions
 
-- **2026-11-03: no full Maestro suite for now.** Every `after-change` runs the whole Playwright suite but only the `smoke` and changed-area Maestro flows; no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
+- **2026-11-03: no full Maestro suite for now.** Every `after-change` runs only the `smoke` and changed-area Maestro flows (and, since 2026-12-03, only the picked Playwright specs below the full tier: [after-change tiers](after-change-tiers.md)); no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
 
 ## Why these tools
 

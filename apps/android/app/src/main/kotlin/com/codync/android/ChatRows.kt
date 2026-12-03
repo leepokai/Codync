@@ -50,6 +50,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -132,12 +136,12 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
  *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
     openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
-    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null) {
+    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UserBubble(entry, state, store, reply, selectText, openQuote)
+            UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
@@ -165,10 +169,17 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             // A fresh conversation starts at the left, as on the iPhone.
             HandoffCardRow(entry, entry.data["handoff"] as JsonObject, state, store)
+        } else if (entry.projectSettingsProject != null) Box(Modifier.padding(top = 10.dp)) {
+            // An offer to use the default project's agent settings, answered for the chat's own bot.
+            val bot = state.bots.firstOrNull { it.id == entry.botId }
+            ProjectSettingsNotice(entry, projectSettingsOffer(entry, bot), busy = bot != null && projectSettingsKey(bot) in state.busy) { on ->
+                bot?.let { store.setProjectSettings(it, on, fromOffer = true) }
+            }
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
             val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
-            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy) { store.continueChain(entry) }
+            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
+                resendCancel = ResendCancel(cancelResendKey(entry.botId) in state.busy) { store.cancelResend(entry.botId) }) { store.continueChain(entry) }
         }
     }
 }
@@ -190,28 +201,51 @@ internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonAr
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
 
 @Composable private fun UserBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)?,
-    openQuote: ((String) -> Unit)?) {
+    openQuote: ((String) -> Unit)?, rewind: (() -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
-    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText)
+    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText, rewind)
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
+        // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
+        val commands = if ('/' in entry.text) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
+        val chip = SlashCommands.chip(entry.text, commands)
+        val marks = SlashCommands.skillWords(entry.text, commands.filter { it.isSkill }.mapTo(HashSet()) { it.name },
+            later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote) }
+            }) { UserText(entry.text, quote, openQuote, chip, marks) }
         SendStatusLine(entry.status)
     }
 }
 
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null) {
+/** [marks]: the skills [text] names ([SlashCommands.skillWords]); a leading one is [chip]. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, chip: LeadingCommand? = null,
+    marks: List<IntRange> = emptyList()) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (text.isNotEmpty()) Text(text, style = Type.body, color = Palette.text)
+        if (chip != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkillChip(chip.command, Modifier.alignByBaseline())
+            val lead = text.length - chip.rest.length
+            if (chip.rest.isNotEmpty()) Text(skillMarked(chip.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
+
+/** [text] with each skill it names later on ([marks]) set off on the chip's fill (iOS `UserBubble.words`). */
+@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+    val fill = Palette.field
+    return buildAnnotatedString {
+        append(text)
+        marks.forEach { addStyle(SpanStyle(background = fill, fontWeight = FontWeight.Medium), it.first, it.last + 1) }
+    }
+}
+
+/** Whether the user wrote it themselves, not the host or an outside app: only there does a skill later in the text count (host `market::Words`). */
+private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.content != "host" && data["mcp"] == null
 
 /** The message a reply quotes, as its first line without Markdown markers: in its bubble, and in the composer while replying.
  *  With [open] (in a bubble), a tap brings the quoted message into view. */
@@ -237,10 +271,11 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
  * A message of a thread's own transcript ([ThreadChat]): the chat's bubble with Copy alone in its menu, under the
  * user's files. Those entries are the thread's, never the chat's, so the chat's reactions and replies don't reach them.
  */
-@Composable internal fun PlainMessageRow(entry: Entry, state: AppState, store: AppStore) {
+/** [rewind]: Rewind to here, on a message of the user's in a thread they can write to. */
+@Composable internal fun PlainMessageRow(entry: Entry, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
     val context = LocalContext.current
     val user = entry.kind == "user"
-    val menu = { listOf(textCopyItem(context, entry.text)) }
+    val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
     Column(Modifier.fillMaxWidth().padding(start = if (user) 56.dp else 0.dp, end = if (user) 0.dp else 40.dp),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (user) {
@@ -417,9 +452,15 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
     }
 }
 
+/** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
+private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
+
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, continueChain: () -> Unit) {
+ *  chain stopped at its handoff limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
+ *  with Cancel ([resendCancel]), and after that whether it did. */
+@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
+    val resend = entry.resend
+    val modelFallback = entry.modelFallback
     val text = tr(entry.text)
     val length = callLength(entry)
     when {
@@ -434,15 +475,40 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
+                resend?.let { ResendLine(it, resendCancel) }
                 if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
             }
+        }
+        modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Symbol("arrow.turn.down.right", size = 13.dp, tint = Palette.secondary)
+            Spacer(Modifier.width(6.dp))
+            Text(modelFallback.phrase.let { fill(tr(it.key), it.values) }, style = Type.footnote, color = Palette.secondary)
         }
         entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr(text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             if (continuing) Spinner(14.dp) else SecondaryButton("Continue", action = continueChain)
         }
-        else -> Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+        else -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+            resend?.let { ResendLine(it, resendCancel) }
+        }
+    }
+}
+
+/** When a turn waiting for a usage limit to reset goes out again ("Will resend at 3:00 PM") with Cancel, then "Resent at
+ *  3:00 PM" or "Resend cancelled" (iOS `ResendRow`). */
+@Composable private fun ResendLine(resend: ResendNotice, cancel: ResendCancel) {
+    val time = RelativeTime.clock(resend.at)
+    val line = when (resend.state) {
+        ResendState.Pending -> fill(tr("Will resend at {time}"), "time" to time)
+        ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)
+        ResendState.Cancelled -> tr("Resend cancelled")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
+        Text(line, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+        if (resend.state == ResendState.Pending) { if (cancel.busy) Spinner(14.dp) else SecondaryButton("Cancel", action = cancel.cancel) }
     }
 }
 
@@ -468,7 +534,7 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 
 /** The bot's current activity and elapsed time; with thinking `details` on (Settings), a tap unfolds the turn's steps. */
 @Composable internal fun WorkingIndicator(bot: Bot, steps: List<Entry>, details: Boolean) {
-    val needs = bot.status == "needsInput"
+    val needs = bot.status == "needsYou"
     // Each turn starts folded.
     var expanded by remember(bot.startedAt) { mutableStateOf(false) }
     val open = details && expanded

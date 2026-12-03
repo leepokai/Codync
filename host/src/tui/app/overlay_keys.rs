@@ -39,6 +39,7 @@ impl App {
                     .iter()
                     .filter(|(_, _, a)| *a != Action::ResetCredentials || self.credentials_reset)
                     .filter(|(_, _, a)| !matches!(a, Action::ThreadKeep(_)) || self.thread_keep_days.is_some())
+                    .filter(|(_, _, a)| *a != Action::AutoResend || self.auto_resend.is_some())
                     .filter(|(label, _, a)| {
                         let translated = super::palette_label(label, *a);
                         fuzzy(q, &[label, translated.as_ref()])
@@ -66,6 +67,7 @@ impl App {
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
+            Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
@@ -136,6 +138,13 @@ impl App {
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
+                        ConfirmAct::Rewind { bot, entry } => self.rewind(bot, entry, false),
+                    }
+                    None
+                }
+                KeyCode::Char('f') if matches!(c.act, ConfirmAct::Rewind { .. }) => {
+                    if let ConfirmAct::Rewind { bot, entry } = &c.act {
+                        self.rewind(bot, entry, true);
                     }
                     None
                 }
@@ -145,6 +154,7 @@ impl App {
             Overlay::NewBot(n) => self.new_bot_key(n, k),
             Overlay::Folder(p) => self.folder_key(p, k),
             Overlay::Form(f) => self.form_key(f, k),
+            Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
             Overlay::BotChat(c) => Self::bot_chat_key(c, k),

@@ -5,6 +5,7 @@ import android.os.Build
 import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
+import com.codync.android.core.ThreadOrigin
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -159,6 +160,19 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("action" to action.json, "from" to from.json,
             "outcome" to JsonPrimitive(if (error == null) "done" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
     }
+    /** A connector's detail sheet opened, and what it showed then; nothing connects until Connect. */
+    data class ConnectorDetailOpened(val from: ConnectorFrom, val state: ConnectorState) : AnalyticsEvent("connector_detail_opened") {
+        override val properties get() = mapOf("from" to from.json, "state" to state.json)
+    }
+    /** Connect tapped on a connector's detail sheet: [step] says what the tap did. */
+    data class ConnectorConnectTapped(val from: ConnectorFrom, val step: ConnectStep) : AnalyticsEvent("connector_connect_tapped") {
+        override val properties get() = mapOf("from" to from.json, "step" to step.json)
+    }
+    /** How a Connect ended; `error` (which step failed) only when it failed. */
+    data class ConnectorConnectFinished(val from: ConnectorFrom, val outcome: ConnectOutcome) : AnalyticsEvent("connector_connect_finished") {
+        override val properties get() = mapOf("from" to from.json, "outcome" to outcome.json) +
+            listOfNotNull((outcome as? ConnectOutcome.Failed)?.let { "error" to it.step.json })
+    }
     /** A dev server opened, or its address copied; the host reports what it does itself. */
     data class DevServerAction(val use: DevServerUse) : AnalyticsEvent("dev_server_action") {
         override val properties get() = mapOf("action" to use.json)
@@ -195,6 +209,21 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A list's grouping or sort was switched (desktop `list_layout_changed`). */
     data class ListLayoutChanged(val list: LayoutList, val option: LayoutOption, val on: Boolean) : AnalyticsEvent("list_layout_changed") {
         override val properties get() = mapOf("list" to list.json, "option" to option.json, "on" to JsonPrimitive(on))
+    }
+    /** A folded Threads heading showed a coral mark, once per app session (iOS `threadsHeadingMark`): whose thread gave it and whether
+     *  its computer shows bot threads' status. `bot` with it off is the folded-heading bug: 0 since its fix. */
+    data class ThreadsHeadingMark(val source: ThreadOrigin, val botStatus: Boolean) : AnalyticsEvent("threads_heading_mark") {
+        override val properties get() = mapOf("source" to JsonPrimitive(source.wire), "bot_status" to JsonPrimitive(botStatus))
+    }
+    /** A drop on the Bots list didn't hold (iOS `botDragRefused`, desktop `bot_drag_refused`). `grouped = false` is the merged-list bug
+     *  (Group by computer off): 0 since its fix. */
+    data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
+        override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
+    }
+    /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
+     *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
+    data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
+        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
@@ -405,6 +434,27 @@ internal enum class ImageFrom(override val wire: String) : CatalogValue { Viewer
 internal enum class ImageError(override val wire: String) : CatalogValue {
     Unavailable("unavailable"), Convert("convert"), Clipboard("clipboard"), Transfer("transfer")
 }
+
+/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
+internal enum class ConnectorFrom(override val wire: String) : CatalogValue { Extensions("extensions"), Chat("chat") }
+
+/** What a connector's detail sheet showed as it opened. */
+internal enum class ConnectorState(override val wire: String) : CatalogValue {
+    NotConnected("not_connected"), Connected("connected"), NeedsSignIn("needs_sign_in"), NeedsRuntime("needs_runtime"),
+}
+
+/** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
+internal enum class ConnectStep(override val wire: String) : CatalogValue { Setup("setup"), Install("install"), SignIn("sign_in") }
+
+/** How a Connect ended: connected, its sign-in cancelled (the sheet stays as it was), or failed at [Failed.step]. */
+internal sealed class ConnectOutcome(override val wire: String) : CatalogValue {
+    data object Connected : ConnectOutcome("connected")
+    data object Cancelled : ConnectOutcome("cancelled")
+    data class Failed(val step: ConnectFailure) : ConnectOutcome("failed")
+}
+
+/** Which step of a Connect failed. */
+internal enum class ConnectFailure(override val wire: String) : CatalogValue { Install("install"), SignIn("sign_in"), Verify("verify"), Other("other") }
 
 /** `screen_viewed` values (the catalog's *Screens* table, iOS/Android column). */
 internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {

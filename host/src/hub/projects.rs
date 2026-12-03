@@ -3,8 +3,10 @@
 //! a managing bot's `folder`, an import) puts that folder first among its projects instead.
 
 mod migrate;
+mod unstamp;
 
 pub(crate) use migrate::migrate;
+pub(crate) use unstamp::unstamp_shared_memory;
 
 use super::Hub;
 use crate::analytics::{self, Event};

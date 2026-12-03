@@ -1,17 +1,15 @@
 //! Roster sections through a real host: `section` on bots and groups, and `renameSection`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 
 /// Each bot's `section` as a client holds it after catching up (`null`: none).
 async fn sections(host: &Host, ids: &[&str]) -> Vec<Value> {
     let snapshot = host.snapshot().await;
-    let bots = snapshot["bots"].as_array().unwrap();
-    ids.iter().map(|id| bots.iter().find(|b| b["id"] == *id).unwrap()["section"].clone()).collect()
+    let bots = snapshot["bots"].as_array().expect("bots is a list");
+    ids.iter()
+        .map(|id| bots.iter().find(|b| b["id"] == *id).expect("the bot is in the snapshot")["section"].clone())
+        .collect()
 }
 
 #[tokio::test]

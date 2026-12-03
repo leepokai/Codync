@@ -4,12 +4,15 @@
 //! catch-up of what was said meanwhile.
 
 mod handoff;
+mod model;
 mod park;
+mod resend;
+mod tried;
 
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
-pub(crate) use park::kept_step;
 pub(super) use park::resume_step;
+pub(crate) use park::{kept_step, leave_fallback};
 
 use super::sign_in::Held;
 use super::{Actor, Done, NoticeStyle};
@@ -19,6 +22,7 @@ use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
+use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -81,14 +85,22 @@ pub(super) struct Relay {
 pub(super) fn running(base: &BotConfig, current: &BotConfig) -> BotConfig {
     match fallback::step_of(base, &fallback::login::of(current)) {
         Some(step) => fallback::effective(base, step),
-        None => BotConfig {
-            backend: current.backend.clone(),
-            command: current.command.clone(),
-            login_profile: current.login_profile.clone(),
-            model: current.model.clone(),
-            model_options: current.model_options.clone(),
-            ..base.clone()
-        },
+        None => fallback::on(base, &fallback::chain::own_step(current)),
+    }
+}
+
+/// A settings change from `old` to `base` while the bot runs as `current`, to run as `next`: a model `settle_model`
+/// put its step on (its own model resting) stays, unless the step's own model is what changed.
+pub(super) fn keep_settled_model(old: &BotConfig, base: &BotConfig, current: &BotConfig, next: &mut BotConfig) {
+    let login = fallback::login::of(current);
+    if fallback::login::of(next) != login {
+        return;
+    }
+    let (Some(was), Some(is)) = (fallback::step_of(old, &login), fallback::step_of(base, &login)) else { return };
+    let (was, is) = (fallback::effective(old, was), fallback::effective(base, is));
+    if was.model == is.model && was.model_options == is.model_options {
+        next.model.clone_from(&current.model);
+        next.model_options.clone_from(&current.model_options);
     }
 }
 
@@ -108,7 +120,8 @@ impl Actor {
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
-            self.relay.tried.clear();
+            // The same messages again after a host restart: the agents they already failed on stay passed.
+            self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
             self.relay.failed.clear();
             self.relay.signed_out.clear();
             self.relay.stopped = None;
@@ -120,13 +133,54 @@ impl Actor {
         self.relay.handing_off = false;
         self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
         let now = now_ms();
-        let target = self.next_step(now).unwrap_or(0);
+        let target = self.pick_step(now);
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
+        let was = self.step();
         if fallback::login(&self.base, target) != fallback::login::of(&from) {
             self.switch_to(target).await;
             self.relay.line = self.tell_switch(&from, target);
+            // Back up the chain, its rest over: the agent heading it, or one nearer it.
+            if was.is_some_and(|w| target < w) {
+                crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Auto);
+            }
         }
+        self.settle_model(now).await;
+    }
+
+    /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn hasn't
+    /// failed on. Going back to an agent whose rest ended, its usage is read again first: one still used up rests
+    /// until its reset instead. When every step rests, the one that recovers first (`earliest_step`).
+    fn pick_step(&mut self, now: i64) -> usize {
+        while let Some(step) = self.next_step(now) {
+            let login = fallback::login(&self.base, step);
+            if !rest::returning(&self.hub.store, &login, now) {
+                return step;
+            }
+            let on = fallback::effective(&self.base, step);
+            let profile = Login::of(&self.hub.store, &on).profile;
+            // The model it would run: another model's own limit doesn't hold the login back.
+            let family = Family::of(&on.backend, self.model_for(&on, now).as_deref());
+            let resets = rest::reset_time(&self.hub.usage.locked(), &on.backend, profile.as_deref(), family, now);
+            let Some(resets) = resets else {
+                rest::note_return(&self.hub.store, &login, now);
+                return step;
+            };
+            rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
+            fallback::tell_bots(&self.hub, &login);
+        }
+        self.earliest_step(now)
+    }
+
+    /// Of the steps this turn hasn't failed on, the one whose rest ends first (the bot's own agent when none is left).
+    fn earliest_step(&self, now: i64) -> usize {
+        let passed = |login: &str| self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == login);
+        (0..fallback::steps(&self.base))
+            .filter(|&s| !passed(&fallback::login(&self.base, s)))
+            .min_by_key(|&s| {
+                rest::get(&self.hub.store, &fallback::login(&self.base, s), now).map_or(i64::MAX, |r| r.until)
+            })
+            .unwrap_or(0)
     }
 
     /// A message that joined the running turn (`steer`) goes with it to the next agent.
@@ -274,11 +328,15 @@ impl Actor {
             // A catch-up isn't sized to the agent's window.
             (Carried::CatchUp, None, self.catch_up_text(left)?)
         } else {
-            let room = self.agent_window().map(carry::room);
+            let room = match change {
+                Change::Rewind => Some(carry::rewind_room(self.agent_window())),
+                _ => self.agent_window().map(carry::room),
+            };
             let kind = match change {
                 Change::Agent => Carried::Recap,
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
+                Change::Rewind => Carried::Rewind,
             };
             (kind, room, self.recap_text(from, from_session, room, change)?)
         };
@@ -418,15 +476,17 @@ impl Actor {
             if reason == Reason::SignedOut {
                 self.note_signed_out(&login);
             }
-            let resets = rest::reset_time(&self.hub.usage.locked(), &agent, login.profile.as_deref(), now);
-            let rest = rest::record(&self.hub.store, &key, reason, now, resets);
-            if rest.is_some() {
-                fallback::tell_bots(&self.hub, &key);
-            }
+            // A model's own limit (Fable's weekly one, the login's others left): the same login goes on with its next
+            // model (`settle_model`), the login itself doesn't rest.
+            let on_model = reason == Reason::UsageLimit && self.rest_model(now);
+            let rest = if on_model { None } else { self.rest_failed(reason, &login, now) };
             if matches!(reason, Reason::ModelMissing | Reason::ModeMissing) {
                 self.relay.skipped.push(key.clone());
             }
-            self.relay.tried.push(key);
+            if !on_model {
+                self.relay.tried.push(key);
+                self.keep_tried(&attempt.entries);
+            }
             let failed = start_error.as_ref().unwrap_or(error);
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
@@ -470,6 +530,22 @@ impl Actor {
         }
     }
 
+    /// The agent the turn just failed on (`login`) rests for `reason` (until its usage resets, read for the model it
+    /// ran); every bot on it shows that. Its rest, unless the reason doesn't rest it.
+    fn rest_failed(&self, reason: Reason, login: &Login, now: i64) -> Option<rest::Rest> {
+        let key = fallback::login::of(&self.cfg);
+        let family = Family::of(&self.cfg.backend, self.cfg.model.as_deref());
+        let usage = self.hub.usage.locked();
+        let resets = rest::reset_time(&usage, &self.cfg.backend, login.profile.as_deref(), family, now);
+        drop(usage);
+        let rest = rest::record(&self.hub.store, &key, reason, now, resets)?;
+        fallback::tell_bots(&self.hub, &key);
+        if rest.flapped {
+            crate::analytics::fallback_flapped(&self.hub, &self.cfg.backend, reason);
+        }
+        Some(rest)
+    }
+
     /// The turn moves past agent `agent`, signed out: its sign-in card goes in the chat, holding no message (the next
     /// agent answers them, unless none can: `fall_back`). Signing in there brings the bot back (`fallback::signed_in`).
     /// Once per turn.
@@ -499,8 +575,13 @@ impl Actor {
     /// The failure notice: with a failure that moves on, a bot without fallbacks offers to add one, and a bot whose
     /// agents all failed this turn (`fall_back` ran out of them) says how each one is. It carries the turn's stop
     /// `reason` (see `stop_notice`).
-    pub(super) fn failure_notice(&self, error: &anyhow::Error, text: &str, reason: &str) {
+    pub(super) fn failure_notice(&mut self, error: &anyhow::Error, text: &str, reason: &str) {
         let mut data = json!({"text": text, "style": NoticeStyle::Error, "stopReason": reason});
+        // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
+        let resend = self.resend_at();
+        if let Some(at) = resend {
+            data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
+        }
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>
@@ -523,7 +604,10 @@ impl Actor {
                 json!({"text": data["text"], "style": data["style"], "addFallback": offer}),
             );
         }
-        self.line(data);
+        let notice = self.line(data);
+        if let Some(at) = resend {
+            self.wait_for_reset(at, notice);
+        }
     }
 
     /// How each agent of the chain is: "No agent in this bot's list could answer: Claude Code reached its usage
@@ -562,11 +646,17 @@ impl Actor {
     pub(super) async fn switch_back(&mut self) {
         let own = fallback::login(&self.base, 0);
         fallback::end_rest(&self.hub, &own);
+        // Its own model's limit too: the user asked for it.
+        self.clear_own_model();
+        if self.turn.is_none() && self.step() == Some(0) {
+            self.settle_model(now_ms()).await;
+        }
         if self.turn.is_none() && fallback::login::of(&self.cfg) != own {
             let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
             self.tell_switch(&from, 0);
+            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Manual);
         }
     }
 
@@ -609,5 +699,23 @@ mod tests {
         assert_eq!((cfg.backend.as_str(), cfg.model.as_deref()), ("codex", Some("gpt-5.5")));
         assert_eq!(cfg.description, "new instructions");
         assert_eq!(running(&base, &base).backend, "claude");
+    }
+
+    #[test]
+    fn a_settings_change_keeps_the_model_a_models_limit_moved_to() {
+        let old: BotConfig =
+            serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "model": "fable"}))
+                .expect("bot");
+        let on_opus = BotConfig { model: Some("opus".into()), ..old.clone() };
+        let renamed = BotConfig { name: "Renamed".into(), ..old.clone() };
+        let mut next = fallback::effective(&renamed, 0);
+        keep_settled_model(&old, &renamed, &on_opus, &mut next);
+        assert_eq!(next.model.as_deref(), Some("opus"), "Fable still rests");
+        assert_eq!(next.name, "Renamed");
+
+        let sonnet = BotConfig { model: Some("sonnet".into()), ..old.clone() };
+        let mut next = fallback::effective(&sonnet, 0);
+        keep_settled_model(&old, &sonnet, &on_opus, &mut next);
+        assert_eq!(next.model.as_deref(), Some("sonnet"), "the user picked another model");
     }
 }

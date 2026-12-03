@@ -9,7 +9,7 @@ there, such as a cloud provider or anyone with its key) gets to put words in fro
 
 | Level | What a request from that computer can make a bot here do |
 |---|---|
-| Allow | Anything you could, as the bot is set: with Approve automatically and a free agent mode, run commands without asking. |
+| Allow | Anything you could, as the bot is set: in a mode that asks nothing (Bypass permissions, Full access, Approve automatically), run commands without asking. |
 | Auto (the default) | What the agent judges safe by itself; it asks you about the rest. Never more than the bot does for you. |
 | Ask | Nothing that changes a file or runs a command without your approval on a card. Never more than the bot does for you. |
 | Deny | Nothing: the message is refused. |
@@ -17,7 +17,7 @@ there, such as a cloud provider or anyone with its key) gets to put words in fro
 Under Auto and Ask the host also enforces, whatever the request says
 ([ceilings](../features/codync-network.md#ceilings-auto-and-ask)):
 
-- Codync approves nothing by itself, even for a bot set to Approve automatically.
+- Codync approves nothing by itself, even for a bot in a mode that asks nothing.
 - The agent is put in a mode no freer than the level, and back in the bot's own mode afterwards.
 - The bot can only read and answer you with Codync's own tools: no message to another bot, no follow-up, routine,
   task, dev server, team change, and no change to its instructions, skills, fallbacks or memory. So the

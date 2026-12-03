@@ -15,7 +15,7 @@ struct FallbackBanner: View {
         HStack(spacing: 10) {
             AgentIcon(registry: model.agentRegistry(step.agent), size: 18)
             // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
-            Text(bot.stepBannerPhrase(name: name).map { L10n.fill(L10n.tr($0.key), $0.values) } ?? "")
+            Text(bot.stepBannerPhrase(name: model.loginName).map(model.filled) ?? "")
                 .font(.subheadline)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -25,15 +25,6 @@ struct FallbackBanner: View {
                 .disabled(model.isOffline)
         }
     }
-
-    /// "Claude Code (Work)": a login on a login profile, and the computer's own when it's asked for by name.
-    private func name(_ login: AgentLogin, own: Bool) -> String {
-        let backend = model.hello?.backends.first { $0.id == login.backend }
-        let agent = model.backendName(login.backend)
-        let loginProfile = login.loginProfile.map { id in backend?.loginProfiles?.first { $0.id == id }?.name ?? L10n.tr("New login profile") }
-            ?? (own ? backend?.defaultLoginProfile?.name ?? L10n.tr("Default login profile") : nil)
-        return loginProfile.map { "\(agent) (\($0))" } ?? agent
-    }
 }
 
 /// The fallbacks (a header with ⓘ and +, a row per fallback, the caption). Each fallback is picked in place like the
@@ -42,7 +33,7 @@ struct FallbackList: View {
     @Binding var draft: BotDraft
     /// The saved bot: the fallback it's on and the agents resting.
     let bot: Bot?
-    /// Advisor mode's, after the threads' own agent.
+    /// Thread settings', after the threads' own agent.
     var threads = false
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,10 +42,11 @@ struct FallbackList: View {
     /// Bumped when a move or removal renumbers the rows, so each starts afresh on the step now in its place.
     @State private var order = 0
     @State private var explaining = false
+    @State private var explainingLogins = false
 
     private var key: WritableKeyPath<BotDraft, [BotFallback]?> { threads ? \.threadFallbacks : \.fallbacks }
     private var fallbacks: [BotFallback] { draft[keyPath: key] ?? [] }
-    /// The chain's first agent: the threads' own in Advisor mode, else the bot's.
+    /// The chain's first agent: the threads' own with Thread settings on, else the bot's.
     private var head: AgentLogin { (threads ? draft.threadAgent?.login : nil) ?? draft.login }
 
     /// Each login is in the chain once, its first agent's included: an agent comes again only on another of its login
@@ -66,6 +58,13 @@ struct FallbackList: View {
     /// The agents a new step can use.
     private var choices: [Backend] { (model.hello?.backends ?? []).usable(taken: taken(but: fallbacks.count)) }
 
+    /// The chain's own agent's other signed-in logins: + offers them first, as Suggested.
+    private var suggested: [LoginSeat] {
+        guard let agent = model.hello?.backends.first(where: { $0.id == head.backend }) else { return [] }
+        let logins = agent.suggestedLogins(taken: taken(but: fallbacks.count))
+        return logins.isEmpty ? [] : model.loginSeats([agent], on: head) { _ in logins }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
@@ -74,7 +73,7 @@ struct FallbackList: View {
             }
             // By place, not login: picking another agent keeps the row (and its open picker) where it is.
             ForEach(Array(fallbacks.indices), id: \.self) { i in
-                // The chat's step; Advisor mode's threads each run their own.
+                // The chat's step; Thread settings' threads each run their own.
                 FallbackRow(fallback: step(i), number: i + 1, taken: taken(but: i), bot: bot, inUse: threads ? nil : bot?.stepLogin,
                             expanded: added == i) { menu(at: i) }
                     .id(order)
@@ -90,6 +89,9 @@ struct FallbackList: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .codyncSheet(isPresented: $explaining) { FallbackInfoSheet() }
+        .codyncSheet(isPresented: $explainingLogins) {
+            FallbackInfoSheet(title: "Another login", text: "Another login of the same agent picks up the same session, so nothing of the conversation is lost.")
+        }
     }
 
     private var header: some View {
@@ -98,15 +100,48 @@ struct FallbackList: View {
             IconButton("About fallbacks", systemImage: "info.circle") { explaining = true }
             Spacer(minLength: 8)
             if fallbacks.count < BotFallback.limit, !choices.isEmpty {
-                IconButton("Add fallback", systemImage: "plus") { add() }
+                if suggested.isEmpty {
+                    IconButton("Add fallback", systemImage: "plus") { add() }
+                } else {
+                    DropdownMenu(items: { addMenu }) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Palette.secondary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(.vertical, -8)
+                    .accessibilityLabel(L10n.tr("Add fallback"))
+                }
             }
         }
     }
 
-    /// + : a step on the first installed agent with a free login, at the end, open on its pickers.
+    /// + with the chain's own agent's other logins: those first, as Suggested (with why), then another agent.
+    private var addMenu: [MenuItem] {
+        let others = choices.contains { $0.id != head.backend }
+        return [MenuItem("Suggested", icon: "sparkles", enabled: false) {}]
+            + suggested.map { seat in MenuItem(seat.name, verbatim: true) { add(seat.login) } }
+            + [MenuItem("Why another login?", icon: "info.circle") { explainingLogins = true }]
+            + (others ? [MenuItem("Another agent", icon: "plus", divider: true) { add() }] : [])
+    }
+
+    /// + : a step on the first installed agent with a free login (another than the chain's own where there is one), at
+    /// the end, open on its pickers.
     private func add() {
-        guard let agent = choices.first(where: \.available) ?? choices.first else { return }
-        let step = BotFallback.on(agent, taken: taken(but: fallbacks.count))
+        let agents = choices.filter { $0.id != head.backend }
+        guard let agent = agents.first(where: \.available) ?? choices.first(where: \.available) ?? choices.first else { return }
+        append(BotFallback.on(agent, taken: taken(but: fallbacks.count)))
+    }
+
+    /// A suggested step: the chain's own agent on another login, on the model it runs, so it picks up the same session.
+    private func add(_ login: AgentLogin) {
+        let own = threads ? draft.threadAgent : nil
+        append(BotFallback(backend: login.backend, loginProfile: login.loginProfile, model: own?.model ?? draft.model,
+                           modelOptions: own?.modelOptions ?? draft.modelOptions))
+    }
+
+    private func append(_ step: BotFallback) {
         added = fallbacks.count
         change { $0.append(step) }
     }
@@ -209,13 +244,16 @@ private struct FallbackRow: View {
     }
 }
 
-/// ⓘ beside Fallbacks: what they do, and what they cost.
+/// ⓘ beside Fallbacks: what they do, and what they cost; and in +, why another login of the same agent comes first.
 private struct FallbackInfoSheet: View {
+    var title = "Fallbacks"
+    var text = "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent itself (Claude Code's fallbackModel)."
+
     var body: some View {
         VStack(spacing: 0) {
-            ModalHeader("Fallbacks")
+            ModalHeader(title)
             CardForm {
-                Text(L10n.tr("When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent itself (Claude Code's fallbackModel)."))
+                Text(L10n.tr(text))
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -2,12 +2,17 @@ import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
+import { fill } from './fill.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
 
-export type BotStatus = 'idle' | 'working' | 'needsInput' | 'error'
+export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
+
+/** A bot's status in today's words: a host before 2.57.0 says `needsInput` and `error`. */
+export const botStatus = (raw: unknown): string =>
+  raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
@@ -26,10 +31,8 @@ export interface Bot {
   cwd: string
   /** The bot's own folder, which the host made and keeps versions of, rather than a project the user chose. */
   managedWorkspace: boolean
-  /** `ask` or `auto`: whether Codync asks about what the agent asks, or approves it. */
-  permission: string
-  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode under
-   *  any id. Null keeps the agent's default. */
+  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, `auto` for its Auto mode under any
+   *  id, or for an agent without modes Codync's `ask` / `approveAll`. Null keeps the agent's default. */
   mode: string | null
   model?: string | null
   /** The model's own settings (effort, fast…): agent option id → value. */
@@ -44,9 +47,9 @@ export interface Bot {
   fallbacks: Fallback[]
   /** The bot may set its own fallbacks; null from an older host (no fallbacks there). */
   selfFallbacks: boolean | null
-  /** Advisor mode: the agent its threads run on, null when they run on the bot's own. */
+  /** Thread settings: the agent its threads run on, null when they run on the bot's own. */
   threadAgent: Fallback | null
-  /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+  /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
@@ -89,6 +92,8 @@ export interface Bot {
   compaction: CompactionThreshold | null
   /** The sizes the chat's window allows; null until its agent has told the window. */
   compactionTokens: CompactionSizes | null
+  /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+  agentCompactSize: number | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -116,6 +121,9 @@ export interface Bot {
   projects: string[]
   /** Whether each of `projects`, in the same order, is in a git repository: where `worktreeMode` matters. */
   projectGitRepos: boolean[]
+  /** The default project's own agent settings and whether the chat uses them; null without a default project, one
+   * with no agent config the chat doesn't use, or from a host before them. Only `setProjectSettings` changes it. */
+  projectSettings: ProjectSettings | null
   /** When its threads get a worktree; null from a host before projects (it has `threadWorktrees`). */
   worktreeMode: WorktreeMode | null
   /** Per project (its path), the folders of its main checkout linked into each new worktree of it (`node_modules`);
@@ -156,7 +164,6 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     loginProfile: raw.loginProfile ?? null,
     cwd: raw.cwd ?? '',
     managedWorkspace: raw.managedWorkspace ?? false,
-    permission: raw.permission ?? 'ask',
     mode: raw.mode ?? null,
     model: raw.model ?? null,
     modelOptions: raw.modelOptions ?? {},
@@ -186,16 +193,17 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
     createdBy: raw.createdBy ?? null,
-    sharedMemory: raw.sharedMemory ?? raw.managedWorkspace ?? false,
+    sharedMemory: raw.sharedMemory ?? true,
     harnessMemory: raw.harnessMemory ?? null,
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
+    agentCompactSize: raw.agentCompactSize ?? null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
     rev: raw.rev ?? 0,
-    status: raw.status ?? 'idle',
+    status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
     workingChat: raw.workingChat ?? null,
@@ -206,6 +214,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
+    projectSettings: raw.projectSettings ?? null,
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
@@ -217,6 +226,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     lastAt: raw.lastAt ?? createdAt,
   }
 }
+
+/** A model with its own settings, as a model panel picks it (null: the agent's default). */
+export interface ModelPick { id: string | null; options: Record<string, string> }
 
 /** One step of a bot's fallback chain: another agent and the model to use on it. */
 export interface Fallback {
@@ -232,7 +244,6 @@ export interface Fallback {
 /** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · notStarting · modelMissing · modeMissing */
 export type FallbackReason = string
 
-/** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 /** One of an agent's own `/` commands (ACP `available_commands_update`). */
 export interface AgentCommand {
   /** What follows the `/`. */
@@ -242,12 +253,17 @@ export interface AgentCommand {
   hint?: string
 }
 
+/** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 export interface AgentStep {
   step: number
   agent: string
   /** The login profile the step runs on; absent for the computer's own login. */
   loginProfile?: string | null
   model: string | null
+  /** The model's settings on the step; absent from an older host. */
+  modelOptions?: Record<string, string>
+  /** The bot's own login rests no more: its next message goes back to it. Absent from an older host. */
+  headBack?: boolean
   since: number
   reason: FallbackReason | null
 }
@@ -259,11 +275,13 @@ export interface Resting {
   loginProfile?: string | null
   until: number
   reason: FallbackReason
+  /** A model family ("fable", "opus") that rests on that login alone (a model's own limit); absent when the whole login rests. */
+  model?: string
 }
 
 export const isGroup = (b: Bot) => b.kind === 'group'
-export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsInput'
-export const needsInput = (b: Bot) => b.status === 'needsInput'
+export const isWorking = (b: Bot) => b.status === 'working' || b.status === 'needsYou'
+export const needsYou = (b: Bot) => b.status === 'needsYou'
 /** Working right now in this chat (its own, or a group it's in). */
 export const isWorkingIn = (b: Bot, chat: string) => isWorking(b) && (b.workingChat ?? b.id) === chat
 /** Where the bot works, as a list shows it: its default project's name, else its own folder, or (an older host) its
@@ -275,6 +293,33 @@ export const folderName = (b: Bot, tr: (text: string) => string) => {
 
 /** When a bot's threads get a git worktree of their own, in a project that is a git repository. */
 export type WorktreeMode = 'off' | 'sideBySide' | 'always'
+
+/** The default project's agent settings (`docs/features/project-agent-settings.md`): `ask` until the user answers. */
+export interface ProjectSettings {
+  project: string
+  state: 'ask' | 'on' | 'off'
+  files: ProjectSettingsFile[]
+}
+
+/** One of the project's agent files and how it reaches the chat: `linked`, `layered` under the bot's own (linked as
+ * `at`), `kept` out by the bot's own, `untrusted` (Codex doesn't trust the folder yet) or `failed` (its link couldn't
+ * be made); a newer host may send another, shown without a status. */
+export interface ProjectSettingsFile {
+  path: string
+  /** Its name within its category: a folder's entry by its own name (`animate` for `.claude/skills/animate`), a file by
+   * its path. None from a host before it. */
+  name?: string
+  /** The agent that reads it (`claude`, `codex`…). */
+  agent: string
+  /** What it is for; none from a host before it, and a newer host may send another (both shown as Files). */
+  category?: 'instructions' | 'settings' | 'mcp' | 'skills' | 'agents' | 'commands' | 'rules' | (string & {})
+  status: 'linked' | 'layered' | 'kept' | 'untrusted' | 'failed' | (string & {})
+  at?: string
+  /** `.mcp.json`'s servers, each with the name the session gets it under. */
+  servers?: { name: string; as: string }[]
+  /** Why `.mcp.json` couldn't be read. */
+  error?: string
+}
 
 /** A subagent, as its launching call reports it: the totals once it finished in the foreground. */
 export interface Subagent {
@@ -429,6 +474,20 @@ export interface AgentSwitch {
   toName?: string
 }
 
+/** A turn that waits for a limit to reset: when it goes out again, and whether it went or the user called it off. */
+export interface Resend {
+  at: number
+  state: 'pending' | 'sent' | 'cancelled'
+}
+
+/** The model that reached its own limit and the one that carries on, by name ("Fable", "Opus"). */
+export interface ModelFallback {
+  agent: string
+  from: string
+  to: string
+  resetsAt?: number
+}
+
 /** A choice card's (`request_decision`) lifecycle, as the host writes it in `status`. */
 export type DecisionStatus = 'pending' | 'answered' | 'expired'
 
@@ -440,10 +499,18 @@ export interface EntryData {
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
   handoff?: HandoffCard
   agentSwitch?: AgentSwitch
+  /** notice: every agent of the chain rests, so the turn goes out again once the first resets (`cancelResend`). */
+  resend?: Resend
+  /** notice: one model of the login reached its own limit, and the next model of that agent carries on. */
+  modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
   /** notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once. */
   continueChain?: boolean
+  /** notice (info): offers the bot's default project's agent settings (this path); answered with `setProjectSettings`. */
+  projectSettings?: string
+  /** The offer's answer, once given: it then offers nothing more. */
+  projectSettingsAnswer?: 'on' | 'off'
   heading?: string
   delegationId?: string
   sourceBotId?: string
@@ -514,6 +581,8 @@ export interface EntryData {
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string
+  /** user: the outside app that wrote it over MCP (host `work::external`). */
+  mcp?: { label: string; client: string }
   /** The thread this chat entry comes from (its approval card): its id, and the title of the task it works on. */
   thread?: { id: string; title: string }
   /** The task of the bot's box that thread works on: its id. */
@@ -590,6 +659,18 @@ export interface UsageWindow {
   /** A reading that isn't a share of a cap. Shown instead of the percent, and never the tightest limit. */
   text?: string | null
 }
+
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label: a plan window as the Usage page and a
+ * thread's ring name it. */
+export function windowTitle(w: { label: string }) {
+  if (w.label === '5-hour') return 'Session'
+  const model = w.label.split(' · ')[1]
+  return model ?? w.label
+}
+
+/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+export const usedText = (percent: number, tr: (text: string) => string) =>
+  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {
@@ -739,11 +820,16 @@ export interface Hello {
   canUpdate?: boolean
   /** The latest release the computer found; null while unknown (development builds, Homebrew, Windows; absent from older hosts). */
   latestVersion?: string | null
+  /** Bots' agents outlive the host, so an update doesn't interrupt them (absent from older hosts: it does). */
+  keepsWork?: boolean
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
+  /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
+   * older hosts, which hide nothing. */
+  botThreadStatus?: boolean
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number
@@ -761,6 +847,8 @@ export interface Hello {
   routineFolder?: boolean
   /** `resetCredentials` can be used on this computer (absent from older hosts, false on a Codync Cloud computer). */
   credentialsReset?: boolean
+  /** `exportBots` writes this computer's bots to a file Import bots reads. Absent from older hosts. */
+  botExport?: boolean
   /** The host can store workflows. Missing means it cannot. */
   workflows?: boolean
   /** Bots have `projects` and `worktreeMode`, and `cwd` is always the bot's own folder. */
@@ -779,6 +867,13 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
+  /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
+   *  Absent from older hosts. */
+  autoResend?: boolean
+  /** A bot chat's message box picks the bot's own agent, login and model with `setChatModel`. */
+  chatModel?: boolean
+  /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
+  threadFollow?: boolean
 }
 
 export interface PairingInfo {
@@ -912,7 +1007,6 @@ export interface BotDraft {
   /** Null for the login the computer already has: sent as is, so the host clears it. */
   loginProfile?: string | null
   cwd: string
-  permission: string
   /** Null for the agent's default: sent as is, so the host clears it. */
   mode?: string | null
   model?: string | null
@@ -920,7 +1014,7 @@ export interface BotDraft {
   fastMode?: boolean
   fallbacks?: Fallback[]
   selfFallbacks?: boolean
-  /** Left out for a host before Advisor mode; null turns it off. */
+  /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
   pinned?: boolean
@@ -963,7 +1057,6 @@ export function draftOf(bot: Bot): BotDraft {
     command: bot.command ?? null,
     loginProfile: bot.loginProfile ?? null,
     cwd: bot.managedWorkspace ? '' : bot.cwd,
-    permission: bot.permission,
     mode: bot.mode,
     model: bot.model ?? null,
     modelOptions: bot.modelOptions,

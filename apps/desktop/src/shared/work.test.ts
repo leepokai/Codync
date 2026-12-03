@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, rosterRank, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
+import { contextLine, contextPercent, planLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -125,8 +125,8 @@ test('a roster row says the most pressing thing first', () => {
   const work = [task('a', 'working'), task('b', 'working'), task('c', 'waiting')]
   const bot = (status: string, tasks: WorkTask[] = work, activity = '') => ({ status, activity, work: tasks })
   // Needs you: the chat's own card, then a task's.
-  assert.deepEqual(rosterLine(bot('needsInput', work, 'Wants to run npm test'), same), { kind: 'needsYou', text: 'Wants to run npm test' })
-  assert.deepEqual(rosterLine(bot('needsInput'), same), { kind: 'needsYou', text: 'Needs approval' })
+  assert.deepEqual(rosterLine(bot('needsYou', work, 'Wants to run npm test'), same), { kind: 'needsYou', text: 'Wants to run npm test' })
+  assert.deepEqual(rosterLine(bot('needsYou'), same), { kind: 'needsYou', text: 'Needs approval' })
   assert.deepEqual(rosterLine(bot('working', [...work, task('d', 'needsYou')], 'Thinking…'), same), { kind: 'needsYou', text: 'Needs you' })
   // Then what the chat itself does.
   assert.deepEqual(rosterLine(bot('working', work, 'Thinking…'), same), { kind: 'working', text: 'Thinking…' })
@@ -143,7 +143,7 @@ test('a roster row says the most pressing thing first', () => {
 test("the tray menu and the notch island say a bot's line in the roster row's order", () => {
   const work = [task('a', 'working'), task('b', 'working'), task('c', 'waiting')]
   const bot = (status: string, tasks: WorkTask[], activity = '', lastMessage: string | null = 'All done.') => ({ status, activity, work: tasks, lastMessage })
-  assert.equal(summaryLine(bot('needsInput', work, 'Wants to run npm test'), same), 'Needs your response')
+  assert.equal(summaryLine(bot('needsYou', work, 'Wants to run npm test'), same), 'Needs your response')
   assert.equal(summaryLine(bot('working', [...work, task('d', 'needsYou')], 'Thinking…'), same), 'Needs you', "a task's card comes before what the chat does")
   assert.equal(summaryLine(bot('working', work, 'Thinking…'), same), 'Thinking…')
   assert.equal(summaryLine(bot('idle', work), same), '2 working · 1 waiting', 'its work comes before the last message')
@@ -238,7 +238,7 @@ test('the first in line can cut in only when every thread is busy', () => {
 })
 
 test('the Threads page puts what needs the user on top, groups the rest as chosen, and counts what is worked on', () => {
-  const at = (id: string, status: WorkStatus, createdAt: number, change: Partial<WorkTask> = {}) => task(id, status, { createdAt, ...change })
+  const at = (id: string, status: WorkStatus, createdAt: number, change: Partial<WorkTask> = {}) => task(id, status, { createdAt, origin: 'user', ...change })
   const roster = [
     { ref: 'idle', bot: { name: 'Idle', cwd: '/w/idle', work: [] } },
     { ref: 'code', bot: { name: 'Code', cwd: '/w/code', work: [
@@ -279,31 +279,53 @@ test('the Threads page puts what needs the user on top, groups the rest as chose
     { ref: 'mini/box', bot: { name: 'Agents', cwd: '/home', plain: true, work: [at('n1', 'done', 3)] } },
   ]
   assert.deepEqual(threadSections(boxes, 'bot', (of) => of.ref).groups.map((g) => `${g.key}=${g.title}=${ids(g.rows.map((r) => r.task)).join('')}`), ['bot:code=Code=bca', `${NO_BOT_GROUP}=No bot=m2n1m1`])
-  // Sorted beside the grouping: working rows first inside each group, the rest newest first.
-  const sorted = threadSections(roster, 'bot', (of) => of.ref, undefined, { status: true })
-  assert.deepEqual(sorted.groups.map((g) => ids(g.rows.map((r) => r.task)).join('')), ['bca', 'gfe'])
-  assert.deepEqual(ids(threadSections(roster, 'none', (of) => of.ref, undefined, { status: true }).recent.map((r) => r.task)), ['g', 'b', 'f', 'e', 'c', 'a'])
-  assert.deepEqual(['needsInput', 'working', 'idle'].map((status) => rosterRank({ status, activity: '', work: [] })), [0, 1, 3])
-  assert.equal(rosterRank({ status: 'idle', activity: '', work: [task('w', 'working')] }), 2, 'work in the background comes before a bot at rest')
+  // By status: Needs you stays the top section; below it unseen (a failed run too), working, waiting, the rest, newest first in each.
+  const mixed = [{ ref: 'x', bot: { name: 'X', work: [at('u', 'failed', 1, { dot: 'failed' }), at('w', 'working', 2), at('q', 'waiting', 3), at('n', 'needsYou', 4), at('z', 'done', 5), at('y', 'stopped', 6)] } }]
+  const byStatus = threadSections(mixed, 'status', (of) => of.ref)
+  assert.deepEqual([ids(byStatus.needsYou.map((r) => r.task)), byStatus.byStatus.map((g) => `${g.group}=${ids(g.rows.map((r) => r.task)).join('')}`), byStatus.groups.length, byStatus.recent.length],
+    [['n'], ['unread=u', 'working=w', 'waiting=q', 'rest=yz'], 0, 0])
+})
+
+test('Group by status puts a bot under needs you, unread, working or the rest: the first that holds', () => {
+  const bot = (status: string, change: Partial<Parameters<typeof botStatusGroup>[0]> = {}) => botStatusGroup({ status, outside: null, dot: null, work: [], ...change })
+  assert.deepEqual([bot('needsYou'), bot('working', { dot: 'needsYou' }), bot('idle', { work: [task('t', 'needsYou')] }), bot('idle', { outside: { status: 'needsYou', startedAt: 1 } })], ['needsYou', 'needsYou', 'needsYou', 'needsYou'])
+  assert.deepEqual([bot('working', { dot: 'unread' }), bot('failed', { dot: 'failed' })], ['unread', 'unread'], 'something unseen comes before working')
+  assert.deepEqual([bot('working'), bot('idle', { work: [task('t', 'working')] }), bot('idle'), bot('failed')], ['working', 'working', 'rest', 'rest'])
+})
+
+test("a bot-started thread's status shows only where its computer says so: not under Needs you, nor grouped by it", () => {
+  const roster = [{ ref: 'ops', bot: { name: 'Ops', cwd: '/w/ops', work: [
+    task('mine', 'done', { createdAt: 3, origin: 'user' }),
+    task('asks', 'needsYou', { createdAt: 1 }),
+    task('runs', 'working', { createdAt: 2 }),
+  ] } }]
+  const off = threadSections(roster, 'none', (of) => of.ref)
+  assert.deepEqual(ids(off.needsYou.map((r) => r.task)), [], 'its card reaches the user through its bot\'s chat')
+  assert.deepEqual(ids(off.recent.map((r) => r.task)), ['mine', 'runs', 'asks'], 'ranked as ended: newest first')
+  assert.deepEqual(off.recent.map((r) => r.shown), [true, false, false])
+  assert.deepEqual(threadSections(roster, 'status', (of) => of.ref).byStatus.map((g) => `${g.group}=${ids(g.rows.map((r) => r.task)).join(',')}`), ['rest=mine,runs,asks'], 'nor grouped by it')
+  const on = threadSections(roster, 'status', (of) => of.ref, undefined, false, () => true)
+  assert.deepEqual(ids(on.needsYou.map((r) => r.task)), ['asks'])
+  assert.deepEqual(on.byStatus.map((g) => `${g.group}=${ids(g.rows.map((r) => r.task)).join(',')}`), ['working=runs', 'rest=mine'])
 })
 
 test("outside its chat a bot stands as the host says, and as its chat does on an older host", () => {
   const stands = (status: string, outside: { status: string; startedAt: number | null } | null = null) => outsideStatus({ status, outside })
   // The host's word wins, whatever the chat looks like here.
   assert.equal(stands('idle', { status: 'working', startedAt: 5 }), 'working', 'a report the chat has not taken yet')
-  assert.equal(stands('working', { status: 'needsInput', startedAt: 5 }), 'needsInput')
+  assert.equal(stands('working', { status: 'needsYou', startedAt: 5 }), 'needsYou')
   assert.equal(stands('working', { status: 'idle', startedAt: null }), 'idle')
   // A host before `outside`: the chat's own status.
-  assert.equal(stands('needsInput'), 'needsInput')
+  assert.equal(stands('needsYou'), 'needsYou')
   assert.equal(stands('working'), 'working')
   assert.equal(stands('error'), 'error')
   assert.equal(stands('idle'), 'idle')
   // The tray's working mark.
   assert.equal(worksOutside({ status: 'idle', outside: { status: 'working', startedAt: 1 } }), true)
-  assert.equal(worksOutside({ status: 'idle', outside: { status: 'needsInput', startedAt: 1 } }), true)
+  assert.equal(worksOutside({ status: 'idle', outside: { status: 'needsYou', startedAt: 1 } }), true)
   assert.equal(worksOutside({ status: 'working', outside: { status: 'idle', startedAt: null } }), false)
   assert.equal(worksOutside({ status: 'working', outside: null }), true)
-  assert.equal(worksOutside({ status: 'error', outside: null }), false)
+  assert.equal(worksOutside({ status: 'failed', outside: null }), false)
 })
 
 test('a bot says how it stands outside its chat, whether its threads get worktrees, and a task its worktree', () => {
@@ -503,11 +525,51 @@ test("a thread's context reads as sent, one without a window or unreadable is le
   assert.deepEqual([b, c, d].map((t) => t?.context), [undefined, undefined, undefined])
 })
 
+test("a thread's ring reads the plan the host picked, and one it can't read is left out", () => {
+  const [a, b, c, d] = normalizeWork([
+    { id: 'a', status: 'working', plan: { id: 'seven_day', label: 'Weekly', percent: 42, level: 'low', resetsAt: 5 } },
+    { id: 'b', status: 'working', plan: { id: 'five_hour', label: '5-hour', percent: 100, level: 'exhausted', outOfDate: true } },
+    { id: 'c', status: 'working', plan: { id: 'x', label: 'X', percent: 1, level: 'newer' } },
+    { id: 'd', status: 'working' },
+  ])
+  assert.deepEqual(a?.plan, { id: 'seven_day', label: 'Weekly', percent: 42, level: 'low', resetsAt: 5, outOfDate: false })
+  assert.equal(planLine(a!.plan!, same), 'Weekly · 42% used')
+  assert.deepEqual([b?.plan?.level, b?.plan?.outOfDate], ['exhausted', true])
+  assert.equal(planLine(b!.plan!, same), 'Session · 100% used', 'named as the Usage page names it')
+  assert.deepEqual([c?.plan, d?.plan], [undefined, undefined], 'a level from a newer host, or none: no ring')
+})
+
 test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {
-  const last = { backend: 'codex', loginProfile: '', model: { id: 'gpt-5', options: {} }, approval: { permission: 'allow', mode: null } }
+  const last = { backend: 'codex', loginProfile: '', model: { id: 'gpt-5', options: {} }, approval: { mode: 'approveAll' } }
   assert.deepEqual(withLastChoice({}, last), last)
   assert.deepEqual(withLastChoice({ cwd: '/p' }, last), { ...last, cwd: '/p' }, 'a folder is its own')
   const login = { backend: 'claude', loginProfile: 'work' }
   assert.deepEqual(withLastChoice(login, last), login, "another login keeps none of another agent's")
   assert.deepEqual(withLastChoice({ model: { id: 'opus', options: {} } }, last), { model: { id: 'opus', options: {} } })
+})
+
+test('a task waiting for a limit to reset says when it resends', () => {
+  const at = new Date(2026, 9, 21, 15, 0).getTime()
+  const now = new Date(2026, 9, 21, 10, 0).getTime()
+  const [waiting] = normalizeWork([{ id: 'r', status: 'waiting', wait: { kind: 'limitReset', at } }])
+  assert.deepEqual(waiting?.wait, { kind: 'limitReset', ahead: 1, at })
+  const time = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  assert.equal(waitText(waiting!, same, now), `Waiting: resends at ${time}`)
+  assert.equal(waitText(task('n', 'waiting', { wait: { kind: 'limitReset', ahead: 1 } }), same, now), 'Waiting for a usage limit to reset', 'no time, no promise')
+})
+
+test("a thread on a fallback reads its step, head and the head's rest; a pick of its own reads as pinned", () => {
+  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
+  const [onStep, pinned, plain, broken] = normalizeWork([
+    { id: 'f', status: 'working', fallback },
+    { id: 'p', status: 'working', pinned: true },
+    { id: 'o', status: 'working' },
+    { id: 'b', status: 'working', fallback: { agent: 'codex' } },
+  ])
+  assert.deepEqual(onStep?.fallback, fallback)
+  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null }, head: { backend: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
+  assert.equal(pinned?.pinned, true)
+  assert.equal('pinned' in plain!, false)
+  assert.equal(threadFallback(plain!), null)
+  assert.equal('fallback' in broken!, false, 'one without its head is left out')
 })

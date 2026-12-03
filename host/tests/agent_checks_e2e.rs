@@ -2,33 +2,27 @@
 //! running.
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
-use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Fake `claude` and `cursor-agent` that log their process id and arguments, then never finish, not even when their stdin
-/// closes. The PATH with them and no other agent CLI, and their log.
-fn slow_agents(home: &Path) -> (OsString, PathBuf) {
+/// closes. Their folder, which leads the test host's search path ([`common::PATH_FIRST`]), and their log.
+fn slow_agents(home: &Path) -> (PathBuf, PathBuf) {
     let bin = home.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&bin).expect("create the test folder");
     let log = home.join("agents.log");
     let script = format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\nexec sleep 300\n", log.display());
     for agent in ["claude", "cursor-agent"] {
         let file = bin.join(agent);
-        std::fs::write(&file, &script).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&file, &script).expect("write the test file");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
     }
-    let path = std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
-    (path, log)
+    (bin, log)
 }
 
 fn call(base: &str, home: &Path, method: &str) -> reqwest::RequestBuilder {
-    let token = std::fs::read_to_string(home.join("token")).unwrap();
+    let token = std::fs::read_to_string(home.join("token")).expect("read the file");
     reqwest::Client::new()
         .post(format!("{base}/api/{method}"))
         .bearer_auth(token.trim())
@@ -39,10 +33,11 @@ fn call(base: &str, home: &Path, method: &str) -> reqwest::RequestBuilder {
 async fn a_stopped_host_ends_the_checks_it_was_running() {
     let home = std::env::temp_dir().join(format!("codync-agent-checks-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).unwrap();
-    let (path, log) = slow_agents(&home);
+    let (bin, log) = slow_agents(&home);
     // The checks run for real here, so they get a home of their own: the computer's other agent CLIs and logins stay out.
     let env = [
-        ("PATH", path.as_os_str()),
+        (common::PATH_FIRST, bin.as_os_str()),
+        ("PATH", "/usr/bin:/bin".as_ref()),
         ("HOME", home.as_os_str()),
         ("ZDOTDIR", home.as_os_str()),
         ("CODYNC_AGENT_CHECKS", "on".as_ref()),
@@ -92,9 +87,9 @@ async fn a_usage_reading_starts_the_agent_with_no_browser_to_open() {
     let file = bin.join("grok");
     std::fs::write(&file, script).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
     let env = [
-        ("PATH", path.as_os_str()),
+        (common::PATH_FIRST, bin.as_os_str()),
+        ("PATH", "/usr/bin:/bin".as_ref()),
         ("HOME", home.as_os_str()),
         ("ZDOTDIR", home.as_os_str()),
         ("CODYNC_AGENT_CHECKS", "on".as_ref()),
@@ -125,8 +120,8 @@ async fn a_usage_reading_starts_the_agent_with_no_browser_to_open() {
 async fn a_test_host_never_runs_the_agent_clis() {
     let home = std::env::temp_dir().join(format!("codync-agent-checks-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).unwrap();
-    let (path, log) = slow_agents(&home);
-    let (mut host, base) = common::serve_with(&home, &[("PATH", path.as_os_str())]).await;
+    let (bin, log) = slow_agents(&home);
+    let (mut host, base) = common::serve_with(&home, &[(common::PATH_FIRST, bin.as_os_str())]).await;
     for method in ["refreshBackends", "setUsageShown", "usage", "agentAuth"] {
         let response = call(&base, &home, method).send().await.unwrap();
         let status = response.status();

@@ -1,12 +1,6 @@
 package com.codync.android.design
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
@@ -35,7 +28,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -57,7 +49,7 @@ private const val MinimumRefreshMillis = 600L
  * A pull past the top of scrolling content (iOS `PullToRefresh` with its chat list): the content
  * follows the finger, the arrow sweeps in with the pull, and the refresh starts only when the
  * reader lets go of a full circle, so a long pull never refreshes under the finger. The content
- * stays lowered under the turning arrow until `refresh` returns, then eases back up.
+ * stays lowered under the loading orb until `refresh` returns, then eases back up.
  * `indicatorTop` is where the content's visible top is (under any bars it scrolls beneath).
  */
 @Composable fun PullToRefresh(refresh: suspend () -> Unit, modifier: Modifier = Modifier, indicatorTop: Dp = 0.dp,
@@ -124,14 +116,11 @@ private const val MinimumRefreshMillis = 600L
     }
 }
 
-/** The arrow, swept in from its tail as the pull grows, turning while it refreshes. */
+/** The arrow, swept in from its tail as the pull grows; the loading orb takes its place while it refreshes. */
 @Composable private fun PullIndicator(progress: Float, refreshing: Boolean, modifier: Modifier) {
-    val still = reduceMotion() || !refreshing
-    val turn = if (still) 0f else rememberInfiniteTransition(label = "Refreshing")
-        .animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "Turn").value
-    Box(modifier.padding(8.dp).graphicsLayer { alpha = if (refreshing) 1f else minOf(1f, progress * 2) }
-        .then(if (refreshing) Modifier.clearAndSetSemantics { contentDescription = "Refreshing" } else Modifier.clearAndSetSemantics {})) {
-        Symbol("arrow.clockwise", Modifier.rotate(turn).drawWithContent {
+    Box(modifier.padding(8.dp).graphicsLayer { alpha = if (refreshing) 1f else minOf(1f, progress * 2) }) {
+        if (refreshing) Spinner(size = 18.dp)
+        else Symbol("arrow.clockwise", Modifier.clearAndSetSemantics {}.drawWithContent {
             // A full turn is the whole arrow (a 360° arc would come out empty).
             if (progress >= 1f) { drawContent(); return@drawWithContent }
             val radius = hypot(size.width, size.height)

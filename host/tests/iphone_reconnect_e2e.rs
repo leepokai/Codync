@@ -4,10 +4,6 @@
 //! files in one folder. The relay is `private-relay/`, run from this checkout (after its `npm ci`).
 //! Runs only when asked (macOS, Xcode, Node):
 //! `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::json;
 use std::ffi::OsStr;
@@ -74,7 +70,7 @@ impl Relay {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../private-relay");
         assert!(dir.join("node_modules").exists(), "run `npm ci` in private-relay first");
         let data = std::env::temp_dir().join(format!("codync-relay-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&data).expect("create the test folder");
         let token = uuid::Uuid::new_v4().simple().to_string();
         let mut child = Command::new("node")
             .current_dir(&dir)
@@ -88,7 +84,9 @@ impl Relay {
         // Its one line on stdout, once it listens: `... listening on http://127.0.0.1:<port> for ...`. Ended before
         // it, the line is empty and the reason is on stderr above.
         let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        BufReader::new(child.stdout.take().expect("the child's stdout is piped"))
+            .read_line(&mut line)
+            .expect("read the relay's first line");
         let url =
             line.split_whitespace().find(|w| w.starts_with("http://")).expect("the relay didn't start").to_owned();
         Self { child, data, url, token }
@@ -127,7 +125,7 @@ async fn seed(host: &mut Host) -> Vec<String> {
         bots.push(host.bot(&format!("Bot {b}"), "auto").await);
     }
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's store");
         let total = BOTS * MESSAGES_PER_BOT;
         for m in 0..MESSAGES_PER_BOT {
             for (b, bot) in (0..).zip(&bots) {
@@ -149,24 +147,27 @@ fn insert(db: &rusqlite::Connection, bot: &str, text: &str, at: i64) -> String {
             [],
             |r| r.get(0),
         )
-        .unwrap();
+        .expect("read the host's store");
     let id = uuid::Uuid::new_v4().to_string();
     db.execute(
         "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) VALUES(?1, ?2, ?3, 'user', 0, ?4, ?5, ?5)",
         rusqlite::params![id, bot, rev, json!({"text": text}).to_string(), at],
     )
-    .unwrap();
+    .expect("write the host's store");
     id
 }
 
 fn now_ms() -> i64 {
-    i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap()
+    i64::try_from(
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is past 1970").as_millis(),
+    )
+    .expect("milliseconds since 1970 fit in an i64")
 }
 
 /// Lets the simulator in: a computer in no account asks before a phone pairs.
 async fn approve_pairing(host: &Host, phone: &mut Phone) {
     common::eventually("the phone asks to pair", Duration::from_mins(10), async || {
-        assert!(phone.0.try_wait().unwrap().is_none(), "the phone's test ended before pairing");
+        assert!(phone.0.try_wait().expect("check the process").is_none(), "the phone's test ended before pairing");
         let requests = host.call("pairingRequests", json!({})).await;
         let Some(request) = requests["requests"].as_array().and_then(|r| r.first()).cloned() else { return false };
         host.call("decidePairing", json!({"requestId": request["requestId"], "approve": true, "join": false})).await;
@@ -209,7 +210,10 @@ impl Drop for Phone {
 async fn handoff(phone: &mut Phone, dir: &Path, name: &str) {
     let file = dir.join(name);
     common::eventually(&format!("the phone writes {name}"), Duration::from_mins(10), async || {
-        assert!(phone.0.try_wait().unwrap().is_none(), "the phone's test ended before writing {name}");
+        assert!(
+            phone.0.try_wait().expect("check the process").is_none(),
+            "the phone's test ended before writing {name}"
+        );
         file.exists()
     })
     .await;

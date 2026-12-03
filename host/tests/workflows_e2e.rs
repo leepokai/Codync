@@ -1,15 +1,11 @@
 //! Workflow create, save, conflict and a run that does not need an agent.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 fn graph() -> Value {
     let raw = include_str!("fixtures/workflow-graph.json");
-    serde_json::from_str(raw).unwrap()
+    serde_json::from_str(raw).expect("valid JSON")
 }
 
 #[tokio::test]
@@ -125,7 +121,7 @@ async fn a_step_run_on_its_own_is_picked_up_after_a_restart() {
         .call(
             "createBot",
             json!({"name": "Solo", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask", "connectors": []}),
+                "cwd": host.home.to_string_lossy(), "connectors": []}),
         )
         .await["bot"]["id"]
         .as_str()

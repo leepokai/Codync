@@ -1,9 +1,5 @@
 //! When a host makes its credential key, and where a disposable host keeps it (`market::vault`).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::json;
 use std::time::Duration;

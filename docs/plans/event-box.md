@@ -56,7 +56,8 @@ each waiting task, lowest `order` first:
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
    same session. If that thread is working, the task waits for it. If that thread is gone, the task is an ordinary one.
 2. **Otherwise a new thread starts for it** when the bot is under `maxThreads` and the agent is
-   not near its usage limit (near it, only when none of the bot's threads runs).
+   not near its usage limit (near it, on a bot with Slow down near usage limit on, which is off unless turned on, only
+   when none of the bot's threads runs).
 3. **Otherwise it waits.** Nothing is refused for being over the ceiling.
 
 A task added during the coordinator's turn starts when that turn ends (a fork taken mid-turn would carry an
@@ -134,7 +135,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 | Section | Rows |
 | --- | --- |
-| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (a moving dot, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
 | **Event box** | What waits for a thread, numbered 1, 2, 3 in the order it will be taken, with why it waits. The heading carries how many. **First** on every row but the first; **Cut in** on the first row when every thread of the bot is busy (not on a row that follows unfinished work or waits for usage), which asks which working task gives way; **Drop**. Left out when nothing waits. |
 | **Later** | Follow-ups the bot set (the dashed card, as today). |
 | **Routines** | As today, with **+**. |
@@ -303,7 +304,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   counts line. iPhone: the Live Activity (the updates the app makes while it runs) and the widgets follow it, and
   the activity and a widget's bot row show the roster's line (`Needs you`, the chat's activity,
   `2 working · 3 waiting`). Android: the ongoing notification and the widgets follow it and show the same line.
-  A widget says `Failed` only when that status is `error`: a chat that failed while tasks still work reads as
+  A widget says `Failed` only when that status is `failed`: a chat that failed while tasks still work reads as
   working on both phones. An update that
   arrives by push carries the status only, on both phones.
 
@@ -512,7 +513,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   and opened in the thread, with the chat's composer. iPhone: the row pushes `ThreadChatView` inside the details
   sheet (or, from the Threads tab, in that tab's stack) under the system navigation bar (`threadBar` in
   `ThreadChatView.swift`: the system back and edge swipe, the bot, the title over the status line in the middle,
-  then the pull request and one capsule trailing: Try again, the context ring and ⋯ (`ThreadMenu`, with Details
+  then the pull request and one capsule trailing: Try again, the plan usage ring and ⋯ (`ThreadMenu`, with Details
   outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
   (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
 - **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a

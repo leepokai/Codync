@@ -200,7 +200,7 @@ What stays different for cloud assistants:
   and migration above; `client` added to `POST /internal/assistant` and `assistant.call` (§7.9, both languages of
   the relay reference); new tools `whoami`, `check_inbox` (fan-out, `waitSecs` ≤ 8, `cursor`), `set_name`;
   `read_replies` marked deprecated; `GET`/`PATCH`/`DELETE /v1/assistants` for the apps; `assistants` in
-  `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` after the release).
+  `/v1/host/state`. Deployed by hand (`deploy:dev` after the merge into `dev`, `deploy:main` from the release PR's gated head right before the merge into `main`, which `release-pr` does: [releasing cloud changes](../guides/environments-and-deployment.md#releasing-cloud-changes)).
 - **Host API**: `networkView` gains `assistants` (address, label, domain, last call, unread) and the grouped
   `accessRules` with their `levels`; `setAccessRules` (loopback). `setNetworkRules` stays, replacing one
   network's rows (the network rule editors use it); `setAssistants` stays as an alias until cleanup.
@@ -327,7 +327,7 @@ the first app version that has C, and write its line in compatibility.md (what a
 |---|---|---|
 | `setAssistants` | desktop Computers page switch (`store/cloud.ts`, `ComputersView.tsx`), terminal UI network sheet (`tui/manage/network.rs`), `codync-host cloud --assistants` (`cloud_cli.rs`) | a `cloud:* → *` row through `setAccessRules`; keep the *set aside / bring back* behavior (`access/switches.rs`) if the switch stays, else drop it with the switch |
 | `setNetworkRules` | desktop network rule editor (`store/network.ts`), terminal UI (`tui/manage/network_rules.rs`); the host builds that network's rows (`access::set_network`) | either keep it as the one way to edit one network's rows (it is not only an alias since C's review) and just drop "alias" from the docs, or move both editors to `setAccessRules`: decide in D2 |
-| `networkView.assistants` | desktop bot editor (`NetworkSwitches.tsx` shows the switch only when it's true) | the access view (any `cloud:` row above Deny) |
+| `networkView.assistants` | desktop bot editor (`BotEditorView.tsx` shows the switch only when it's true) | the access view (any `cloud:` row above Deny) |
 | bot `reachableByAssistants` | every client's bot editor (desktop, iOS `Bot.swift`/`Models.swift`, Android `BotDraft.kt`/`HostClient.kt`, terminal UI `tui/app/bot.rs`); host `hub/sync.rs` derives it from the table, `hub/bots.rs` writes the row | the bot's `cloud:* → <bot> deny` row. If the per-bot switch stays (likely: phones may flip it, §3), keep the field as the table's view and drop only `BotConfig.reachable_by_assistants` (`store/model.rs`), which nothing reads after migration |
 | each network's `rules` in `networkView` | older apps only | drop |
 

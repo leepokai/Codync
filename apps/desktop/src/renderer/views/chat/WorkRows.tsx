@@ -9,7 +9,8 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { threadMark } from '../../lib/notification-dot'
-import { CutInDialog, StopWorkDialog, WorkDot } from './WorkDialogs'
+import { CutInDialog, StopWorkDialog } from './WorkDialogs'
+import { WorkDot } from './WorkMark'
 import { ThreadStatusMark } from './ThreadStatusMark'
 import { Timer } from './WorkingIndicator'
 import { WorkWhere } from './WorkWhere'
@@ -116,7 +117,7 @@ function FreeRow() {
 }
 
 /**
- * One task: its mark (or `number`, its place in line; a thread's mark as its Threads row has it, the ring for one done and seen), its title with `line` beside it over where its thread works, and `time`.
+ * One task: its mark (`RowMark`), its title with `line` beside it over where its thread works, and `time`.
  * A task held near the usage limit reads its `line` (why it waits) whole: on its own line under the title, wrapping
  * instead of ending in an ellipsis. `open` makes the row a button. `always` is an action that
  * always shows (Cut in, Try again); `onHover` holds the icon actions, out of sight until the row is hovered or
@@ -124,14 +125,13 @@ function FreeRow() {
  */
 export function WorkRow({ task, number, line, time, open, always, onHover }: { task: WorkTask; number?: number; line: string; time?: ReactNode; open?: () => void; always?: ReactNode; onHover?: ReactNode }) {
   const store = useStore()
-  const mark = threadMark(task)
   const where = whereLine(task, store.hello?.home ?? '')
   const Open = open ? 'button' : 'div'
   const whole = heldForUsage(task)
   return (
     <HStack gap={4} className="work-row" data-work-status={task.status}>
       <Open className="work-row-open" onClick={open}>
-        {number ? <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text> : mark ? <ThreadStatusMark mark={mark} /> : <WorkDot mark="done" />}
+        <RowMark task={task} number={number} />
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">
@@ -150,6 +150,17 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
       {onHover ? <HStack as="span" gap={2} className="work-row-actions">{onHover}</HStack> : null}
     </HStack>
   )
+}
+
+/** A row's mark: `number`, its place in line; else its thread's mark as its Threads row has it, but the amber orb,
+ * the phones' work mark, for one that needs you; the ring for one done and seen. */
+function RowMark({ task, number }: { task: WorkTask; number?: number }) {
+  if (number) return <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text>
+  // The bot's own list of its work: its threads' status always shows here (only the Threads list hides it).
+  const mark = threadMark({ task, shown: true })
+  if (mark === 'needsYou') return <WorkDot mark="attention" />
+  if (mark) return <ThreadStatusMark mark={mark} />
+  return <WorkDot mark="done" />
 }
 
 /** Before a task's title, where it came from: a routine's symbol, or the face of the bot that asked. Nothing for

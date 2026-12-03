@@ -1,9 +1,5 @@
 //! Routine results and subsequent replies each count once in the main chat.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -18,7 +14,7 @@ async fn wait_for_run_cleanup(host: &Host, bot: &str, routine: &str) {
             let listing = host.call("routines", json!({"botId": bot})).await;
             if listing["runs"]
                 .as_array()
-                .unwrap()
+                .expect("runs is a list")
                 .iter()
                 .any(|r| r["routineId"] == routine && r["status"] == "succeeded")
                 && common::routine_sessions(&host.home) == 0

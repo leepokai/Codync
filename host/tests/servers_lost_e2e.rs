@@ -2,16 +2,12 @@
 //! (#508), through a real host and a fixture agent: the next turn starts it again and reopens the session with them,
 //! but not while that would end something it runs detached.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is the failure report")]
-
-mod common;
-
 use common::host::Host;
 use serde_json::Value;
 
 /// The agent process (pid) behind each of `requests`.
 fn pids(requests: &[Value]) -> Vec<u64> {
-    requests.iter().map(|r| r["pid"].as_u64().unwrap()).collect()
+    requests.iter().map(|r| r["pid"].as_u64().expect("pid is a number")).collect()
 }
 
 #[tokio::test]

@@ -33,7 +33,7 @@ class LiveVoiceTest {
             val draft = buildJsonObject {
                 for (key in listOf("backend", "command", "cwd", "model")) source[key]?.let { put(key, it) }
                 put("name", "Android voice acceptance " + UUID.randomUUID().toString().take(8))
-                put("permission", "auto"); put("notify", false); put("connectors", JsonArray(emptyList())); put("skills", JsonArray(emptyList()))
+                put("mode", AgentMode.APPROVE_ALL); put("notify", false); put("connectors", JsonArray(emptyList())); put("skills", JsonArray(emptyList()))
             }
             val created = runBlocking { channel.call("createBot", draft) }
             val id = created.jsonObject.getValue("bot").jsonObject.getValue("id").jsonPrimitive.content

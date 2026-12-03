@@ -52,12 +52,13 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   )
 }
 
-export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onView }: {
+export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpen }: {
   catalog: ConnectorCatalog<MarketConnector>
   query: string
+  isAdded: (connector: MarketConnector) => boolean
   onAddConnector: () => void
-  onInstall: (connector: MarketConnector) => void
-  onView: (connector: MarketConnector) => void
+  /** Its page, where Connect is: neither the row nor its Add connects anything. */
+  onOpen: (connector: MarketConnector) => void
 }) {
   const tr = useTr()
   const rows = catalog.items.items
@@ -79,17 +80,20 @@ export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onV
         ) : (
           <>
             <ItemGrid>
-              {rows.map((c) => (
-                <MarketRow
-                  key={c.name}
-                  title={c.title}
-                  subtitle={c.description ?? c.name}
-                  added={c.installed}
-                  icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
-                  onAdd={() => onInstall(c)}
-                  onOpen={c.installed ? undefined : () => onView(c)}
-                />
-              ))}
+              {rows.map((c) => {
+                const added = isAdded(c)
+                return (
+                  <MarketRow
+                    key={c.name}
+                    title={c.title}
+                    subtitle={c.description ?? c.name}
+                    added={added}
+                    icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
+                    onAdd={() => onOpen(c)}
+                    onOpen={() => onOpen(c)}
+                  />
+                )
+              })}
             </ItemGrid>
             {catalog.cursor !== null ? <LoadMoreRow cursor={catalog.cursor} failed={catalog.error !== null} onLoad={() => void catalog.loadMore()} /> : null}
           </>
@@ -99,11 +103,11 @@ export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onV
   )
 }
 
-export function SkillsPanel({ skills, loading, query, installedSkillIds, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
+export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
   skills: MarketSkill[]
   loading: boolean
   query: string
-  installedSkillIds: string[]
+  isAdded: (skill: MarketSkill) => boolean
   busySkill: string | null
   onWriteSkill: () => void
   onInstallSkill: (skill: MarketSkill) => void
@@ -132,7 +136,7 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
                 key={s.source}
                 title={s.name}
                 subtitle={s.description}
-                added={s.installed || installedSkillIds.includes(s.source.toLowerCase())}
+                added={isAdded(s)}
                 busy={busySkill === s.source}
                 icon={<SkillGlyph />}
                 onAdd={() => onInstallSkill(s)}

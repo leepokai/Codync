@@ -25,7 +25,7 @@ export function ProviderMascot({ provider, size, style = 'character' }: { provid
   }
   return (
     <span className="usage-mascot" style={{ width: size, height: size }}>
-      <CharacterAvatar shape={mascotShape(provider.id)} color="" tint={providerTint(provider.id)} size={size} mood={full ? 'needsInput' : 'idle'} />
+      <CharacterAvatar shape={mascotShape(provider.id)} color="" tint={providerTint(provider.id)} size={size} mood={full ? 'needsYou' : 'idle'} />
       {full ? (
         <HStack as="span" align="stretch" className="usage-mascot-alert" style={{ top: -size * 0.12, right: -size * 0.12 }}>
           <Icon name="exclamationmark.circle.fill" size={size * 0.34} weight="bold" scaled={false} />
@@ -58,7 +58,7 @@ export function drawMascot(ctx: CanvasRenderingContext2D, provider: UsageProvide
     return true
   }
   const full = nearlyUsedUp(provider)
-  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: tint, size, mood: full ? 'needsInput' : 'idle', dark, t: 0, still: true })
+  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: tint, size, mood: full ? 'needsYou' : 'idle', dark, t: 0, still: true })
   if (full) {
     ctx.beginPath()
     ctx.arc(size * 0.92, size * 0.08, size * 0.17, 0, Math.PI * 2)

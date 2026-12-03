@@ -383,8 +383,8 @@ queue, past the turn's end.
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|
 | Agent mode | the bot's | the bot's when it is no freer than the agent's Auto mode, otherwise that | the bot's when it is no freer than Manual, otherwise the agent's asking mode (read-only on an agent with none, such as Codex) |
-| Permission requests that reach Codync | the bot's Approvals decide | always a card | always a card |
-| Requests after the turn (a background subagent), until the next thing in the bot's queue | the bot's Approvals decide | declined | declined |
+| Permission requests that reach Codync | a card, unless the bot's mode is `approveAll` | always a card | always a card |
+| Requests after the turn (a background subagent), until the next thing in the bot's queue | approved under `approveAll`, else declined | declined | declined |
 
 - The mode comes from the agent's own list by how freely each lets it act (`agent::modes::Modes::under`, the ranks
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without
@@ -400,7 +400,7 @@ queue, past the turn's end.
   messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
   it is listed: routines, follow-ups, `message_bot`, new tasks, the bot's name, instructions, skills,
-  fallbacks and memory, dev servers, and `manage`. What the bot's Approve automatically would wave through for work
+  fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
@@ -437,7 +437,7 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 - `host/src/network/`: the host's nodes (one per network, `mod.rs`), the saved networks (`saved.rs`), published bots
   and address names (`handles.rs`), the `network*` API methods, `networkView` and the `network` event (`api.rs`).
 - Clients: desktop `apps/desktop/src/renderer/views/settings/NetworkSection.tsx` (+ `NetworkCard.tsx`,
-  `NetworkSheets.tsx`, `RuleSheet.tsx`, `store/network.ts`) and the bot editor's `views/bots/NetworkSwitches.tsx`;
+  `NetworkSheets.tsx`, `RuleSheet.tsx`, `store/network.ts`) and the bot editor's Activity section in `views/bots/BotEditorView.tsx`;
   terminal `host/src/tui/manage/network.rs` (+ `network_setup.rs`, `network_rules.rs`) and `view/network.rs`
   (+ `view/network_rules.rs`); iPhone `apps/ios/Kit/Sources/CodyncUI/NetworkSheet.swift`; Android
   `apps/android/app/.../NetworkSheet.kt`.

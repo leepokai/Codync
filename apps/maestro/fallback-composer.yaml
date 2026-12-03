@@ -1,0 +1,59 @@
+# The model chip in a bot's message box while it runs on a fallback: it shows that agent, its panel opens on a status row
+# saying why with Switch back, has no Permissions control, and a model picked there becomes the bot's own (`setChatModel`), the
+# agent it ran on first among its fallbacks. Run it as `fallback-banner` is (same bot, same `-e`):
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags fallbacks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - fallbacks
+onFlowComplete:
+  - runScript:
+      file: fallback-banner.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: fallback-banner.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+# Why it runs on Codex, and the way back to Kimi Code.
+- assertVisible: "Using Codex while Kimi Code is signed out"
+- assertVisible: "Switch back to Kimi Code"
+# The fallback's panel: the permissions (the mode) stay with the bot's own agent.
+- assertNotVisible: "Permissions"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
+- inputText: "e2e-step-model"
+# Case-sensitive (Maestro matches text ignoring case): the field's own label, "Search or enter a model ID", would match.
+- tapOn: "(?-i).*Model ID"
+- runScript:
+    file: fallback-banner.js
+    env:
+      STEP: chatModel
+      MODEL: e2e-step-model
+- takeScreenshot: fallback-composer
+- runFlow: subflows/model-panel-close.yaml
+- assertVisible: "e2e-step-model"

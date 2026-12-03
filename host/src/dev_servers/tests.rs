@@ -177,7 +177,9 @@ fn a_boot_is_the_same_only_when_both_times_are_known_and_close() {
 #[test]
 fn one_folder_written_two_ways_is_one_folder() {
     let plain = Path::new("/site/web");
-    for written in ["/site/web/", "/site/web/.", "/site/./web", "/site//web"] {
+    for written in
+        ["/site/web/", "/site/web/.", "/site/./web", "/site//web", "/site/app/../web", "/w/task/../../site/web"]
+    {
         assert_eq!(tidied(Path::new(written)), plain, "{written}");
     }
 }
@@ -287,4 +289,19 @@ fn a_log_that_cant_be_read_says_so_and_a_missing_one_is_empty() {
     assert_eq!(read_end(&folder.join("none.log")).expect("no file yet"), "");
     assert!(read_end(&folder).is_err(), "a folder isn't a log");
     std::fs::remove_dir_all(&folder).expect("cleaning up a test's folder");
+}
+
+#[test]
+fn a_worktree_that_went_takes_the_servers_that_ran_in_it() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let servers = &hub.dev_servers;
+    for (id, folder) in
+        [("app", "/w/task/apps/desktop"), ("top", "/w/task"), ("beside", "/w/task-2"), ("other", "/site")]
+    {
+        servers.add_stopped(&hub.store, id, folder);
+    }
+    assert_eq!(servers.forget_folder(&hub, Path::new("/w/task")), 2);
+    let known = |id| servers.knows(&hub.store, id);
+    assert!(!known("app") && !known("top"), "gone, saved record too");
+    assert!(known("beside") && known("other"), "a folder named like it isn't in it");
 }

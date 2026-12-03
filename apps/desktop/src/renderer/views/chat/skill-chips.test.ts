@@ -39,7 +39,8 @@ test('a skill the bot has on becomes a chip wherever it stands as a word, and th
   assert.deepEqual(draftPieces('/compact keep /pdf', skills), [{ kind: 'text', text: '/compact keep /pdf' }], 'the agent\'s own command goes as typed')
   assert.deepEqual(draftPieces('', skills), [])
   assert.deepEqual(draftPieces('fix /tidy with /pdf', skills).filter((p) => p.kind === 'skill').map((p) => p.id), ['tidy', 'pdf'], 'the agent\'s skill later in the text')
-  assert.deepEqual(draftPieces('/tidy this with /pdf', skills), [{ kind: 'text', text: '/tidy this with /pdf' }], 'starting it, the agent\'s skill is its command')
+  assert.deepEqual(draftPieces('/tidy this with /pdf', skills), [{ kind: 'skill', id: 'tidy', text: '/tidy' }, { kind: 'text', text: ' this with /pdf' }], 'starting it, the agent\'s skill is a chip that goes as typed, so nothing after it asks')
+  assert.deepEqual(draftPieces('/tidy', skills), [{ kind: 'skill', id: 'tidy', text: '/tidy' }], 'typed in full')
 })
 
 test('a sent message from the host or an outside app reads only a leading skill', () => {

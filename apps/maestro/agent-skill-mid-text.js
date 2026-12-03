@@ -1,8 +1,8 @@
 // Makes the skill and the bot `agent-skill-mid-text.yaml` opens, on the host the phone is paired with (HOST_PORT and
 // HOST_TOKEN, passed with `-e`): a Codync skill on, and an agent played by host/tests/fixtures/commands_agent.py
 // (FIXTURE_AGENT, its full path) started with `skills`, which lists its own skill `tidy` beside its commands `review`
-// and `compact`. The list arrives with the bot's first session, so one message goes first. `VERIFY`: the message the
-// host keeps is exactly `fix /tidy now`. `CLEANUP`, when the flow completes, deletes both again.
+// and `compact`. The list arrives with the bot's first session, so one message goes first. `VERIFY`: the last message the
+// host keeps is exactly that text. `CLEANUP`, when the flow completes, deletes both again.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -27,7 +27,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
   if (output.skill) api('removeSkill', { id: output.skill.id })
 } else if (typeof VERIFY !== 'undefined') {
-  const want = 'fix /tidy now'
+  const want = VERIFY
   const sent = until('the message never reached the host', () => { const t = userTexts(); return t[t.length - 1] === want && t })
   if (sent[sent.length - 1] !== want) throw new Error(`sent ${JSON.stringify(sent)}, not ${JSON.stringify(want)}`)
 } else {

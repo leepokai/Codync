@@ -202,6 +202,12 @@ pub enum Reported {
         opened: bool,
     },
     WhatsNewShown,
+    IslandCompositionReset,
+    /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
+    /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
+    MessageCopied {
+        part: CopiedPart,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -512,6 +518,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// What a message's Copy copied: the text selected in it, or the whole message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiedPart {
+    Selection,
+    Whole,
     #[serde(other)]
     Other,
 }
@@ -906,6 +922,8 @@ mod tests {
                 Event::KofiInviteAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
+            (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,

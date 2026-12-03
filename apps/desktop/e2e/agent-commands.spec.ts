@@ -81,6 +81,27 @@ test('later in the text the / list offers the agent\'s own skills, which show as
       const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
       return entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
     }).toEqual(['hello', 'fix this /tidy please'])
+
+    // Typed in full at the start, the agent's skill is a chip too: one Backspace takes it whole, and it goes as typed.
+    const chip = field.locator('.skill-chip[data-skill="tidy"]')
+    await field.pressSequentially('/tidy')
+    await expect(chip).toHaveCount(1)
+    await field.press('Escape')
+    await field.press('Backspace')
+    await expect(field).toHaveAttribute('data-value', '')
+    await field.fill('/tidy please')
+    await expect(chip).toHaveCount(1)
+    await field.press('End')
+    await field.press('Enter')
+    await expect(field).toHaveAttribute('data-value', '')
+    const bubble = page.locator('.bubble.user').last()
+    await expect(bubble.locator('.skill-chip[data-skill="tidy"]')).toHaveCount(1)
+    await expect(bubble).toContainText('please')
+    await bubble.screenshot({ path: 'test-results/agent-skill-leading-bubble.png' })
+    await expect.poll(async () => {
+      const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+      return entries.filter((e) => e.kind === 'user').map((e) => e.data.text).at(-1)
+    }).toBe('/tidy please')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

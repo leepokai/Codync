@@ -119,6 +119,18 @@ pub struct EndedViewer {
     pub summary: quality::Summary,
 }
 
+impl EndedViewer {
+    /// What `remote_screen_finished` and the `screen session ended` log line carry: the outcome, whether through
+    /// TURN, how long it lasted from `screenPrepare`, and what the helper measured ([`quality::Summary::fields`]).
+    pub fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut p = self.summary.fields();
+        p.insert("outcome".into(), self.outcome.into());
+        p.insert("relay".into(), self.relay.into());
+        p.insert("seconds".into(), self.seconds.into());
+        p
+    }
+}
+
 impl Viewer {
     fn ended(&mut self, now: i64) -> EndedViewer {
         let outcome = match self.state {

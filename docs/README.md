@@ -18,7 +18,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
 | Review, test and land a finished change | [After every change](guides/clean-code.md#after-every-change-review-e2e-cleanup), [after-change tiers](guides/after-change-tiers.md), [test stack](guides/test-stack.md) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
-| Write or refactor code in any module | [Clean code](guides/clean-code.md) |
+| Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
 | Change an iPhone or desktop screen or button | [UI conventions](design/ui-conventions.md) |
 | Decide how something looks (color, type, spacing, cards) | [Visual language](design/visual-language.md) |

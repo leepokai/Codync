@@ -167,7 +167,7 @@ fn delete_parked(hub: &Hub, id: &str) {
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
-pub fn prune(hub: &Hub) {
+pub fn prune(hub: &Arc<Hub>) {
     if delete_old(hub) {
         announce(hub);
     }
@@ -175,7 +175,7 @@ pub fn prune(hub: &Hub) {
 
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
-fn delete_old(hub: &Hub) -> bool {
+fn delete_old(hub: &Arc<Hub>) -> bool {
     let days = keep_days(&hub.store);
     if days == 0 {
         return false;
@@ -193,7 +193,7 @@ fn delete_old(hub: &Hub) -> bool {
     }
     let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
     super::plain::forget_folders(&tasks);
-    super::worktree::leave(&tasks);
+    super::worktree::leave(Some(hub), &tasks);
     let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
     for thread in threads {
         // A thread that worked a later task stays with it.
@@ -317,7 +317,7 @@ pub(super) fn move_old_past(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::{EntryKind, Lane, Permission};
+    use crate::store::{EntryKind, Lane};
 
     const THREAD: &str = "thread-old";
 
@@ -394,11 +394,11 @@ mod tests {
             super::super::bot_changed(&hub, &bypass);
             bring_back(&hub, "b1", "t1").expect("back");
             let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
-            (row.permission, row.mode)
+            row.mode
         };
-        assert_eq!(approvals(json!({})), (Permission::Ask, Some("bypassPermissions".into())), "a change while parked");
-        let own = json!({"approval": {"permission": "auto", "mode": "plan"}});
-        assert_eq!(approvals(own), (Permission::Auto, Some("plan".into())), "the user's own approvals stay");
+        assert_eq!(approvals(json!({})).as_deref(), Some("bypassPermissions"), "a change while parked");
+        let own = json!({"approval": {"mode": "plan"}});
+        assert_eq!(approvals(own).as_deref(), Some("plan"), "the user's own approvals stay");
     }
 
     #[tokio::test]

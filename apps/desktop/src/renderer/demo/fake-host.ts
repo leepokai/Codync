@@ -1,3 +1,4 @@
+import { AUTO_MODE } from '@shared/agent-mode'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
 import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
@@ -35,7 +36,7 @@ export class FakeHost {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
       const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
-      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, permission: b.permission ?? 'auto' }))
+      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
     this.seedThreads(computer.threads ?? [], now)
@@ -265,6 +266,21 @@ export class FakeHost {
       }
       case 'newSession':
         return {}
+      // The demo's bots keep no folder versions: only the chat goes back.
+      case 'rewindPoint':
+        return { folder: false }
+      case 'rewind': {
+        const id = str('botId')
+        const at = this.entries.find((x) => x.id === str('entryId'))
+        if (!at) throw fail('That message is gone.')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        for (const e of this.entries.filter((x) => x.botId === id && x.seq >= at.seq)) {
+          e.data = { ...e.data, removed: true }
+          this.emitEntry(e)
+        }
+        this.settle(id)
+        return { text: at.data.text ?? '', removed: 0, folder: 'kept' }
+      }
       case 'createBot':
       case 'updateBot':
         return { bot: this.saveBot(b as unknown as BotDraft | GroupDraft) }

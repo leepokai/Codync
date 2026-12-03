@@ -18,6 +18,7 @@ mod import;
 mod import_cli;
 mod keeper;
 mod local_api;
+mod logging;
 mod market;
 mod mcp;
 mod network;
@@ -250,6 +251,9 @@ enum McpServer {
     Local {
         #[arg(long)]
         connector: String,
+        /// The bot whose chat hears when it can't start (none from sessions started before hosts sent it).
+        #[arg(long)]
+        bot: Option<String>,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
@@ -547,7 +551,7 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
-        Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
+        Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
         Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
             agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
@@ -555,17 +559,6 @@ async fn main() -> Result<()> {
         }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
-    }
-}
-
-/// launchd appends to `host.log` forever. The service already holds it open as
-/// stdout (append mode), so truncate in place rather than rotating.
-fn cap_log() {
-    let log = service::data_dir().join("host.log");
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 10 * 1024 * 1024)
-        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(&log)
-    {
-        let _ = f.set_len(0);
     }
 }
 
@@ -578,16 +571,8 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
-    cap_log();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "codync_host=info,codync_agent=info".into()),
-        )
-        // A failed log write would be reported with `eprintln!`, which panics when stderr is gone
-        // too (a closed terminal, a full disk): a log line must never take a task down.
-        .log_internal_errors(false)
-        .init();
+    tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
+    logging::init();
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()
         && let Err(e) = tokio::task::spawn_blocking(move || service::refresh_statusline(&settings)).await?
@@ -597,16 +582,17 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
-    tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
-    agent::shim::enable(&hub);
+    agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }

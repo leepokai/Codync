@@ -17,13 +17,14 @@ interface Props {
   dot: Dot | null
   folded: boolean
   toggle: () => void
-  onContext: (x: number, y: number) => void
+  /** Its right-click menu; none on the Hidden section. */
+  onContext?: (x: number, y: number) => void
   drag?: ReturnType<typeof pointerDrag>
   move?: (offset: number) => void
   children: ReactNode
 }
 
-/** A section the user made (Slack's custom sidebar sections): its header folds its rows. */
+/** A section the user made (Slack's custom sidebar sections), or the Hidden section: its header folds its rows. */
 export function RosterSection({ name, count, dot, folded, toggle, onContext, drag, move, children }: Props) {
   const tr = useTr()
   const section = useRef<HTMLElement>(null)
@@ -35,7 +36,7 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
       }} aria-expanded={!folded} aria-label={folded && dot === 'needsYou' ? `${name}, ${tr('Needs approval')}` : name} title={name} onClick={toggle}
         onContextMenu={(e) => {
           e.preventDefault()
-          onContext(e.clientX, e.clientY)
+          onContext?.(e.clientX, e.clientY)
         }}>
         <HStack gap={5}>
           <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>

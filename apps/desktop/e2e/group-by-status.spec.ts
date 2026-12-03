@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, echoBot, holdTask, openPage, standIn, withPrefs, workBot } from './sandbox.ts'
+import { standIn } from './app-model.ts'
+import { api, attach, echoBot, holdTask, openPage, withPrefs, workBot } from './sandbox.ts'
 
 // A scripted agent that asks before editing a.txt (host/tests/fake_agent.py): its bot needs you.
 const asking = join(resolve(__dirname, '../../..'), 'host/tests/fake_agent.py')
@@ -43,7 +44,7 @@ test('Group by status puts the bots under counted headings, drags them only with
   const restore = await withPrefs(page, { botsByComputer: true, botsByStatus: true, mergedBotOrder: [] })
   try {
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name: asks, backend: 'custom', command: fixtureCommand(asking), connectors: [], skills: [], notify: false, permission: 'ask',
+      name: asks, backend: 'custom', command: fixtureCommand(asking), connectors: [], skills: [], notify: false, mode: 'ask',
     })
     ids.push(bot.id)
     for (const name of [first, second]) ids.push((await echoBot(page, name)).id)

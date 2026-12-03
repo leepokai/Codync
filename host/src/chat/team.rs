@@ -5,6 +5,7 @@
 //! the Codync connector (`assistant`).
 
 use crate::agent::bot::Cmd;
+use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::store::{BotConfig, BotRow, EntryKind, Lane, Store};
@@ -12,7 +13,7 @@ use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 pub mod assistant;
@@ -464,7 +465,7 @@ impl Exchange<'_> {
 fn request_prompt(who: &str, to: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     format!(
-        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
+        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. Your turn's end sends that reply, and nothing you send after it reaches {to}: don't end your turn while something you started in the background whose result belongs in this reply (a subagent, a command) still runs: wait for it in the foreground and put its result in the reply. A server meant to keep running can stay. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
     )
 }
 
@@ -572,10 +573,14 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
 
 /// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
 /// the user a notice to continue it.
-fn reserve(hub: &Hub, source: &str, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(source, turn).inspect_err(|_| {
+fn reserve(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
+    hub.team.reserve_message_in(&source.id, turn).inspect_err(|_| {
         if hub.team.at_hop_limit(turn) {
-            limit::stopped(hub, source, turn, limit::Via::Message);
+            limit::stopped(hub, &source.id, turn, limit::Via::Message);
+        } else if hub.team.replied(turn) {
+            // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
+            let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+            analytics::capture(hub, Event::BotMessageAfterTurn, properties);
         }
     })
 }
@@ -586,7 +591,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         bail!("a bot cannot message itself");
     }
     let target = visible_bot(hub, to)?;
-    let hops = reserve(hub, &source.id, turn)?;
+    let hops = reserve(hub, source, turn)?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.
     let back = Back::Local { sender: source.id.clone() };

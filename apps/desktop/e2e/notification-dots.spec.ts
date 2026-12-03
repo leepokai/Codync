@@ -24,6 +24,15 @@ async function othersDot(page: Page, mine: string[]) {
   return top(dots)
 }
 
+/** Waits until the rail's Threads dot is the highest of `own` and the other rows' dots. The other rows are read again
+ * on every try: threads an earlier spec left can still end (and gain a dot) while this one runs. */
+async function railShows(page: Page, mine: string[], own: (Dot | null)[]) {
+  await expect.poll(async () => {
+    const want = top([await othersDot(page, mine), ...own])
+    return (await railDot(page)) === want ? 'matches' : `rail ${await railDot(page)}, want ${want}`
+  }).toBe('matches')
+}
+
 interface Started { botId: string; taskId: string }
 interface Task { id: string; status: string; dot?: string | null; origin?: string }
 const taskOf = async (page: Page, botId: string, taskId: string) =>
@@ -59,8 +68,7 @@ test('a thread the user started shows the ink dot on its row and the rail until 
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('data-dot', 'failed')
     await expect(dotOf(threadRow(page, failed))).not.toHaveAttribute('data-dimmed', /.*/)
     await expect(threadsEntry(page).locator('.nav-rail-count')).toHaveCount(0)
-    const others = await othersDot(page, [replied, failed])
-    await expect.poll(() => railDot(page)).toBe(top([others, 'failed', 'unread']))
+    await railShows(page, [replied, failed], ['failed', 'unread'])
 
     // Opened, the reply is read: its dot goes, here and on the rail.
     await threadRow(page, replied).click()
@@ -72,7 +80,7 @@ test('a thread the user started shows the ink dot on its row and the rail until 
     await threadRow(page, failed).click()
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('data-dimmed', 'true')
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('aria-label', 'Failed')
-    await expect.poll(() => railDot(page)).toBe(others)
+    await railShows(page, [replied, failed], [])
   } finally {
     for (const { botId, taskId } of started) await api(page, 'dropWork', { botId, taskId }).catch(() => {})
     await restore()
@@ -109,7 +117,7 @@ test("a routine's run never notifies: its row has no dot and the rail none of it
     const run = page.locator('aside.sidebar [data-thread-row="Dots check"]')
     await expect(run).toBeVisible()
     await expect(run.locator('[data-dot]')).toHaveCount(0)
-    await expect.poll(() => railDot(page)).toBe(await othersDot(page, ['Dots check']))
+    await railShows(page, ['Dots check'], [])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await restore()

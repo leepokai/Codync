@@ -50,7 +50,7 @@ async fn claude_reading(host: &Host) {
 async fn a_choice_reaches_the_other_clients_and_a_hidden_reading_stays_on_the_host() {
     let host = Host::start().await;
     let mut other_client = host.events().await;
-    let bot = json!({"name": "Claude bot", "backend": "claude", "connectors": [], "permission": "ask"});
+    let bot = json!({"name": "Claude bot", "backend": "claude", "connectors": []});
     host.call("createBot", bot).await;
 
     usage_until(&mut other_client, "a new bot's agent is listed and on", |usage| shown(usage, "claude") == Some(true))
@@ -95,7 +95,7 @@ async fn an_order_reaches_the_other_clients_and_stays_when_one_is_refused() {
     let mut other_client = host.events().await;
     let bot = json!({
         "name": "Two agents", "backend": "claude", "fallbacks": [{"backend": "codex"}],
-        "connectors": [], "permission": "ask",
+        "connectors": [],
     });
     host.call("createBot", bot).await;
     let listed = usage_until(&mut other_client, "both agents are listed", |usage| {

@@ -1,5 +1,6 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
+use super::quality::{Profile, Summary, Tuner};
 use super::{Control, EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -47,11 +48,15 @@ impl Screen {
             }
             let session = uuid::Uuid::new_v4().to_string();
             let result = json!({"session": session, "iceServers": ice.ice_servers, "expiresAt": ice.expires_at, "trickle": trickle});
+            // A first guess until the helper reports the selected pair: TURN handed out means away from home.
+            let tuner = Tuner::new(if ice.ice_servers.is_empty() { Profile::Lan } else { Profile::Remote });
             sessions.insert(
                 session,
                 Viewer {
                     owner: owner.to_owned(),
                     ice,
+                    tuner,
+                    summary: Summary::default(),
                     state: ViewerState::Prepared,
                     opened_at: now,
                     pending_until: now + 60_000,
@@ -73,7 +78,7 @@ impl Screen {
         if !self.status.locked().capture {
             bail!("Codync isn't allowed to record this computer's screen yet. Allow it in System Settings there.");
         }
-        let (ice, trickle) = {
+        let (ice, trickle, profile) = {
             let mut sessions = self.sessions.locked();
             let viewer = sessions.get_mut(session).filter(|v| v.owner == owner).context("unknown screen session")?;
             let now = crate::store::now_ms();
@@ -87,19 +92,17 @@ impl Screen {
             if let Some(signaling) = &mut viewer.signaling {
                 signaling.begin_offer()?;
             }
-            (viewer.ice.clone(), trickle)
+            (viewer.ice.clone(), trickle, viewer.tuner.profile())
         };
-        let remote = !ice.ice_servers.is_empty();
-        let res = link
-            .request(
-                "answer",
-                json!({
-                    "session": session, "sdp": sdp, "trickle": trickle, "display": display, "iceServers": ice.ice_servers,
-                    "maxBitrateBps": if remote { 4_000_000 } else { 16_000_000 },
-                    "maxFramerate": if remote { 30 } else { 60 },
-                }),
-            )
-            .await;
+        let mut params = profile.params();
+        params.as_object_mut().expect("profile params are an object").extend([
+            ("session".into(), json!(session)),
+            ("sdp".into(), json!(sdp)),
+            ("trickle".into(), json!(trickle)),
+            ("display".into(), json!(display)),
+            ("iceServers".into(), json!(ice.ice_servers)),
+        ]);
+        let res = link.request("answer", params).await;
         let res = match res {
             Ok(res) => res,
             Err(error) => {
@@ -159,6 +162,26 @@ impl Screen {
         {
             viewer.state = ViewerState::Connected;
         }
+    }
+
+    /// A `stats` report: logs it, adds it to the session's summary, and returns the profile it was on and
+    /// the one to switch to, when the selected pair's path or the link's bandwidth calls for another one.
+    #[cfg(any(unix, test))]
+    pub(super) fn session_stats(&self, session: &str, sample: &super::quality::Sample) -> Option<(Profile, Profile)> {
+        let mut sessions = self.sessions.locked();
+        let viewer = sessions.get_mut(session)?;
+        let path = sample.path();
+        sample.log(session, path);
+        viewer.summary.add(sample, path);
+        let previous = viewer.tuner.profile();
+        viewer.tuner.next(sample, path).map(|next| (previous, next))
+    }
+
+    /// The helper didn't apply `tried`: the session is back on `previous`, so the next report asks again.
+    /// Whether it's the session's first failed `tune` (the one `host.log` keeps).
+    #[cfg(any(unix, test))]
+    pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) -> bool {
+        self.sessions.locked().get_mut(session).is_some_and(|viewer| viewer.tuner.revert(tried, previous))
     }
 
     pub(super) fn remove_session(&self, session: &str) -> bool {
@@ -244,6 +267,8 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
         }
     }
     if let Some(ended) = hub.screen.take_ended(&session) {
+        let summary = Value::Object(ended.fields());
+        tracing::info!(session, %summary, "screen session ended");
         crate::analytics::remote_screen_finished(&hub, &owner, &ended);
     }
 }
@@ -252,6 +277,7 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
 mod tests {
     use super::*;
     use crate::screen::helper::Link;
+    use crate::screen::quality::{Path, Sample};
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI64;
     use tokio::sync::{broadcast, mpsc};
@@ -271,6 +297,43 @@ mod tests {
         assert!(!ended.relay, "no TURN servers were handed out");
         assert!(screen.take_ended(&id).is_none(), "reported once");
         assert!(!screen.remove_session(&id));
+    }
+
+    #[test]
+    fn stats_reports_tune_the_session_and_add_up_for_its_end() {
+        let (tx, _) = broadcast::channel(8);
+        let screen = Screen::new(Some(true), tx);
+        let (tx, _) = mpsc::unbounded_channel();
+        *screen.link.locked() =
+            Some(Arc::new(Link { id: 1, tx, pending: Mutex::default(), next_id: AtomicI64::new(1) }));
+        let id = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+        let sample: Sample = serde_json::from_value(json!({
+            "localType": "host", "localAddress": "100.101.1.2", "remoteType": "host", "remoteAddress": "100.90.3.4",
+            "rttMs": 40, "fps": 30, "width": 1600, "height": 900, "packetsSent": 100, "packetsLost": 1,
+        }))
+        .unwrap();
+        assert_eq!(screen.session_stats(&id, &sample), Some((Profile::Lan, Profile::Remote)), "no TURN: guessed LAN");
+        assert_eq!(screen.session_stats(&id, &sample), None);
+        assert!(screen.tune_failed(&id, Profile::Remote, Profile::Lan), "the first failure is logged");
+        assert!(!screen.tune_failed(&id, Profile::Remote, Profile::Lan), "a later one only at debug");
+        assert_eq!(
+            screen.session_stats(&id, &sample),
+            Some((Profile::Lan, Profile::Remote)),
+            "a failed tune is asked again"
+        );
+        assert!(screen.remove_session(&id));
+        let ended = screen.take_ended(&id).unwrap();
+        assert_eq!(ended.summary.path, Some(Path::Tailscale));
+        assert_eq!(ended.summary.min_size, Some((1600, 900)));
+        assert_eq!(ended.summary.median_rtt_ms(), Some(40.0));
+        let sent = crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &ended));
+        let p = &sent[0]["properties"];
+        assert_eq!(
+            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["max_height"], p["outcome"]]),
+            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900, "abandoned"]),
+            "remote_screen_finished carries the summary"
+        );
+        assert!(screen.session_stats("gone", &sample).is_none());
     }
 
     #[test]

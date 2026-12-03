@@ -158,7 +158,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello
         }
         "refreshBackends" => {
-            tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
         }
@@ -252,6 +252,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             };
             json!({"term": term})
         }
+        "agentModels" if b["backend"] == "custom" => crate::agent::auth::custom_models(),
         "agentModels" => {
             use crate::agent::auth::ModelListWanted;
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };

@@ -1,6 +1,7 @@
 package com.codync.android
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +36,7 @@ import com.codync.android.core.ProjectSettingsOffer
 import com.codync.android.core.folderName
 import com.codync.android.core.groups
 import com.codync.android.core.searchable
+import com.codync.android.core.statusSummary
 import com.codync.android.design.*
 
 // The default project's agent settings (`docs/features/project-agent-settings.md`): the chat's offer, and the bot
@@ -60,11 +62,14 @@ import com.codync.android.design.*
 }
 
 /** Bot settings' own card under Workspace, once the bot's default project has agent settings: the switch (saved at once,
- *  not with the form), where they come from, then the files by agent and category in foldable groups, filtered past six. */
+ *  not with the form), where they come from, then the files by agent (each folds, kept on this device) and category in
+ *  foldable groups, filtered past six (a filter opens whatever matches). */
 @Composable internal fun ProjectAgentSettings(state: AppState, store: AppStore, bot: Bot, settings: ProjectSettings) {
     var filter by remember { mutableStateOf("") }
     // The user's own folds, for as long as the screen is open; a group without one is open only with a problem.
     val folds = remember { mutableStateMapOf<String, Boolean>() }
+    // The agents folded on this device, for every bot (iOS and desktop keep them under the same key).
+    val (foldedAgents, toggleAgent) = rememberFoldedKeys("foldedProjectAgents")
     val filtering = settings.searchable && filter.isNotBlank()
     val groups = settings.groups(if (filtering) filter else "")
     CardSection("Project agent settings") {
@@ -81,21 +86,39 @@ import com.codync.android.design.*
         }
         if (settings.searchable) row { SearchField(filter, { filter = it }, prompt = "Filter files") }
         if (groups.isEmpty() && filtering) row { Text(tr("No files match"), style = Type.body, color = Palette.secondary) }
-        groups.forEachIndexed { index, group ->
-            if (index == 0 || groups[index - 1].agent != group.agent) row { AgentHeading(state, group.agent) }
+        groups.groupBy { it.agent }.forEach { (agent, mine) ->
             row {
-                val open = filtering || (folds[group.id] ?: group.hasProblem)
-                ProjectGroup(group, open) { folds[group.id] = !open }
+                val open = filtering || agent !in foldedAgents
+                ProjectAgent(state, agent, mine, open, toggle = { if (!filtering) toggleAgent(agent) }) { group ->
+                    val groupOpen = filtering || (folds[group.id] ?: group.hasProblem)
+                    ProjectGroup(group, groupOpen) { folds[group.id] = !groupOpen }
+                }
             }
         }
     }
 }
 
-/** The agent a run of groups is for: its icon and name. */
-@Composable private fun AgentHeading(state: AppState, agent: String) {
-    Row(Modifier.semantics { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgentIcon(agentRegistry(state, agent), 18.dp)
-        Text(backendName(state, agent), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+/** An agent's heading (its icon and name), which folds all its [groups] (each drawn by [group], hairlines between, as
+ *  the card's rows); folded, it sums up their statuses. A tap while filtering changes nothing ([toggle]). */
+@Composable private fun ProjectAgent(state: AppState, agent: String, groups: List<ProjectSettingsGroup>, open: Boolean, toggle: () -> Unit,
+    group: @Composable (ProjectSettingsGroup) -> Unit) {
+    Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
+        Row(Modifier.weight(1f).semantics { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgentIcon(agentRegistry(state, agent), 18.dp)
+            Text(backendName(state, agent), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedVisibility(!open, Modifier.weight(1f), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+                Text(summary(groups.flatMap { it.files }.statusSummary()), style = Type.caption,
+                    color = if (groups.any { it.hasProblem }) Palette.attention else Palette.secondary, textAlign = TextAlign.End, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }) {
+        groups.forEachIndexed { index, it ->
+            key(it.id) {
+                Hairline(Modifier.padding(top = if (index == 0) 6.dp else 14.dp, bottom = 14.dp))
+                group(it)
+            }
+        }
     }
 }
 
@@ -104,7 +127,7 @@ import com.codync.android.design.*
     Disclosure(open, toggle, Modifier.fillMaxWidth(), label = {
         Text(tr(group.category.title), style = Type.body, color = Palette.text)
         Text("${group.files.size}", Modifier.padding(start = 6.dp), style = Type.caption, color = Palette.tertiary)
-        Text(summary(group), Modifier.weight(1f).padding(start = 8.dp), style = Type.caption,
+        Text(summary(group.summary), Modifier.weight(1f).padding(start = 8.dp), style = Type.caption,
             color = if (group.hasProblem) Palette.attention else Palette.secondary, textAlign = TextAlign.End, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
     }) {
@@ -114,9 +137,12 @@ import com.codync.android.design.*
     }
 }
 
-/** A group's statuses counted, most problematic last: "11 linked · 1 not used". */
-@Composable private fun summary(group: ProjectSettingsGroup): String =
-    group.summary.joinToString(" · ") { (phrase, count) -> tr(phrase).replace("{count}", "$count") }
+/** A group's statuses counted, most problematic last: "11 linked · 1 not used". The translator is read here, since
+ *  `joinToString`'s lambda isn't composable. */
+@Composable private fun summary(counts: List<Pair<String, Int>>): String {
+    val translate = translator()
+    return counts.joinToString(" · ") { (phrase, count) -> translate(phrase).replace("{count}", "$count") }
+}
 
 /** One file: its name, then how the bot uses it, with what to do about it and `.mcp.json`'s servers or error. A long
  *  press copies its full path. */

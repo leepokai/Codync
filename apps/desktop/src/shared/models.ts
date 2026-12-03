@@ -31,10 +31,8 @@ export interface Bot {
   cwd: string
   /** The bot's own folder, which the host made and keeps versions of, rather than a project the user chose. */
   managedWorkspace: boolean
-  /** `ask` or `auto`: whether Codync asks about what the agent asks, or approves it. */
-  permission: string
-  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode under
-   *  any id. Null keeps the agent's default. */
+  /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, `auto` for its Auto mode under any
+   *  id, or for an agent without modes Codync's `ask` / `approveAll`. Null keeps the agent's default. */
   mode: string | null
   model?: string | null
   /** The model's own settings (effort, fast…): agent option id → value. */
@@ -49,9 +47,9 @@ export interface Bot {
   fallbacks: Fallback[]
   /** The bot may set its own fallbacks; null from an older host (no fallbacks there). */
   selfFallbacks: boolean | null
-  /** Advisor mode: the agent its threads run on, null when they run on the bot's own. */
+  /** Thread settings: the agent its threads run on, null when they run on the bot's own. */
   threadAgent: Fallback | null
-  /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+  /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
@@ -94,6 +92,8 @@ export interface Bot {
   compaction: CompactionThreshold | null
   /** The sizes the chat's window allows; null until its agent has told the window. */
   compactionTokens: CompactionSizes | null
+  /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+  agentCompactSize: number | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -164,7 +164,6 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     loginProfile: raw.loginProfile ?? null,
     cwd: raw.cwd ?? '',
     managedWorkspace: raw.managedWorkspace ?? false,
-    permission: raw.permission ?? 'ask',
     mode: raw.mode ?? null,
     model: raw.model ?? null,
     modelOptions: raw.modelOptions ?? {},
@@ -194,11 +193,12 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
     createdBy: raw.createdBy ?? null,
-    sharedMemory: raw.sharedMemory ?? raw.managedWorkspace ?? false,
+    sharedMemory: raw.sharedMemory ?? true,
     harnessMemory: raw.harnessMemory ?? null,
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
+    agentCompactSize: raw.agentCompactSize ?? null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -251,6 +251,8 @@ export interface AgentCommand {
   description: string
   /** What to type after the name, for a command that takes input. */
   hint?: string
+  /** One of the agent's skills whose `SKILL.md` the host found: it counts later in a message too. */
+  skill?: boolean
 }
 
 /** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
@@ -581,6 +583,8 @@ export interface EntryData {
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string
+  /** user: the outside app that wrote it over MCP (host `work::external`). */
+  mcp?: { label: string; client: string }
   /** The thread this chat entry comes from (its approval card): its id, and the title of the task it works on. */
   thread?: { id: string; title: string }
   /** The task of the bot's box that thread works on: its id. */
@@ -1005,7 +1009,6 @@ export interface BotDraft {
   /** Null for the login the computer already has: sent as is, so the host clears it. */
   loginProfile?: string | null
   cwd: string
-  permission: string
   /** Null for the agent's default: sent as is, so the host clears it. */
   mode?: string | null
   model?: string | null
@@ -1013,7 +1016,7 @@ export interface BotDraft {
   fastMode?: boolean
   fallbacks?: Fallback[]
   selfFallbacks?: boolean
-  /** Left out for a host before Advisor mode; null turns it off. */
+  /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
   pinned?: boolean
@@ -1056,7 +1059,6 @@ export function draftOf(bot: Bot): BotDraft {
     command: bot.command ?? null,
     loginProfile: bot.loginProfile ?? null,
     cwd: bot.managedWorkspace ? '' : bot.cwd,
-    permission: bot.permission,
     mode: bot.mode,
     model: bot.model ?? null,
     modelOptions: bot.modelOptions,

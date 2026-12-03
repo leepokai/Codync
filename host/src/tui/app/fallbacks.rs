@@ -27,7 +27,7 @@ impl App {
         }
     }
 
-    /// A key on the Fallbacks field (or Advisor mode's Threads' fallbacks); whether it was one of the field's.
+    /// A key on the Fallbacks field (or Thread settings' Threads' fallbacks); whether it was one of the field's.
     pub(super) fn fallback_key(&mut self, f: &mut Form, k: KeyEvent) -> bool {
         let len = chain(f).len();
         let slots = len + usize::from(len < MAX_FALLBACKS);
@@ -86,9 +86,9 @@ impl App {
         true
     }
 
-    /// Advisor mode on: its threads start on the bot's own agent, model and fallbacks (on a custom command, which a
+    /// Thread settings on: its threads start on the bot's own agent, model and fallbacks (on a custom command, which a
     /// step can't be, on the first agent one can); off: no threads' agent or chain.
-    pub(super) fn toggle_advisor(&mut self, f: &mut Form) {
+    pub(super) fn toggle_thread_settings(&mut self, f: &mut Form) {
         if f.thread_agent.take().is_some() {
             f.thread_fallbacks.clear();
         } else if f.backend != "custom" {
@@ -189,7 +189,7 @@ impl App {
     }
 }
 
-/// Whether the focused field is Advisor mode's Threads' fallbacks, not the bot's own.
+/// Whether the focused field is Thread settings' Threads' fallbacks, not the bot's own.
 fn threads(f: &Form) -> bool {
     f.current() == Field::ThreadFallbacks
 }
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn advisor_mode_gives_the_threads_an_agent_and_fallbacks_of_their_own() {
+    async fn thread_settings_give_the_threads_an_agent_and_fallbacks_of_their_own() {
         let mut app = test_app();
         app.backends = ["claude", "codex", "gemini"]
             .iter()
@@ -335,10 +335,10 @@ mod tests {
         app.edit_bot();
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         let at = |field: Field| FIELDS.iter().position(|x| *x == field).expect("the field");
-        assert!(app.field_shown(&f, Field::Advisor) && !app.field_shown(&f, Field::ThreadAgent), "off");
+        assert!(app.field_shown(&f, Field::ThreadSettings) && !app.field_shown(&f, Field::ThreadAgent), "off");
         assert_eq!(f.changes().get("threadAgent"), None, "nothing changed yet");
 
-        app.toggle_advisor(&mut f);
+        app.toggle_thread_settings(&mut f);
         let agent = f.thread_agent.clone().expect("on");
         assert_eq!(
             (agent.backend.as_str(), agent.model.as_deref()),
@@ -356,13 +356,13 @@ mod tests {
         assert_eq!(agents(&f.fallbacks), ["codex"], "the chat's chain is its own");
         assert_eq!(f.changes()["threadAgent"]["backend"], "codex");
 
-        app.toggle_advisor(&mut f);
+        app.toggle_thread_settings(&mut f);
         assert!(f.thread_agent.is_none() && f.thread_fallbacks.is_empty());
         let older = json!({"id": "o", "name": "Old", "backend": "claude"});
         app.bots.insert("o".into(), Bot::parse(&older).expect("a bot"));
         app.edit_bot_of("o");
         let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
-        assert!(!app.field_shown(&f, Field::Advisor), "an older host has no Advisor mode");
+        assert!(!app.field_shown(&f, Field::ThreadSettings), "an older host has no Thread settings");
         assert!(!f.dirty(), "nor sends it");
     }
 

@@ -20,7 +20,7 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const name = `Waiting approval ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
-    name, backend: 'custom', command: `python3 -X utf8 -u '${FAKE_AGENT}'`, connectors: [], skills: [], notify: false, permission: 'ask',
+    name, backend: 'custom', command: `python3 -X utf8 -u '${FAKE_AGENT}'`, connectors: [], skills: [], notify: false, mode: 'ask',
   }).bot
   output.bot = { name, id: bot.id }
 }

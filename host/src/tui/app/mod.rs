@@ -1,12 +1,12 @@
 //! TUI state and everything that changes it: host events, keys, mouse, replies.
 
 mod analytics;
-mod approvals;
 mod auto_order;
 mod auto_resend;
 mod bot;
 mod computer_name;
 mod credentials;
+mod double_esc;
 mod editor;
 mod events;
 mod exchange;
@@ -23,11 +23,13 @@ mod new_bot;
 mod on_fallback;
 mod overlay_keys;
 mod pair;
+mod permissions;
 mod project_files;
 mod project_groups;
 mod project_settings;
 mod projects;
 mod queue;
+mod rewind;
 mod roster;
 mod section_order;
 pub mod setups;
@@ -39,7 +41,6 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use approvals::parse_modes;
 pub use bot::{AgentModel, Bot, ModelOption, OwnMemory};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
@@ -47,8 +48,9 @@ pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
+pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
-pub use project_groups::Group;
+pub use project_groups::{Group, agent_summary};
 pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
@@ -135,6 +137,8 @@ pub struct App {
     pub drafts: HashMap<String, Editor>,
     /// The `/` list's highlighted row and the draft it was picked for.
     pub slash_pick: (String, usize),
+    /// The chat and draft Esc closed the `/` list on: it stays closed until that draft changes.
+    pub slash_closed: Option<(String, String)>,
     /// Files dropped on the composer (pasted paths), per draft like the text.
     pub files: HashMap<String, Vec<std::path::PathBuf>>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
@@ -164,6 +168,8 @@ pub struct App {
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
     pub reply: Option<String>,
+    /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
+    pub esc_at: Option<Instant>,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// Find in the open conversation (`/` or ^f).
@@ -172,6 +178,10 @@ pub struct App {
     pub unfolded: HashSet<String>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
+    /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
+    pub hidden_open: bool,
+    /// Agents folded on the project files sheet (`foldedProjectAgents` on the other clients); this run only.
+    pub folded_project_agents: HashSet<String>,
     /// Section order for this terminal session; the empty name is the unsectioned Bots group.
     pub section_order: Vec<String>,
     /// Voice calls' own messages, by call id (`callEntries`): the chat loaded here may not reach back to them.
@@ -262,6 +272,7 @@ impl App {
             chat_page: false,
             drafts: HashMap::new(),
             slash_pick: (String::new(), 0),
+            slash_closed: None,
             files: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),
@@ -270,6 +281,7 @@ impl App {
             trace: TraceMode::Off,
             trace_turn: None,
             steps_open: None,
+            esc_at: None,
             compact: false,
             overlays: vec![],
             toasts: vec![],
@@ -285,6 +297,8 @@ impl App {
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
+            hidden_open: false,
+            folded_project_agents: HashSet::new(),
             section_order: Vec::new(),
             call_entries: HashMap::new(),
             thread_entries: super::manage::ThreadEntries::default(),

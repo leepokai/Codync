@@ -46,6 +46,8 @@ pub enum After {
         asked: Option<crate::chat::work::pull::Pull>,
     },
     Analytics,
+    /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
+    Rewound(String),
     AutoOrder,
     AutoResend,
     ThreadKeep,

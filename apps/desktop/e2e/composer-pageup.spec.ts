@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, echoBot, frames, holdTask, openPage, setPref, showView, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /**
  * Where the two scrollers are, read from the box nearest `scope`.
@@ -10,21 +10,18 @@ import { api, attach, echoBot, holdTask, openPage, setPref, showView, sidePanel,
  */
 const read = (page: Page, scope = '') => page.evaluate((selector) => {
   const root: ParentNode = selector ? document.querySelector(selector) ?? document : document
-  const textarea = root.querySelector<HTMLTextAreaElement>('.composer-field textarea')
-  if (!textarea) return null
-  const wrapper = textarea.closest<HTMLElement>('.composer-field')!
-  const measure = wrapper.querySelector<HTMLElement>('.composer-measure')
-  const dock = textarea.closest<HTMLElement>('.composer-dock')!
-  const view = textarea.closest<HTMLElement>('.chat-view')!
+  const field = root.querySelector<HTMLElement>('.composer-field .composer-input')
+  if (!field) return null
+  const dock = field.closest<HTMLElement>('.composer-dock')!
+  const view = field.closest<HTMLElement>('.chat-view')!
   return {
     viewTop: Math.round(view.scrollTop),
     viewRoom: Math.round(view.scrollHeight - view.clientHeight),
     dockTop: Math.round(dock.getBoundingClientRect().top),
-    fieldTop: Math.round(textarea.scrollTop),
-    fieldMax: Math.round(textarea.scrollHeight - textarea.clientHeight),
-    fieldHeight: Math.round(textarea.getBoundingClientRect().height),
-    measureHeight: measure ? Math.round(measure.getBoundingClientRect().height) : 0,
-    lines: textarea.value.split('\n').length,
+    fieldTop: Math.round(field.scrollTop),
+    fieldMax: Math.round(field.scrollHeight - field.clientHeight),
+    fieldHeight: Math.round(field.getBoundingClientRect().height),
+    lines: (field.dataset.value ?? '').split('\n').length,
     size: getComputedStyle(document.documentElement).getPropertyValue('--conversation').trim(),
   }
 }, scope)
@@ -41,21 +38,23 @@ const hugePaste = (lines: number) => Array.from(
 /** Puts the caret at the end of the draft, so the field's own scroll sits at its bottom. */
 const caretToEnd = (page: Page, scope = '') => page.evaluate((selector) => {
   const root: ParentNode = selector ? document.querySelector(selector) ?? document : document
-  const field = root.querySelector<HTMLTextAreaElement>('.composer-field textarea')!
-  field.setSelectionRange(field.value.length, field.value.length)
+  const field = root.querySelector<HTMLElement>('.composer-field .composer-input')!
   field.focus()
+  getSelection()!.selectAllChildren(field)
+  getSelection()!.collapseToEnd()
 }, scope)
 
 /**
- * Waits for the box's own height transition to finish, so a reading taken straight after a paste is
- * the settled layout and not a frame of the growth animation (the box slides up as it grows).
+ * Waits until the box and both scrollers hold still for several frames in a row, so a reading is the settled layout
+ * (the box slides up as it grows) and a key's effect, a scroll that chains out of the box included, has landed.
  */
 const settled = async (page: Page, scope = '') => {
   let last = (await read(page, scope))!
-  for (let i = 0; i < 40; i++) {
-    await page.waitForTimeout(150)
+  for (let still = 0, waited = 0; still < 6 && waited < 400; waited++) {
+    await frames(page)
     const now = (await read(page, scope))!
-    if (now.dockTop === last.dockTop && now.viewRoom === last.viewRoom) return now
+    const same = now.dockTop === last.dockTop && now.viewRoom === last.viewRoom && now.viewTop === last.viewTop && now.fieldTop === last.fieldTop
+    still = same ? still + 1 : 0
     last = now
   }
   return last
@@ -63,7 +62,7 @@ const settled = async (page: Page, scope = '') => {
 
 /** Pastes `lines` lines into the box and leaves the caret at the end of them, as a paste does. */
 const paste = async (page: Page, lines: number, scope = '') => {
-  const root = scope ? page.locator(`${scope} .composer-field textarea`).first() : page.locator('.composer-field textarea').first()
+  const root = scope ? page.locator(`${scope} .composer-field .composer-input`).first() : page.locator('.composer-field .composer-input').first()
   await root.fill(hugePaste(lines))
   await expect.poll(async () => (await read(page, scope))!.lines, { timeout: 15_000 }).toBe(lines)
   await caretToEnd(page, scope)
@@ -76,9 +75,8 @@ const pageUpToTop = async (page: Page, grown: { dockTop: number }, scope = '') =
   let now = (await read(page, scope))!
   while (now.fieldTop > 0 && pressed < 80) {
     await page.keyboard.press('PageUp')
-    await page.waitForTimeout(120)
     pressed++
-    now = (await read(page, scope))!
+    now = await settled(page, scope)
     expect(now.viewTop, 'PageUp chained out of the box into the conversation').toBe(0)
     expect(now.viewRoom, 'the conversation became scrollable while paging the box').toBeLessThanOrEqual(1)
     expect(Math.abs(now.dockTop - grown.dockTop), 'the box jumped away from the bottom').toBeLessThanOrEqual(6)
@@ -95,12 +93,10 @@ const pageUpToTop = async (page: Page, grown: { dockTop: number }, scope = '') =
  * stuck there with about two lines showing, and PageDown never bringing it back: the conversation scrolled
  * under the box and could not be scrolled back.
  *
- * The cause is the hidden copy the field measures its own height from. It is `position: absolute` with
- * `inset: 0 0 auto`, and it held the whole draft: a pasted page made it thousands of pixels tall, hanging
- * out of the composer and far past the bottom of the chat. The chat view is `overflow: hidden`, still a
- * scroll container, so that spill counted toward its scrollHeight and made the view scrollable from the
- * keyboard alone. Once the field's own text reached its top, the next PageUp chained into that scroll and
- * threw the conversation, box and all, to the top.
+ * The cause was the hidden copy the field used to measure its own height from: it held the whole draft and
+ * hung out of the composer, and the chat view (`overflow: hidden`, still a scroll container) counted that
+ * spill toward its scrollHeight, so the next PageUp past the field's top threw the conversation, box and
+ * all, to the top. The field now sizes itself, but the view must still never become scrollable.
  *
  * So the assertions are: the chat's view is never scrollable, the box holds its place, and every PageUp
  * and PageDown is spent on the field's own text and nowhere else. It must hold at both ends of the text
@@ -121,7 +117,7 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
     await api(page, 'send', { botId: bot.id, text: 'Say 1' })
     await expect.poll(async () => (await api<{ entries: { kind: string }[] }>(page, 'history', { botId: bot.id, limit: 6 })).entries.some((e) => e.kind !== 'user'), { timeout: 20_000 }).toBe(true)
     await page.locator('.roster-row', { hasText: name }).click()
-    await expect(page.locator('.composer-field textarea')).toBeVisible()
+    await expect(page.locator('.composer-field .composer-input')).toBeVisible()
 
     // Both ends of the range the app offers (11 to 18): the field's eight lines are 130px at 12 and 194px
     // at 18, so a fix whose geometry is fixed instead of measured cannot pass both.
@@ -131,9 +127,6 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
       expect(grown.size, 'the text size the app says it is using').toBe(`${size}px`)
       expect(grown.fieldHeight, 'the box grew past its shortest height').toBeGreaterThan(60)
 
-      // The copy is as tall as the whole paste; the field is not. That difference is the spill that used
-      // to reach out of the box, so it must not be able to make the view behind it scroll.
-      expect(grown.measureHeight, 'the hidden copy held the whole draft').toBeGreaterThan(grown.fieldHeight * 10)
       expect(grown.fieldMax, 'the field scrolls its own text').toBeGreaterThan(0)
       expect(grown.viewRoom, 'the paste left the conversation scrollable from the keyboard').toBeLessThanOrEqual(1)
       expect(grown.viewTop, 'the paste scrolled the conversation').toBe(0)
@@ -141,8 +134,7 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
       // One PageUp first: it brings the caret's own line to the top of the box, and must still move
       // nothing behind it.
       await page.keyboard.press('PageUp')
-      await page.waitForTimeout(250)
-      const first = (await read(page))!
+      const first = await settled(page)
       expect(first.viewTop, 'the first PageUp moved the conversation').toBe(0)
       expect(first.viewRoom, 'the first PageUp made the conversation scrollable').toBeLessThanOrEqual(1)
       expect(Math.abs(first.dockTop - grown.dockTop), 'the first PageUp moved the box').toBeLessThanOrEqual(6)
@@ -151,13 +143,18 @@ test('a very large paste never lets PageUp scroll the chat behind the box', asyn
       // and the box holds its place the whole way.
       await pageUpToTop(page, grown)
 
-      // And PageDown comes back down the field's own text, as it did before.
-      await page.keyboard.press('PageDown')
-      await expect.poll(async () => (await read(page))!.fieldTop, { timeout: 10_000 }).toBeGreaterThan(0)
-      const down = (await read(page))!
-      expect(down.viewTop, 'PageDown moved the conversation').toBe(0)
-      expect(down.viewRoom, 'PageDown made the conversation scrollable').toBeLessThanOrEqual(1)
-      expect(Math.abs(down.dockTop - grown.dockTop), 'PageDown left the box somewhere else').toBeLessThanOrEqual(6)
+      // And PageDown comes back down the field's own text, as it did before. From the top, the first press can move
+      // only the caret within the lines already in sight (how far a page goes is the engine's, and on CI's fonts it
+      // stayed inside the box), so it is pressed until the text scrolls, and nothing behind it may move on any press.
+      let down = (await read(page))!
+      for (let pressed = 0; down.fieldTop === 0 && pressed < 4; pressed++) {
+        await page.keyboard.press('PageDown')
+        down = await settled(page)
+        expect(down.viewTop, 'PageDown moved the conversation').toBe(0)
+        expect(down.viewRoom, 'PageDown made the conversation scrollable').toBeLessThanOrEqual(1)
+        expect(Math.abs(down.dockTop - grown.dockTop), 'PageDown left the box somewhere else').toBeLessThanOrEqual(6)
+      }
+      expect(down.fieldTop, 'PageDown scrolled the field').toBeGreaterThan(0)
 
       // Shrinking the draft back to two lines, then growing it again: neither direction may leave the view
       // scrollable, and the box follows the draft the way it always did.
@@ -193,11 +190,10 @@ test('a very large paste in the side chat leaves its own view unscrollable', asy
     await page.locator(`[data-thread-row="${title}"]`).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await showView(sidePanel(page), 'Side chat')
-    await expect(page.locator('.side-chat .composer-field textarea')).toBeVisible()
+    await expect(page.locator('.side-chat .composer-field .composer-input')).toBeVisible()
 
     const scope = '.side-chat'
     const grown = await paste(page, 200, scope)
-    expect(grown.measureHeight, 'the hidden copy held the whole draft').toBeGreaterThan(grown.fieldHeight * 10)
     expect(grown.viewRoom, 'the paste left the side chat scrollable from the keyboard').toBeLessThanOrEqual(1)
     expect(grown.viewTop, 'the paste scrolled the side chat').toBe(0)
 

@@ -29,6 +29,7 @@ enum OldHostWire {
     /// `threadEntries` goes by the version (`speaksThreads`): a wrong guess there is a read that fails. A call that
     /// names no task or thread goes as it is.
     static func request(_ method: String, _ body: Data, speaksThreads: Bool) -> (method: String, body: Data) {
+        if method == "startThread" { return (method, withPermission(body)) }
         let oldNames: [String: String]
         let transcript = method == "threadEntries"
         if taskMethods.contains(method) {
@@ -49,6 +50,19 @@ enum OldHostWire {
             if transcript { fields[new] = nil }
         }
         return (sent, (try? JSONSerialization.data(withJSONObject: fields)) ?? body)
+    }
+
+    /// Hosts before 2.57.0: goes when minHost reaches 2.57.0. Such a host requires a thread setup's
+    /// `approval.permission` (its own Approvals, since folded into the mode): `auto` for Approve automatically, else
+    /// `ask`. A newer one ignores it.
+    private static func withPermission(_ body: Data) -> Data {
+        guard var fields = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              var setup = fields["setup"] as? [String: Any],
+              var approval = setup["approval"] as? [String: Any] else { return body }
+        approval["permission"] = approval["mode"] as? String == AgentMode.approveAll ? "auto" : "ask"
+        setup["approval"] = approval
+        fields["setup"] = setup
+        return (try? JSONSerialization.data(withJSONObject: fields)) ?? body
     }
 
     private struct Key: CodingKey {

@@ -1,5 +1,5 @@
 # The model chip in a bot's message box while it runs on a fallback: it shows that agent, its panel opens on a status row
-# saying why with Switch back, has no Approvals, and a model picked there becomes the bot's own (`setChatModel`), the
+# saying why with Switch back, has no Permissions control, and a model picked there becomes the bot's own (`setChatModel`), the
 # agent it ran on first among its fallbacks. Run it as `fallback-banner` is (same bot, same `-e`):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags fallbacks \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
@@ -34,8 +34,8 @@ onFlowComplete:
 # Why it runs on Codex, and the way back to Kimi Code.
 - assertVisible: "Using Codex while Kimi Code is signed out"
 - assertVisible: "Switch back to Kimi Code"
-# The fallback's panel: approvals stay with the bot's own agent, in Settings.
-- assertNotVisible: "Approvals"
+# The fallback's panel: the permissions (the mode) stay with the bot's own agent.
+- assertNotVisible: "Permissions"
 - runFlow:
     when:
       platform: iOS

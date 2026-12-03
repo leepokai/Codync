@@ -110,6 +110,7 @@ test('signed in, a computer in no account is asked about once, and Add to accoun
     await expect(prompt).toHaveCount(0)
     expect(await owner(page)).toBeNull()
     await page.reload()
+    // eslint-disable-next-line no-restricted-syntax -- checks that the prompt does NOT come back after a reload.
     await page.waitForTimeout(3_000)
     await expect(prompt).toHaveCount(0)
 

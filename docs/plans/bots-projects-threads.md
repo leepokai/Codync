@@ -188,8 +188,8 @@ versioned as for a new bot), and a "recap owed" mark the actor reads at start (t
 migration before the actor runs doesn't have). Groups and threads are not touched; a working thread keeps its folder
 until its task ends. Moving the bot home flips `workspace::is_managed`, so the migration also:
 
-- **Stamps `sharedMemory: false`** where unset (it is derived from `is_managed` when unset, `chat/memory/mod.rs`),
-  so a project bot doesn't silently start reading and writing "yours".
+- Leaves `sharedMemory` as it is: every bot uses "yours" unless the user turned it off. (It once stamped `false` where
+  unset; `unstamp_shared_memory` takes that back, once.)
 - **Moves its uploads**: `bots/<id>/uploads` into `workspace/uploads` (`uploads::root` changes with `is_managed`).
 - **Stamps each routine with the old folder**, so it keeps running where it did; not on a bot whose routines run in
   its chat (computer use, Manage the team), whose runs keep those tools and run at home.

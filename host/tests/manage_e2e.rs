@@ -32,7 +32,7 @@ async fn manage(host: &Host, lead: &str, tool: &str, args: &Value, option: &str,
 async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() {
     let host = Host::start().await;
     let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": lead, "permission": "ask", "manageTeam": true})).await;
+    host.call("updateBot", json!({"id": lead, "manageTeam": true})).await;
 
     let routine = json!({"name": "Scan", "instruction": "Scan for vulnerabilities", "triggers": [{"type": "interval", "seconds": 1800}]});
     let args = json!({"name": "Security Analyst", "instructions": "Reviews code for vulnerabilities.", "agent": "claude",
@@ -41,7 +41,7 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
         for line in [
             "Name: Security Analyst",
             "Agent: claude",
-            "Approvals: ask",
+            "Mode: auto",
             "Manage the team: true",
             "Instructions:\nReviews code for vulnerabilities.",
             "• Scan (Every 30 minutes): Scan for vulnerabilities",
@@ -56,8 +56,8 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
     let bot = |sync: &Value| sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == id).cloned().unwrap();
     let analyst = bot(&host.snapshot().await);
     assert_eq!(
-        (&analyst["createdBy"], &analyst["permission"], &analyst["manageTeam"]),
-        (&json!(lead), &json!("ask"), &json!(true))
+        (&analyst["createdBy"], &analyst["mode"], &analyst["manageTeam"]),
+        (&json!(lead), &json!("auto"), &json!(true))
     );
     assert_eq!(host.call("routines", json!({"botId": id})).await["routines"][0]["name"], "Scan");
 
@@ -96,7 +96,7 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
 async fn a_change_whose_card_went_stale_is_refused_when_allowed() {
     let host = Host::start().await;
     let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": lead, "permission": "ask", "manageTeam": true})).await;
+    host.call("updateBot", json!({"id": lead, "manageTeam": true})).await;
     let dev = host.fixture_bot("Dev", "team_agent.py", "").await;
 
     let args = json!({"botId": dev, "instructions": "Writes code."});
@@ -121,7 +121,7 @@ async fn a_change_whose_card_went_stale_is_refused_when_allowed() {
 async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {
     let host = Host::start().await;
     let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": lead, "permission": "ask", "manageTeam": true})).await;
+    host.call("updateBot", json!({"id": lead, "manageTeam": true})).await;
     let card = |title: &'static str| move |e: &Value| e["kind"] == "permission" && e["data"]["title"] == title;
     let named = |sync: &Value, name: &str| sync["bots"].as_array().unwrap().iter().any(|b| b["name"] == name);
 

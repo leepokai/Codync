@@ -33,6 +33,8 @@ pub(super) struct RequestState {
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already stopped at the hop limit: the user gets one notice per turn.
     stopped: HashSet<String>,
+    /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
+    replied: HashSet<String>,
 }
 
 impl Requests {
@@ -81,6 +83,7 @@ impl Requests {
         let mut state = self.0.locked();
         state.active.insert(bot.to_owned(), turn);
         state.stopped.remove(bot);
+        state.replied.remove(bot);
     }
 
     /// Whether `turn`'s running turn may make no more handoffs.
@@ -98,10 +101,19 @@ impl Requests {
         matches!(self.0.locked().active.get(bot), Some(Turn::Request))
     }
 
+    /// Whether `bot` has no turn running and its last one answered another bot's request.
+    pub(super) fn replied(&self, bot: &str) -> bool {
+        self.0.locked().replied.contains(bot)
+    }
+
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
-        state.active.remove(bot);
+        if matches!(state.active.remove(bot), Some(Turn::Request)) {
+            state.replied.insert(bot.to_owned());
+        } else {
+            state.replied.remove(bot);
+        }
         state.stopped.remove(bot);
     }
 }
@@ -118,7 +130,10 @@ impl RequestState {
             )
         }
         match self.active.get(from) {
-            None => bail!("the requesting bot is no longer working"),
+            None if self.replied.contains(from) => bail!(
+                "message_bot works only while your turn runs, and the turn that answered another bot's request is over: its last message has already gone back as the reply, so a later result can't follow it. Next time, wait in the foreground for background work (a subagent, a command) and put its result in that reply"
+            ),
+            None => bail!("message_bot works only while your turn runs"),
             Some(Turn::Request) => {
                 bail!(
                     "message_bot isn't available while answering another bot's request: say what you need in your reply"
@@ -162,10 +177,18 @@ mod tests {
     #[test]
     fn a_bot_outside_a_turn_cannot_send() {
         let requests = Requests::default();
-        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("no longer working"));
+        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("works only while your turn runs"));
         requests.start_turn("a", Turn::Chat(0));
         requests.end_turn("a");
-        assert!(requests.reserve_message("a").is_err());
+        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        assert!(!refusal.contains("already gone back as the reply"), "no request was answered: {refusal}");
+        requests.start_turn("a", Turn::Request);
+        requests.end_turn("a");
+        assert!(requests.replied("a"));
+        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        assert!(refusal.contains("already gone back as the reply"), "{refusal}");
+        requests.start_turn("a", Turn::Chat(0));
+        assert!(!requests.replied("a"), "a new turn clears it");
     }
 
     #[test]

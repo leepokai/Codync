@@ -68,8 +68,6 @@ struct BotSettingsForm: View {
     @State private var pickingFolder = false
     @State private var pickingAvatar = false
     @State private var viewingSkill: SkillRef?
-    /// Retry model list reloads Permissions too: its modes come from the same list.
-    @State private var modelReload = 0
 
     /// The saved bot, as the host has it now.
     private var bot: Bot? { draft.id.flatMap { model.bots[$0] } }
@@ -87,7 +85,7 @@ struct BotSettingsForm: View {
         .background(Palette.background)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(isPresented: $pickingFolder) {
+        .codyncSheet(isPresented: $pickingFolder, stack: .own) {
             FolderPicker(start: draft.cwd.isEmpty ? model.hello?.home : draft.cwd) {
                 draft.cwd = $0
                 pickingFolder = false
@@ -113,7 +111,8 @@ struct BotSettingsForm: View {
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, onReload: { modelReload += 1 })
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode,
+                         compaction: compaction)
     }
 
     /// While the bot runs on a fallback: which, and Switch back.
@@ -130,14 +129,14 @@ struct BotSettingsForm: View {
         }
     }
 
-    /// Advisor mode, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
+    /// Thread settings, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
     /// setting, no lines inside it).
-    @ViewBuilder private var advisor: some View {
+    @ViewBuilder private var threadSettings: some View {
         if draft.threadFallbacks != nil {
             VStack(alignment: .leading, spacing: 16) {
-                SwitchRow("Advisor mode", detail: "The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.",
+                SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
-                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setAdvisor(on, backends: model.hello?.backends ?? []) }
+                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
                           }))
                 if draft.threadAgent != nil {
                     ThreadsAgentRow(draft: $draft, bot: bot)
@@ -147,12 +146,10 @@ struct BotSettingsForm: View {
         }
     }
 
-    /// Only where the host summarizes this bot's chat (its bot says).
-    @ViewBuilder private var compactionPicker: some View {
-        if bot?.compaction != nil, draft.compaction != nil {
-            CompactionPicker(selection: Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 }),
-                             range: bot?.compactionTokens)
-        }
+    /// Only where the host summarizes this bot's chat (its bot says): in the agent picker's bottom row.
+    private var compaction: Binding<CompactionThreshold>? {
+        guard bot?.compaction != nil, draft.compaction != nil else { return nil }
+        return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
     }
 
     /// The bot's one folder, on a host without projects: its own, or a project the user picks.
@@ -192,8 +189,7 @@ struct BotSettingsForm: View {
                 fallbackBanner
                 modelPicker
                 fallbackList
-                advisor
-                compactionPicker
+                threadSettings
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
 
@@ -236,7 +232,6 @@ struct BotSettingsForm: View {
                 } else {
                     folderPicker
                 }
-                ApprovalPicker(draft: $draft, reload: modelReload)
                 // Only from a host with a box (its bots say).
                 if let threads = draft.maxThreads {
                     ValueRow("Threads at once") {

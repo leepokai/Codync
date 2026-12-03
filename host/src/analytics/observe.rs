@@ -66,6 +66,9 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else if let Some(steer) = Steer::of_method(method) {
         p.insert("how".into(), serde_json::json!(steer));
         p.insert("by".into(), "user".into());
+        if b["via"] == "doubleEsc" {
+            p.insert("via".into(), "double_esc".into());
+        }
         Event::WorkSteered
     } else {
         call_event(method, b, &mut p)?
@@ -164,7 +167,12 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("attachments".into(), b["attachments"].as_array().map_or(0, Vec::len).into());
             Event::MessageSent
         }
-        "stop" => Event::TurnStopped,
+        "stop" => {
+            // How the user stopped it: a press on Stop, or Esc twice in the chat (`doubleEsc`). A fixed name only.
+            let via = if b["via"] == "doubleEsc" { "double_esc" } else { "button" };
+            p.insert("via".into(), via.into());
+            Event::TurnStopped
+        }
         "unqueue" => Event::QueuedMessageRemoved,
         "newSession" => Event::SessionReset,
         "respondPermission" => Event::PermissionAnswered,
@@ -337,7 +345,7 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = Threshold::deserialize(&b["compaction"]).unwrap_or_default();
                     p.insert("compaction".into(), picked.kind().into());
                 }
-                // Advisor mode turned on or off, and the agent its threads run on.
+                // Thread settings turned on or off, and the agent its threads run on.
                 if fields.iter().any(|f| f == "threadAgent") {
                     let agent = b["threadAgent"]["backend"].as_str();
                     p.insert("advisorMode".into(), agent.is_some().into());
@@ -436,7 +444,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
-        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        // Connect again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
         Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
             p.insert("outcome".into(), "rebuilt".into());
         }

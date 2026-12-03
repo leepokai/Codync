@@ -50,7 +50,6 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
         let mode = match b.mode.as_deref() {
-            _ if b.auto => "approve all",
             None => "ask",
             Some(id) => app.mode_name(&b.backend, b.login_profile.as_deref(), id),
         };
@@ -152,8 +151,25 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         put(buf, r.x + 3, comp_top + 1, r.width.saturating_sub(4), &placeholder, t.dim);
         used = w(&placeholder);
     } else {
+        // The skills the draft names stand out (the apps' chips). Its lines hold its characters in order, new lines
+        // left out, so each one's place in the draft gives its style.
+        let skill: Vec<bool> = app
+            .skill_pieces(&draft.text, crate::market::Words::User)
+            .into_iter()
+            .flat_map(|(skill, s)| s.chars().filter(|c| *c != '\n').map(move |_| skill))
+            .collect();
+        let mut at: usize = clines.iter().take(first).map(|l| l.chars().count()).sum();
         for (i, l) in clines.iter().skip(first).take(usize::from(ch)).enumerate() {
-            put(buf, r.x + 3, comp_top + 1 + u(i), r.width.saturating_sub(4), l, t.text);
+            let mut spans: Vec<Span> = Vec::new();
+            for (k, c) in l.chars().enumerate() {
+                let style = if skill.get(at + k).copied().unwrap_or(false) { t.chip() } else { t.text };
+                match spans.last_mut() {
+                    Some(last) if last.style == style => last.content.to_mut().push(c),
+                    _ => spans.push(Span::styled(c.to_string(), style)),
+                }
+            }
+            at += l.chars().count();
+            put_line(buf, r.x + 3, comp_top + 1 + u(i), r.width.saturating_sub(4), &Line::from(spans));
         }
     }
     // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
@@ -334,7 +350,7 @@ fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
         let x = put(buf, body.x + 3, y, 26, &truncate(&format!("/{}", c.name), 26), name.patch(bg)) + 2;
         let hint = match (i == sel, c.action) {
             (false, _) => "",
-            (true, SlashAction::Skill | SlashAction::Agent) => "tab fills in",
+            (true, SlashAction::Skill | SlashAction::Agent { .. }) => "tab fills in",
             (true, _) => "↵ runs",
         };
         let rx = rput(buf, body.right() - 1, y, hint, t.dim.patch(bg));

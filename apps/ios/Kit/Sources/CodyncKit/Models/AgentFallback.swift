@@ -256,9 +256,9 @@ public extension BotDraft {
         modelOptions = [:]
     }
 
-    /// Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
+    /// Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
     /// custom command, which the threads' picker doesn't offer, on the first installed agent); off: none.
-    mutating func setAdvisor(_ on: Bool, backends: [Backend]) {
+    mutating func setThreadSettings(_ on: Bool, backends: [Backend]) {
         guard on else {
             threadAgent = nil
             threadFallbacks = []

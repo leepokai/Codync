@@ -1,4 +1,4 @@
-import { chromium, expect, type Browser, type Locator, type Page } from '@playwright/test'
+import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -15,7 +15,7 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
-// The stand-in agent CLIs a `--cdp` sandbox's host finds first on its PATH (host/tests/fixtures/bin/README.md).
+// The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
 /** A scripted agent whose turn starts each of `calls` and stays on them until it is stopped. */
@@ -63,27 +63,24 @@ export function freezeHost() {
   return () => process.kill(pid, 'SIGCONT')
 }
 
-/** The process ID of the app `browser` is attached to (its main process). */
-export async function appPid(browser: Browser) {
-  const session = await browser.newBrowserCDPSession()
-  const { processInfo } = await session.send('SystemInfo.getProcessInfo')
-  await session.detach()
-  const main = processInfo.find((p) => p.type === 'browser')
-  if (!main) throw new Error('The attached app reported no main process.')
-  return main.id
-}
-
-/** Attaches to the sandbox app's main window over the DevTools protocol. */
-export async function attach(): Promise<{ browser: Browser; page: Page }> {
+/** Connects to the sandbox app over the DevTools protocol and finds its main window, as it is: nothing set, nothing loaded. */
+export async function connect(options: { timeout?: number } = {}): Promise<{ browser: Browser; page: Page }> {
   const { cdp } = sandbox()
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => {
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdp}`, options).catch(() => {
     throw new Error(`The sandbox app isn't listening on ${cdp}: start it with \`npm run dev -- --cdp\`.`)
   })
   const page = browser
     .contexts()
     .flatMap((context) => context.pages())
     .find((p) => !p.url().startsWith('devtools://'))
-  if (!page) throw new Error('The sandbox app has no window open.')
+  if (page) return { browser, page }
+  await browser.close()
+  throw new Error('The sandbox app has no window open.')
+}
+
+/** Attaches to the sandbox app's main window, ready for a spec. */
+export async function attach(): Promise<{ browser: Browser; page: Page }> {
+  const { browser, page } = await connect()
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
   // A sandbox in no account (started without a Clerk test account, as in CI) would open on the welcome: it goes on
@@ -94,10 +91,19 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
     const notNow = sheet.getByRole('button', { name: 'Not now' })
     if (await notNow.isVisible()) await notNow.click()
   }
+  // A spec that failed or timed out may never have reached its own cleanup: a menu, model panel, sheet or sign-in it
+  // left open would take every later spec's clicks. Only then is the page loaded again, which closes them all.
+  if (await page.locator(LEFT_OPEN).count()) {
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+  }
   // A spec starts on the Bots page, whichever page the last one left open (on Bots itself the entry would fold the list).
   await page.evaluate(() => document.querySelector<HTMLElement>('.nav-rail [data-page="bots"]:not([aria-current])')?.click())
   return { browser, page }
 }
+
+/** What a spec opens and closes again itself: still open when the next one attaches, an earlier spec stopped midway. */
+const LEFT_OPEN = ['[role="menu"]', '[role="dialog"]', '[role="alertdialog"]', '.model-picker', '.market-screen-header', '.setup-terminal-surface'].join(', ')
 
 /** Sets a `pref` in the running window, which hears it as if another window had written it. */
 export async function setPref(page: Page, key: string, value: unknown) {
@@ -105,6 +111,22 @@ export async function setPref(page: Page, key: string, value: unknown) {
     localStorage.setItem(key, value)
     window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
   }, [key, JSON.stringify(value)] as const)
+}
+
+/** Runs the spec's tests with the app in English, putting back the sandbox's language after them. */
+export function useEnglish() {
+  test.beforeAll(async () => {
+    const { browser, page } = await attach()
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    await browser.close()
+  })
+  test.afterAll(async () => {
+    const { browser, page } = await attach()
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  })
 }
 
 /** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
@@ -146,7 +168,7 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
     name, backend, command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
   })
-  await api(page, 'updateBot', { id: bot.id, permission: 'ask' })
+  await api(page, 'updateBot', { id: bot.id, mode: 'ask' })
   return bot
 }
 
@@ -185,6 +207,10 @@ export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers
 
 /** The page a rail entry other than Bots and Threads shows. */
 export const appPage = (page: Page) => page.locator('.app-page')
+
+/** The Bots list's row for the bot named `name`. */
+export const rosterRow = (page: Page, name: string) =>
+  page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })
 
 /** The side panel shown (a hidden one stays in the page, inert). */
 export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })
@@ -278,7 +304,7 @@ const signInBack = (page: Page) => page.locator('.market-screen-header').getByRo
 
 /** Sends `text` from the open chat's composer (not the box of a thread open in the inspector). */
 export async function typeMessage(page: Page, text: string) {
-  const box = page.locator('.composer:not(.thread-chat .composer) textarea')
+  const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
   await box.fill(text)
   await box.press('Enter')
 }
@@ -317,47 +343,25 @@ export function api<T>(page: Page, method: string, body: unknown): Promise<T> {
   }, [method, body] as const) as Promise<T>
 }
 
-type Store = { computer: { id: string }; hostName: string }
-type App = { computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void }
-export const other = 'e2e-other-computer'
+/** Waits `count` frames of the page's rendering: what a style or media change needs to reach the screen. */
+export async function frames(page: Page, count = 1) {
+  await page.evaluate((count) => new Promise<void>((done) => {
+    const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
+    next(count)
+  }), count)
+}
 
-/** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
-export async function standIn(page: Page, on: boolean) {
-  await page.evaluate(([on, other]) => {
-    // The app model, from the React context provider that holds it.
-    const root = document.querySelector('#root') as unknown as Record<string, { child: unknown }>
-    let fiber = Object.entries(root).find(([k]) => k.startsWith('__reactContainer'))?.[1] as { memoizedProps?: { value?: unknown }; child?: unknown } | undefined
-    let app: App | undefined
-    const queue = [fiber]
-    while (queue.length && !app) {
-      fiber = queue.shift()
-      const value = fiber?.memoizedProps?.value as App | undefined
-      if (value && value.stores instanceof Map && Array.isArray(value.computers)) app = value
-      else if (fiber) for (let f = fiber.child as typeof fiber | undefined; f; f = (f as { sibling?: typeof fiber }).sibling) queue.push(f)
-    }
-    if (!app?.local) throw new Error('No app model with a local computer.')
-    const local = app.local
-    if (on) {
-      const computer = { ...(app.computers.find((c) => c.id === local.computer.id) ?? local.computer), id: other, name: 'Other Mac' }
-      // Its methods run on the real store, whose private fields a proxy lacks.
-      const bound = (t: Store, p: string | symbol) => { const v = Reflect.get(t, p, t) as unknown; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v }
-      const shown = { ...local.computer, id: other, name: 'Other Mac' }
-      // Its workflows: this one's, and one more that waits for an approval (one array per list this one has).
-      const waiting = { id: 'e2e-waiting', title: 'Waiting e2e', revision: 1, enabled: true, updatedAt: 0, running: 'approval' }
-      let real: unknown[] = []
-      let listed: unknown[] = []
-      const workflows = (t: Store) => {
-        const now = Reflect.get(t, 'workflows', t) as unknown[]
-        if (now !== real) { real = now; listed = [...now, waiting] }
-        return listed
-      }
-      const store = new Proxy(local, { get: (t, p) => (p === 'computer' ? shown : p === 'hostName' ? 'Other Mac' : p === 'workflows' ? workflows(t) : bound(t, p)) })
-      app.computers = [...app.computers, computer]
-      app.stores.set(other, store)
-    } else {
-      app.computers = app.computers.filter((c) => c.id !== other)
-      app.stores.delete(other)
-    }
-    app.changed()
-  }, [on, other] as const)
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside). */
+export async function animationsDone(locator: Locator) {
+  await locator.evaluateAll((all) => Promise.all(all
+    .flatMap((el) => el.getAnimations({ subtree: true }))
+    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+    .map((a) => a.finished)))
+}
+
+/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's
+    resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+export async function setViewport(cdp: CDPSession, width: number, height: number, settleMs = 250) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  await new Promise((done) => setTimeout(done, settleMs))
 }

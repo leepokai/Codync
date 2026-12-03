@@ -4,18 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How a bot handles the permission requests that reach Codync (wire values `ask` / `auto`). Which ones reach it is
-/// the agent's mode (`BotConfig::mode`).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Permission {
-    /// Every request becomes an approval card on the phone. New bots start here, in the agent's Auto mode.
-    #[default]
-    Ask,
-    /// Requests are approved once, automatically.
-    Auto,
-}
-
 /// Transcript entry kinds (the `kind` column / wire field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
@@ -104,10 +92,10 @@ pub struct BotConfig {
     /// worktree of it links to (`node_modules`), so a thread there doesn't fill them again (`chat::work::fill`).
     #[serde(default)]
     pub shared_folders: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    pub permission: Permission,
-    /// The agent mode to work in (see `codync_agent::modes`): its own id, or `auto` for its Auto mode under any id (an agent
-    /// without one keeps its own). None: the mode its sessions open in, the agent's default.
+    /// The agent mode to work in, which alone says how the bot is approved (see `codync_agent::modes`): its own id,
+    /// `auto` for its Auto mode under any id (an agent without one keeps its own), or on an agent that lists none
+    /// `ask` or `approveAll`. None: the mode its sessions open in, the agent's default. Codync's own tools that act
+    /// (a dev server, a team change) ask on a card unless it asks nothing (`Ceilings::approves_by_itself`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     #[serde(default)]
@@ -121,11 +109,11 @@ pub struct BotConfig {
     /// Agents that carry on, in order, when the bot's own can't answer (see `agent::fallback`).
     #[serde(default)]
     pub fallbacks: Vec<Fallback>,
-    /// Advisor mode: the agent the bot's threads run on when it isn't the chat's own (`agent::fallback::threads`);
+    /// Thread settings: the agent the bot's threads run on when it isn't the chat's own (`agent::fallback::threads`);
     /// none: the chat's, with the chat's fallbacks.
     #[serde(default)]
     pub thread_agent: Option<Fallback>,
-    /// In Advisor mode, the agents that carry on, in order, when the threads' own can't answer.
+    /// With Thread settings on, the agents that carry on, in order, when the threads' own can't answer.
     #[serde(default)]
     pub thread_fallbacks: Vec<Fallback>,
     /// The bot may set its own fallbacks (`chat` server's `set_fallbacks`). On unless the user turns it off.
@@ -179,8 +167,8 @@ pub struct BotConfig {
     /// The bot that created this one with `create_bot`; none when the user did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
-    /// Uses the memory shared by all bots ("yours"). Unset: on for a bot in its own workspace, off for one in a
-    /// project folder (see `chat::memory::shared`).
+    /// Uses the memory shared by all bots ("yours"). Unset: on (see `chat::memory::shared`); `false` only when the
+    /// user turned it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_memory: Option<bool>,
     /// Keeps the harness's own memory (Claude Code's auto memory…) on beside Codync's. Off unless the user turns it
@@ -312,7 +300,7 @@ impl BotConfig {
         Self { id: self.owner().to_owned(), thread_of: None, ..self.clone() }
     }
 
-    /// The steps the bot runs besides its own agent: its fallbacks and, in Advisor mode, its threads' agent and theirs.
+    /// The steps the bot runs besides its own agent: its fallbacks and, with Thread settings on, its threads' agent and theirs.
     pub fn fallback_steps(&self) -> impl Iterator<Item = &Fallback> {
         self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks)
     }
@@ -461,13 +449,5 @@ mod tests {
         assert!(saved["maxThreads"].is_null() && saved.get("maxThreads").is_some(), "kept as null, never left out");
         assert_eq!(serde_json::from_value::<BotConfig>(saved).expect("a bot").max_threads, None, "round trip");
         assert_eq!(bot(serde_json::json!({"maxThreads": 5})).max_threads, Some(5));
-    }
-
-    #[test]
-    fn permission_wire_values_round_trip() {
-        let p: Permission = serde_json::from_str("\"auto\"").unwrap();
-        assert_eq!(p, Permission::Auto);
-        assert_eq!(serde_json::to_string(&Permission::Ask).unwrap(), "\"ask\"");
-        assert!(serde_json::from_str::<Permission>("\"yolo\"").is_err(), "unknown modes are rejected at the boundary");
     }
 }

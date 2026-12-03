@@ -9,8 +9,11 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+mod local;
 mod push;
 mod remote;
+pub(crate) mod stderr;
+pub use local::serve_local;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -104,7 +107,11 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         }
         Server::Chat => {
             let chat = ChatOf::of(&bot);
-            ("codync-chat", crate::chat::outbox::instructions(chat != ChatOf::Bot), chat_tools(chat))
+            let told = match chat {
+                ChatOf::Bot => crate::chat::outbox::BOT_SERVER.to_owned(),
+                ChatOf::Thread | ChatOf::Room => crate::chat::outbox::instructions(true),
+            };
+            ("codync-chat", told, chat_tools(chat))
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -308,12 +315,12 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
     let (method, timeout) = match server {
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
         Server::Routines => ("routineCall", Duration::from_secs(30)),
-        Server::Workflows => ("workflowCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Workflows => ("workflowCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         // A computer call may first wait for the computer lock.
         Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
-            ("chatCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(25))
+            ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
         }
         // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
@@ -329,7 +336,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         }
         Server::Chat => ("chatCall", Duration::from_secs(if params["name"] == "send_file" { 70 } else { 30 })),
         Server::Team => ("teamCall", Duration::from_secs(30)),
-        Server::Manage => ("manageCall", crate::chat::manage::APPROVAL_TIMEOUT + Duration::from_secs(30)),
+        Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         Server::Memory => ("memoryCall", Duration::from_mins(2)),
         Server::Composio => ("composioCall", Duration::from_mins(2)),
         // A session may wait for its mail, or on a thread.
@@ -403,47 +410,63 @@ pub(crate) async fn host_call(
     }
 }
 
-/// Inject secrets into the connector process, never the agent's MCP definition.
-pub async fn serve_local(connector: String, port: u16) -> Result<()> {
-    use std::process::Stdio;
-    let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await?;
-    let res = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/connectorRuntime"))
-        .bearer_auth(token.trim())
-        .json(&json!({"id":connector}))
-        .send()
-        .await?;
-    if !res.status().is_success() {
-        anyhow::bail!("Connector credentials unavailable; check Credentials in Codync");
-    }
-    let v: Value = res.json().await?;
-    let command = v["command"].as_str().ok_or_else(|| anyhow::anyhow!("Not a local connector"))?;
-    let mut child = tokio::process::Command::new(codync_agent::shell::program(command));
-    child.args(v["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
-    for (k, v) in v["env"].as_object().into_iter().flatten() {
-        if let Some(v) = v.as_str() {
-            child.env(k, v);
-        }
-    }
-    let status = child
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?
-        .wait()
-        .await?;
-    if !status.success() {
-        anyhow::bail!("Connector exited unsuccessfully");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
+
+    pub(crate) fn assert_tool_arrays_declare_items(server: &str, tools: &Value) {
+        let Some(tools) = tools.as_array() else { panic!("{server}: tools must be an array") };
+        assert!(!tools.is_empty(), "{server}: tools must not be empty");
+        for tool in tools {
+            let Some(name) = tool["name"].as_str() else { panic!("{server}: tool must have a name: {tool}") };
+            let path = format!("{server}/{name}/inputSchema");
+            let schema = &tool["inputSchema"];
+            assert!(schema.is_object(), "{path} must be an object");
+            assert_schema_arrays_declare_items(&path, schema);
+        }
+    }
+
+    fn assert_schema_arrays_declare_items(path: &str, schema: &Value) {
+        if schema.get("type").and_then(Value::as_str) == Some("array") {
+            assert!(schema.get("items").is_some_and(Value::is_object), "{path} must declare an items object");
+        }
+        for keyword in ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"] {
+            for (name, child) in schema.get(keyword).and_then(Value::as_object).into_iter().flatten() {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}/{name}"), child);
+            }
+        }
+        for keyword in ["oneOf", "anyOf", "allOf", "prefixItems"] {
+            for (index, child) in schema.get(keyword).and_then(Value::as_array).into_iter().flatten().enumerate() {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}/{index}"), child);
+            }
+        }
+        for keyword in ["items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else"] {
+            if let Some(child) = schema.get(keyword).filter(|child| child.is_object()) {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}"), child);
+            }
+        }
+    }
+
+    #[test]
+    fn built_in_tool_arrays_declare_items() {
+        for (server, tools) in [
+            ("workflows", crate::workflows::tool_list()),
+            ("routines", crate::routines::tools()),
+            ("chat/bot", chat_tools(ChatOf::Bot)),
+            ("chat/thread", chat_tools(ChatOf::Thread)),
+            ("chat/room", chat_tools(ChatOf::Room)),
+            ("manage", crate::chat::manage::tools()),
+            ("team", crate::chat::team::tools()),
+            ("network", crate::chat::team::assistant::tools()),
+            ("memory", crate::chat::memory::tools()),
+            ("connectors", crate::market::requests::tools()),
+            ("composio", crate::market::composio::tools()),
+        ] {
+            assert_tool_arrays_declare_items(server, &tools);
+        }
+    }
 
     #[tokio::test]
     async fn a_call_waits_for_a_host_that_isnt_listening_yet() {

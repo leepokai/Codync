@@ -45,7 +45,7 @@ mod worktree;
 
 pub use dispatch::{Wait, as_thread, dispatch};
 pub use prompts::Writer;
-pub use prompts::{BRIEF, asked, in_thread, relayed, reminder, report_notice, report_prompt};
+pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
@@ -58,7 +58,9 @@ pub use tasks::{
     working_threads,
 };
 pub use tell::Passed;
-pub use thread::{Refused as ThreadRefused, heard, message, picked_up, thread as thread_of, unhear, went_on, written};
+pub use thread::{
+    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
+};
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
@@ -239,17 +241,18 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, and its Approvals (`tasks::approval_of`; `tasks`: the bot's box).
+/// bot has them, when its chats are summarized, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
+    thread.compaction = cfg.compaction;
     let approval = tasks::approval_of(cfg, tasks, thread);
-    (thread.permission, thread.mode) = (approval.permission, approval.mode);
+    thread.mode = approval.mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team or Approvals changed: its threads fall back the same way from
-/// their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right away
-/// where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
+/// `cfg`'s fallbacks, computer use, Manage the team, compaction or mode changed: its threads fall back the same way
+/// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
+/// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
 /// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
@@ -262,7 +265,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
     // Each thread's chain is its head (what it was started on or switched to, else the bot's own) with the bot's
-    // chain behind it (`fallback::chain`): in Advisor mode the threads' own.
+    // chain behind it (`fallback::chain`): with Thread settings on the threads' own.
     let chain = crate::agent::fallback::threads(cfg);
     for thread in &mut threads {
         crate::agent::fallback::chain::follow(thread, &chain);
@@ -314,12 +317,12 @@ fn align_threads(hub: &Hub) {
             let (cfg, tasks) = bot.as_ref()?;
             let mut aligned = was.clone();
             follow(cfg, tasks, &mut aligned);
-            let approvals = |c: &BotConfig| (c.permission, c.mode.clone());
-            let stale = approvals(&was) != approvals(&aligned);
+            let stale = was.mode != aligned.mode;
             if stale {
                 analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale);
             }
-            (stale || (was.computer, was.manage_team) != (aligned.computer, aligned.manage_team)).then_some(aligned)
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
+            (stale || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
@@ -481,8 +484,23 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 /// Thread `cfg`'s task waited on background work of its agent's, and the last of it (`name`) was stopped: its agent
 /// hears nothing of that, so a message from the host in its thread asks for its report (`Outcome::Waiting`).
 pub fn ask_report(hub: &Arc<Hub>, cfg: &BotConfig, name: &str) {
-    let data = json!({"text": prompts::report_after_stop(name), "from": "host"});
-    if let Err(error) = thread::post_to(hub, cfg, data) {
+    ask_for_report(hub, cfg, &prompts::report_after_stop(name));
+}
+
+/// Whether thread `cfg` still works on a task of its bot's.
+pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
+    task_of(store, cfg).is_some()
+}
+
+/// Thread `cfg`'s task still works, but its agent came to its idle stop with nothing left running: a message from the
+/// host in its thread asks for its report, so the task ends with one instead of being lost.
+pub fn ask_idle_report(hub: &Arc<Hub>, cfg: &BotConfig) {
+    ask_for_report(hub, cfg, &prompts::report_when_idle());
+}
+
+/// Posts `text`, which asks for thread `cfg`'s report, from the host in its thread.
+fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, text: &str) {
+    if let Err(error) = thread::post_to(hub, cfg, json!({"text": text, "from": "host"})) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
     }
 }
@@ -527,6 +545,10 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
     let Some(worktree) = worktree else {
+        // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+            worktree::end_servers_in(hub, gone);
+        }
         ended(hub, bot, &task);
         return then(hub);
     };
@@ -666,7 +688,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
 pub fn forget(hub: &Hub, bot: &str) {
     let tasks = tasks::load(&hub.store, bot);
     sources::forget_requests(hub, &tasks);
-    worktree::leave(&tasks);
+    worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);
@@ -746,12 +768,12 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
         let recheck = worktree::recheck(tasks);
         // A request lived in the last process (its notices already say it was interrupted): it is never replayed.
         tasks.retain(|i| i.status.ended() || !matches!(i.source, Source::Request { .. }));
-        // A thread's actor resumes the turn the last process cut off; when it won't, nothing of the thread runs.
-        let (resumed, cut_off): (Vec<String>, Vec<String>) = tasks
-            .iter()
-            .filter(|i| i.status == Status::Working)
-            .filter_map(|i| i.thread.clone())
-            .partition(|thread| crate::agent::bot::resumable(&hub.store, thread));
+        // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
+        // the background, which the task waits on); when it won't, nothing of the thread runs.
+        let (resumed, cut_off): (Vec<String>, Vec<String>) =
+            tasks.iter().filter(|i| i.status == Status::Working).filter_map(|i| i.thread.clone()).partition(|thread| {
+                crate::agent::bot::resumable(&hub.store, thread) || crate::agent::shim::left_running(&hub.store, thread)
+            });
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
@@ -836,24 +858,45 @@ mod tests {
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &box_.to_string()).expect("saved");
         let approvals = || {
             let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
-            (row.permission, row.mode)
+            row.mode
         };
 
         let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..cfg.clone() };
         hub.store.save_bot(&bypass).expect("saved");
         bot_changed(&hub, &bypass);
-        assert_eq!(approvals(), (crate::store::Permission::Ask, Some("bypassPermissions".into())));
+        assert_eq!(approvals().as_deref(), Some("bypassPermissions"));
 
         // Two changes at once: the one saved last reaches the threads, whichever caller gets here last.
         hub.store.save_bot(&cfg).expect("saved");
         bot_changed(&hub, &bypass);
-        assert_eq!(approvals(), (crate::store::Permission::Ask, None), "the bot as saved, not the caller's copy");
+        assert_eq!(approvals(), None, "the bot as saved, not the caller's copy");
 
         // A change the last host process didn't pass on reaches the thread before it resumes.
-        let automatic = BotConfig { permission: crate::store::Permission::Auto, mode: None, ..cfg };
-        hub.store.save_bot(&automatic).expect("saved");
+        let plan = BotConfig { mode: Some("plan".into()), ..cfg };
+        hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
-        assert_eq!(approvals(), (crate::store::Permission::Auto, None));
+        assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_threads_compaction_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use codync_mem::compaction::Threshold;
+        let hub = hub();
+        let cfg = BotConfig { compaction: Threshold::Tokens(300_000), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let compaction = || hub.store.bot("thread-1").expect("read").expect("a thread").config.compaction;
+
+        let auto = BotConfig { compaction: Threshold::default(), ..cfg.clone() };
+        hub.store.save_bot(&auto).expect("saved");
+        bot_changed(&hub, &auto);
+        assert_eq!(compaction(), Threshold::default());
+
+        hub.store.save_bot(&cfg).expect("saved");
+        align_threads(&hub);
+        assert_eq!(compaction(), Threshold::Tokens(300_000), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

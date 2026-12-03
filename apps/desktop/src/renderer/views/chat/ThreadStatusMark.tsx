@@ -1,6 +1,6 @@
 import { NotificationDot } from '../../components/NotificationDot'
 import type { ThreadMark } from '../../lib/notification-dot'
-import { WorkDot } from './WorkDialogs'
+import { WorkDot } from './WorkMark'
 
 /** A thread row's one mark (`threadMark`): a notification dot (the coral dimmed once a failure was looked at), the
  * working or waiting mark, or nothing. */

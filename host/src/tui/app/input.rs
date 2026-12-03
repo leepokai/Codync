@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use serde_json::json;
+use std::time::Instant;
 
 use super::editor::move_line;
 use super::{
@@ -90,6 +91,9 @@ impl App {
             self.overlay_key(k);
             return;
         }
+        if k.code == KeyCode::Esc && self.find.is_none() && self.double_esc(Instant::now()) {
+            return;
+        }
         if self.find.is_some() {
             self.find_key(k);
             return;
@@ -106,7 +110,7 @@ impl App {
             self.typing = false;
             return;
         };
-        if self.slash_key(k) {
+        if self.slash_key(k) || self.chip_key(k) {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
@@ -178,6 +182,8 @@ impl App {
                 draft.key(k);
             }
         }
+        self.keep_off_chip();
+        self.slash_reopen();
         self.slash_typed();
     }
 
@@ -404,7 +410,9 @@ impl App {
             }
             KeyCode::Char('e') => self.edit_bot(),
             KeyCode::Char('p') => {
-                if let Some(b) = self.bot() {
+                if !self.hidden_selected()
+                    && let Some(b) = self.bot()
+                {
                     let (id, pinned) = (b.id.clone(), !b.pinned);
                     self.call("updateBot", json!({"id": id, "pinned": pinned}), After::Nothing);
                 }
@@ -413,6 +421,7 @@ impl App {
             KeyCode::Char('W') => self.ask_rename_section(),
             KeyCode::Char('E') => self.open_all_work(),
             KeyCode::Char('z') => self.toggle_section(),
+            KeyCode::Char('H') => self.unhide(),
             KeyCode::Char('c') => self.copy_last(),
             _ => {}
         }
@@ -461,6 +470,10 @@ impl App {
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);
+                        self.focus = Focus::Roster;
+                    }
+                    Some(Click::Hidden) => {
+                        self.click_hidden();
                         self.focus = Focus::Roster;
                     }
                     None => {

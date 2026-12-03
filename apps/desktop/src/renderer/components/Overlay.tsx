@@ -239,14 +239,14 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         {shownContent.children}
         <div className="dialog-buttons">
           {cancel !== null ? (
-            <button className="dialog-button" data-autofocus onClick={dismiss}>
+            <DialogButton autofocus onClick={dismiss}>
               {tr(cancel)}
-            </button>
+            </DialogButton>
           ) : null}
           {shownContent.actions.map((a) => (
-            <button
+            <DialogButton
               key={a.title}
-              className={`dialog-button ${a.destructive ? 'destructive' : 'prominent'}`}
+              kind={a.destructive ? 'destructive' : 'prominent'}
               disabled={a.disabled}
               onClick={() => {
                 onClose()
@@ -254,13 +254,25 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
               }}
             >
               {tr(a.title)}
-            </button>
+            </DialogButton>
           ))}
         </div>
       </div>
     </div>,
     document.body,
   )
+}
+
+/** A `Dialog`'s button, each on its own fill: neutral (Cancel), `prominent` (the answer) or `destructive`. Also for a
+    sheet's footer that answers like a dialog. */
+export function DialogButton({ kind, autofocus, disabled, onClick, children }: {
+  kind?: 'prominent' | 'destructive'
+  autofocus?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return <button className={`dialog-button${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 /** A `Dialog`'s text box, focused as it opens: Return, once the IME has finished composing, runs `onSubmit`. */

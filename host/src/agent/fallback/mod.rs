@@ -7,6 +7,7 @@
 pub mod carry;
 pub mod chain;
 pub mod login;
+pub mod network;
 pub mod reason;
 pub mod resend;
 pub mod rest;
@@ -55,7 +56,7 @@ pub fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
     }
 }
 
-/// The bot as its threads run it: in Advisor mode on its threads' agent (`thread_agent`) and their fallbacks, as a
+/// The bot as its threads run it: with Thread settings on on its threads' agent (`thread_agent`) and their fallbacks, as a
 /// step on that agent runs, everything else the bot's; otherwise the bot as it is. The picked mode carries as it is (an
 /// agent without it runs its stand-in, `Modes::stand_in`), and the chat's Fast mode (a model option) stays with it.
 pub fn threads(cfg: &BotConfig) -> BotConfig {
@@ -97,7 +98,7 @@ pub fn step_of(cfg: &BotConfig, login: &str) -> Option<usize> {
 pub fn tidy(cfg: &mut BotConfig) {
     let mut seen = HashSet::from([login::of(cfg)]);
     cfg.fallbacks.retain(|f| seen.insert(step_login(f)));
-    // Advisor mode: the threads' chain starts at their own agent, and there is none without it.
+    // Thread settings: the threads' chain starts at their own agent, and there is none without it.
     let Some(threads) = cfg.thread_agent.as_ref().map(step_login) else {
         cfg.thread_fallbacks.clear();
         return;
@@ -126,7 +127,7 @@ pub fn saved_steps<'a>(saved: &'a [Fallback], agents: &[&str]) -> Vec<Option<&'a
 /// on their logins (with `model`: the family, see `rest::record_model`).
 pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     let mut out = Vec::new();
-    // Advisor mode's threads' chain as well, so its rows say so too.
+    // Thread settings' threads' chain as well, so its rows say so too.
     for cfg in chains(cfg) {
         for s in 0..steps(&cfg) {
             let on = login(&cfg, s);
@@ -148,16 +149,21 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     out
 }
 
-/// `cfg`'s chain, and in Advisor mode its threads' too.
+/// `cfg`'s chain, and with Thread settings on its threads' too.
 fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
     std::iter::once(Cow::Borrowed(cfg)).chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
+}
+
+/// Whether a login `is` picks out is a step of one of `cfg`'s chains.
+fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
+    chains(cfg).any(|c| (0..steps(&c)).any(|s| is(&login(&c, s))))
 }
 
 /// Login `rested` started or stopped resting: every bot that uses it shows it.
 pub fn tell_bots(hub: &Hub, rested: &str) {
     let Ok(rows) = hub.store.bots() else { return };
     for row in rows.iter().filter(|r| !r.deleted && !r.config.is_group()) {
-        if chains(&row.config).any(|cfg| (0..steps(&cfg)).any(|s| login(&cfg, s) == rested)) {
+        if uses(&row.config, |l| l == rested) {
             hub.emit_bot(&row.config.id);
             // A thread's row, which says how its head rests, is its bot's.
             if let Some(owner) = &row.config.thread_of {
@@ -194,11 +200,13 @@ pub fn end_rest(hub: &Hub, login: &str) {
 
 /// Agent `backend` is signed in now on `login_profile`, or on the computer's own login: that login's rests for
 /// being signed out are over (one for usage stays), so bots that moved on to a fallback come back on their next
-/// message.
+/// message. A turn waiting on a chain with that login goes out now, rested for it or not (one that stopped there while
+/// an agent above it rests for a limit, `go_back_to_top_when_ready`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
+    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
 }
 
 /// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no login twice
@@ -287,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn in_advisor_mode_threads_run_on_their_own_agent_and_fallbacks() {
+    fn with_thread_settings_threads_run_on_their_own_agent_and_fallbacks() {
         let step = |backend: &str, model: &str| Fallback {
             backend: backend.into(),
             model: Some(model.into()),
@@ -295,12 +303,12 @@ mod tests {
         };
         let base = BotConfig { mode: Some("acceptEdits".into()), fast_mode: true, ..bot(&[("codex", None)]) };
         assert_eq!(threads(&base).backend, "claude", "off: the chat's own agent");
-        let advisor = BotConfig {
+        let thread_settings = BotConfig {
             thread_agent: Some(step("codex", "gpt-5")),
             thread_fallbacks: vec![step("gemini", "pro")],
             ..base.clone()
         };
-        let on = threads(&advisor);
+        let on = threads(&thread_settings);
         assert_eq!(
             (on.backend.as_str(), on.model.as_deref(), on.mode.as_deref(), on.fast_mode),
             ("codex", Some("gpt-5"), Some("acceptEdits"), false),
@@ -312,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn advisor_modes_chain_starts_at_the_threads_agent_and_goes_with_it() {
+    fn thread_settings_chain_starts_at_the_threads_agent_and_goes_with_it() {
         let mut cfg = bot(&[]);
         cfg.thread_agent = Some(Fallback { backend: "codex".into(), ..Fallback::default() });
         cfg.thread_fallbacks = bot(&[("claude", None), ("codex", None), ("gemini", None), ("gemini", None)]).fallbacks;

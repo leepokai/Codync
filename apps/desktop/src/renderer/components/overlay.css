@@ -115,12 +115,16 @@
   inset: 0;
   background: var(--scrim);
 }
-/* A question with its answers on the right, Cancel first (macOS alerts' order). */
+/* A question with its answers in one row on the right, Cancel first (macOS alerts' order).
+   The card is 340px wide, or as wide as its buttons need (up to 440px), so a long answer stays
+   beside Cancel; only past that does the row wrap. The text and fields don't widen it. */
 .dialog-card {
   position: relative;
   transform: scale(0.98);
   transition: transform var(--fade);
-  width: min(340px, calc(100vw - 48px));
+  width: fit-content;
+  min-width: min(340px, calc(100vw - 48px));
+  max-width: min(440px, calc(100vw - 48px));
   padding: 20px;
   background: var(--sheet);
   border-radius: var(--radius-l);
@@ -128,6 +132,9 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+.dialog-card > :not(.dialog-buttons) {
+  contain: inline-size;
 }
 .dialog-text {
   display: flex;
@@ -164,14 +171,18 @@
   font-weight: 500;
   text-align: center;
   min-height: calc(32px * var(--scale));
+  max-width: 100%;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  color: var(--secondary);
+  background: var(--field);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background-color var(--hover), transform var(--press), opacity var(--press);
 }
 .dialog-button:not(.prominent):not(.destructive):hover {
-  background: var(--field);
-  color: var(--text);
+  background: rgba(var(--text-rgb), 0.1);
 }
 .dialog-button.prominent {
   background: var(--accent-fill);

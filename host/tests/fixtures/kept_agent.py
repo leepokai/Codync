@@ -2,7 +2,9 @@
 # "Started." and finishes only once the file `release` appears there ("... tool" runs a tool call first); "ask" first
 # asks a permission and waits for it.
 # A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
-import json, os, sys, threading, time
+# "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
+# appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
+import json, os, subprocess, sys, threading, time
 
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n")
@@ -19,9 +21,29 @@ def say(text):
     send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
         "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
 
+def ping():
+    while not os.path.exists("ping"):
+        time.sleep(0.05)
+    ev = threading.Event()
+    with lock:
+        answers[901] = ev
+    send({"jsonrpc": "2.0", "id": 901, "method": "session/request_permission", "params": {"sessionId": sid,
+        "toolCall": {"toolCallId": "t3", "title": "Ping", "kind": "execute"},
+        "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
+    ev.wait()
+    with open("pinged", "w") as f:
+        f.write(json.dumps(ev.answer))
+
 def turn(rid, text):
     if "Codync restarted" in text:
         say("Resumed.")
+    elif text.endswith("bg"):
+        bg = subprocess.Popen(["sleep", "300"], start_new_session=True)
+        with open("bg.pid", "w") as f:
+            f.write(str(bg.pid))
+        threading.Thread(target=ping, daemon=True).start()
+        say("In the background.")
     elif text.endswith("ask"):
         ev = threading.Event()
         with lock:

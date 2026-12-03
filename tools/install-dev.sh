@@ -37,12 +37,13 @@ iphone_reason() {
   else echo 'devicectl failed, see log'
   fi
 }
-# Why the OTA publish failed: its whole stderr into this log, its last non-empty line for the report's iPhone line.
+# Why the OTA publish failed: its whole stderr into this log, its last non-empty line for the report's iPhone line;
+# with no stderr (a crash), its exit status.
 ota_failure() {
-  local last
+  local status=$1 last
   cat "$logs/ota.log" >&2
   last=$(grep -v '^[[:space:]]*$' "$logs/ota.log" | tail -n 1)
-  echo "OTA publish failed: ${last:-see $logs/ota.log}"
+  echo "OTA publish failed: ${last:-exit $status, no message}"
 }
 install_iphone() {
   # xcodegen rewrites the project file; put it back when this checkout had it clean, so the tree stays as found.
@@ -53,7 +54,7 @@ install_iphone() {
     -derivedDataPath build/dd -destination generic/platform=iOS -quiet || built=$?
   if ((clean)); then git checkout -- apps/Codync.xcodeproj; fi
   if ((built)); then echo "skipped: build failed (log above)"; return; fi
-  link=$(tools/ios-ota.sh "$ios_app" 2>"$logs/ota.log") || link=$(ota_failure)
+  link=$(tools/ios-ota.sh "$ios_app" 2>"$logs/ota.log") || link=$(ota_failure $?)
   if [[ -z $udid ]]; then echo "not connected; install over the tailnet: $link"; return; fi
   # One try each, with a timeout, so an away or locked phone never holds up the run.
   if ! xcrun devicectl --timeout 120 device install app --device "$udid" "$ios_app" 2>&1 | tee "$out"; then

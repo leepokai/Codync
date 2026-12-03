@@ -15,18 +15,17 @@ https_port=8443
 plist="$HOME/Library/LaunchAgents/$label.plist"
 
 # The Tailscale CLI: `tailscale` on PATH, else the app's own binary, called by its full path (a symlink to it crashes:
-# the app checks the name it runs under).
-if command -v tailscale >/dev/null; then
-  tailscale_cli=tailscale
+# the app checks the name it runs under). `type -P` accepts only a file on PATH, never a shell function or alias.
+if tailscale_cli=$(type -P tailscale); then
+  :
 elif [[ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]]; then
   tailscale_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 else
   echo "no Tailscale CLI: install Tailscale (app or brew) and sign in to the tailnet" >&2
   exit 1
 fi
-tailscale() { "$tailscale_cli" "$@"; }
 
-host=$(tailscale status --json | jq -er '.Self.DNSName | rtrimstr(".")')
+host=$("$tailscale_cli" status --json | jq -er '.Self.DNSName | rtrimstr(".")')
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 bundle_id=$(info CFBundleIdentifier)
 version=$(info CFBundleShortVersionString)
@@ -79,6 +78,6 @@ if ! cmp -s "$stage/agent.plist" "$plist" || ! launchctl print "gui/$(id -u)/$la
   mv "$stage/agent.plist" "$plist"
   launchctl bootstrap "gui/$(id -u)" "$plist"
 fi
-tailscale serve --bg --https="$https_port" "http://127.0.0.1:$local_port" >/dev/null
+"$tailscale_cli" serve --bg --https="$https_port" "http://127.0.0.1:$local_port" >/dev/null
 
 echo "itms-services://?action=download-manifest&url=https://$host:$https_port/manifest.plist"

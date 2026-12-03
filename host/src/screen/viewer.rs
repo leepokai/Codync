@@ -178,8 +178,8 @@ impl Screen {
     }
 
     /// The helper didn't apply `tried`: the session is back on `previous`, so the next report asks again.
-    #[cfg(any(unix, test))]
     /// Whether it's the session's first failed `tune` (the one `host.log` keeps).
+    #[cfg(any(unix, test))]
     pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) -> bool {
         self.sessions.locked().get_mut(session).is_some_and(|viewer| viewer.tuner.revert(tried, previous))
     }
@@ -315,6 +315,7 @@ mod tests {
         assert_eq!(screen.session_stats(&id, &sample), Some((Profile::Lan, Profile::Remote)), "no TURN: guessed LAN");
         assert_eq!(screen.session_stats(&id, &sample), None);
         assert!(screen.tune_failed(&id, Profile::Remote, Profile::Lan), "the first failure is logged");
+        assert!(!screen.tune_failed(&id, Profile::Remote, Profile::Lan), "a later one only at debug");
         assert_eq!(
             screen.session_stats(&id, &sample),
             Some((Profile::Lan, Profile::Remote)),

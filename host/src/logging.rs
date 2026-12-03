@@ -6,13 +6,17 @@ use std::path::Path;
 /// Past this `host.log` moves to `host.log.1` at the next start.
 const MAX_LOG: u64 = 10 * 1024 * 1024;
 
+/// The crates whose lines go to `host.log`.
+const CRATES: [&str; 3] = ["codync_host", "codync_agent", "codync_network"];
+
 /// Decisions, lifecycle and errors (`info` and up) in every build; dev builds add the high-frequency `debug`
 /// lines. `RUST_LOG` overrides both.
-fn default_filter(env: Environment) -> &'static str {
-    match env {
-        Environment::Main => "codync_host=info,codync_agent=info,codync_network=info",
-        Environment::Dev => "codync_host=debug,codync_agent=debug,codync_network=debug",
-    }
+fn default_filter(env: Environment) -> String {
+    let level = match env {
+        Environment::Main => "info",
+        Environment::Dev => "debug",
+    };
+    CRATES.map(|c| format!("{c}={level}")).join(",")
 }
 
 /// Starts logging to stdout, which the service sends to `host.log` (launchd, `codync-hostw`, the dev app)
@@ -32,10 +36,13 @@ pub fn init() {
 /// Keeps `host.log` under [`MAX_LOG`] with one previous file: the service holds it open as stdout in append
 /// mode, so it's copied to `host.log.1` and emptied in place (a rename would leave stdout on the old file).
 pub fn rotate(log: &Path) {
-    if std::fs::metadata(log).is_ok_and(|m| m.len() > MAX_LOG)
-        && std::fs::copy(log, log.with_extension("log.1")).is_ok()
-        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(log)
-    {
+    if !std::fs::metadata(log).is_ok_and(|m| m.len() > MAX_LOG) {
+        return;
+    }
+    // The copy is best effort: the cap holds even when `host.log.1` can't be written (a full disk).
+    let _ = std::fs::copy(log, log.with_extension("log.1"));
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(log) {
+        // Logging isn't up yet, so a failure has nowhere to go; the next start tries again.
         let _ = f.set_len(0);
     }
 }
@@ -45,9 +52,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dev_builds_log_debug_and_production_info() {
-        assert!(default_filter(Environment::Dev).split(',').all(|d| d.ends_with("=debug")));
-        assert!(default_filter(Environment::Main).split(',').all(|d| d.ends_with("=info")));
+    fn the_default_filters_parse() {
         for env in [Environment::Main, Environment::Dev] {
             assert!(tracing_subscriber::EnvFilter::try_new(default_filter(env)).is_ok());
         }
@@ -69,6 +74,12 @@ mod tests {
         rotate(&log);
         assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
         assert_eq!(std::fs::read(dir.join("host.log.1")).unwrap(), full, "the previous file replaces the older");
+
+        std::fs::remove_file(dir.join("host.log.1")).unwrap();
+        std::fs::create_dir(dir.join("host.log.1")).unwrap();
+        std::fs::write(&log, &full).unwrap();
+        rotate(&log);
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), 0, "emptied even when the copy fails");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

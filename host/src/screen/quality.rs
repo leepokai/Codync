@@ -228,7 +228,7 @@ pub struct Summary {
     fps_count: u32,
     /// The smallest and largest frames sent (width, height), by long edge.
     pub min_size: Option<(u32, u32)>,
-    pub max_size: Option<(u32, u32)>,
+    max_size: Option<(u32, u32)>,
     /// Reports that said what held the encoder back (macOS), and those where something did (bandwidth, CPU).
     reported_limits: u32,
     limited: u32,
@@ -251,16 +251,14 @@ impl Summary {
         if let (Some(w), Some(h)) = (sample.width, sample.height)
             && w > 0
             && h > 0
-            && self.min_size.is_none_or(|(mw, mh)| w.max(h) < mw.max(mh))
         {
-            self.min_size = Some((w, h));
-        }
-        if let (Some(w), Some(h)) = (sample.width, sample.height)
-            && w > 0
-            && h > 0
-            && self.max_size.is_none_or(|(mw, mh)| w.max(h) > mw.max(mh))
-        {
-            self.max_size = Some((w, h));
+            let long = w.max(h);
+            if self.min_size.is_none_or(|(mw, mh)| long < mw.max(mh)) {
+                self.min_size = Some((w, h));
+            }
+            if self.max_size.is_none_or(|(mw, mh)| long > mw.max(mh)) {
+                self.max_size = Some((w, h));
+            }
         }
         if let Some(limit) = sample.quality_limitation.as_deref() {
             self.reported_limits += 1;
@@ -290,6 +288,38 @@ impl Summary {
     /// Packets the viewer reported lost, out of those sent (0–1).
     pub fn loss(&self) -> Option<f64> {
         (self.packets_sent > 0.0).then(|| self.packets_lost.max(0.0) / self.packets_sent)
+    }
+
+    /// What was measured, as `remote_screen_finished` and `screen session ended` carry it: the selected pair's
+    /// path, median RTT, packet loss, average frame rate, the smallest and largest frames sent and how long
+    /// bandwidth or CPU held the picture back.
+    pub fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut p = serde_json::Map::new();
+        let tenths = |x: f64| (x * 10.0).round() / 10.0;
+        if let Some(path) = self.path {
+            p.insert("path".into(), path.as_str().into());
+        }
+        if let Some(rtt) = self.median_rtt_ms() {
+            p.insert("rtt_ms".into(), rtt.round().into());
+        }
+        if let Some(loss) = self.loss() {
+            p.insert("loss_pct".into(), tenths(loss * 100.0).into());
+        }
+        if let Some(fps) = self.avg_fps() {
+            p.insert("avg_fps".into(), tenths(fps).into());
+        }
+        if let Some((w, h)) = self.min_size {
+            p.insert("min_width".into(), w.into());
+            p.insert("min_height".into(), h.into());
+        }
+        if let Some((w, h)) = self.max_size {
+            p.insert("max_width".into(), w.into());
+            p.insert("max_height".into(), h.into());
+        }
+        if let Some(secs) = self.degraded_secs() {
+            p.insert("degraded_secs".into(), secs.into());
+        }
+        p
     }
 }
 

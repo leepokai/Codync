@@ -26,6 +26,8 @@ fn an_outage_is_logged_once_however_many_retries_it_takes() {
     assert_eq!(outage.unwrap().attempts, 3);
     assert!(Outage::note(&mut outage, true), "a connection that had lasted ends: a new outage");
     assert_eq!(outage.unwrap().attempts, 1);
+    outage = None;
+    assert!(Outage::note(&mut outage, false), "a connection that got ready ends, however soon: a new outage");
 }
 
 /// The host over `dir`'s database and identity, as `serve` opens it after a restart.

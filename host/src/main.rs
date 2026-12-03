@@ -571,7 +571,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
-    logging::rotate(&service::data_dir().join("host.log"));
+    tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
     logging::init();
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()

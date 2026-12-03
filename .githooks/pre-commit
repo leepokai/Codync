@@ -167,6 +167,31 @@ if touches '^(tools/pr-validation|\.github/pull_request_template\.md)'; then
     python3 "$snapshot/tools/pr-validation-test.py"
 fi
 
+# No CI job runs the release workflow's checks; they run the deploy script against fakes, never production. The
+# routes table is in: every route in it must stay one the deploy script can probe.
+if touches '^(tools/(release-deploy|release-pr-test|pr-gate)|\.claude/workflows/release-pr\.js|cloud/src/index\.ts$)'; then
+    staged_copy
+    echo "Checking the release workflow and its deploy script..."
+    python3 "$snapshot/tools/release-deploy-test.py"
+    node "$snapshot/tools/release-pr-test.mjs"
+fi
+
+# No CI job runs the worktree seeding hook's checks (scratch repos, macOS clones).
+if touches '^(tools/seed-worktree|\.githooks/post-checkout)'; then
+    staged_copy
+    echo "Checking the worktree seeding hook..."
+    python3 "$snapshot/tools/seed-worktree-test.py"
+fi
+
+# No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
+if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
+    staged_copy
+    echo "Checking the after-change plan, workflow routing, stop-port and the Bash guard..."
+    node "$snapshot/tools/after-change/plan-test.mjs"
+    node "$snapshot/tools/stop-port-test.mjs"
+    node "$snapshot/tools/hooks/bash-guard-test.mjs"
+fi
+
 if touches '^apps/screen-linux/'; then
     staged_copy
     echo "Checking Linux screen helper formatting..."

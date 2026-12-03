@@ -47,10 +47,11 @@ async function openBot(page: Page, name: string, maxThreads?: number, backend?: 
 /** Has the bot add a task, and waits until its box has it and its own turn is over (the next message is a new turn). */
 async function addWork(page: Page, botId: string, title: string, brief: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|${brief}` })
+  // The bot's agent process starts for this turn (a Python script), which took over 5 s on a loaded CI runner.
   await expect.poll(async () => {
     const bot = await botState(page, botId)
     return bot.status === 'idle' && bot.work.some((t) => t.title === title)
-  }).toBe(true)
+  }, { timeout: 20_000 }).toBe(true)
 }
 
 /** Stops the bot's work and deletes it. */
@@ -713,7 +714,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     const shown = page.locator('.thread-chat')
     await expect(header).toContainText('Long job')
     await expect(header).toContainText('Working')
-    await expect(shown.getByRole('textbox')).toHaveAttribute('placeholder', 'Message this thread')
+    await expect(shown.getByRole('textbox')).toHaveAttribute('aria-placeholder', 'Message this thread')
 
     // The empty box stops what works there. What ends stays in its group, and its thread stays open.
     await shown.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -729,7 +730,9 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
     await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
+    // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
+    await expect(approval).toContainText('Ask me')
     await approval.click()
     await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
     await expect(approval).toContainText('Approve automatically')

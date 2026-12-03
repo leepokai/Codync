@@ -10,7 +10,7 @@ const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/commands
 test('the / list shows the agent\'s own commands, and one goes to the agent as typed', async () => {
   const { browser, page } = await attach()
   const name = `Agent commands ${Date.now()}`
-  const field = page.locator('.composer textarea')
+  const field = page.locator('.composer .composer-input')
   const rows = page.getByRole('listbox', { name: 'Commands' }).getByRole('option')
   let botId: string | undefined
   const { skill } = await api<{ skill: { id: string } }>(page, 'installSkill', { name: `Own skill ${Date.now()}`, description: 'A Codync skill', instructions: 'Say hi.' })
@@ -37,7 +37,7 @@ test('the / list shows the agent\'s own commands, and one goes to the agent as t
     await field.fill('/rev')
     await expect(rows).toHaveCount(1)
     await field.press('Enter')
-    await expect(field).toHaveValue('/review ')
+    await expect(field).toHaveAttribute('data-value', '/review ')
 
     await field.pressSequentially('the last commit')
     await field.press('Enter')

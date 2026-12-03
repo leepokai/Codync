@@ -33,7 +33,7 @@ impl Fixture {
             let cfg: BotConfig = serde_json::from_value(json!({
                 "id": id, "name": id, "backend": "fixture", "cwd": cwd,
                 "command": codync_agent::shell::python(&agent),
-                "notify": false, "permission": "ask",
+                "notify": false,
                 // They answer requests in their chat, whose queue these tests are about (the box: `work_e2e`).
                 "manageTeam": !(boxed && id == "b"), "maxThreads": 1,
             }))
@@ -209,7 +209,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
 async fn permission_cards_still_require_the_recipients_approval_and_a_request_messages_no_one() {
     let f = Fixture::new();
     let receipt = f.message("PERMISSION inspect the project").unwrap();
-    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsInput).await;
+    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsYou).await;
     // Its reply goes back to a: a message from this turn would be answered in b's own chat instead.
     let back = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "c", "message": "pass it on"}));
     assert!(back.unwrap_err().to_string().contains("answering another bot's request"));
@@ -235,7 +235,7 @@ async fn permission_cards_still_require_the_recipients_approval_and_a_request_me
 async fn message_returns_before_approval_and_survives_sender_stop() {
     let f = Fixture::new();
     let receipt = f.message("PERMISSION BLOCK independent work").unwrap();
-    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsInput).await;
+    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsYou).await;
     assert!(f.hub.store.kv_get("turn.inflight.b").is_none_or(|v| v.is_empty()));
     let notices = f.notices(&receipt);
     assert_eq!(notices.len(), 2);

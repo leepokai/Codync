@@ -34,7 +34,8 @@ import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
-import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
+import { StopWorkDialog } from './WorkDialogs'
+import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
@@ -76,7 +77,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsInput' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
     [bot, task.status, task.activity, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.

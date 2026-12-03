@@ -146,7 +146,7 @@ private val CREW = listOf(
     CrewMember("squircle", "orange", 64, -104f, -34f, "idle"),
     CrewMember("teardrop", "violet", 58, 100f, -46f, "working"),
     CrewMember("hex", "green", 48, -76f, 64f, "idle"),
-    CrewMember("cloud", "magenta", 52, 84f, 58f, "needsInput"),
+    CrewMember("cloud", "magenta", 52, 84f, 58f, "needsYou"),
 )
 
 /** One exchange, played once: you ask, a bot works, a bot answers. */

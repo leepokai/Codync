@@ -63,7 +63,7 @@ impl Actor {
         conversation_key(&self.cfg.id, session)
     }
 
-    fn conversation(&self, session: &str) -> Conversation {
+    pub(super) fn conversation(&self, session: &str) -> Conversation {
         conversation(&self.hub.store, &self.cfg.id, session)
     }
 
@@ -80,11 +80,19 @@ impl Actor {
         format!("cache.life.{}", self.cfg.id)
     }
 
-    /// How long the provider keeps this bot's prompts cached: learned from its turns, or guessed from its sign-in
-    /// (Claude keeps an hour on a subscription, five minutes on an API key).
+    /// How long the provider keeps this bot's prompts cached; for compaction, five minutes where it isn't known.
     fn cache_life(&self) -> CacheLife {
+        self.known_cache_life().unwrap_or(CacheLife::FiveMinutes)
+    }
+
+    /// How long the provider keeps this bot's prompts cached, where the host knows: learned from its turns, or for
+    /// Claude from its sign-in (an hour on a subscription, five minutes on an API key).
+    pub(super) fn known_cache_life(&self) -> Option<CacheLife> {
         if let Some(life) = self.hub.store.kv_get(&self.cache_life_key()).and_then(|v| serde_json::from_str(&v).ok()) {
-            return life;
+            return Some(life);
+        }
+        if self.adapter() != Adapter::Claude {
+            return None;
         }
         // The key its process starts with (saved for the agent, or its login profile's), or the host's own it
         // inherits: on the default login only, a login profile's process starts without that one.
@@ -92,7 +100,23 @@ impl Actor {
         let profile = crate::agent::login_profiles::of_bot(store, backend, &self.cfg);
         let api_key = crate::agent::auth::launch_sets(store, backend, profile, "ANTHROPIC_API_KEY")
             || (profile.is_none() && std::env::var_os("ANTHROPIC_API_KEY").is_some());
-        if self.adapter() == Adapter::Claude && !api_key { CacheLife::OneHour } else { CacheLife::FiveMinutes }
+        Some(if api_key { CacheLife::FiveMinutes } else { CacheLife::OneHour })
+    }
+
+    /// An idle compaction can run in the agent running now: a stopped agent isn't started again for one, nor an adopted
+    /// one replaced (the next turn takes a new process).
+    fn compacts_here(&self) -> bool {
+        self.conn.is_some() && !self.restart_when_free && self.compact_command().is_some()
+    }
+
+    /// The bot's chat has an idle compaction coming before its cache expires that this agent can run: the agent waits
+    /// for it instead of stopping at its idle stop (`lifecycle.rs`).
+    pub(super) fn idle_compaction_ahead(&self) -> bool {
+        let Some(sid) = &self.session_id else { return false };
+        let c = self.conversation(sid);
+        c.last_turn != 0
+            && self.compacts_here()
+            && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
     }
 
     /// The bot's own chat, not a room, a routine or another bot's request: the conversation the user comes
@@ -108,7 +132,7 @@ impl Actor {
     }
 
     /// The adapter the bot's agent runs; before it runs, its harness's.
-    fn adapter(&self) -> Adapter {
+    pub(super) fn adapter(&self) -> Adapter {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
     }
 
@@ -268,8 +292,9 @@ impl Actor {
         }
     }
 
-    /// While the bot is at rest: compact before an hour-long cache expires, and once the next message should start
-    /// a new conversation, put the handoff in the chat for the user to review.
+    /// While the bot is at rest: compact before an hour-long cache expires, in the agent still running (never by starting
+    /// a stopped one again), and once the next message should start a new conversation, put the
+    /// handoff in the chat for the user to review.
     pub(super) fn tend_idle(&mut self) {
         let Some(sid) = self.session_id.clone() else { return };
         let c = self.settle_kept(&sid);
@@ -279,7 +304,7 @@ impl Actor {
         let now = now_ms();
         let life = self.cache_life();
         let at = self.threshold();
-        if rules::while_idle(&c, at, life, now) == Decision::Compact && self.compact_command().is_some() {
+        if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
             self.queue.push_back(Queued::Compact { idle: true });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
@@ -332,11 +357,16 @@ impl Actor {
     pub(super) async fn start_compaction(&mut self, idle: bool, done_tx: &tokio::sync::mpsc::UnboundedSender<Done>) {
         let (Some(sid), Some(command)) = (self.session_id.clone(), self.compact_command()) else { return };
         // Decided when it was queued; another turn or a change of the setting may have come first.
-        let (c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
+        let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
         let due =
             if idle { rules::while_idle(&c, at, self.cache_life(), now) } else { rules::at_turn_end(&c, at, now) };
         if due != Decision::Compact {
             return;
+        }
+        if idle {
+            // Tried once per stretch of idle: a compaction that fails isn't queued again every check, holding the agent.
+            c.idle_compacted = true;
+            self.save_conversation(&sid, &c);
         }
         crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);

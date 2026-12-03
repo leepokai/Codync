@@ -12,7 +12,6 @@ public struct MarketplaceView: View {
     @State var skills: [MarketSkill] = []
     @State var loadingSkills = true
     @State var error: String?
-    @State var installing: MarketConnector?
     @State var viewingConnector: MarketConnector?
     @State var busySkill: String?
     @State var addingConnector = false
@@ -54,6 +53,8 @@ public struct MarketplaceView: View {
         .background(Palette.background)
         .tracked(.screenViewed(.marketplace))
         .task {
+            // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+            _ = try? await model.ready()
             await model.refreshPlugins()
         }
         // Picks up CLIs installed or signed in outside Codync.
@@ -64,11 +65,8 @@ public struct MarketplaceView: View {
             do { skills = try await model.marketSkills() } catch { report(error) }
             if !Task.isCancelled { loadingSkills = false }
         }
-        .codyncSheet(item: $installing) { item in
-            InstallConnectorSheet(item: item) { Task { await loadConnectors() } }
-        }
         .codyncSheet(item: $viewingConnector) { item in
-            InstallConnectorSheet(item: item, addsAtOnce: false) { Task { await loadConnectors() } }
+            ConnectorDetailSheet(item: item, from: .extensions) { Task { await loadConnectors() } }
         }
         .codyncSheet(isPresented: $showCredentials) { CredentialsView() }
         .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }

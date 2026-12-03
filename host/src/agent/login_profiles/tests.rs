@@ -247,6 +247,20 @@ fn an_api_key_profile_is_forgotten_while_the_vault_is_locked() {
 }
 
 #[test]
+fn a_folder_the_agent_runs_with_is_read_without_starting_it() {
+    let store = unlocked(&[("c1", "codex")]);
+    crate::market::vault::write(&store, "agent-env:codex", r#"{"CODEX_HOME":"/saved"}"#).expect("saved");
+    let value = |backend: &str, profile: Option<&str>| {
+        crate::agent::auth::launch_value(&store, backend, profile, "CODEX_HOME").expect("read")
+    };
+    let slot = crate::service::data_dir().join("login-profiles").join("codex").join("c1");
+    assert_eq!(value("codex", Some("c1")), Some(slot.to_string_lossy().into_owned()), "the profile's own folder");
+    assert!(!slot.exists(), "nothing made for it");
+    assert_eq!(value("codex", None).as_deref(), Some("/saved"), "the default login: the saved one");
+    assert_eq!(value("claude", Some("c1")), None, "another agent's profile sets nothing");
+}
+
+#[test]
 fn a_fallback_keeps_only_an_account_of_its_own_agent() {
     let store = store_with(&[("a1", "claude"), ("c1", "codex")]);
     let mut cfg: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "fallbacks": [

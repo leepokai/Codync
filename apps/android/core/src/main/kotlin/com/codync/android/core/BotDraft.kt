@@ -19,8 +19,6 @@ data class BotDraft(
     val backend: String = "claude",
     val command: String? = null,
     val cwd: String = "",
-    /** `ask` or `auto`: whether Codync asks about what the agent asks, or approves it. */
-    val permission: String = "ask",
     val model: String? = null,
     val modelOptions: Map<String, String> = emptyMap(),
     val fastMode: Boolean? = null,
@@ -38,7 +36,7 @@ data class BotDraft(
     /** Null where the host has none, or on a new bot, so it isn't sent. */
     val offeredToNetwork: Boolean? = null,
     val reachableByAssistants: Boolean? = null,
-    /** The agent mode it works in ([AgentMode]); null, sent as null, keeps the agent's default. */
+    /** The agent mode it works in ([AgentMode], its permissions); null, sent as null, keeps the agent's default. */
     val mode: String? = AgentMode.AUTO,
     /** When Codync summarizes its chat ([Bot.compaction]); null where it doesn't, so it isn't sent. */
     val compaction: Compaction? = null,
@@ -66,14 +64,13 @@ data class BotDraft(
     val isValid: Boolean get() = name.isNotBlank()
     fun toggleNotifications(): BotDraft = copy(notify = !(notify ?: true))
     /** On [login] (an agent on one of its logins): a fallback on that login goes (each login is in the chain once), and
-     *  another agent's model starts over. */
+     *  another agent's model starts over; the picked mode stays, which an agent that lacks it runs in its freest mode no
+     *  freer than that (the host's stand-in). */
     fun withAgent(login: Login): BotDraft = when {
         login == this.login -> this
         login.backend == backend -> copy(loginProfile = login.loginProfile, fallbacks = fallbacks?.filter { it.login != login })
         else -> copy(backend = login.backend, loginProfile = login.loginProfile, model = null, modelOptions = emptyMap(),
-            fallbacks = fallbacks?.filter { it.login != login },
-            // A picked mode becomes the new agent's Auto mode (or, without one, asking).
-            mode = mode?.let { AgentMode.AUTO })
+            fallbacks = fallbacks?.filter { it.login != login })
     }
     /** Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
      *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]); off: none. */
@@ -140,7 +137,7 @@ data class BotDraft(
         val AVATAR_SHAPES = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop")
 
         fun from(bot: Bot): BotDraft = BotDraft(bot.id, bot.name, bot.description, bot.avatarColor, bot.avatarShape,
-            bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.permission, bot.model,
+            bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.model,
             bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
             slowNearLimit = bot.slowNearLimit,

@@ -283,7 +283,7 @@ pub fn notify(
 pub fn live_activity_update(hub: &Hub, bot_id: &str, rt: &Runtime) {
     purge_dead_tickets(hub);
     let Some(relay) = relay_url(hub) else { return };
-    let terminal = matches!(rt.status, BotStatus::Idle | BotStatus::Error);
+    let terminal = matches!(rt.status, BotStatus::Idle | BotStatus::Failed);
     let tickets = if terminal { hub.store.take_activity_tickets(bot_id) } else { hub.store.activity_tickets(bot_id) };
     let activity = activity_payload(rt);
     for ticket in tickets {
@@ -291,16 +291,26 @@ pub fn live_activity_update(hub: &Hub, bot_id: &str, rt: &Runtime) {
     }
 }
 
+/// A Live Activity's status as the relay checks it (`relay/src/index.ts` `liveActivityAps`): one Worker serves every
+/// host version and refuses a word it doesn't know, so this wire keeps the words hosts before 2.57.0 send.
+fn activity_status(status: BotStatus) -> &'static str {
+    match status {
+        BotStatus::Idle => "idle",
+        BotStatus::Working => "working",
+        BotStatus::NeedsYou => "needsInput",
+        BotStatus::Failed => "error",
+    }
+}
+
 fn activity_payload(rt: &Runtime) -> Value {
-    #[expect(clippy::cast_precision_loss, reason = "a millisecond timestamp is far below 2^52")]
     let started_at = rt.started_at.map(|ms| ms as f64 / 1000.0 - SWIFT_REFERENCE_EPOCH);
-    let terminal = matches!(rt.status, BotStatus::Idle | BotStatus::Error);
+    let terminal = matches!(rt.status, BotStatus::Idle | BotStatus::Failed);
     let timestamp = crate::store::now_ms() / 1000;
     json!({
         "event": if terminal { "end" } else { "update" },
         "timestamp": timestamp,
         "staleDate": timestamp + 15 * 60,
-        "contentState": {"status": rt.status, "activity": "", "startedAt": started_at},
+        "contentState": {"status": activity_status(rt.status), "activity": "", "startedAt": started_at},
     })
 }
 
@@ -371,7 +381,7 @@ mod tests {
     #[test]
     fn activity_failure_ends_with_error_and_never_includes_task_text() {
         let payload = activity_payload(&Runtime {
-            status: BotStatus::Error,
+            status: BotStatus::Failed,
             activity: "secret file".into(),
             ..Runtime::default()
         });
@@ -383,7 +393,7 @@ mod tests {
     #[test]
     fn waiting_for_input_stays_live_with_a_freshness_deadline() {
         let payload = activity_payload(&Runtime {
-            status: BotStatus::NeedsInput,
+            status: BotStatus::NeedsYou,
             started_at: Some(978_307_201_000),
             ..Runtime::default()
         });

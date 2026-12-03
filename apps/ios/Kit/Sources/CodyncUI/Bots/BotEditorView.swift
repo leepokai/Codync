@@ -68,8 +68,6 @@ struct BotSettingsForm: View {
     @State private var pickingFolder = false
     @State private var pickingAvatar = false
     @State private var viewingSkill: SkillRef?
-    /// Retry model list reloads Permissions too: its modes come from the same list.
-    @State private var modelReload = 0
 
     /// The saved bot, as the host has it now.
     private var bot: Bot? { draft.id.flatMap { model.bots[$0] } }
@@ -113,7 +111,7 @@ struct BotSettingsForm: View {
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, onReload: { modelReload += 1 })
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode)
     }
 
     /// While the bot runs on a fallback: which, and Switch back.
@@ -236,7 +234,6 @@ struct BotSettingsForm: View {
                 } else {
                     folderPicker
                 }
-                ApprovalPicker(draft: $draft, reload: modelReload)
                 // Only from a host with a box (its bots say).
                 if let threads = draft.maxThreads {
                     ValueRow("Threads at once") {
@@ -263,6 +260,11 @@ struct BotSettingsForm: View {
                     SwitchRow("Worktree per thread", detail: "Threads that work at once in this repository each get their own branch.",
                               isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
                 }
+            }
+
+            // Under Projects, when the default project has agent config (or it is on), from a host that says.
+            if model.hello?.projects == true, let bot, let settings = bot.projectSettings {
+                ProjectAgentSettings(bot: bot, settings: settings).transition(.opacity)
             }
 
             CardSection("Activity", fold: "bot.activity") {
@@ -311,6 +313,7 @@ struct BotSettingsForm: View {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
             }
         }
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.projectSettings == nil)
     }
 }
 

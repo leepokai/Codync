@@ -161,7 +161,7 @@ private struct FreeRow: View {
     }
 }
 
-/// A task's status as a mark: attention, a moving dot, a faint ring (waiting), a ring (done), the danger mark.
+/// A task's status as a mark: attention, the thinking orb, a faint ring (waiting), a ring (done), the danger mark.
 struct WorkMark: View {
     let status: WorkTask.Status
 

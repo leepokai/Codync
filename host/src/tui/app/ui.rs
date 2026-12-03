@@ -8,7 +8,7 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, BotChatSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, KofiSheet, Mark, WhatsNew};
+use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -62,6 +62,8 @@ pub enum Action {
     Analytics,
     AboutAnalytics,
     AutoOrder,
+    /// "Resend when the limit resets" (`setAutoResend`).
+    AutoResend,
     /// "Delete old threads" set to these days (0: keep forever).
     ThreadKeep(u32),
     ComputerName,
@@ -73,7 +75,7 @@ pub enum Action {
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 28] = [
+pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -83,6 +85,7 @@ pub const ACTIONS: [(&str, &str, Action); 28] = [
     ("New session for this bot…", "", Action::NewSession),
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
+    ("Resend when the limit resets", "", Action::AutoResend),
     // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
     ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),
     ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
@@ -216,6 +219,9 @@ pub enum Field {
     ThreadFallbacks,
     /// The folders its threads work in, the first its default; only on a host with projects (`hello.projects`).
     Projects,
+    /// Whether the chat uses its default project's agent config, and how each file reaches it; only for a bot whose
+    /// `projectSettings` isn't null. Answers at once (`setProjectSettings`), not on save.
+    ProjectSettings,
     /// The picked git project's shared folders; only on a host that fills worktrees (`hello.worktreeFill`).
     SharedFolders,
     /// When a thread gets a worktree; only on a host with projects, for a bot with a project in a git repository.
@@ -228,7 +234,8 @@ pub enum Field {
     ThreadWorktrees,
     /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
     SlowNearLimit,
-    Approvals,
+    /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
+    Permissions,
     Compaction,
     Notify,
     Computer,
@@ -241,7 +248,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 30] = [
+pub const FIELDS: [Field; 31] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -249,6 +256,7 @@ pub const FIELDS: [Field; 30] = [
     Field::Model,
     Field::ModelOptions,
     Field::Fast,
+    Field::Permissions,
     Field::Fallbacks,
     Field::SelfFallbacks,
     Field::Advisor,
@@ -256,13 +264,13 @@ pub const FIELDS: [Field; 30] = [
     Field::ThreadFallbacks,
     Field::Compaction,
     Field::Projects,
+    Field::ProjectSettings,
     Field::SharedFolders,
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
     Field::SlowNearLimit,
     Field::ThreadWorktrees,
-    Field::Approvals,
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -280,7 +288,6 @@ pub struct Toggle {
     pub on: bool,
 }
 
-#[expect(clippy::struct_excessive_bools, reason = "independent bot settings and save state")]
 pub struct Form {
     pub bot_id: String,
     pub name: Editor,
@@ -317,8 +324,7 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
-    /// Approvals: Codync approves what still asks, and the agent mode (`codync_agent::modes`).
-    pub auto: bool,
+    /// Permissions: the agent's mode (`codync_agent::modes`).
     pub mode: Option<String>,
     pub notify: bool,
     pub computer: bool,
@@ -420,6 +426,8 @@ pub enum Overlay {
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),
+    /// The files of a bot's Project agent settings, over its form.
+    ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
     Usage(usize),

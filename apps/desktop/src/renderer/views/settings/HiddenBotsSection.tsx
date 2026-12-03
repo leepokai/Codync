@@ -3,7 +3,7 @@ import { CardSection, IconButton, Reveal } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModels } from '../../lib/observable'
-import { refKey } from '../../store/app-model'
+import { refKey } from '../../lib/bot-ref'
 import { useApp } from '../../store/context'
 
 /** Bots hidden from the sidebar on every computer, each with Unhide (the iPhone's Hidden bots). */

@@ -943,16 +943,13 @@ fn pending_promise(context: &mut Context) -> JsValue {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "a JS length is clamped to 0..=u32::MAX before the cast"
+    reason = "float to integer, which std can't check: `value` is clamped to 0..=u32::MAX first"
 )]
 fn js_len(value: f64) -> usize {
     if !value.is_finite() || value <= 0.0 {
         return 0;
     }
-    if value >= f64::from(u32::MAX) {
-        return u32::MAX as usize;
-    }
-    value as usize
+    value.min(f64::from(u32::MAX)) as usize
 }
 
 /// The first attempt uses `script:{run}:{index}`. A retry leaves that row in place, so it
@@ -1312,19 +1309,13 @@ fn matches_schema(schema: &Value, value: &Value) -> bool {
     true
 }
 
-#[expect(clippy::too_many_arguments, reason = "a run request's fields, the same ones `run::start` hands `start_graph`")]
 pub fn start_script(
     hub: &Hub,
-    id: &str,
+    new: &run::NewRun<'_>,
     summary: &Value,
     snapshot: &super::model::Graph,
-    _request: &str,
-    from: Option<&str>,
-    source: super::model::RunSource,
-    payload: &str,
-    scheduled_for: Option<i64>,
-    key: &str,
 ) -> Result<String> {
+    let run::NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
     if let Some(node) = from
         && !snapshot.nodes.iter().any(|n| n.id == node && n.kind == super::model::NodeKind::Trigger)
     {

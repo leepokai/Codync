@@ -11,7 +11,8 @@ import type { ComputerChoice } from '../computer-choice'
 import { ComputerBadge } from '../ComputerBadge'
 import { AgentSheet } from './AgentSheet'
 import { CredentialsView } from './CredentialsView'
-import { CustomConnectorSheet, InstallConnectorSheet, NewSkillSheet } from './ConnectorSheets'
+import { CustomConnectorSheet, NewSkillSheet } from './ConnectorSheets'
+import { ConnectorDetailSheet } from './ConnectorDetail'
 import { InstallSheet } from './InstallSheet'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
@@ -47,7 +48,6 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const [skills, setSkills] = useState<MarketSkill[]>([])
   const [loadingSkills, setLoadingSkills] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [installing, setInstalling] = useState<MarketConnector | null>(null)
   const [viewingConnector, setViewingConnector] = useState<MarketConnector | null>(null)
   const [busySkill, setBusySkill] = useState<string | null>(null)
   const [addingConnector, setAddingConnector] = useState(false)
@@ -76,7 +76,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const installedSkillPreview = plugins.installedSkills.slice(0, Math.max(0, 3 - installedConnectorPreview.length))
 
   useEffect(() => {
-    void plugins.refresh()
+    // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+    void store.ready().then(() => plugins.refresh(), () => undefined)
     // Picks up CLIs installed or signed in outside Codync.
     void store.refreshBackends()
     void connectors.load('')
@@ -197,16 +198,16 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             <ConnectorsPanel
               catalog={connectors}
               query={query}
+              isAdded={(c) => plugins.hasConnector(c.name)}
               onAddConnector={() => setAddingConnector(true)}
-              onInstall={setInstalling}
-              onView={setViewingConnector}
+              onOpen={setViewingConnector}
             />
           ) : (
             <SkillsPanel
               skills={shownSkills}
               loading={loadingSkills}
               query={query}
-              installedSkillIds={plugins.installedSkills.map((s) => s.id)}
+              isAdded={(s) => plugins.hasSkill(s)}
               busySkill={busySkill}
               onWriteSkill={() => setWritingSkill(true)}
               onInstallSkill={(s) => void installSkill(s)}
@@ -221,11 +222,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   return (
     <>
       <SlideStack base={page} top={showCredentials ? <CredentialsView onBack={() => setShowCredentials(false)} /> : showInstalled ? <InstalledView back={() => setShowInstalled(false)} /> : null} />
-      <FormSheet open={installing !== null} onClose={() => setInstalling(null)}>
-        {installing ? <InstallConnectorSheet key={installing.name} item={installing} done={() => void connectors.reload()} /> : null}
-      </FormSheet>
       <FormSheet open={viewingConnector !== null} onClose={() => setViewingConnector(null)}>
-        {viewingConnector ? <InstallConnectorSheet key={viewingConnector.name} item={viewingConnector} addsAtOnce={false} done={() => void connectors.reload()} /> : null}
+        {viewingConnector ? <ConnectorDetailSheet key={viewingConnector.name} item={viewingConnector} from="extensions" done={() => void connectors.reload()} /> : null}
       </FormSheet>
       <FormSheet open={addingConnector} onClose={() => setAddingConnector(false)}>
         <CustomConnectorSheet />

@@ -91,11 +91,13 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(connectors.items.items) { c in
-                    MarketRow(title: c.title, subtitle: c.description ?? c.name, added: c.installed,
-                              open: c.installed ? nil : { viewingConnector = c }) {
+                    let added = model.hasConnector(registryName: c.name)
+                    // Its page, where Connect is: neither the row nor its Add connects anything.
+                    MarketRow(title: c.title, subtitle: c.description ?? c.name, added: added,
+                              open: { viewingConnector = c }) {
                         ServiceLogo(website: c.website, name: c.title, registryName: c.name)
                     } add: {
-                        installing = c
+                        viewingConnector = c
                     }
                 }
             }
@@ -121,9 +123,9 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(shownSkills) { s in
-                    let added = s.installed || model.installedSkills.contains { $0.id == s.source.lowercased() }
+                    let added = model.hasSkill(s)
                     MarketRow(title: s.name, subtitle: s.description, added: added, busy: busySkill == s.source,
-                              open: { viewingSkill = SkillRef(s, installed: added) }) {
+                              open: { viewingSkill = SkillRef(s) }) {
                         SkillGlyph()
                     } add: {
                         busySkill = s.source

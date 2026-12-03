@@ -383,10 +383,10 @@ fn replace_source(
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "screen sizes are a few thousand pixels"
+    reason = "float to integer, which std can't check: clamped to i32"
 )]
 fn to_i32(v: f64) -> i32 {
-    v.round() as i32
+    v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 /// A clipboard or input message from `owner`'s viewer, on the current backend.
@@ -501,7 +501,6 @@ pub async fn screenshot(src: gst::Element, width: u32, height: u32) -> Result<St
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "tests unwrap fixtures they build")]
     use super::*;
     use crate::candidates::Candidate;
 

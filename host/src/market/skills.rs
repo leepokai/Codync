@@ -158,7 +158,11 @@ pub async fn browse_skills(store: &crate::store::Store) -> Result<Value> {
             if let Some(o) = s.as_object_mut() {
                 o.remove("body");
             }
-            s["installed"] = json!(installed.contains(&slug(s["source"].as_str().unwrap_or_default())));
+            // The id `install_skill` gives it, which clients match against the installed list for its Added mark.
+            let id = slug(s["source"].as_str().unwrap_or_default());
+            // Only for apps before 2.56.2: newer ones read Added from the installed list. Goes at the next minApp raise.
+            s["installed"] = json!(installed.contains(&id));
+            s["installedId"] = json!(id);
             s
         })
         .collect();
@@ -368,22 +372,93 @@ pub fn slash_command(text: &str) -> Option<(&str, Option<&str>)> {
     })
 }
 
-/// A message that starts with `/<skill id>`, for a skill the bot has on, asks for that skill:
-/// the agent gets told to read it first. `None` sends the message as written.
-pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str) -> Option<String> {
-    let (id, rest) = slash_command(text)?;
-    if !enabled.iter().any(|e| e == id) {
+/// The `/<id>` words of a message: each starts the text or follows whitespace, and runs to the next
+/// whitespace. The composer shows the ones naming a skill as chips anywhere in the text.
+fn slash_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(char::is_whitespace).filter_map(|word| word.strip_prefix('/')).filter(|id| !id.is_empty())
+}
+
+/// Whose a message's words are, which decides which of its `/<id>` words ask for a skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Words {
+    /// The user's own (typed or pasted into their box, where the desktop draws a skill word as a chip): one anywhere.
+    User,
+    /// The host's (a task's brief) or an outside app's (`work::external`): only a `/<id>` starting it.
+    Written,
+}
+
+impl Words {
+    /// The words of a saved user message's `data`.
+    pub fn of(data: &Value) -> Self {
+        if data["from"] == "host" || data.get("mcp").is_some() { Self::Written } else { Self::User }
+    }
+}
+
+/// The skills on (`enabled`) a message names as `/<id>` words, each once, in the order written. None when it starts
+/// with a `/name` that isn't one of them (one of the agent's own commands, a path): that message goes as typed.
+fn asked_ids<'a>(enabled: &[String], text: &'a str, words: Words) -> Vec<&'a str> {
+    let leading = slash_command(text).map(|(id, _)| id);
+    if leading.is_some_and(|id| !enabled.iter().any(|e| e == id)) {
+        return Vec::new();
+    }
+    let mut ids: Vec<&str> = Vec::new();
+    for id in slash_words(text) {
+        let asks = Some(id) == leading || words == Words::User;
+        if asks && enabled.iter().any(|e| e == id) && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Where a message asked for a skill: a `/<id>` starting it, or only later in the text (a composer chip).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillPlace {
+    Start,
+    Text,
+}
+
+/// Where `text` asks for skills the bot has on, and how many, for analytics; `None` when it asks for none.
+pub fn asked_skills(enabled: &[String], text: &str, words: Words) -> Option<(SkillPlace, usize)> {
+    let ids = asked_ids(enabled, text, words);
+    let first = ids.first()?;
+    let starts = slash_command(text).is_some_and(|(id, _)| id == *first);
+    Some((if starts { SkillPlace::Start } else { SkillPlace::Text }, ids.len()))
+}
+
+/// A message naming `/<skill id>`s of skills the bot has on, at its start or later in the text, asks for those skills:
+/// the agent gets told to read each first. One that starts the message is taken off it (the rest is the task); one
+/// later in the text stays where it was written. A message that starts with another `/name` (the agent's own command)
+/// asks for none, and so does a later one the user didn't write (`Words`). `None` sends the message as written.
+pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str, words: Words) -> Option<String> {
+    let ids = asked_ids(enabled, text, words);
+    if ids.is_empty() {
         return None;
     }
-    let s = skills(store).into_iter().find(|s| s.id == id)?;
-    let note = format!(
-        "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
-        s.name,
-        s.dir().join("SKILL.md").display()
-    );
-    Some(match rest.map(str::trim).filter(|r| !r.is_empty()) {
-        Some(task) => format!("{note}\n\n{task}"),
-        None => note,
+    let installed = skills(store);
+    let picked: Vec<&Skill> = ids.iter().filter_map(|id| installed.iter().find(|s| s.id == *id)).collect();
+    if picked.is_empty() {
+        return None;
+    }
+    let note = picked
+        .iter()
+        .map(|s| {
+            format!(
+                "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
+                s.name,
+                s.dir().join("SKILL.md").display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let task = match slash_command(text) {
+        Some((id, rest)) if picked.iter().any(|s| s.id == id) => rest.unwrap_or_default(),
+        _ => text,
+    };
+    Some(match task.trim() {
+        "" => note,
+        task => format!("{note}\n\n{task}"),
     })
 }
 
@@ -508,14 +583,59 @@ mod tests {
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", std::slice::from_ref(&pdf)).expect("save skills");
         let on = ["pdf".to_owned()];
-        let asked = expand_command(&store, &on, "/pdf  merge these ").expect("an enabled skill");
+        let asked = expand_command(&store, &on, "/pdf  merge these ", Words::User).expect("an enabled skill");
         assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
         assert!(asked.contains(&pdf.dir().join("SKILL.md").display().to_string()));
         assert!(asked.ends_with("]\n\nmerge these"), "{asked}");
-        assert!(expand_command(&store, &on, "/pdf").expect("no task").ends_with("follow it.]"));
-        assert_eq!(expand_command(&store, &[], "/pdf merge"), None, "a skill the bot has off");
-        assert_eq!(expand_command(&store, &on, "/compact"), None, "the agent's own commands pass through");
-        assert_eq!(expand_command(&store, &on, "/pdfx"), None);
+        assert!(expand_command(&store, &on, "/pdf", Words::User).expect("no task").ends_with("follow it.]"));
+        assert_eq!(expand_command(&store, &[], "/pdf merge", Words::User), None, "a skill the bot has off");
+        assert_eq!(expand_command(&store, &on, "/compact", Words::User), None, "the agent's own commands pass through");
+        assert_eq!(expand_command(&store, &on, "/pdfx", Words::User), None);
+        assert_eq!(expand_command(&store, &on, "see https://x/pdf", Words::User), None, "a URL's slash");
+    }
+
+    #[test]
+    fn a_skill_later_in_the_text_asks_for_it_too() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let pdf: Skill =
+            serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
+        let xlsx: Skill =
+            serde_json::from_value(json!({"id": "xlsx", "name": "Sheets", "source": "custom"})).expect("skill");
+        save(&store, "skills", &[pdf, xlsx]).expect("save skills");
+        let on = ["pdf".to_owned(), "xlsx".to_owned()];
+        let asked = expand_command(&store, &on, "merge these with /pdf please", Words::User).expect("a skill mid-text");
+        assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
+        assert!(asked.ends_with("]\n\nmerge these with /pdf please"), "the words stay as written: {asked}");
+        let both = expand_command(&store, &on, "/pdf then\n/xlsx and /pdf again", Words::User).expect("two skills");
+        assert_eq!(both.matches("[Codync: the user picked").count(), 2, "each skill once: {both}");
+        assert!(both.ends_with("]\n\nthen\n/xlsx and /pdf again"), "{both}");
+        assert_eq!(expand_command(&store, &on, "a/pdf", Words::User), None, "inside a word");
+        assert_eq!(
+            expand_command(&store, &on, "/compact keep /pdf notes", Words::User),
+            None,
+            "the agent's own command goes as typed"
+        );
+        assert_eq!(asked_skills(&on, "/review with /pdf", Words::User), None);
+        assert_eq!(asked_skills(&on, "/pdf and /xlsx", Words::User), Some((SkillPlace::Start, 2)));
+        assert_eq!(asked_skills(&on, "use /xlsx", Words::User), Some((SkillPlace::Text, 1)));
+        assert_eq!(asked_skills(&on, "no skill /compact", Words::User), None);
+    }
+
+    #[test]
+    fn only_the_users_words_ask_for_a_skill_later_in_the_text() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let health: Skill =
+            serde_json::from_value(json!({"id": "health", "name": "Health", "source": "custom"})).expect("skill");
+        save(&store, "skills", &[health]).expect("save skills");
+        let on = ["health".to_owned()];
+        let text = "why does GET /health 500?";
+        let app = json!({"text": text, "mcp": {"label": "Linear", "client": "c"}, "pasted": [text]});
+        assert_eq!(expand_command(&store, &on, text, Words::of(&app)), None, "an outside app's words");
+        let brief = json!({"text": text, "from": "host"});
+        assert_eq!(expand_command(&store, &on, text, Words::of(&brief)), None, "the host's brief");
+        assert!(expand_command(&store, &on, "/health check", Words::of(&brief)).is_some(), "a leading one still asks");
+        // The known limit: a path the user writes into their box that matches a skill id asks for it too.
+        assert!(expand_command(&store, &on, text, Words::User).is_some(), "the user's own words");
     }
 
     #[test]

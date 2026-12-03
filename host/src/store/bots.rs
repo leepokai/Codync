@@ -231,7 +231,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::model::{BotKind, EntryKind, Lane, Permission};
+    use crate::store::model::{BotKind, EntryKind, Lane};
     use crate::store::tests::temp_store;
 
     #[test]
@@ -249,7 +249,6 @@ mod tests {
             command: None,
             login_profile: None,
             cwd: "/tmp".into(),
-            permission: Permission::Ask,
             mode: None,
             model: None,
             model_options: std::collections::BTreeMap::new(),
@@ -267,6 +266,7 @@ mod tests {
             section: None,
             notify: None,
             projects: vec![],
+            project_settings: None,
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec![],
             skills: vec![],
@@ -310,7 +310,7 @@ mod tests {
         let r = s.mark_read("b1").unwrap();
         assert_eq!(s.badge("b1", r).unread, 0);
         assert_eq!(s.history("b1", a.seq, 10).unwrap().len(), 1);
-        assert_eq!(s.bot("b1").unwrap().unwrap().config.permission, Permission::Ask);
+        assert_eq!(s.bot("b1").unwrap().unwrap().config.mode, None);
         assert!(s.bot("missing").unwrap().is_none());
         // A voice call's messages show only behind its line: neither preview nor unread.
         let said = serde_json::json!({"text": "said on a call", "call": "c"});

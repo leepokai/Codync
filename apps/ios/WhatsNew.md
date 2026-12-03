@@ -6,9 +6,11 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.57.1
 ### zh-Hant
+- bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
+- bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案：檔案依 agent 和種類（指示、設定、MCP 伺服器、技能…）分組並可收合，顯示數量與狀態，需要注意的群組會自動展開，檔案多時還能篩選。
 - Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個 thread 所用帳號的方案用量（預設是每週用量；5 小時用量超過 75% 且更滿時改顯示它；超過 75% 變琥珀色，用完變紅色，讀不到最新用量時變灰），點一下可看每個時段的用量與重置時間，以及這個對話的上下文已用了多少；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
 - 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
 - bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
@@ -16,9 +18,21 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
 - 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
 - Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
+- 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧；執行中的工作流程也改用這個圖示。
+- 關閉「依電腦分組」時，Bots 列表就是一份跨電腦的清單：可以把一台電腦的 bot 拖到另一台電腦的 bot 之間，同名的區段也合成一個。每台電腦自己的 bot 順序照樣同步到你的所有裝置。
+- 「依狀態排序」改成「依狀態分組」：Bots 列表裡不在任何區段的 bot 會分在「需要你」、「未讀」、「正在工作」、「閒置」標題下並顯示數量，各組內保持你自己的順序，也可以在同一組內拖曳排序；釘選和自訂區段裡的 bot 不受影響。Threads 的篩選選單也多了「依狀態分組」，與依資料夾、bot、電腦分組四選一，會把 thread 分成需要你、未讀、正在工作、等待中和完成。
+- 在「擴充功能」的「已安裝」裡移除連接器或技能後，回到列表它就不再顯示已加入的勾勾。
+- 連接器的某種執行方式需要電腦上沒有的程式（例如 Docker）時，會標示「需要 docker」且不能用這種方式加入，GitHub 則預設用託管的方式。已加入的連接器在電腦上起不來時，聊天會說明原因並照常進行，不再整輪卡住。
+- 權限只剩一個設定：agent 自己的模式（例如 Claude Code 的「Bypass permissions」、Codex 的「Full access」），在模型面板右下角選，輸入框和 bot 設定的 agent 區段都是同一個地方；原本 bot 設定裡另一個「權限」列拿掉了。Bypass 類模式下，啟動開發伺服器、改 bot 設定這些 Codync 自己的動作不再跳核准卡片；其他模式（Auto、Plan、手動等）照樣跳卡片。沒有模式的 agent 一樣能選「問我」或「自動核准」。
+- 連接器改成一頁說明：大圖示、名稱、它讓 bot 做什麼，以及「連線」狀態（未連線、已連線、未登入或需要某個程式）。打開它不會再自動安裝或連線，按下底部的「連線」才會開始；需要選執行方式或填金鑰時，按「連線」後才出現。已連線的可在同一頁「中斷連線」。
+- 從 / 清單選的技能會變成訊息框開頭的一個標籤（圖示加名稱），不再是會被標出拼字錯誤的純文字；在標籤後面按刪除鍵會整個移除。送出的訊息也以同樣的標籤開頭。
+- 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
+- 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
 
 ### en-US
+- When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
+- A bot's chat can use its default project's own agent settings again (.mcp.json, CLAUDE.md, .claude settings and skills, AGENTS.md, .codex/config.toml), linked live from the project, not copied: on for bots that already had a project, and new bots ask in their chat. The bot's own files come first, and a project MCP server that fails to start shows in the chat. Project agent settings in the bot's settings turns it off and lists the files, grouped by agent and kind (instructions, settings, MCP servers, skills…) in folding groups with a count and status; a group that needs a look opens by itself, and a filter finds a file in a long list.
 - A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how much of its account's plan is used (the weekly limit, or the 5-hour one once it's past 75% and fuller; amber past 75%, red when used up, grey when the reading is out of date), which opens every limit with when it resets, then how full the conversation's context is; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
 - A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
 - New in a bot's settings, under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.
@@ -26,6 +40,16 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
 - In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
 - The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
+- Loading indicators are now Codync's own dot orb instead of a turning arc, and so is a running workflow's mark.
+- With Group by computer off, Bots is one list across your computers: drag a bot in among another computer's bots, and same-named sections become one. Each computer's own bot order still syncs to all your devices.
+- Sort by status is now Group by status: in Bots, the bots in no section sit under Needs you, Unread, Working and Idle, each with a count and in your own order, and you can drag them within their group; pinned bots and your own sections stay as they are. Threads gets Group by status too, beside grouping by folder, bot or computer, sorting threads into Needs you, Unread, Working, Waiting and Done.
+- After you remove a connector or skill in Extensions > Installed, its catalog row no longer shows the Added check.
+- A way to run a connector that needs something your computer lacks (like Docker) now shows Needs docker and can't be added; GitHub opens on Hosted. A connector that can't start no longer stops the chat: it says why and goes on without it.
+- Permissions are one setting now: the agent's own mode (Claude Code's Bypass permissions, Codex's Full access…), picked at the bottom right of the model panel, the same place in the message box and in a bot's settings; the separate Permissions row in bot settings is gone. In a bypass-type mode, Codync's own actions such as starting a dev server or changing a bot no longer ask on an approval card; every other mode (Auto, Plan, Manual…) still does. Agents without modes still offer Ask me or Approve automatically.
+- Connectors open on a page of their own: a large icon, the name, what it lets a bot do, and a Connection card (Not connected, Connected, Not signed in, or Needs a program). Opening one no longer installs or connects it; only Connect at the bottom does, and where it runs or its keys show only after you press it. A connected one has Disconnect on the same page.
+- A skill picked from the / list now sits at the start of the message box as one tag (its icon and name) instead of plain text with spelling marks; Delete right after it removes the whole tag. Sent messages lead with the same tag.
+- Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
+- Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
 
 ## 2.56.0
 ### zh-Hant

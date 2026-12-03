@@ -128,7 +128,7 @@ struct UseFolderButton: View {
 
     var body: some View {
         Button(action: action) {
-            if saving { ProgressView() } else { Text(L10n.tr("Use this folder")) }
+            if saving { Spinner(color: Palette.onAccent) } else { Text(L10n.tr("Use this folder")) }
         }
         .buttonStyle(.glassProminent)
         .disabled(!enabled || saving)
@@ -136,7 +136,7 @@ struct UseFolderButton: View {
 }
 
 struct LoadingRow: View {
-    var body: some View { ProgressView().frame(maxWidth: .infinity) }
+    var body: some View { Spinner().frame(maxWidth: .infinity) }
 }
 
 struct NoteRow: View {

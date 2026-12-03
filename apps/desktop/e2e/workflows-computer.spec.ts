@@ -1,50 +1,6 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
+import { standIn } from './app-model.ts'
 import { api, attach } from './sandbox.ts'
-
-type Store = { computer: { id: string }; hostName: string }
-type App = { computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void }
-const other = 'e2e-other-computer'
-
-/** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
-async function standIn(page: Page, on: boolean) {
-  await page.evaluate(([on, other]) => {
-    // The app model, from the React context provider that holds it.
-    const root = document.querySelector('#root') as unknown as Record<string, { child: unknown }>
-    let fiber = Object.entries(root).find(([k]) => k.startsWith('__reactContainer'))?.[1] as { memoizedProps?: { value?: unknown }; child?: unknown } | undefined
-    let app: App | undefined
-    const queue = [fiber]
-    while (queue.length && !app) {
-      fiber = queue.shift()
-      const value = fiber?.memoizedProps?.value as App | undefined
-      if (value && value.stores instanceof Map && Array.isArray(value.computers)) app = value
-      else if (fiber) for (let f = fiber.child as typeof fiber | undefined; f; f = (f as { sibling?: typeof fiber }).sibling) queue.push(f)
-    }
-    if (!app?.local) throw new Error('No app model with a local computer.')
-    const local = app.local
-    if (on) {
-      const computer = { ...(app.computers.find((c) => c.id === local.computer.id) ?? local.computer), id: other, name: 'Other Mac' }
-      // Its methods run on the real store, whose private fields a proxy lacks.
-      const bound = (t: Store, p: string | symbol) => { const v = Reflect.get(t, p, t) as unknown; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v }
-      const shown = { ...local.computer, id: other, name: 'Other Mac' }
-      // Its workflows: this one's, and one more that waits for an approval (one array per list this one has).
-      const waiting = { id: 'e2e-waiting', title: 'Waiting e2e', revision: 1, enabled: true, updatedAt: 0, running: 'approval' }
-      let real: unknown[] = []
-      let listed: unknown[] = []
-      const workflows = (t: Store) => {
-        const now = Reflect.get(t, 'workflows', t) as unknown[]
-        if (now !== real) { real = now; listed = [...now, waiting] }
-        return listed
-      }
-      const store = new Proxy(local, { get: (t, p) => (p === 'computer' ? shown : p === 'hostName' ? 'Other Mac' : p === 'workflows' ? workflows(t) : bound(t, p)) })
-      app.computers = [...app.computers, computer]
-      app.stores.set(other, store)
-    } else {
-      app.computers = app.computers.filter((c) => c.id !== other)
-      app.stores.delete(other)
-    }
-    app.changed()
-  }, [on, other] as const)
-}
 
 test('the Workflows page lists each computer\'s workflows beside the canvas, like the Threads list', async () => {
   const { browser, page } = await attach()

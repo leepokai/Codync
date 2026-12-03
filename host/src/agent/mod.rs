@@ -9,6 +9,8 @@ pub mod gear;
 pub mod login_profiles;
 pub mod new_bot;
 pub mod own_memory;
+pub mod project_settings;
+pub mod server_notice;
 pub mod shim;
 pub mod term;
 pub mod versions;

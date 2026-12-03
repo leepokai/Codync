@@ -115,7 +115,7 @@ import Testing
     let model = try #require(body["model"] as? [String: Any])
     #expect(model["id"] == nil)
     #expect(model["options"] as? [String: String] == ["effort": "high"])
-    #expect(body["approval"] as? [String: String] == ["permission": "ask", "mode": "auto"])
+    #expect(body["approval"] as? [String: String] == ["mode": "auto"])
     let other = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadSetup.plain(AgentLogin(backend: "codex"), home: nil, model: "gpt", options: [:]))) as? [String: Any])
     #expect(other["loginProfile"] as? String == "")
     #expect((other["model"] as? [String: Any])?["id"] as? String == "gpt")

@@ -2,11 +2,6 @@
 //! end of a turn, its loop guard turning to a rollover, the handoff card the user edits or turns down, and a queued
 //! compaction or a card the conversation no longer calls for.
 
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is the failure report")]
-
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -23,7 +18,13 @@ async fn notice(host: &Host, bot: &str, field: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(e) = history["entries"].as_array().unwrap().iter().rev().find(|e| e["data"][field].is_object()) {
+        if let Some(e) = history["entries"]
+            .as_array()
+            .expect("entries is a list")
+            .iter()
+            .rev()
+            .find(|e| e["data"][field].is_object())
+        {
             return e.clone();
         }
         assert!(Instant::now() < deadline, "no {field} notice: {history}");
@@ -211,7 +212,8 @@ async fn prompted(host: &Host, bot: &str, prompts: usize) {
 
 /// Ends the bot's held turn (`HOLD` in `instructions_agent.py`).
 fn release(host: &Host, bot: &str) {
-    std::fs::write(host.home.join("bots").join(bot).join("workspace").join("release"), "").unwrap();
+    std::fs::write(host.home.join("bots").join(bot).join("workspace").join("release"), "")
+        .expect("write the test file");
 }
 
 /// Sends `text` and waits until the agent has it, after everything queued before it.

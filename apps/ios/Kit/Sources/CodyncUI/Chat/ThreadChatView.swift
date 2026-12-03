@@ -204,7 +204,8 @@ struct ThreadChatView: View {
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
-            act: { act($0, on: task) }
+            act: { act($0, on: task) },
+            switchBack: model.switchBack(of: task, botId: botId)
         ).items
     }
 
@@ -265,7 +266,7 @@ struct ThreadChatView: View {
     /// The bot as the working line reads it, with the thread's own activity and time.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
-        bot.status = task.status == .needsYou ? "needsInput" : "working"
+        bot.status = task.status == .needsYou ? "needsYou" : "working"
         bot.activity = task.activity
         bot.startedAt = task.startedAt
         return bot
@@ -395,8 +396,8 @@ struct ThreadComposerChips: View {
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
         HStack(spacing: 8) {
-            // A row with no model: an older host, or a thread on a fallback, which keeps that step's model.
-            if model.switchesThreadModels, task.model != nil {
+            // A thread on a fallback's default model names none: the chip shows Default.
+            if model.switchesThreadModels {
                 ThreadModelChip(botId: bot.id, task: task, agent: agent)
             } else {
                 HStack(spacing: 6) {

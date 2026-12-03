@@ -7,27 +7,38 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.56.2
+## 2.57.1
 ### zh-Hant
-- Bot 開的 thread 預設不顯示狀態，收合的群組不再一直掛紅點；可在 Threads 篩選選單打開「顯示 bot 開的 thread 狀態」，整個帳號共用。
-- Thread 右上角：方案用量圓環（預設每週，點開看各時段與上下文）、「再試一次」和含「重新命名」的「…」選單。
-- 工作因 agent 用量接近上限而等待時，列上會寫出原因，並提供「仍然開始」和前往設定的按鈕。
-- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
-- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
-- bot 設定裡選擇模型時，「推理強度」滑桿的軌道現在看得見了；拖動滑桿時每換一級都有觸感回饋。
-- 在 Android 12 以下的手機打開 bot 的 artifact 時，app 不再閃退。
-- 電腦有新版可更新時，Mac 和 Linux 會註明 bot 和 thread 不會中斷。
-- 分頁上的通知點變小了。
+- 模型按鈕標出備援、可切回；用量重置時自動重送。
+- 連接器有自己的頁面，按「連線」才連。
+- 「依狀態分組」取代「依狀態排序」，標題附數量。
+- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，分組、可篩選。
+- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
+- Thread 右上角：用量圓環、「再試一次」和「…」選單。
+- 接近用量上限而等待的工作會寫原因，附「仍然開始」。
+- bot 設定新增「接近用量上限時放慢」，預設關閉。
+- 「推理強度」滑桿看得見了，有觸感回饋。
+- Android 12 以下打開 artifact 不再閃退。
+- 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
+- 移除的連接器或技能不再顯示已加入。
+- 缺少執行環境的連接器方式會標示「需要…」；起不來的連接器不再卡住聊天。
+- 權限只剩 agent 的模式，在模型面板右下角選。
+- 選的技能在訊息框開頭顯示為標籤，刪除鍵整個移除；訊息中間打 / 也會列出技能。
+- 確認對話框的按鈕改為並排。
 ### en-US
-- Bot threads show no status by default; Show bot threads' status brings it back.
-- Threads: plan usage ring, Try again, … menu with Rename.
-- Tasks waiting near a limit say so, with Start anyway.
-- New bot setting, off by default: Slow down near usage limit.
-- Work no longer waits on an unreadable or reset limit.
-- Effort slider: a visible track and haptic ticks.
-- Artifacts no longer crash Android 12 and earlier.
-- Mac/Linux updates say bots keep working.
-- Smaller tab dots.
+- Fallbacks: marked, Switch back, resend.
+- Group by status replaces Sort.
+- Agent settings: live, grouped.
+- Bot threads hide status.
+- Threads: usage ring, Try again, … menu.
+- Near limits: tasks say why; Slow down.
+- Effort haptics; Android ≤12 artifact fix.
+- Smaller dots, new loader, cross-computer bot drag.
+- Removed extensions lose Added.
+- Connectors: own page, Connect.
+- Permissions: one menu, model panel.
+- Skills show as tags; / works mid-text.
+- Dialog buttons side by side.
 
 ## 2.56.0
 ### zh-Hant

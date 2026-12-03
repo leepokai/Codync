@@ -223,6 +223,7 @@ const route = (it, sec, repro, verdict, routine) => {
 // after-change must show the fix working end to end: a missing or empty report is never a clean one.
 const afterChangeGap = (report, repro) => {
   if (!report) return 'after-change did not finish'
+  if (report.unfinished?.length) return `after-change left ${report.unfinished.join(', ')} unfinished`
   const checks = report.e2e?.checks ?? []
   if (!checks.length) return 'after-change ran no e2e check'
   if (checks.some((c) => c.result === 'fail')) return 'e2e failed after after-change'
@@ -341,7 +342,7 @@ const reviewItem = async (it, sec) => {
   const change = way === 'fix'
     ? `Fix for issue #${it.number} ("${sec.facts.title}") on branch ${repro.branch}: ${fixesText(fixed)}. Walk the reproduction again; it must pass now: ${repro.test ?? repro.evidence}`
     : `Pull request #${it.number} ("${sec.facts.title}") by ${sec.facts.author}, checked out as branch pr-${it.number} with origin/dev merged in. ${verdict.summary} The problem it fixes: ${repro.evidence}. ${fixed ? `Our fixes on its branch: ${fixesText(fixed)}. ` : ''}${concerns ? `Its security check found these; check each one is gone, and treat one that remains as a confirmed finding: ${JSON.stringify(sec.findings)}. ` : ''}Walk: ${repro.test ?? 'the flows it changes'}.`
-  const report = await workflow('after-change', { change: `${change} ${UNTRUSTED}`, base: 'origin/dev', dir: repro.worktree, e2e })
+  const report = await workflow('after-change', { change: `${change} ${UNTRUSTED}`, base: 'origin/dev', dir: repro.worktree, atLeast: e2e === 'full' ? 'full' : 'standard' })
   const gap = afterChangeGap(report, repro)
   if (gap) return { outcome: 'unfinished', ...seen, fix: fixed, afterChange: report, why: gap }
 

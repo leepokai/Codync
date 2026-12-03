@@ -1,6 +1,6 @@
 import {
   isWorking,
-  needsInput,
+  needsYou,
   normalizeBot,
   unseen,
   type Bot,
@@ -10,6 +10,7 @@ import {
   type GroupDraft,
   type Hello,
   type LoginProfile,
+  type ModelPick,
   type ReplyQuote,
   type ScreenState,
   type SharedFile,
@@ -189,9 +190,21 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('stop', { botId }), true)
   }
 
-  /** Back to the bot's own agent from a fallback: now if it's idle, else from its next turn. The host posts the chat line. */
-  switchBack(botId: string) {
-    this.perform((c) => c.call('switchBack', { botId }), true)
+  /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
+   *  idle, else from its next turn. The host posts the chat line. */
+  switchBack(botId: string, taskId?: string) {
+    this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
+  }
+
+  /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
+   *  on moves to the front of its fallbacks, and an idle bot moves to it now. */
+  setChatModel(botId: string, login: Login, model: ModelPick): Promise<boolean> {
+    return this.perform((c) => c.call('setChatModel', { botId, backend: login.backend, loginProfile: login.loginProfile ?? null, model }))
+  }
+
+  /** A turn waiting for a limit to reset stays as it is: its messages don't go out again. */
+  cancelResend(botId: string, taskId?: string) {
+    this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
   /** The bot's agent starts over with a fresh context; the chat stays. */
@@ -302,6 +315,16 @@ export class BotStore extends BotSync {
     return this.hello?.threadAgent === true
   }
 
+  /** A bot chat's message box picks the bot's own agent, login and model here (`setChatModel`). */
+  get picksChatModels() {
+    return this.hello?.chatModel === true
+  }
+
+  /** A thread picked onto its own agent can follow its bot again here (`setThreadModel` with `follow`). */
+  get threadsFollowBots() {
+    return this.hello?.threadFollow === true
+  }
+
   /** A thread can be renamed here (`renameWork`). */
   get renamesThreads() {
     return this.hello?.renameThreads === true
@@ -343,6 +366,18 @@ export class BotStore extends BotSync {
       await (await this.ready()).call('setAutoOrder', { enabled })
     } catch (e) {
       this.showAutoOrder(!enabled)
+      throw e
+    }
+  }
+
+  /** Shown at once, put back if the computer refuses. */
+  async setAutoResend(enabled: boolean) {
+    const before = this.autoResend
+    this.showAutoResend(enabled)
+    try {
+      await (await this.ready()).call('setAutoResend', { enabled })
+    } catch (e) {
+      if (before !== undefined) this.showAutoResend(before)
       throw e
     }
   }
@@ -612,6 +647,28 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
   }
 
+  /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
+   * refusal turns it back), or from the chat's `offer` notice, whose buttons wait on the host. */
+  setProjectSettings(bot: Bot, on: boolean, offer?: Entry) {
+    const op = async (c: HostClient) => {
+      const res = await c.call<{ bot: Bot }>('setProjectSettings', { botId: bot.id, on, ...(offer ? { via: 'offer' } : {}) })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }
+    if (offer) {
+      this.answer(offer, on ? 'on' : 'off', op)
+      return
+    }
+    const show = (settings: Bot['projectSettings']) => {
+      const current = this.bots.get(bot.id)
+      if (current) this.bots.set(bot.id, { ...current, projectSettings: settings })
+      this.changed()
+    }
+    const before = bot.projectSettings
+    if (before) show({ ...before, state: on ? 'on' : 'off' })
+    this.perform(op, true, () => show(before))
+  }
+
   setHidden(bot: Bot, hidden: boolean) {
     this.patchBot(bot, { hidden })
   }
@@ -622,6 +679,9 @@ export class BotStore extends BotSync {
 
   /** The roster as the user dragged it, top first: shown at once, then saved on the host. */
   reorder(ids: string[]) {
+    // An order the host already has: nothing to tell it.
+    const roster = this.roster
+    if (ids.length === roster.length && ids.every((id, index) => id === roster[index].id)) return
     ids.forEach((id, position) => {
       const bot = this.bots.get(id)
       if (bot) this.bots.set(id, { ...bot, position })
@@ -691,12 +751,20 @@ export class BotStore extends BotSync {
    *  recap of it; another login of the same one reopens its session where it can). */
   setThreadModel(botId: string, taskId: string, model: ThreadModel, login?: Login): Promise<boolean> {
     const agent = login ? { backend: login.backend, loginProfile: login.loginProfile ?? null } : {}
-    // One thread's saves reach the host in the order picked: a model picked right after an agent goes after it.
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, model, ...agent }))
+  }
+
+  /** One thread's saves reach the host in the order picked: a model picked right after an agent goes after it. */
+  private queueThreadSave(botId: string, taskId: string, op: (c: HostClient) => Promise<unknown>): Promise<boolean> {
     const key = `${botId}/${taskId}`
-    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true))
-      .then(() => this.perform((c) => c.call('setThreadModel', { botId, taskId, model, ...agent })))
+    const saved = (this.threadSaves.get(key) ?? Promise.resolve(true)).then(() => this.perform(op))
     this.threadSaves.set(key, saved)
     return saved
+  }
+
+  /** The thread follows its bot again: the agent, login and model picked for it go (`setThreadModel` with `follow`). */
+  followBot(botId: string, taskId: string): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
   }
 
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
@@ -905,7 +973,7 @@ function cacheAttachment(id: string, data: Uint8Array) {
   attachmentCache.set(id, data)
 }
 
-export { isWorking, needsInput }
+export { isWorking, needsYou }
 
 /** One skill or connector an agent keeps for itself (`agentGear`). */
 export interface AgentGearItem {

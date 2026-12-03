@@ -47,6 +47,7 @@ pub enum After {
     },
     Analytics,
     AutoOrder,
+    AutoResend,
     ThreadKeep,
     CredentialsReset,
     History(String),
@@ -72,14 +73,20 @@ pub enum After {
     Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
+    /// shown so again (its offer open again).
+    ProjectSettings {
+        bot: String,
+        before: super::project_settings::Answer,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 /// What a bot's row shows, highest priority first.

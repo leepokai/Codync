@@ -20,8 +20,6 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var cwd: String
     /// The bot's own folder, which the host made and keeps versions of, rather than a project the user chose.
     public var managedWorkspace: Bool = false
-    /// `ask` or `auto`: whether Codync asks about what the agent asks, or approves it.
-    public var permission: String
     /// The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, or `auto` for its Auto mode
     /// under any id. Nil keeps the agent's default.
     public var mode: String?
@@ -87,7 +85,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
 
     // Runtime, filled in by the host.
     public var rev: Int64
-    /// idle | working | needsInput | error
+    /// idle | working | needsYou | failed (`Bot.status(wire:)`)
     public var status: String
     public var activity: String
     public var startedAt: Int64?
@@ -124,6 +122,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Per project path: folders of its main checkout, relative to it, linked into each new worktree of it
     /// (`node_modules`). Nil from an older host: no setting to show.
     public var sharedFolders: [String: [String]]?
+    /// Whether its chat uses its default project's agent settings, and the files that brings (`ProjectSettings`).
+    /// Nil without a default project, when that project has no agent config, or from an older host.
+    public var projectSettings: ProjectSettings?
 
     /// `path` is one of its projects and in a git repository: looked up by path, so a reorder or an unsaved add in
     /// a form can't shift it.
@@ -148,12 +149,22 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var isGroup: Bool { kind == "group" }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
-    public var isWorking: Bool { status == "working" || status == "needsInput" }
+    public var isWorking: Bool { status == "working" || status == "needsYou" }
     /// Working right now in this chat (not in a group it's in, or the reverse).
     public func isWorking(in chat: String) -> Bool {
         isWorking && (workingChat ?? id) == chat
     }
-    public var needsInput: Bool { status == "needsInput" }
+    public var needsYou: Bool { status == "needsYou" }
+
+    /// A bot's status (its chat's, or `outside`'s) in today's words: a host before 2.57.0 says `needsInput` and
+    /// `error`. The Live Activity's `ContentState` keeps the old words (`init(outside:)`).
+    public static func status(wire: String) -> String {
+        switch wire {
+        case "needsInput": "needsYou"
+        case "error": "failed"
+        default: wire
+        }
+    }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
@@ -180,7 +191,6 @@ extension Bot {
         loginProfile = try? c.decodeIfPresent(String.self, forKey: .loginProfile)
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
         managedWorkspace = try c.decodeIfPresent(Bool.self, forKey: .managedWorkspace) ?? false
-        permission = try c.decodeIfPresent(String.self, forKey: .permission) ?? "ask"
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         modelOptions = try c.decodeIfPresent([String: String].self, forKey: .modelOptions) ?? [:]
@@ -221,7 +231,7 @@ extension Bot {
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 0
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
@@ -243,6 +253,7 @@ extension Bot {
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []
         worktreeMode = try? c.decodeIfPresent(WorktreeMode.self, forKey: .worktreeMode)
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
+        projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0

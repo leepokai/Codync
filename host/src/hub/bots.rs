@@ -54,6 +54,7 @@ impl Hub {
             self.store.save_bot(&cfg)?;
         }
         projects::changed(self, &[], &cfg.projects);
+        crate::agent::project_settings::offer(self, None, &cfg);
         if !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread() {
             crate::access::set_open_to_cloud(&self.store, &cfg.id, false)?;
             crate::access::api::applied(self);
@@ -99,6 +100,7 @@ impl Hub {
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
+        crate::agent::project_settings::offer(self, Some(&before), &cfg);
         if let Some(open) = patch["reachableByAssistants"].as_bool() {
             crate::access::set_open_to_cloud(&self.store, &id, open)?;
             crate::access::api::applied(self);
@@ -111,14 +113,13 @@ impl Hub {
         }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
-                crate::chat::memory::changed(self, Some(&id));
+                crate::chat::memory::shared_switched(self, &cfg);
             }
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
-                || cfg.permission != before.permission
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {
@@ -138,11 +139,14 @@ impl Hub {
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
         }
-        if let Some(group) = self.store.bot(id)?.filter(|row| row.config.is_group()) {
+        let row = self.store.bot(id)?;
+        if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
             for member in &group.config.members {
                 crate::chat::group::thread::forget(self, id, member);
             }
         }
+        // What its project's agent settings made outside its data: its links, and Codex's trust in its folder.
+        let project_settings = row.map(|row| crate::agent::project_settings::forget(self, &row.config));
         self.routines.disable_bot(&self.store, id)?;
         crate::workflows::clear_bot(self, id);
         let had_rows =
@@ -174,6 +178,9 @@ impl Hub {
             [crate::chat::files::root(id), crate::chat::artifacts::root(id), crate::chat::uploads::data_root(id)];
         let bot = id.to_owned();
         tokio::task::spawn_blocking(move || {
+            if let Some(forget) = project_settings {
+                forget();
+            }
             crate::chat::memory::files::remove_bot(&bot);
             for folder in folders {
                 if let Err(error) = std::fs::remove_dir_all(&folder)

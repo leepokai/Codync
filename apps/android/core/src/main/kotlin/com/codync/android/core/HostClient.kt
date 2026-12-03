@@ -27,8 +27,7 @@ data class Bot(
     val loginProfile: String? = null,
     val cwd: String = "",
     val managedWorkspace: Boolean = false,
-    val permission: String = "ask",
-    /** The agent mode it works in ([AgentMode]); null for the agent's default. */
+    /** The agent mode it works in ([AgentMode], its permissions); null for the agent's default. */
     val mode: String? = null,
     val model: String? = null,
     /** The model's own settings (effort, fast…): agent option id → value. */
@@ -68,6 +67,7 @@ data class Bot(
     val workingChat: String? = null,
     val lastMessage: String? = null,
     val lastAt: Long = 0,
+    @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
     val backend: String = "",
@@ -138,6 +138,8 @@ data class Bot(
     @Serializable(with = OutsideSerializer::class)
     val outside: Outside? = null,
     val customIcon: CustomIcon? = null,
+    /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
+    val projectSettings: ProjectSettings? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
@@ -169,7 +171,7 @@ data class Bot(
     val outsideStartedAt: Long? get() = if (outside != null) outside.startedAt else startedAt
 
     /** Working anywhere: its own chat, a room or a routine. */
-    val isWorking: Boolean get() = status in listOf("working", "needsInput")
+    val isWorking: Boolean get() = status in listOf("working", "needsYou")
     /** Working right now in this chat (its own, or a group it's in). */
     fun isWorking(chat: String): Boolean = isWorking && (workingChat ?: id) == chat
 }

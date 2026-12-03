@@ -34,6 +34,9 @@ impl Hub {
             // worktree mode matters, and a client shows it. `gitRepo`, for older apps: its default project is one
             // (the bot's own folder never gets worktrees).
             let repos: Vec<bool> = cfg.projects.iter().map(|p| crate::chat::work::in_repo(p)).collect();
+            // Its default project's own agent config and whether the chat uses it (`agent::project_settings`), as
+            // last built off this lock.
+            v["projectSettings"] = crate::agent::project_settings::snapshot(self, cfg);
             v["gitRepo"] = repos.first().copied().unwrap_or_default().into();
             v["projectGitRepos"] = repos.into();
             // Whether the host can run git at all: without it a repository gets no worktrees either.
@@ -65,6 +68,13 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            if let Some(step) = &rt.agent_step {
+                // The step's model settings, for the message box's model panel; and whether the agent heading the
+                // chain stopped resting (`headBack`): its next turn goes back to it.
+                let on = crate::agent::fallback::effective(cfg, step.step);
+                v["agentStep"]["modelOptions"] = json!(on.model_options);
+                v["agentStep"]["headBack"] = crate::agent::fallback::head_back(&self.store, cfg).into();
+            }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
         v["fastModeIssue"] = rt.fast_mode.issue().into();

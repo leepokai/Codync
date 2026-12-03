@@ -153,14 +153,19 @@ pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
 /// While nothing runs: compact a large conversation just before a one-hour cache expires, which is cheaper than
 /// reading it cold when the user returns. A five-minute cache expires before this pays off.
 pub fn while_idle(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> Decision {
-    let (Some(trigger), Some(large)) = (at.trigger(c.size), c.large(at)) else { return Decision::Keep };
-    let idle = now - c.last_turn;
-    let due = life == CacheLife::OneHour
+    let due = idle_compaction_ahead(c, at, life, now) && now - c.last_turn >= life.ms() - BEFORE_EXPIRY_MS;
+    if due { Decision::Compact } else { Decision::Keep }
+}
+
+/// Whether [`while_idle`] will still compact this conversation before its cache expires, if nothing else runs first:
+/// an agent that would stop sooner waits for it, so the compaction doesn't start it again.
+pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> bool {
+    let (Some(trigger), Some(large)) = (at.trigger(c.size), c.large(at)) else { return false };
+    life == CacheLife::OneHour
         && c.used >= large
         && !c.idle_compacted
-        && idle >= life.ms() - BEFORE_EXPIRY_MS
-        && idle < life.ms();
-    if due && !c.thrashing(trigger, now) { Decision::Compact } else { Decision::Keep }
+        && now - c.last_turn < life.ms()
+        && !c.thrashing(trigger, now)
 }
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
@@ -310,6 +315,19 @@ mod tests {
         let mut done = c;
         done.compacted(true, true, NOW + 56 * MINUTE_MS);
         assert_eq!(while_idle(&done, E, CacheLife::OneHour, NOW + 57 * MINUTE_MS), Decision::Keep, "once");
+    }
+
+    #[test]
+    fn an_idle_compaction_is_ahead_until_it_ran_or_the_cache_went_cold() {
+        let c = Conversation { used: 120_000, ..full() };
+        let ahead = |c: &Conversation, life, minutes: i64| idle_compaction_ahead(c, E, life, NOW + minutes * MINUTE_MS);
+        assert!(ahead(&c, CacheLife::OneHour, 10), "an agent stopping now waits for it");
+        assert!(!ahead(&c, CacheLife::OneHour, 61), "already cold");
+        assert!(!ahead(&c, CacheLife::FiveMinutes, 1));
+        assert!(!ahead(&Conversation { used: 60_000, ..c.clone() }, CacheLife::OneHour, 10), "small");
+        let mut done = c;
+        done.compacted(true, true, NOW + 56 * MINUTE_MS);
+        assert!(!ahead(&done, CacheLife::OneHour, 57), "once");
     }
 
     #[test]

@@ -16,7 +16,7 @@ test('the chat window shrunk to its minimum keeps the whole page and the compose
     // resizeTo sizes the frame and stops at the window's minimum, like dragging its corner.
     await page.evaluate(() => resizeTo(300, 200))
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([chatWindowMinWidth, chatWindowMinHeight])
-    const composer = page.locator('.composer textarea')
+    const composer = page.locator('.composer .composer-input')
     await expect(composer).toBeVisible()
     const hit = await composer.evaluate((e) => {
       const r = e.getBoundingClientRect()

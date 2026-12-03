@@ -8,9 +8,6 @@
     reason = "test failures should report the failing assertion"
 )]
 
-#[expect(dead_code, reason = "each test binary uses only part of common")]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};

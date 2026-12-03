@@ -7,7 +7,7 @@ Source review, a passing build, local integration tests and production acceptanc
 
 | Task | Read |
 |---|---|
-| Brief another agent or thread, answer its design question, or propose a design | The pages for that area in this index; name them in the brief as its source of truth. Links are relative to the repository root, so from a folder outside the checkout (a Codync bot's own folder) open them under the repository's path |
+| Brief another agent or thread, answer its design question, or propose a design | The pages for that area in this index; name them in the brief as its source of truth |
 | See where the product is heading | [Roadmap](roadmap.md) |
 | Find a module or decide where a file belongs | [File structure](architecture/file-structure.md) |
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
@@ -89,7 +89,7 @@ Source review, a passing build, local integration tests and production acceptanc
 ## Plans
 
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
-- [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2)
+- [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
@@ -130,7 +130,7 @@ docs/
 ├── guides/                    # Build, configuration, testing and deployment steps
 ├── reference/                 # Wire contracts, shared executable fixtures, adapter workarounds
 │   └── fixtures/
-├── plans/                     # Work planned or in progress, not released yet
+├── plans/                     # Plans: planned, in progress, or kept as the record of what was built
 ├── investigations/            # Dated root-cause records of production errors
 ├── upstream-agents/           # Upstream agent bugs, one page per agent (index: upstream-agents/README.md)
 ├── reviews/                   # Frozen review evidence (screenshots); new evidence goes in the PR description

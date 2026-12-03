@@ -101,10 +101,16 @@ date with the user's own setup:
   that would go with the account.
 - **Files the agent rewrites are copied.** A rewrite by rename replaces a link with a plain file.
 - **Claude Code** shares only what is named (`skills`, `agents`, `commands`, `plugins`, `rules`, `output-styles`, the
-  session folders, `CLAUDE.md`, `keybindings.json`), since it keeps runtime state beside its setup. `settings.json`
-  is copied without the settings that choose a login (`apiKeyHelper`, `forceLoginMethod`, the token variables in
-  `env`). The user's own MCP servers are one key of `~/.claude.json`, a file that also says who is signed in, so only
-  that key is carried over.
+  session folders, `CLAUDE.md`, `keybindings.json`), since it keeps runtime state beside its setup. `keybindings.json`
+  is copied; `settings.json` is copied without the settings that choose a login (`apiKeyHelper`, `forceLoginMethod`,
+  the token variables in `env`). The user's own MCP servers are one key of `~/.claude.json`, a file that also says who
+  is signed in, so only that key is carried over.
+- **Claude Code's global `CLAUDE.md` loads once.** The slot's `CLAUDE.md` is a link to `~/.claude/CLAUDE.md`, so an
+  edit shows at once; when the user has none, the slot keeps its own. A bot whose folder is under the user's home
+  would also find `~/.claude/CLAUDE.md` walking up from it and load it a second time, as project instructions. Claude
+  Code skips a file it already read through a link, and the slot's `settings.json` also lists that path in
+  `claudeMdExcludes` (after the user's own) for where the link is a copy (Windows without the privilege). A slot that
+  can't be set up keeps its agent from starting and is counted (`login_profile_setup_failed`: `agent`, `reason`).
 - **Codex** links everything in `~/.codex` except the files that hold the login (`auth.json`, its locks,
   `models_cache.json`). **Pi** does the same with `~/.pi/agent` (but `auth.json`), and **Gemini CLI** with
   `~/.gemini` into the slot's `.gemini`.

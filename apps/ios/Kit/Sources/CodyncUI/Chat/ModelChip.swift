@@ -105,16 +105,23 @@ private struct ModelSheet: View {
             ModelPanel(backend: pick.login.backend, loginProfile: pick.login.loginProfile, model: $pick.model.id,
                        options: $pick.model.options,
                        fast: own ? Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }) : nil,
-                       bot: bot, mode: own ? $draft.mode : nil,
+                       bot: bot, mode: own ? $draft.mode : nil, compaction: own ? compaction : nil,
                        seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
                        notes: notes(pick.login), status: status, resting: bot.resting)
         } else {
             // An older host: the panel saves the bot's own agent and model.
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, mode: $draft.mode,
+                       compaction: compaction,
                        seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
                        notes: notes(draft.login), resting: bot.resting)
         }
+    }
+
+    /// When the bot's chat is summarized, where Codync can do it (`Bot.compaction`).
+    private var compaction: Binding<CompactionThreshold>? {
+        guard bot.compaction != nil else { return nil }
+        return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
     }
 
     private var status: RunStatusRow? {

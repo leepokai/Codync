@@ -267,6 +267,20 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
+/** The keys folded on this device, kept in the `codync-ui` preferences under [name], and a toggle that folds or opens
+ *  one and saves them. */
+@Composable fun rememberFoldedKeys(name: String): Pair<Set<String>, (String) -> Unit> {
+    val context = LocalContext.current
+    val store = remember { context.applicationContext.getSharedPreferences("codync-ui", Context.MODE_PRIVATE) }
+    var keys by remember(name) { mutableStateOf(store.getStringSet(name, emptySet()).orEmpty().toSet()) }
+    return keys to { key ->
+        // From the store, not this caller's copy: several callers share one name.
+        val now = store.getStringSet(name, emptySet()).orEmpty().toSet()
+        keys = if (key in now) now - key else now + key
+        store.edit().putStringSet(name, keys).apply()
+    }
+}
+
 /** The rows of a `CardSection`, split by inset hairlines. */
 class CardRows internal constructor() {
     internal class Entry(val onClick: (() -> Unit)?, val content: @Composable () -> Unit)
@@ -284,19 +298,14 @@ class CardRows internal constructor() {
     fold: String? = null, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
     val list = CardRows().apply(rows).rows
     // A section that folds (`fold`, its key): its title is the toggle, kept folded on this device.
-    val context = LocalContext.current
-    val store = remember { context.applicationContext.getSharedPreferences("codync-ui", Context.MODE_PRIVATE) }
-    var foldedKeys by remember { mutableStateOf(store.getStringSet("foldedCardSections", emptySet()).orEmpty()) }
+    val (foldedKeys, toggleFold) = rememberFoldedKeys("foldedCardSections")
     val folded = fold != null && fold in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "fold")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (title != null) Row(Modifier.padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fold != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.plainButton {
-                    foldedKeys = if (folded) foldedKeys - fold else foldedKeys + fold
-                    store.edit().putStringSet("foldedCardSections", foldedKeys).apply()
-                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeading(title)
                     Symbol("chevron.down", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
                 }

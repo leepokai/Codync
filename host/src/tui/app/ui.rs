@@ -141,6 +141,11 @@ pub enum ConfirmAct {
     },
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
+    /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
+    Rewind {
+        bot: String,
+        entry: String,
+    },
 }
 
 pub struct Confirm {
@@ -259,12 +264,13 @@ pub const FIELDS: [Field; 32] = [
     Field::ModelOptions,
     Field::Fast,
     Field::Permissions,
+    // Beside the model's settings, as in the apps' model panel: Claude Code and Codex compact there too.
+    Field::Compaction,
     Field::Fallbacks,
     Field::SelfFallbacks,
     Field::Advisor,
     Field::ThreadAgent,
     Field::ThreadFallbacks,
-    Field::Compaction,
     Field::Projects,
     Field::ProjectSettings,
     Field::SharedFolders,
@@ -341,6 +347,8 @@ pub struct Form {
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// `None` until the agent has told its window.
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
+    /// Where the agent compacts on its own by the user's settings, shown beside Auto.
+    pub agent_compact_size: Option<u64>,
     /// The digits of a size being typed, in thousands of tokens.
     pub compaction_typed: String,
     pub color: usize,

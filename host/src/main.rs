@@ -604,7 +604,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
-    agent::shim::enable(&hub);
+    agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
     hub.start()?;

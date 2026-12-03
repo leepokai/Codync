@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, echoBot, holdTask, openPage, standIn, withPrefs, workBot } from './sandbox.ts'
+import { standIn } from './app-model.ts'
+import { api, attach, echoBot, holdTask, openPage, withPrefs, workBot } from './sandbox.ts'
 
 // A scripted agent that asks before editing a.txt (host/tests/fake_agent.py): its bot needs you.
 const asking = join(resolve(__dirname, '../../..'), 'host/tests/fake_agent.py')

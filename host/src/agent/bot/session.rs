@@ -1,10 +1,12 @@
 //! The bot's ACP sessions: starting its agent, new/reopen, routine runs' sessions.
 
 use super::fast_mode::Listing;
-use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
+use super::launch::{
+    Background, claude_meta, codex_config, launch_commands, select_model, start_agent, start_first, system_prompt,
+};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
-use crate::analytics::Retired;
+use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
 use crate::store::run_session_key;
 use anyhow::{Context, Result, anyhow, bail};
@@ -226,10 +228,14 @@ impl Actor {
         }
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
-        if std::mem::take(&mut self.restart_before_turn)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some())
-        {
-            self.kill_agent().await;
+        let stale = std::mem::take(&mut self.restart_before_turn);
+        let adopted = std::mem::take(&mut self.restart_when_free);
+        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+                self.restart_when_free = true;
+            } else {
+                self.kill_agent().await;
+            }
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
@@ -246,12 +252,10 @@ impl Actor {
             let candidates = launch_commands(&self.cfg)?;
             // Keys saved from an "environment variable" sign-in, and what the harness needs to start.
             let profile = self.cfg.login_profile.as_deref();
-            let on_profile = crate::agent::login_profiles::prepare(&self.hub.store, &self.cfg.backend, profile).await?;
+            let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
             if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == "CODEX_CONFIG") {
-                // Codex's `/compact` takes no instructions: the keep-list is its config's `compact_prompt`.
-                let config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-                env.push(("CODEX_CONFIG".into(), config.to_string()));
+                env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
@@ -269,6 +273,7 @@ impl Actor {
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
         }
+        self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;
         }
@@ -333,7 +338,8 @@ impl Actor {
                     } else {
                         res
                     };
-                    conn.loaded.insert(sid.clone(), Instant::now());
+                    // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
+                    conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
@@ -341,9 +347,12 @@ impl Actor {
                         self.on_session_wide(update);
                     }
                     if let Some(s) = snapshot {
-                        // Its system prompt now names the bot and holds memory as rendered.
-                        context::mark_announced(&self.hub.store, self.cfg.owner(), &s, s.system_identity.clone())?;
-                        memory::opened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
+                        // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
+                        // what it heard since: neither goes back to what that prompt says.
+                        context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
+                            analytics::memory_notice(&self.hub, memory::Notice::Held);
+                        }
                         self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);

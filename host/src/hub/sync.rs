@@ -23,6 +23,9 @@ impl Hub {
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, &cfg.id)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
+        // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
+        v["agentCompactSize"] =
+            compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();

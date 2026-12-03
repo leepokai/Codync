@@ -7,7 +7,15 @@ export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
   workers: 1,
-  timeout: 30_000,
+  // CI's macOS runners take about twice as long as a developer's Mac: the longest specs (login profiles, voice server)
+  // ran 22 to 30 s there against Playwright's 30 s default, so they failed on load alone. Waits are on conditions,
+  // so the budget costs nothing on a pass.
+  timeout: 60_000,
+  // Assertions wait on the sandbox host, which starts a scripted agent's process for many of them: 5 s missed a
+  // start under load on CI (work.spec.ts's `addWork`).
+  expect: { timeout: 10_000 },
+  // Notes the sandbox's bots before the run and deletes the ones its specs left (leftover-bots.ts).
+  globalSetup: './leftover-bots.ts',
   reporter: [['list']],
   outputDir: '../test-results',
   use: { trace: 'retain-on-failure' },

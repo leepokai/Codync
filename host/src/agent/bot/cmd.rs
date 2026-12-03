@@ -130,6 +130,13 @@ pub enum Cmd {
         reply: tokio::sync::oneshot::Sender<bool>,
     },
     NewSession,
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     /// Everything about the bot except its pause: a snapshot of the saved row, taken when some save was built
     /// (a lead change, a fallback switch, a thread's setup). Its `paused` is not read: a pause travels only on
     /// [`Cmd::Paused`], sent by the save that changed it, so a snapshot taken before a pause and delivered after

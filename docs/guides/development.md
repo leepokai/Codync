@@ -143,6 +143,8 @@ Enable the repository's pre-commit hook once per checkout:
 git config core.hooksPath .githooks
 ```
 
+The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
+
 It runs CI's checks for each part a commit touches, so a failure shows up before the push:
 host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
@@ -153,7 +155,9 @@ screen helper's Swift sources (on macOS), the PR validation script against the P
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
 `tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
 (`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
-`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
+`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the worktree seeding hook
+(`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
+[build cache](build-cache.md)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, in a copy under `.git/precommit-snapshot` of the main checkout, shared with its worktrees (only changed files are rewritten, so cargo rebuilds only what changed),
 so other agents' uncommitted edits in the same checkout neither break nor rescue a commit; the
 host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. Its unit tests always run; its end-to-end tests run for the
@@ -173,10 +177,32 @@ sides (resolved conflicts, or both sides' changes put together); what the merge 
 when it landed.
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY; the six tests that wait out a deadline run beside the rest, in a nextest run of their own), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
+Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
+saves them on `dev` when `host/Cargo.lock`, a `Cargo.toml` or the toolchain changes, so every PR into `dev`
+starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
+(rust-cache saves nothing while its key exists; after GitHub evicts a cache unread for 7 days,
+`gh workflow run rust-cache.yml --ref dev` saves it again). A release PR into `main` can't read
+`dev`'s: it reads the host tests' cache `rust-cache.yml` saves on `main` too, and the desktop e2e host the
+nightly run saves there. The desktop e2e builds its host once
+and runs the specs in two shards ([in CI](test-stack.md#in-ci)). Superseded runs of the same PR are cancelled.
+
+CI doesn't use sccache. Measured against rust-cache restored from `dev` (PR #759, December 2026), sccache on
+the GitHub Actions cache (`SCCACHE_GHA_ENABLED`, `RUSTC_WRAPPER=sccache`) was slower on every build of the re-run
+after one fill run, which the cache service's write rate limit had left about half filled: the host tests' clippy
+and test build 490 s against 178 s on Ubuntu and 627 s against 412 s on Windows, the desktop e2e host 626 s
+against 351 s on macOS, at 45–58% hit rates (31–72% with rust-cache as well). `codync-host` and its integration
+tests are binaries, which sccache never caches, so it could only stand in for the dependencies rust-cache already
+restores in one download; each crate is its own cache entry instead (about 850–1,850 compiles per job, hundreds of
+writes per job refused by the rate limit, about 2,500 entries left after two runs in the repository's 10 GB), and
+setting `RUSTC_WRAPPER` changes rust-cache's key, so the two don't combine without saving `dev`'s caches with
+sccache on too. CI sets no wrapper, so a local sccache (`RUSTC_WRAPPER` in your own shell or
+`~/.cargo/config.toml`) is untouched by it; locally sccache serves the third-party crates as is, and the workspace
+crates compile incrementally and miss it, which turning off costs more than it saves
+([build cache](build-cache.md#why-workspace-crates-miss-sccache)).
 
 Left to CI: the iOS Kit tests (an iPhone simulator) and the platform builds (Linux screen
 helper: GStreamer development packages; macOS: the `Screen` Xcode target against WebRTC).

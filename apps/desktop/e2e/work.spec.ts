@@ -47,10 +47,11 @@ async function openBot(page: Page, name: string, maxThreads?: number, backend?: 
 /** Has the bot add a task, and waits until its box has it and its own turn is over (the next message is a new turn). */
 async function addWork(page: Page, botId: string, title: string, brief: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|${brief}` })
+  // The bot's agent process starts for this turn (a Python script), which took over 5 s on a loaded CI runner.
   await expect.poll(async () => {
     const bot = await botState(page, botId)
     return bot.status === 'idle' && bot.work.some((t) => t.title === title)
-  }).toBe(true)
+  }, { timeout: 20_000 }).toBe(true)
 }
 
 /** Stops the bot's work and deletes it. */

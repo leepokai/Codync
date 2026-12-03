@@ -250,6 +250,28 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 
+/// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
+/// whether it was started here, for [`rest`] once that is done. Under the box's lock, as a message's check and start
+/// is, so the two never start it twice.
+pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
+    let _g = hub.work.boxes.locked();
+    if hub.has_actor(thread) {
+        return Ok(false);
+    }
+    let row = hub.store.bot(thread)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown thread"))?;
+    hub.spawn_bot(row.config);
+    Ok(true)
+}
+
+/// Stops the actor [`wake`] started for `bot`'s `thread` again, as the dispatcher does when its task ends, unless a
+/// message reopened its task meanwhile (looked at under the box's lock, which `send` holds to the actor).
+pub fn rest(hub: &Hub, bot: &str, thread: &str) {
+    let _g = hub.work.boxes.locked();
+    if tasks::of_thread(&tasks::load(&hub.store, bot), thread).is_none() {
+        hub.stop_actor(thread);
+    }
+}
+
 /// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
 pub(super) fn bots_own(task: &Task) -> Result<()> {
     if task.source.is_user() {

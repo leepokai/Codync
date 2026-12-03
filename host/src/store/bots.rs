@@ -131,19 +131,22 @@ impl Store {
             "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
             [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window and cache life
-        // (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size and cache
+        // life (`agent::bot::compaction`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
+                format!("compaction.own.{id}"),
                 format!("cache.life.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
+        // The versions of its folder its turns started from (`agent::versions::at_key`).
+        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         Ok(rev)
@@ -342,7 +345,8 @@ mod tests {
         s.kv_set("fallback.session.b1.codex", "s1").unwrap();
         s.kv_set("fallback.on.b1", "codex").unwrap();
         s.kv_set("fallback.on.b10", "codex").unwrap();
-        let compaction = ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "cache.life.b1"];
+        let compaction =
+            ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "compaction.own.b1", "cache.life.b1"];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }

@@ -149,7 +149,7 @@ struct BotSettingsForm: View {
     @ViewBuilder private var compactionPicker: some View {
         if bot?.compaction != nil, draft.compaction != nil {
             CompactionPicker(selection: Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 }),
-                             range: bot?.compactionTokens)
+                             range: bot?.compactionTokens, own: bot?.agentCompactSize)
         }
     }
 

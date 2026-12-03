@@ -436,11 +436,18 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
 
 /// Before an agent starts on a profile: an account's slot is brought up to date with the user's own setup
 /// (skills, rules, MCP servers, sessions). The process keeps what this returns for as long as it runs.
-pub async fn prepare(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
-    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+pub async fn prepare(hub: &Hub, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
+    let Some(profile) = resolve(&hub.store, backend, profile)? else { return Ok(None) };
     let running = Running::on(&profile.account.id);
-    share(&profile).await?;
+    share(&profile).await.inspect_err(|e| setup_failed(hub, backend, e))?;
     Ok(Some(running))
+}
+
+fn setup_failed(hub: &Hub, backend: &str, error: &anyhow::Error) {
+    let reason = crate::analytics::LinkFailure::of(error);
+    let properties =
+        serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("reason".to_owned(), json!(reason))]);
+    crate::analytics::capture(hub, crate::analytics::Event::LoginProfileSetupFailed, properties);
 }
 
 /// Before a usage check runs the agent's CLI on a profile: only kept from being removed meanwhile ([`prepare`] without

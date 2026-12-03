@@ -1,5 +1,5 @@
 /* The model's panel (ModelPicker): a rail of agents, the models under a search field, the effort column, and a footer
-   of speed and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
+   of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
 .model-picker {
   width: 380px;
   max-height: var(--anchored-room);
@@ -281,7 +281,8 @@
   color: var(--text);
   box-shadow: var(--shadow-s);
 }
-.model-picker-permissions {
+/* The footer's menus (summarizing, permissions), together at its right end. */
+.model-picker-footer-menu {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -292,8 +293,11 @@
   color: var(--secondary);
   transition: background-color var(--hover);
 }
-.model-picker-permissions:hover,
-.model-picker-permissions[aria-expanded='true'] {
+.model-picker-footer-menu + .model-picker-footer-menu {
+  margin-left: 0;
+}
+.model-picker-footer-menu:hover,
+.model-picker-footer-menu[aria-expanded='true'] {
   background: var(--field);
 }
 /* On a fallback or a thread's own pick, the panel's first row: why it runs there, and the ways back. */

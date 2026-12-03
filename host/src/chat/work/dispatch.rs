@@ -610,7 +610,7 @@ pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) 
         // (`screen::lock`) and the team lock (`manage::writes`) keep the chat and its threads from clashing.
         computer: cfg.computer,
         manage_team: cfg.manage_team,
-        // As its bot's, wherever the thread works (a worktree isn't the bot's own folder).
+        // As its bot's when it starts.
         shared_memory: Some(crate::chat::memory::shared(cfg)),
         // A thread runs no threads of its own.
         thread_agent: None,

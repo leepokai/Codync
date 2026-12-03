@@ -216,13 +216,14 @@ impl Hub {
                 crate::chat::work::paused(self, &id);
             }
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
-                crate::chat::memory::changed(self, Some(&id));
+                crate::chat::memory::shared_switched(self, &cfg);
             }
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
+                || cfg.compaction != before.compaction
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {

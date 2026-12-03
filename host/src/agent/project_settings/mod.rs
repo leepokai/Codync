@@ -97,7 +97,7 @@ fn codex_configs(store: &Store, cfg: &BotConfig) -> Vec<PathBuf> {
 
 /// Where the Claude Code login of `cfg`'s chat keeps the user's settings: its `CLAUDE_CONFIG_DIR` (its login
 /// profile's, the one saved for Claude Code, or the host's), else the home folder's.
-fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
+pub(crate) fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
     let profile = cfg.login_profile.as_deref();
     let set = crate::agent::auth::launch_value(store, "claude", profile, "CLAUDE_CONFIG_DIR").unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's CLAUDE_CONFIG_DIR");
@@ -220,30 +220,9 @@ fn file_wire(
     v
 }
 
-/// Why a project file couldn't be linked, for analytics.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Reason {
-    /// The file system refused it (on Windows: links need Developer Mode).
-    Permission,
-    Other,
-}
-
-impl Reason {
-    fn of(error: &anyhow::Error) -> Self {
-        /// Windows' "a required privilege is not held by the client": a link without Developer Mode.
-        const PRIVILEGE_NOT_HELD: i32 = 1314;
-        let refused = error.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|io| {
-            io.kind() == std::io::ErrorKind::PermissionDenied
-                || (cfg!(windows) && io.raw_os_error() == Some(PRIVILEGE_NOT_HELD))
-        });
-        if refused { Self::Permission } else { Self::Other }
-    }
-}
-
 fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't link the project's agent settings");
-    let properties = Map::from_iter([("reason".to_owned(), json!(Reason::of(error)))]);
+    let properties = Map::from_iter([("reason".to_owned(), json!(analytics::LinkFailure::of(error)))]);
     analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
 }
 

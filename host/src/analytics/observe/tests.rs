@@ -568,3 +568,15 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }
+
+#[test]
+fn a_stop_says_whether_the_user_pressed_stop_or_esc_twice() {
+    let pressed = props("stop", &json!({"botId": "b1"})).expect("tracked");
+    assert_eq!(pressed, (Event::TurnStopped, json!({"via": "button", "client": "local"})));
+    let keys = props("stop", &json!({"botId": "b1", "via": "doubleEsc"})).expect("tracked");
+    assert_eq!(keys.1["via"], "double_esc");
+    let other = props("stop", &json!({"botId": "b1", "via": "<script>"})).expect("tracked");
+    assert_eq!(other.1["via"], "button", "only a fixed name");
+    let thread = props("stopWork", &json!({"botId": "b1", "taskId": "t", "via": "doubleEsc"})).expect("tracked");
+    assert_eq!(thread.1["via"], "double_esc");
+}

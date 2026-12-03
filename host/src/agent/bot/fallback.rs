@@ -331,11 +331,15 @@ impl Actor {
             // A catch-up isn't sized to the agent's window.
             (Carried::CatchUp, None, self.catch_up_text(left)?)
         } else {
-            let room = self.agent_window().map(carry::room);
+            let room = match change {
+                Change::Rewind => Some(carry::rewind_room(self.agent_window())),
+                _ => self.agent_window().map(carry::room),
+            };
             let kind = match change {
                 Change::Agent => Carried::Recap,
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
+                Change::Rewind => Carried::Rewind,
             };
             (kind, room, self.recap_text(from, from_session, room, change)?)
         };

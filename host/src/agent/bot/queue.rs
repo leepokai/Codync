@@ -138,6 +138,7 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Paused { paused, pause_epoch } => self.pause_changed(paused, pause_epoch, done_tx).await,
+            Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::SwitchBack => self.switch_back().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
@@ -199,7 +200,10 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
-                    || memory_changed;
+                    || memory_changed
+                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
+                    // under Claude Code's minimum, which it ignores, restarts it all the same).
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
@@ -215,6 +219,10 @@ impl Actor {
                     self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                if new_login || new_model {
+                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    self.set_agents_own_size(None);
+                }
                 if threshold_changed {
                     self.threshold_changed();
                 }
@@ -350,6 +358,8 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
+        self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }

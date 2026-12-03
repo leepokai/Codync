@@ -1,0 +1,55 @@
+# A / mid-text lists the agent's own skills beside Codync's (not its other commands); a picked one stands on a chip,
+# Backspace takes it out whole, and a message naming one later in the text goes as plain `/<id>` text
+# (docs/features/marketplace.md, "Commands"). Run it like skill-mid-text.yaml, with the stand-in agent's full path:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/commands_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: agent-skill-mid-text.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: agent-skill-mid-text.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Ask .*"
+- inputText: "hello /"
+- assertVisible: ${output.skill.name}
+- assertVisible: "Tidy up the text"
+- assertNotVisible: "Summarize the conversation"
+- takeScreenshot: agent-skill-mid-text-list
+- tapOn: "Tidy up the text"
+- assertNotVisible: "Tidy up the text"
+- assertVisible: "hello /tidy ?"
+- takeScreenshot: agent-skill-mid-text-chip
+# The space after the chip, then the chip whole.
+- eraseText: 1
+- eraseText: 1
+- assertVisible: "hello ?"
+- assertNotVisible: ".*/tidy.*"
+- eraseText: 10
+- inputText: "fix /tidy now"
+- tapOn: "Send"
+- runScript:
+    file: agent-skill-mid-text.js
+    env:
+      VERIFY: "true"
+- assertVisible: ".*fix /tidy now.*"
+- takeScreenshot: agent-skill-mid-text-bubble

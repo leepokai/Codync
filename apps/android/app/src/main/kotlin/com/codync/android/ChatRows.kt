@@ -212,7 +212,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
         val commands = if ('/' in entry.text) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
         val chip = SlashCommands.chip(entry.text, commands)
-        val marks = SlashCommands.skillWords(entry.text, commands.filter { it.isSkill }.mapTo(HashSet()) { it.name },
+        val marks = SlashCommands.skillWords(entry.text, SlashCommands.skillIds(commands),
             later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {

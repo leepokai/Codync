@@ -23,7 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
 - 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
 - 權限在模型面板右下角選。
-- 技能顯示為標籤；訊息中間打 / 也列出技能。
+- 技能在輸入框裡是膠囊；中間打 / 也列出 agent 技能。
 - 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
 - 開發伺服器開了很多埠時，列上仍看得到它的名稱。
 - 遠端螢幕在外更順。
@@ -37,9 +37,9 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Thread menu, usage, Try again; bot threads hide status.
 - Near limits: why; Slow down.
 - Effort haptics; Android ≤12 fix. Connectors: own page.
-- Permissions: model panel. Skills: tags, / mid-text.
+- Permissions: model panel. Skill capsules, / mid-text.
 - Rewind: long-press a message.
-- Dev servers keep their name; remote screen smoother away.
+- Dev servers keep names; remote screen smoother.
 - Hidden bots: Hidden section.
 
 ## 2.56.0

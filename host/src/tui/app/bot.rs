@@ -22,6 +22,16 @@ pub enum OwnMemory {
     Shared,
 }
 
+/// One of the agent's own `/` commands, as the bot lists it (`agentCommands`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentCommand {
+    pub name: String,
+    /// What it says it does, else what it takes after its name.
+    pub about: String,
+    /// One of the agent's skills the host hands over by file: it counts later in a message too.
+    pub skill: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Bot {
     pub id: String,
@@ -93,8 +103,8 @@ pub struct Bot {
     pub dev_servers: Vec<super::super::manage::DevServer>,
     pub connectors: Vec<String>,
     pub skills: Vec<String>,
-    /// The `/` commands of the agent it runs on now, as `(name, description)`.
-    pub agent_commands: Vec<(String, String)>,
+    /// The `/` commands of the agent it runs on now.
+    pub agent_commands: Vec<AgentCommand>,
     pub status: Status,
     pub activity: String,
     pub started_at: Option<i64>,
@@ -336,7 +346,11 @@ impl Bot {
                 .filter_map(|c| {
                     // What it says it does, else what it takes after its name, as the other apps show.
                     let about = c["description"].as_str().filter(|d| !d.is_empty()).or(c["hint"].as_str());
-                    Some((c["name"].as_str()?.to_owned(), about.unwrap_or_default().to_owned()))
+                    Some(AgentCommand {
+                        name: c["name"].as_str()?.to_owned(),
+                        about: about.unwrap_or_default().to_owned(),
+                        skill: c["skill"].as_bool().unwrap_or(false),
+                    })
                 })
                 .collect(),
             status: status(&v["status"]).unwrap_or(Status::Idle),

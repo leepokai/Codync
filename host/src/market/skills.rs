@@ -4,6 +4,7 @@ use super::{SKILLS_REPO, Skill, TIMEOUT, UA, save, skills, skills_dir, slug, uni
 use crate::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -394,18 +395,51 @@ impl Words {
     }
 }
 
-/// The skills on (`enabled`) a message names as `/<id>` words, each once, in the order written. None when it starts
-/// with a `/name` that isn't one of them (one of the agent's own commands, a path): that message goes as typed.
-fn asked_ids<'a>(enabled: &[String], text: &'a str, words: Words) -> Vec<&'a str> {
+/// The skills a message to a bot may ask for by `/<id>`: Codync's skills it has on (`enabled`), and in a bot's own
+/// chat the agent's own skills Codync found the file of (`agent`, by name: `agent::bot::commands::listed_skills`),
+/// which count only later in the text (one starting it is the agent's own command, which runs as typed).
+#[derive(Clone, Copy, Debug)]
+pub struct Askable<'a> {
+    pub enabled: &'a [String],
+    pub agent: &'a [(String, PathBuf)],
+}
+
+impl<'a> Askable<'a> {
+    /// Only Codync's skills (a group, or a message the agent's skills don't apply to).
+    pub fn codync(enabled: &'a [String]) -> Self {
+        Self { enabled, agent: &[] }
+    }
+
+    fn agent_file(&self, id: &str) -> Option<&'a PathBuf> {
+        self.agent.iter().find(|(name, _)| name == id).map(|(_, file)| file)
+    }
+}
+
+/// A skill a message asked for, as the agent is told it: its name and its file.
+enum Asked<'a> {
+    Codync(&'a str),
+    Agent(&'a str),
+}
+
+/// The skills a message names as `/<id>` words, each once, in the order written. None when it starts with a `/name`
+/// that isn't one of Codync's (one of the agent's own commands, a path): that message goes as typed.
+fn asked_ids<'t>(skills: Askable<'_>, text: &'t str, words: Words) -> Vec<Asked<'t>> {
     let leading = slash_command(text).map(|(id, _)| id);
-    if leading.is_some_and(|id| !enabled.iter().any(|e| e == id)) {
+    if leading.is_some_and(|id| !skills.enabled.iter().any(|e| e == id)) {
         return Vec::new();
     }
-    let mut ids: Vec<&str> = Vec::new();
+    let mut ids: Vec<Asked<'t>> = Vec::new();
     for id in slash_words(text) {
-        let asks = Some(id) == leading || words == Words::User;
-        if asks && enabled.iter().any(|e| e == id) && !ids.contains(&id) {
-            ids.push(id);
+        let starts = Some(id) == leading;
+        if !(starts || words == Words::User)
+            || ids.iter().any(|a| matches!(a, Asked::Codync(i) | Asked::Agent(i) if *i == id))
+        {
+            continue;
+        }
+        if skills.enabled.iter().any(|e| e == id) {
+            ids.push(Asked::Codync(id));
+        } else if !starts && skills.agent_file(id).is_some() {
+            ids.push(Asked::Agent(id));
         }
     }
     ids
@@ -419,41 +453,60 @@ pub enum SkillPlace {
     Text,
 }
 
-/// Where `text` asks for skills the bot has on, and how many, for analytics; `None` when it asks for none.
-pub fn asked_skills(enabled: &[String], text: &str, words: Words) -> Option<(SkillPlace, usize)> {
-    let ids = asked_ids(enabled, text, words);
-    let first = ids.first()?;
-    let starts = slash_command(text).is_some_and(|(id, _)| id == *first);
-    Some((if starts { SkillPlace::Start } else { SkillPlace::Text }, ids.len()))
+/// What a message asked for, for analytics: where the first skill stands, how many of Codync's and of the agent's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillsAsked {
+    pub place: SkillPlace,
+    pub skills: usize,
+    pub agent_skills: usize,
 }
 
-/// A message naming `/<skill id>`s of skills the bot has on, at its start or later in the text, asks for those skills:
-/// the agent gets told to read each first. One that starts the message is taken off it (the rest is the task); one
-/// later in the text stays where it was written. A message that starts with another `/name` (the agent's own command)
-/// asks for none, and so does a later one the user didn't write (`Words`). `None` sends the message as written.
-pub fn expand_command(store: &crate::store::Store, enabled: &[String], text: &str, words: Words) -> Option<String> {
-    let ids = asked_ids(enabled, text, words);
+/// What `text` asks for among `skills`, for analytics; `None` when it asks for none.
+pub fn asked_skills(skills: Askable<'_>, text: &str, words: Words) -> Option<SkillsAsked> {
+    let ids = asked_ids(skills, text, words);
+    let starts = matches!(ids.first()?, Asked::Codync(id) if slash_command(text).is_some_and(|(lead, _)| lead == *id));
+    let agent_skills = ids.iter().filter(|a| matches!(a, Asked::Agent(_))).count();
+    Some(SkillsAsked {
+        place: if starts { SkillPlace::Start } else { SkillPlace::Text },
+        skills: ids.len() - agent_skills,
+        agent_skills,
+    })
+}
+
+/// A message naming `/<skill id>`s of `skills`, at its start or later in the text, asks for those skills: the agent
+/// gets told to read each first. One that starts the message is taken off it (the rest is the task); one later in the
+/// text stays where it was written. A message that starts with another `/name` (the agent's own command) asks for none,
+/// and so does a later one the user didn't write (`Words`). `None` sends the message as written.
+pub fn expand_command(store: &crate::store::Store, skills: Askable<'_>, text: &str, words: Words) -> Option<String> {
+    let ids = asked_ids(skills, text, words);
     if ids.is_empty() {
         return None;
     }
-    let installed = skills(store);
-    let picked: Vec<&Skill> = ids.iter().filter_map(|id| installed.iter().find(|s| s.id == *id)).collect();
+    let installed = super::skills(store);
+    let picked: Vec<(String, PathBuf)> = ids
+        .iter()
+        .filter_map(|asked| match asked {
+            Asked::Codync(id) => {
+                installed.iter().find(|s| s.id == *id).map(|s| (s.name.clone(), s.dir().join("SKILL.md")))
+            }
+            Asked::Agent(id) => skills.agent_file(id).map(|file| ((*id).to_owned(), file.clone())),
+        })
+        .collect();
     if picked.is_empty() {
         return None;
     }
     let note = picked
         .iter()
-        .map(|s| {
+        .map(|(name, file)| {
             format!(
-                "[Codync: the user picked the \"{}\" skill for this message. Read {} first and follow it.]",
-                s.name,
-                s.dir().join("SKILL.md").display()
+                "[Codync: the user picked the \"{name}\" skill for this message. Read {} first and follow it.]",
+                file.display()
             )
         })
         .collect::<Vec<_>>()
         .join("\n");
     let task = match slash_command(text) {
-        Some((id, rest)) if picked.iter().any(|s| s.id == id) => rest.unwrap_or_default(),
+        Some((id, rest)) if ids.iter().any(|a| matches!(a, Asked::Codync(i) if *i == id)) => rest.unwrap_or_default(),
         _ => text,
     };
     Some(match task.trim() {
@@ -583,15 +636,32 @@ mod tests {
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", std::slice::from_ref(&pdf)).expect("save skills");
         let on = ["pdf".to_owned()];
-        let asked = expand_command(&store, &on, "/pdf  merge these ", Words::User).expect("an enabled skill");
+        let asked =
+            expand_command(&store, Askable::codync(&on), "/pdf  merge these ", Words::User).expect("an enabled skill");
         assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
         assert!(asked.contains(&pdf.dir().join("SKILL.md").display().to_string()));
         assert!(asked.ends_with("]\n\nmerge these"), "{asked}");
-        assert!(expand_command(&store, &on, "/pdf", Words::User).expect("no task").ends_with("follow it.]"));
-        assert_eq!(expand_command(&store, &[], "/pdf merge", Words::User), None, "a skill the bot has off");
-        assert_eq!(expand_command(&store, &on, "/compact", Words::User), None, "the agent's own commands pass through");
-        assert_eq!(expand_command(&store, &on, "/pdfx", Words::User), None);
-        assert_eq!(expand_command(&store, &on, "see https://x/pdf", Words::User), None, "a URL's slash");
+        assert!(
+            expand_command(&store, Askable::codync(&on), "/pdf", Words::User)
+                .expect("no task")
+                .ends_with("follow it.]")
+        );
+        assert_eq!(
+            expand_command(&store, Askable::codync(&[]), "/pdf merge", Words::User),
+            None,
+            "a skill the bot has off"
+        );
+        assert_eq!(
+            expand_command(&store, Askable::codync(&on), "/compact", Words::User),
+            None,
+            "the agent's own commands pass through"
+        );
+        assert_eq!(expand_command(&store, Askable::codync(&on), "/pdfx", Words::User), None);
+        assert_eq!(
+            expand_command(&store, Askable::codync(&on), "see https://x/pdf", Words::User),
+            None,
+            "a URL's slash"
+        );
     }
 
     #[test]
@@ -603,22 +673,67 @@ mod tests {
             serde_json::from_value(json!({"id": "xlsx", "name": "Sheets", "source": "custom"})).expect("skill");
         save(&store, "skills", &[pdf, xlsx]).expect("save skills");
         let on = ["pdf".to_owned(), "xlsx".to_owned()];
-        let asked = expand_command(&store, &on, "merge these with /pdf please", Words::User).expect("a skill mid-text");
+        let asked = expand_command(&store, Askable::codync(&on), "merge these with /pdf please", Words::User)
+            .expect("a skill mid-text");
         assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
         assert!(asked.ends_with("]\n\nmerge these with /pdf please"), "the words stay as written: {asked}");
-        let both = expand_command(&store, &on, "/pdf then\n/xlsx and /pdf again", Words::User).expect("two skills");
+        let both = expand_command(&store, Askable::codync(&on), "/pdf then\n/xlsx and /pdf again", Words::User)
+            .expect("two skills");
         assert_eq!(both.matches("[Codync: the user picked").count(), 2, "each skill once: {both}");
         assert!(both.ends_with("]\n\nthen\n/xlsx and /pdf again"), "{both}");
-        assert_eq!(expand_command(&store, &on, "a/pdf", Words::User), None, "inside a word");
+        assert_eq!(expand_command(&store, Askable::codync(&on), "a/pdf", Words::User), None, "inside a word");
         assert_eq!(
-            expand_command(&store, &on, "/compact keep /pdf notes", Words::User),
+            expand_command(&store, Askable::codync(&on), "/compact keep /pdf notes", Words::User),
             None,
             "the agent's own command goes as typed"
         );
-        assert_eq!(asked_skills(&on, "/review with /pdf", Words::User), None);
-        assert_eq!(asked_skills(&on, "/pdf and /xlsx", Words::User), Some((SkillPlace::Start, 2)));
-        assert_eq!(asked_skills(&on, "use /xlsx", Words::User), Some((SkillPlace::Text, 1)));
-        assert_eq!(asked_skills(&on, "no skill /compact", Words::User), None);
+        assert_eq!(asked_skills(Askable::codync(&on), "/review with /pdf", Words::User), None);
+        assert_eq!(
+            asked_skills(Askable::codync(&on), "/pdf and /xlsx", Words::User),
+            Some(SkillsAsked { place: SkillPlace::Start, skills: 2, agent_skills: 0 })
+        );
+        assert_eq!(
+            asked_skills(Askable::codync(&on), "use /xlsx", Words::User),
+            Some(SkillsAsked { place: SkillPlace::Text, skills: 1, agent_skills: 0 })
+        );
+        assert_eq!(asked_skills(Askable::codync(&on), "no skill /compact", Words::User), None);
+    }
+
+    #[test]
+    fn the_agents_own_skill_later_in_the_text_is_read_from_its_file() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let pdf: Skill =
+            serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
+        save(&store, "skills", &[pdf]).expect("save skills");
+        let on = ["pdf".to_owned()];
+        let agent = [("eli5".to_owned(), PathBuf::from("/home/u/.claude/skills/eli5/SKILL.md"))];
+        let skills = Askable { enabled: &on, agent: &agent };
+        let asked = expand_command(&store, skills, "explain this /eli5 with /pdf", Words::User).expect("both skills");
+        assert!(
+            asked.starts_with(
+                "[Codync: the user picked the \"eli5\" skill for this message. Read /home/u/.claude/skills/eli5/SKILL.md first"
+            ),
+            "{asked}"
+        );
+        assert_eq!(asked.matches("[Codync: the user picked").count(), 2, "{asked}");
+        assert!(asked.ends_with("]\n\nexplain this /eli5 with /pdf"), "the words stay as written: {asked}");
+        assert_eq!(
+            expand_command(&store, skills, "/eli5 the sky", Words::User),
+            None,
+            "leading, it's the agent's command"
+        );
+        assert_eq!(expand_command(&store, skills, "/eli5 and /pdf", Words::User), None, "its command comes first");
+        let brief = json!({"from": "host"});
+        assert_eq!(expand_command(&store, skills, "see /eli5", Words::of(&brief)), None, "only the user's words");
+        assert_eq!(
+            asked_skills(skills, "/pdf then /eli5", Words::User),
+            Some(SkillsAsked { place: SkillPlace::Start, skills: 1, agent_skills: 1 })
+        );
+        assert_eq!(
+            asked_skills(skills, "try /eli5", Words::User),
+            Some(SkillsAsked { place: SkillPlace::Text, skills: 0, agent_skills: 1 })
+        );
+        assert_eq!(expand_command(&store, Askable::codync(&on), "try /eli5", Words::User), None, "a group has none");
     }
 
     #[test]
@@ -630,12 +745,15 @@ mod tests {
         let on = ["health".to_owned()];
         let text = "why does GET /health 500?";
         let app = json!({"text": text, "mcp": {"label": "Linear", "client": "c"}, "pasted": [text]});
-        assert_eq!(expand_command(&store, &on, text, Words::of(&app)), None, "an outside app's words");
+        assert_eq!(expand_command(&store, Askable::codync(&on), text, Words::of(&app)), None, "an outside app's words");
         let brief = json!({"text": text, "from": "host"});
-        assert_eq!(expand_command(&store, &on, text, Words::of(&brief)), None, "the host's brief");
-        assert!(expand_command(&store, &on, "/health check", Words::of(&brief)).is_some(), "a leading one still asks");
+        assert_eq!(expand_command(&store, Askable::codync(&on), text, Words::of(&brief)), None, "the host's brief");
+        assert!(
+            expand_command(&store, Askable::codync(&on), "/health check", Words::of(&brief)).is_some(),
+            "a leading one still asks"
+        );
         // The known limit: a path the user writes into their box that matches a skill id asks for it too.
-        assert!(expand_command(&store, &on, text, Words::User).is_some(), "the user's own words");
+        assert!(expand_command(&store, Askable::codync(&on), text, Words::User).is_some(), "the user's own words");
     }
 
     #[test]

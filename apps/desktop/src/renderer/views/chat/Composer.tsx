@@ -157,13 +157,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
       case 'side':
         setDraft('/side ')
         break
-      case 'skill': {
-        // In place of the `/partial`, the way typing would, so it can be undone.
-        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.action.id))
-        break
-      }
+      case 'skill':
       case 'agent':
-        setDraft(`/${command.name} `)
+        // In place of the `/partial`, the way typing would, so it can be undone (an agent's command is listed only for a
+        // whole-draft `/partial`, its skills later in the text too).
+        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.name))
         break
     }
     field.current?.focus()

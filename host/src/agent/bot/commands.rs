@@ -1,6 +1,8 @@
 //! The agent's own `/` commands (ACP `available_commands_update`): the latest list per bot, shown in the apps'
 //! `/` list while it belongs to the agent the bot runs on. A message in the bot's own chat that starts with one
-//! goes to the agent as typed, so the agent runs it (docs/features/marketplace.md, "Commands").
+//! goes to the agent as typed, so the agent runs it. One that is a skill Codync can find the file of (`skill`) also
+//! counts later in the text, where the agent reads its file first (`market::expand_command`); docs/features/marketplace.md,
+//! "Commands".
 
 use super::Actor;
 use crate::store::{BotConfig, Store};
@@ -21,6 +23,10 @@ pub struct AgentCommand {
     /// What to type after the name, for a command that takes input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// One of the agent's skills whose `SKILL.md` Codync found (`codync_agent::skill_files`): it counts later in a
+    /// message too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skill: bool,
 }
 
 /// The list as an agent last sent it.
@@ -34,8 +40,9 @@ fn key(bot: &str) -> String {
     format!("agent.commands.{bot}")
 }
 
-/// The commands the agent listed, each name once; a name with a space can't be typed, so it's left out.
-fn parse(commands: &[Command]) -> Vec<AgentCommand> {
+/// The commands the agent listed, each name once; a name with a space can't be typed, so it's left out. `is_skill`
+/// tells the agent's skills Codync can hand over by file.
+fn parse(commands: &[Command], is_skill: impl Fn(&str) -> bool) -> Vec<AgentCommand> {
     let mut seen = HashSet::new();
     commands
         .iter()
@@ -46,6 +53,7 @@ fn parse(commands: &[Command]) -> Vec<AgentCommand> {
                 name: name.to_owned(),
                 description: c.description.as_deref().unwrap_or_default().trim().to_owned(),
                 hint: c.hint.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned),
+                skill: is_skill(name),
             })
         })
         .collect()
@@ -67,10 +75,29 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
         .collect()
 }
 
+/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent keeps it (the bot's folder,
+/// then the user's own). Blocking: it looks at the disk.
+pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<std::path::PathBuf> {
+    let home = dirs::home_dir()?;
+    codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
+}
+
+/// The agent's skills `cfg`'s bot lists now, by name with their `SKILL.md`: the ones a message may name later in its
+/// text (`market::expand_command`).
+pub fn listed_skills(store: &Store, cfg: &BotConfig) -> Vec<(String, std::path::PathBuf)> {
+    listed(store, cfg, &cfg.backend)
+        .into_iter()
+        .filter(|c| c.skill)
+        .filter_map(|c| skill_file(cfg, &cfg.backend, &c.name).map(|file| (c.name, file)))
+        .collect()
+}
+
 impl Actor {
     /// Keeps the commands the running agent just listed, and tells the apps when they changed.
     pub(super) fn note_commands(&self, commands: &[Command]) {
-        let listed = Listed { agent: self.cfg.backend.clone(), commands: parse(commands) };
+        let agent = &self.cfg.backend;
+        let commands = parse(commands, |name| skill_file(&self.cfg, agent, name).is_some());
+        let listed = Listed { agent: agent.clone(), commands };
         let text = serde_json::to_string(&listed).expect("a command list is plain data and always serializes");
         let key = key(&self.cfg.id);
         if self.hub.store.kv_get(&key).as_deref() == Some(text.as_str()) {
@@ -108,14 +135,20 @@ mod tests {
             panic!("a command list")
         };
         assert_eq!(
-            parse(&commands),
+            parse(&commands, |name| name == "review"),
             vec![
                 AgentCommand {
                     name: "review".into(),
                     description: "Review the changes".into(),
-                    hint: Some("what to look at".into())
+                    hint: Some("what to look at".into()),
+                    skill: true,
                 },
-                AgentCommand { name: "compact".into(), description: "Summarize the conversation".into(), hint: None },
+                AgentCommand {
+                    name: "compact".into(),
+                    description: "Summarize the conversation".into(),
+                    hint: None,
+                    skill: false
+                },
             ]
         );
     }
@@ -132,6 +165,7 @@ mod tests {
             name: name.into(),
             description: String::new(),
             hint: None,
+            skill: false,
         });
         let saved = Listed { agent: "claude".into(), commands: commands.to_vec() };
         store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();

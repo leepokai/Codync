@@ -2,8 +2,8 @@
 //! (`updateBot`); a skill fills in `/<id> `, which the host turns into "read this skill first"
 //! (`market::expand_command`). A group offers the same, over its members. A bot's own chat also lists its agent's
 //! commands (`agentCommands`), which fill in `/<name> ` and go to the agent as typed. A `/` later in the text
-//! (`slash_trigger`, the same rule as the desktop's and the phones') offers only the skills: the others work only
-//! at the start of a message.
+//! (`slash_trigger`, the same rule as the desktop's and the phones') offers only the skills, Codync's and the agent's
+//! own the host can hand over by file (`skill`): the others work only at the start of a message.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
@@ -43,6 +43,9 @@ pub struct SlashCommand {
     pub title: String,
     pub detail: String,
     pub action: SlashAction,
+    /// A skill: Codync's, or the agent's own the host hands over by file. It is listed later in the text too, and
+    /// shows as a chip.
+    pub skill: bool,
 }
 
 impl SlashCommand {
@@ -128,12 +131,14 @@ impl App {
             title: "Fast mode".into(),
             detail,
             action: SlashAction::Fast,
+            skill: false,
         });
         let servers = self.bot().filter(|bot| !bot.dev_servers.is_empty()).map(|bot| SlashCommand {
             name: "servers".into(),
             title: "Dev servers".into(),
             detail: bot.dev_servers.iter().map(|server| server.name.as_str()).collect::<Vec<_>>().join(", "),
             action: SlashAction::DevServers,
+            skill: false,
         });
         let side =
             self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|_| {
@@ -143,6 +148,7 @@ impl App {
                     detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)"
                         .into(),
                     action: SlashAction::Side,
+                    skill: false,
                 }
             });
         fast.into_iter().chain(servers).chain(side).collect()
@@ -162,8 +168,7 @@ impl App {
             // Later in the text only skills, and only on a host that reads them there.
             .filter(|c| {
                 place == SlashPlace::WholeDraft
-                    || (c.action == SlashAction::Skill
-                        && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
+                    || (c.skill && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
             })
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
@@ -206,9 +211,9 @@ impl App {
         pieces
     }
 
-    /// The ids of the skills the chat offers.
+    /// The ids of the skills the chat offers, Codync's and the agent's own.
     fn skill_ids(&self) -> impl Iterator<Item = String> {
-        self.all_commands().into_iter().filter(|c| c.action == SlashAction::Skill).map(|c| c.name)
+        self.all_commands().into_iter().filter(|c| c.skill).map(|c| c.name)
     }
 
     /// The skill leading the draft as one chip: its `/<id>` and then the space the list fills in (`/name` alone is still
@@ -271,15 +276,17 @@ impl App {
                 title: s["name"].as_str().unwrap_or(id).to_owned(),
                 detail: s["description"].as_str().unwrap_or_default().to_owned(),
                 action: SlashAction::Skill,
+                skill: true,
             })
         });
         let agent = self.bot().filter(|b| !b.group).into_iter().flat_map(|bot| {
             let named = self.agent_name(bot.agent_step.as_deref().unwrap_or(&bot.backend));
-            bot.agent_commands.iter().map(move |(name, detail)| SlashCommand {
-                name: name.clone(),
+            bot.agent_commands.iter().map(move |c| SlashCommand {
+                name: c.name.clone(),
                 title: named.clone(),
-                detail: detail.clone(),
+                detail: c.about.clone(),
                 action: SlashAction::Agent,
+                skill: c.skill,
             })
         });
         self.built_in().into_iter().chain(skills).chain(agent).collect()
@@ -527,6 +534,24 @@ mod tests {
         assert_eq!(app.draft().text, "/review ");
         app.drafts.insert("b".into(), super::Editor::with("/review"));
         assert!(!app.slash_key(key(KeyCode::Enter)), "a command already typed out sends");
+    }
+
+    #[tokio::test]
+    async fn the_agents_own_skills_are_offered_later_in_the_text_too() {
+        let commands = json!([{"name": "eli5", "description": "Explain simply", "skill": true}, {"name": "compact"}]);
+        let mut app = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "fastModeSupport": "unsupported", "agentCommands": commands}),
+        );
+        app.drafts.insert("b".into(), super::Editor::with("explain /"));
+        assert_eq!(names(&app), ["pdf", "eli5"], "the agent's skill, not its other commands");
+        app.drafts.insert("b".into(), super::Editor::with("explain /el"));
+        assert!(app.slash_key(key(KeyCode::Tab)), "Tab picks it");
+        assert_eq!(app.draft().text, "explain /eli5 ");
+        let pieces = app.skill_pieces("explain /eli5 now", crate::market::Words::User);
+        assert_eq!(pieces, [(false, "explain "), (true, "/eli5"), (false, " now")], "drawn as a chip");
+        app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
+        assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace takes it whole");
+        assert_eq!(app.draft().text, "explain ");
     }
 
     #[tokio::test]

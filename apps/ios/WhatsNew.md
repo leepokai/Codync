@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.57.2
 ### zh-Hant
+- 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。
 - 「壓縮對話」移到選擇模型畫面底部的正中間（快速模式和權限之間），bot 設定裡原本的那一列拿掉了，只剩這一個地方：可直接為這個 bot 設定對話在多大時壓縮（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如 400K）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
 - bot 設定裡的「顧問模式」改名為「Thread 設定」：打開後 thread 用自己的 agent、模型和備用執行，與聊天分開，功能不變。
 - 每週用量不用再找：「設定」分頁「顯示狀態」下方新增「用量上限」卡片，直接列出每個 agent 最緊的那個上限（多半是每週）和進度條，點一下看全部。所有面板左上角的關閉和右上角的動作按鈕改用 iOS 原生的玻璃按鈕。
@@ -39,6 +40,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 隱藏的 bot 改放在 Bots 列表底部的「已隱藏」區段（預設收合，標示數量），不再藏在管理電腦裡；點一下照常打開聊天，長按選「取消隱藏」就回到列表。
 
 ### en-US
+- Typing / in the middle of a message now also lists the agent's own installed skills (such as the ones in ~/.claude/skills); a picked one shows as a capsule in the box and the bot reads that skill first. Skills show as capsules anywhere in the box, Backspace removes one whole, and input methods such as Zhuyin keep working.
 - Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
 - Advisor mode in bot settings is now called Thread settings: turned on, threads run on an agent, model and fallbacks of their own, apart from the chat's. It works as before.
 - Weekly usage is easy to find: a Usage limits card under Show status on the Settings tab shows each agent's tightest limit (usually the weekly one) as a bar; tap it for every limit. Every sheet's Close (top left) and action buttons (top right) are now the native iOS glass buttons.

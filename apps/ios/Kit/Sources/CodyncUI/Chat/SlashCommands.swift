@@ -12,13 +12,15 @@ struct SlashCommand: Identifiable, Equatable {
     let detail: String
     let warning: Bool
     let action: Action
+    /// One of the agent's own skills (`AgentCommand.skill`): the host hands it to the agent later in the text too.
+    var agentSkill = false
 
     var id: Action { action }
 
-    /// A skill shows as a chip where its `/<id>` leads the message (desktop: anywhere; a sent bubble sets off later ones);
-    /// other commands stay text.
+    /// A skill (Codync's, or the agent's own) is listed mid-text and drawn as a chip wherever its `/<id>` stands as its own
+    /// word; other commands stay text.
     var isSkill: Bool {
-        if case .skill = action { true } else { false }
+        if case .skill = action { true } else { agentSkill }
     }
 }
 
@@ -39,9 +41,7 @@ struct SlashTrigger: Equatable {
         guard caret <= text.endIndex else { return nil }
         if caret < text.endIndex, !text[caret].isWhitespace { return nil }
         guard let slash = text[..<caret].lastIndex(where: { $0 == "/" || $0.isWhitespace }), text[slash] == "/" else { return nil }
-        // After whitespace, or right after a leading chip (its mark, `ComposerText.chipMark`).
-        if slash > text.startIndex, case let before = text[text.index(before: slash)], !before.isWhitespace,
-           String(before) != ComposerText.chipMark { return nil }
+        if slash > text.startIndex, !text[text.index(before: slash)].isWhitespace { return nil }
         range = slash..<caret
         query = String(text[text.index(after: slash)..<caret])
         place = slash == text.startIndex && caret == text.endIndex ? .wholeDraft : .midText
@@ -57,7 +57,8 @@ struct SlashTrigger: Equatable {
     }
 }
 
-/// The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone), the same in a group: Fast mode runs here
+/// The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone, the
+/// agent's own among them), the same in a group: Fast mode runs here
 /// through the host's `updateBot` (a group's on each member; a new session is in the bot's menu); a skill fills in `/<id> `, and the host turns that message into "read this skill first"
 /// (`host/src/market/skills.rs` `expand_command`). A bot's own chat then lists its agent's commands (`agentCommands`),
 /// which fill in `/<name> ` and reach the agent as typed. docs/features/marketplace.md, "Commands".
@@ -71,7 +72,8 @@ enum SlashCommands {
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `hostVersion` is the computer's host's.
-    /// Mid-text (`place`), only those skills, and none on a host that reads a skill only at a message's start.
+    /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
+    /// message's start.
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
                      skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
         guard let bot else { return [] }
@@ -82,15 +84,14 @@ enum SlashCommands {
         let matches = { (command: SlashCommand) in
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
-        if place == .midText {
-            return hostVersion.map({ AppVersion.isBelow($0, midTextSkillHost) }) == true ? [] : own.filter(matches)
-        }
-        let codync = (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches)
-        let agent = bot.isGroup ? [] : bot.agentCommands.map {
+        let agent = (bot.isGroup ? [] : bot.agentCommands.map {
             SlashCommand(name: $0.name, icon: "", title: $0.name, detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
-                         warning: false, action: .agent(name: $0.name, agent: bot.runningAgent))
+                         warning: false, action: .agent(name: $0.name, agent: bot.runningAgent), agentSkill: $0.skill)
+        }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        if place == .midText {
+            return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
         }
-        return codync + agent.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        return (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -111,8 +112,8 @@ enum SlashCommands {
         return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
     }
 
-    /// `/<id> rest` (or just `/<id>`) for a skill in `commands`: drawn as one chip leading the box and a sent bubble, while
-    /// the text itself stays as typed.
+    /// `/<id> rest` (or just `/<id>`) for a skill in `commands`: drawn as one chip leading a sent bubble, while the text
+    /// itself stays as typed.
     static func chip(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
         guard text.hasPrefix("/") else { return nil }
         let body = text.dropFirst()
@@ -123,13 +124,8 @@ enum SlashCommands {
         return (command, String(after.dropFirst()))
     }
 
-    /// The composer's chip: only once the command's space is typed (`/<name>` alone is still being written).
-    static func draftChip(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
-        chip(text, commands: commands).flatMap { text.hasPrefix("/\($0.command.name) ") ? $0 : nil }
-    }
-
-    /// Backspace at the end of a `/<id>` word naming one of `skills` (later in the text; a leading one is a chip) takes the
-    /// whole word, as the desktop's chip goes: `new` is `old` less that word's last character. The text without the word,
+    /// Backspace at the end of a `/<id>` word naming one of `skills` (a chip in the box) takes the whole word, as the
+    /// desktop's chip goes: `new` is `old` less that word's last character. The text without the word,
     /// and where the caret goes (in characters).
     static func wholeSkillDeleted(old: String, new: String, skills: Set<String>) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
@@ -138,10 +134,13 @@ enum SlashCommands {
         guard Array(before[..<cut] + before[(cut + 1)...]) == after,
               cut + 1 == before.count || before[cut + 1].isWhitespace else { return nil }
         var start = cut
-        while start > 0, !before[start - 1].isWhitespace, String(before[start - 1]) != ComposerText.chipMark { start -= 1 }
+        while start > 0, !before[start - 1].isWhitespace { start -= 1 }
         guard start < cut, before[start] == "/", skills.contains(String(before[(start + 1)...cut])) else { return nil }
         return (String(before[..<start] + before[(cut + 1)...]), start)
     }
+
+    /// The names of the skills among `commands`: what a chip may stand for.
+    static func skills(in commands: [SlashCommand]) -> Set<String> { Set(commands.filter(\.isSkill).map(\.name)) }
 
     /// The `/<id>` words of `text` naming one of `skills`, as character offsets (the desktop's `draftPieces`, the host's
     /// `asked_ids`): each starts the text or follows whitespace and runs to the next whitespace. None when the text starts
@@ -172,6 +171,11 @@ enum SlashCommands {
 
     /// The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it.
     static let midTextSkillHost = "2.57.1"
+
+    /// Whether the computer's host reads a skill later in a message (one whose version isn't known yet counts as new).
+    static func readsMidText(_ hostVersion: String?) -> Bool {
+        !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
+    }
 
     /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question.
     private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {

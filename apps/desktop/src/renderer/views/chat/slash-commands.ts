@@ -3,14 +3,15 @@
 // (host/src/market/skills.rs `expand_command`). A group lists its members' commands: Fast mode
 // for all of them, and every skill one of them has. A bot's own chat then lists its agent's commands (`agentCommands`),
 // which fill in `/<name> ` and reach the agent as typed. A `/` later in the text (skill-chips.ts `slashTrigger`) offers
-// only the skills: the others work only at the start of a message. docs/features/marketplace.md, "Commands".
+// only the skills, Codync's and the agent's own the host hands over by file (`skill`): the others work only at the start
+// of a message. docs/features/marketplace.md, "Commands".
 import { isBelow } from '../../../shared/compat.ts'
 import { fastModeDetail, fastModeShown, fastModeState, groupFastMode, type FastModeState } from '../../../shared/fast-mode.ts'
 import { runningAgent } from '../../../shared/fallbacks.ts'
 import type { Bot } from '../../../shared/models.ts'
 import type { ChipSkill, SlashPlace } from './skill-chips.ts'
 
-export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string }
+export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
 
 export interface SlashCommand {
   /** What follows the `/`. */
@@ -56,7 +57,12 @@ function ownFastMode(bot: Bot): { state: FastModeState; detail: string } | null 
 /** The commands the agent a bot runs on lists, drawn with that agent's logo. */
 function agentCommands(bot: Bot): SlashCommand[] {
   const agent = runningAgent(bot)
-  return bot.agentCommands.map((c) => ({ name: c.name, icon: '', title: c.name, detail: c.description || (c.hint ?? ''), warning: false, action: { kind: 'agent', agent } }))
+  return bot.agentCommands.map((c) => ({ name: c.name, icon: '', title: c.name, detail: c.description || (c.hint ?? ''), warning: false, action: { kind: 'agent', agent, skill: c.skill === true } }))
+}
+
+/** A skill: Codync's, or one of the agent's own the host hands over by file. It counts later in the text too, as a chip. */
+export function isSkill(command: SlashCommand): boolean {
+  return command.action.kind === 'skill' || (command.action.kind === 'agent' && command.action.skill)
 }
 
 /**
@@ -86,13 +92,13 @@ export function builtInCommand(bot: Bot | null, draft: string, members: Bot[] = 
 }
 
 /**
- * What a `/` offers: every command for a whole-draft `/partial`; later in the text only skills, and none on a host that
+ * What a `/` offers: every command for a whole-draft `/partial`; later in the text only skills (`isSkill`), and none on a host that
  * reads a skill only at a message's start.
  */
 export function offeredAt(commands: SlashCommand[], place: SlashPlace, hostVersion?: string): SlashCommand[] {
   switch (place) {
     case 'wholeDraft': return commands
-    case 'midText': return readsMidText(hostVersion) ? commands.filter((c) => c.action.kind === 'skill') : []
+    case 'midText': return readsMidText(hostVersion) ? commands.filter(isSkill) : []
   }
 }
 
@@ -102,7 +108,7 @@ export function offeredAt(commands: SlashCommand[], place: SlashPlace, hostVersi
  */
 export function chipSkills(commands: SlashCommand[], hostVersion?: string): Map<string, ChipSkill> {
   if (!readsMidText(hostVersion)) return new Map()
-  return new Map(commands.filter((c) => c.action.kind === 'skill').map((c) => [c.name, { title: c.title, detail: c.detail }]))
+  return new Map(commands.filter(isSkill).map((c) => [c.name, { title: c.title, detail: c.detail }]))
 }
 
 /**

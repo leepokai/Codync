@@ -24,6 +24,21 @@ const autoLabel = /^(Auto|\d+K)$/
 
 const menuRow = (page: Page, title: string | RegExp) => page.locator('.menu-row', { hasText: title })
 
+/** The panel's footer holds its controls side by side: nothing overflows it, and none overlaps the next. */
+async function expectFooterFits(page: Page) {
+  const footer = page.locator('.model-picker-footer')
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the footer does not overflow').toBe(true)
+  const outer = (await footer.boundingBox())!
+  const boxes = await footer.locator('.model-picker-speed, .model-picker-footer-menu').evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right } }))
+  expect(boxes.length).toBeGreaterThanOrEqual(2)
+  for (const [i, box] of boxes.entries()) {
+    expect(box.left).toBeGreaterThanOrEqual(outer.x - 0.5)
+    expect(box.right).toBeLessThanOrEqual(outer.x + outer.width + 0.5)
+    if (i > 0) expect(box.left, 'controls do not overlap').toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5)
+  }
+}
+
 /** The setting as the host keeps it: an update that changes nothing answers with the bot. */
 const stored = async (page: Page, id: string) => (await api<{ bot: Bot }>(page, 'updateBot', { id })).bot.compaction
 
@@ -105,6 +120,12 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await menuRow(page, 'Near the limit').click()
     await expect(pill).toHaveText('Near the limit')
     await expect.poll(() => stored(page, botId!)).toBe('nearLimit')
+
+    // The longest choice beside the longest permissions label still fits the footer.
+    await page.locator('.model-picker .model-picker-permissions').click()
+    await page.getByRole('menuitemradio', { name: /^Approve automatically/ }).click()
+    await expect(page.locator('.model-picker .model-picker-permissions')).toContainText('Approve automatically')
+    await expectFooterFits(page)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

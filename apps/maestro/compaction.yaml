@@ -51,6 +51,8 @@ onFlowComplete:
 - waitForAnimationToEnd
 - takeScreenshot: compaction-panel
 - tapOn: "Summarize long chats.*"
+# The menu opens with the setting's name and what its choices do.
+- assertVisible: "Auto leaves it to the agent.*"
 - assertVisible: "Auto \\(default\\)"
 - assertVisible: "Early"
 - assertVisible: "Near the limit"

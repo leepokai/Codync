@@ -310,7 +310,7 @@ pub struct Form {
     pub fallbacks: Vec<crate::store::Fallback>,
     pub self_fallbacks: bool,
     /// The host has Thread settings.
-    pub thread_settings: bool,
+    pub has_thread_settings: bool,
     /// With Thread settings on, the agent the threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
     pub thread_fallbacks: Vec<crate::store::Fallback>,

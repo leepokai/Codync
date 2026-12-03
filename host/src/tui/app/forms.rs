@@ -45,7 +45,7 @@ impl App {
             fast: b.fast_mode,
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
-            thread_settings: b.thread_fallbacks.is_some(),
+            has_thread_settings: b.thread_fallbacks.is_some(),
             thread_agent: b.thread_agent.clone(),
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
@@ -400,7 +400,7 @@ impl Form {
             }
         }
         // Only to a host that has Thread settings.
-        if self.thread_settings {
+        if self.has_thread_settings {
             body["threadAgent"] = json!(self.thread_agent);
             body["threadFallbacks"] = json!(self.thread_fallbacks);
         }

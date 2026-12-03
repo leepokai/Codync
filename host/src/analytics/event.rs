@@ -280,6 +280,8 @@ pub enum Event {
     /// its variables.
     LoginProfileChanged,
     SettingChanged,
+    /// A bot's own MCP server asked for a method its bot token doesn't allow (scoped agent access), by `method`.
+    AgentCallRefused,
     /// The desktop app's ask before Reach from anywhere turns on for a computer in no account.
     ReachAccountAnswered,
     ContinuedWithoutAccount,
@@ -513,6 +515,7 @@ impl Event {
             Self::AgentSignedIn => "agent_signed_in",
             Self::LoginProfileChanged => "login_profile_changed",
             Self::SettingChanged => "setting_changed",
+            Self::AgentCallRefused => "agent_call_refused",
             Self::ReachAccountAnswered => "reach_account_answered",
             Self::ContinuedWithoutAccount => "continued_without_account",
             Self::JoinOfferAnswered => "join_offer_answered",

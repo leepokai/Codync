@@ -28,7 +28,7 @@ pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, SleepOutcome, Via, cloud_keeper_checked, cloud_sleep_asked,
     device_paired, discovery_failed, host_started, join_from_phone_answered, phone_connected, remote_screen_finished,
 };
-pub use observe::{answered, failed, observe_call};
+pub use observe::{agent_call_refused, answered, failed, observe_call};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
@@ -322,6 +322,17 @@ impl Analytics {
 
     pub fn state(&self) -> bool {
         *self.enabled.locked()
+    }
+
+    /// The events queued so far, for a hub that never started its analytics task.
+    #[cfg(test)]
+    pub(crate) fn queued_for_test(&self) -> Vec<Value> {
+        let mut rx = self.rx.locked();
+        let mut events = Vec::new();
+        while let Some(Ok(Msg::Event(event))) = rx.as_mut().map(mpsc::UnboundedReceiver::try_recv) {
+            events.push(event);
+        }
+        events
     }
 
     pub fn set_enabled(&self, store: &Store, on: bool) -> Result<()> {

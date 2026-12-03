@@ -100,7 +100,8 @@ Remove section, offered only for a host at 2.32.0 or newer; the apps show the ch
 it back when the host refuses it. The lead stays on top, outside sections, and its menus offer no
 Move to section. A
 pinned bot keeps its section and shows in it again once unpinned; hidden bots keep
-theirs. Each device folds sections for itself, by name: renaming or removing a folded section on
+theirs, listed last under their own Hidden heading, where they don't move and can't be pinned or moved to a section
+until they return ([UI conventions](../design/ui-conventions.md)). Each device folds sections for itself, by name: renaming or removing a folded section on
 this device takes its fold along (a merge folds the section it joins; an unfolded section changes
 nothing), while a rename made on another device arrives unfolded.
 
@@ -118,4 +119,5 @@ nothing), while a rename made on another device arrives unfolded.
 - **Desktop:** drag a row, or Alt+Up/Down on the selected bot (macOS, Linux, Windows); with Group by computer off, among every shown computer's bots ([one list across computers](#one-list-across-computers)). Drag section headings or the Bots label to move whole groups; Alt+Up/Down on a focused heading does the same.
 - **Terminal UI:** `J` / `K` move the selected bot down / up. `w` moves it to a section (empty takes
   it out), `W` renames its section (empty removes it), `z` or a click on a section's label folds or
-  unfolds it (in the compact strip a click on a folded section unfolds it). Alt+Up/Down moves the selected bot's whole section, including Bots; section order lasts until quitting.
+  unfolds it (in the compact strip a click on a folded section unfolds it); the same on the Hidden label folds or unfolds
+  Hidden, and `H` unhides the selected hidden bot. Alt+Up/Down moves the selected bot's whole section, including Bots; section order lasts until quitting.

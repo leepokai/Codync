@@ -140,6 +140,7 @@
   " Sections: {list}": "現有分組：{list}",
   "This bot isn't in a section": "這個 Bot 不在任何分組裡",
   "This bot isn't hidden": "這個 Bot 沒有被隱藏",
+  "Unhide this bot first": "請先取消隱藏這個 Bot",
   "Still connecting: try again in a moment.": "還在連線中，請稍後再試。",
   "Update Codync on {host}: sections need {version} or newer.": "請在 {host} 上更新 Codync：分組需要 {version} 或更新的版本。",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "請在 {host} 上更新 Codync：更換主助理需要 {version} 或更新的版本。",

@@ -140,6 +140,7 @@
   " Sections: {list}": " Secciones: {list}",
   "This bot isn't in a section": "Este bot no está en ninguna sección",
   "This bot isn't hidden": "Este bot no está oculto",
+  "Unhide this bot first": "Primero muestra este bot",
   "Still connecting: try again in a moment.": "Todavía conectando: inténtalo de nuevo en un momento.",
   "Update Codync on {host}: sections need {version} or newer.": "Actualiza Codync en {host}: las secciones necesitan {version} o una versión más reciente.",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "Actualiza Codync en {host}: cambiar el agente principal necesita {version} o una versión más reciente.",

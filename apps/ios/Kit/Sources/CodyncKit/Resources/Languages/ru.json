@@ -140,6 +140,7 @@
   " Sections: {list}": " Разделы: {list}",
   "This bot isn't in a section": "Этот бот не в разделе",
   "This bot isn't hidden": "Этот бот не скрыт",
+  "Unhide this bot first": "Сначала покажите этого бота",
   "Still connecting: try again in a moment.": "Всё ещё подключаемся: попробуйте через минуту.",
   "Update Codync on {host}: sections need {version} or newer.": "Обновите Codync на {host}: разделам нужна версия {version} или новее.",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "Обновите Codync на {host}: смена ведущего агента требует версии {version} или новее.",

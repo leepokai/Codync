@@ -401,17 +401,20 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
                 Analytics.capture(AnalyticsEvent.BotUnhiddenFromList)
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
             },
-            if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
-            else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
-            MenuItem("Mark as read", icon = "checkmark.message") {
-                store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
-            },
-            MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) },
-        )
+        ) + editAndReadItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
     }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
         BotRow(bot, state)
     }
 }
+
+/** Edit profile (Edit group) and Mark as read: in every row's menu, hidden or not (iOS `editAndReadItems`). */
+private fun editAndReadItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOf(
+    if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
+    else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
+    MenuItem("Mark as read", icon = "checkmark.message") {
+        store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
+    },
+)
 
 /**
  * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it. The order
@@ -492,11 +495,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("pinned", !bot.pinned) }, "roster:" + bot.id)
             },
             if (state.supportsSections) sectionMenu(bot, sections, { store.setSection(bot.id, it) }, { actions.newSection(id, bot) }) else null,
-            if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
-            else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
-            MenuItem("Mark as read", icon = "checkmark.message") {
-                store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
-            },
+        ) + editAndReadItems(bot, id, store, actions) + listOfNotNull(
             // A group has no agent session of its own.
             MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
             MenuItem("Make lead agent", icon = "star") {

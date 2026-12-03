@@ -7,7 +7,7 @@ import { byStatusGroup, foldsAfterRename, hiddenSection, keepPlaces, rosterGroup
 import type { BotStore } from './bot-store'
 import { analytics } from './analytics'
 import { refKey, sameRef, type BotRef } from '../lib/bot-ref'
-import type { AppModel, RosterItem } from './app-model'
+import { rosterItem, type AppModel, type RosterItem } from './app-model'
 import type { BotStatusGroup } from '@shared/work'
 
 /** Device-local section ordering and folding, matching the iPhone roster. */
@@ -37,8 +37,7 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
   const blocks = mergedManual && merged ? [{ scope: MERGED, items: merged, manual: mergedManual }]
     : sections.map((s, i) => ({ scope: s.computer.id, items: shownSections[i]!.items, manual: s.items }))
   /** Each block's Hidden section (`hiddenSection`), by scope: the shown computers' hidden bots, never in its order. */
-  const hiddenOf = (stores: BotStore[]): RosterItem[] => stores.flatMap((store) => store.hiddenBots.map((bot) =>
-    ({ ref: { computerId: store.computer.id, botId: bot.id }, bot, computer: store.computer, store })))
+  const hiddenOf = (stores: BotStore[]): RosterItem[] => stores.flatMap((store) => store.hiddenBots.map((bot) => rosterItem(store, bot)))
   const hidden = new Map(blocks.map((block) => [block.scope, hiddenSection(
     hiddenOf(block.scope === MERGED ? sections.map((s) => s.store) : sections.filter((s) => s.computer.id === block.scope).map((s) => s.store)),
     openHidden.includes(block.scope))]))
@@ -86,6 +85,8 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
     hidden(scope: string) {
       return hidden.get(scope) ?? hiddenSection([], false)
     },
+    /** Whether any block has a Hidden section. */
+    hasHidden: [...hidden.values()].some((section) => section.items.length > 0),
     /** Unfolds or folds block `scope`'s Hidden section on this device. */
     toggleHidden(scope: string) {
       analytics.track({ event: 'hidden_section_toggled', open: !openHidden.includes(scope) })

@@ -66,7 +66,7 @@ class LiveManagementTest {
             compose.onNodeWithText("Hide from list").performScrollTo().performClick()
             compose.waitUntil(30_000) { store.state.value.bots.single { it.id == group.id }.hidden }
             // Hidden bots come back from the list's Hidden section, folded until it's unfolded.
-            compose.onNodeWithText("Hidden").performScrollTo().performClick()
+            compose.onNode(hasContentDescription("Hidden", substring = true) and hasClickAction()).performScrollTo().performClick()
             compose.rosterAction("Edited group", "Unhide")
             compose.waitUntil(30_000) { !store.state.value.bots.single { it.id == group.id }.hidden }
             compose.rosterActions("Edited group")

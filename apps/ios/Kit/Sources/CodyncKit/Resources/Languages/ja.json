@@ -140,6 +140,7 @@
   " Sections: {list}": "セクション: {list}",
   "This bot isn't in a section": "このボットはどのセクションにも入っていません",
   "This bot isn't hidden": "このボットは非表示ではありません",
+  "Unhide this bot first": "先にこのボットを再表示してください",
   "Still connecting: try again in a moment.": "まだ接続中です。少し待ってからもう一度お試しください。",
   "Update Codync on {host}: sections need {version} or newer.": "{host} の Codync をアップデートしてください。セクションには {version} 以降が必要です。",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "{host} の Codync をアップデートしてください。リードエージェントの変更には {version} 以降が必要です。",

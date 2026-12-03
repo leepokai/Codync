@@ -555,12 +555,7 @@ struct BotListView: View {
             var items = [MenuItem(bot.pinned ? "Unpin" : "Pin", icon: bot.pinned ? "pin.slash" : "pin") { store.setPinned(bot, !bot.pinned) }]
             // Below Pin, like the desktop; an older computer has no sections.
             if store.supportsSections { items.append(sectionMenu(bot, store: store)) }
-            items += [
-                bot.isGroup
-                    ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
-                    : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
-                MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
-            ]
+            items += editAndReadItems(item, store: store)
             // A group has no agent session of its own.
             if !bot.isGroup {
                 items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item })
@@ -597,13 +592,21 @@ struct BotListView: View {
                     Analytics.shared.capture(.botUnhidden(.list))
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.setHidden(bot, false) }
                 },
-                bot.isGroup
-                    ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
-                    : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
-                MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
+            ] + editAndReadItems(item, store: store) + [
                 MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item },
             ]
         }
+    }
+
+    /// Edit profile (Edit group) and Mark as read: in every row's menu, hidden or not.
+    private func editAndReadItems(_ item: RosterItem, store: BotStore) -> [MenuItem] {
+        let bot = item.bot
+        return [
+            bot.isGroup
+                ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
+                : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
+            MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
+        ]
     }
 
     /// "Move to section ▸": the computer's other sections (merged: every shown computer's, as a section

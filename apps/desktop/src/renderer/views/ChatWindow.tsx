@@ -647,7 +647,7 @@ function ChatSplitView() {
                     }}
                     openExtensions={openExtensions}
                     openWorkflows={openWorkflows} />
-                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.sections.some((s) => s.store.hiddenBots.length) ? (
+                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.hasHidden ? (
                     <div className="roster-empty">
                       <Text as="div" size="body" weight="medium">{onlineStores.length ? tr(`No bots yet`) : tr(`Waiting for a computer`)}</Text>
                       {onlineStores.length ? <Text as="div" size="callout" tone="secondary">{tr(`Use + to create a bot.`)}</Text> : null}

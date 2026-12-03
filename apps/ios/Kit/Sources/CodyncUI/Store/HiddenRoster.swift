@@ -1,6 +1,6 @@
 import CodyncKit
 
-/// The Bots list's Hidden section (desktop `hiddenItems`): the bots hidden from the list, dimmed under a heading at the
+/// The Bots list's Hidden section (desktop `hiddenSection`): the bots hidden from the list, dimmed under a heading at the
 /// bottom of each computer's group (with Group by computer off, once for the whole list), folded until unfolded on
 /// this device. Never a section the user made: one may be named "Hidden" too.
 public enum HiddenRoster {

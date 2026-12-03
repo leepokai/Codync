@@ -193,7 +193,7 @@ impl App {
     /// The bots hidden from the roster (never the box of threads without a bot), by name: the Hidden section's.
     pub fn hidden_bots(&self) -> Vec<&Bot> {
         let mut v: Vec<&Bot> = self.bots.values().filter(|b| b.hidden && !b.plain).collect();
-        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v.sort_by_cached_key(|b| section_key(&b.name));
         v
     }
 
@@ -264,8 +264,23 @@ impl App {
             self.flash("This bot isn't hidden");
             return;
         };
+        self.unhide_bot(&id, UnhideSource::List);
+    }
+
+    /// Shows bot `id` in the roster again (`H`, the palette's Unhide).
+    pub(super) fn unhide_bot(&mut self, id: &str, source: UnhideSource) {
         self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
-        self.track(Reported::BotUnhidden { source: UnhideSource::List });
+        self.track(Reported::BotUnhidden { source });
+    }
+
+    /// Whether the selected bot is hidden, flashing why it can't be placed (`p`, `w`): a hidden row is placed
+    /// only once it returns, as on the apps, whose Hidden rows have no Pin or Move to section.
+    pub(super) fn hidden_selected(&mut self) -> bool {
+        let hidden = self.bot().is_some_and(|b| b.hidden);
+        if hidden {
+            self.flash("Unhide this bot first");
+        }
+        hidden
     }
 
     /// A click on section `name`'s label: folds or unfolds it. Opened, its first bot takes the cursor
@@ -309,7 +324,7 @@ impl App {
 
     /// `w`: "Move to section" for the selected bot: one of the sections, a new name, or empty for none.
     pub(super) fn ask_section(&mut self) {
-        if self.bot().is_none() || !self.sections_supported() {
+        if self.bot().is_none() || self.hidden_selected() || !self.sections_supported() {
             return;
         }
         let Some(bot) = self.bot() else { return };
@@ -434,6 +449,12 @@ mod tests {
         assert_eq!(app.selected.as_deref(), Some("zed"), "j walks into its rows");
         app.reorder_bot(-1);
         assert_eq!(app.bots["zed"].position, 0, "a hidden bot can't be moved");
+        for key in ['p', 'w'] {
+            app.hint = None;
+            app.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+            assert!(!app.bots["zed"].pinned && app.overlays.is_empty(), "{key}: a hidden bot isn't placed");
+            assert_eq!(app.hint.as_ref().map(|(s, _)| s.as_str()), Some("Unhide this bot first"));
+        }
         app.toggle_section();
         assert!(!app.hidden_open);
         assert!(app.folded.is_empty(), "the user's sections keep their folds");
@@ -582,6 +603,16 @@ mod tests {
             app.on_mouse(click);
             assert_eq!(app.folded.contains("Work"), folded);
             assert_eq!(app.selected.as_deref(), Some(selected), "folding keeps the selection, opening moves it in");
+        }
+        hide(&mut app, "zed", None);
+        hide(&mut app, "amy", None);
+        for (open, selected) in [(true, "amy"), (false, "amy")] {
+            let hidden = app.lines().iter().find_map(|l| matches!(l, RosterLine::Hidden { .. }).then(|| l.click()));
+            assert!(matches!(hidden, Some(Some(Click::Hidden))));
+            app.hits.clicks = hidden.flatten().into_iter().map(|c| (Rect::new(0, 0, 20, 1), c)).collect();
+            app.on_mouse(click);
+            assert_eq!(app.hidden_open, open);
+            assert_eq!(app.selected.as_deref(), Some(selected), "Hidden opens on its first bot, by name");
         }
     }
 

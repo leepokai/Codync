@@ -140,6 +140,7 @@
   " Sections: {list}": " 섹션: {list}",
   "This bot isn't in a section": "이 봇은 섹션에 속해 있지 않습니다",
   "This bot isn't hidden": "이 봇은 숨겨져 있지 않습니다",
+  "Unhide this bot first": "먼저 이 봇의 숨기기를 해제하세요",
   "Still connecting: try again in a moment.": "아직 연결 중입니다. 잠시 후 다시 시도하세요.",
   "Update Codync on {host}: sections need {version} or newer.": "{host}에서 Codync를 업데이트하세요. 섹션을 쓰려면 {version} 이상이 필요합니다.",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "{host}에서 Codync를 업데이트하세요. 리드 에이전트를 바꾸려면 {version} 이상이 필요합니다.",

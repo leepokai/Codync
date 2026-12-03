@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use crate::analytics::reported::{Reported, UnhideSource};
+use crate::analytics::reported::UnhideSource;
 
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
@@ -32,13 +32,8 @@ impl App {
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
             let unhide = super::super::l10n::tr("Unhide");
-            let mut hidden: Vec<&Bot> = self
-                .bots
-                .values()
-                .filter(|b| b.hidden && !b.plain && fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]))
-                .collect();
-            hidden.sort_by(|a, b| a.name.cmp(&b.name));
-            items.extend(hidden.into_iter().map(|b| GotoItem::Unhide(b.id.clone())));
+            let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
+            items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
                 ACTIONS
                     .iter()
@@ -250,10 +245,7 @@ impl App {
                         self.start_typing();
                     }
                     Some(GotoItem::Action(a)) => self.run_action(*a),
-                    Some(GotoItem::Unhide(id)) => {
-                        self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
-                        self.track(Reported::BotUnhidden { source: UnhideSource::Palette });
-                    }
+                    Some(GotoItem::Unhide(id)) => self.unhide_bot(id, UnhideSource::Palette),
                     None => {}
                 }
                 return None;

@@ -10,7 +10,8 @@ public struct AgentIcon: View {
     let size: CGFloat
 
     /// SVGs whose fills are the logo, matching the desktop color marks.
-    private static let colorLogos: Set<String> = ["doubao"]
+    /// Kiro's asset is an opaque portrait and is not a template, so it stays original too.
+    private static let colorLogos: Set<String> = ["doubao", "kiro"]
 
     public init(registry: String?, size: CGFloat = 20) {
         self.registry = registry

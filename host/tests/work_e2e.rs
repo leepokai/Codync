@@ -1139,6 +1139,7 @@ async fn a_thread_whose_task_still_works_at_its_idle_stop_is_asked_for_its_repor
 }
 
 /// Waits for `thread`'s turn to end.
+#[cfg(unix)]
 async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
     wait("the thread's turn to end", async || (!finals(host, bot, thread).await.is_empty()).then_some(())).await;
 }

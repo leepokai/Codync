@@ -198,7 +198,7 @@ mod tests {
     fn a_fallback_agents_skill_later_in_the_text_is_read_from_its_file() {
         let hub = crate::chat::calls::context::tests::hub();
         let project = std::env::temp_dir().join(format!("codync-agent-skills-{}", uuid::Uuid::new_v4()));
-        let file = project.join(".agents/skills/tidy/SKILL.md");
+        let file = project.join(".agents/skills").join("tidy").join("SKILL.md");
         std::fs::create_dir_all(file.parent().expect("a skill's folder")).unwrap();
         std::fs::write(&file, "---\nname: tidy\n---\n").unwrap();
         let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());

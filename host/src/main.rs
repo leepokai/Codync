@@ -18,6 +18,7 @@ mod import;
 mod import_cli;
 mod keeper;
 mod local_api;
+mod logging;
 mod market;
 mod mcp;
 mod network;
@@ -561,17 +562,6 @@ async fn main() -> Result<()> {
     }
 }
 
-/// launchd appends to `host.log` forever. The service already holds it open as
-/// stdout (append mode), so truncate in place rather than rotating.
-fn cap_log() {
-    let log = service::data_dir().join("host.log");
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 10 * 1024 * 1024)
-        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(&log)
-    {
-        let _ = f.set_len(0);
-    }
-}
-
 async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let _instance_lock = tokio::task::spawn_blocking(service::lock_host).await??;
     tokio::task::spawn_blocking(service::capture_binary_identity).await??;
@@ -581,16 +571,8 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
-    cap_log();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "codync_host=info,codync_agent=info".into()),
-        )
-        // A failed log write would be reported with `eprintln!`, which panics when stderr is gone
-        // too (a closed terminal, a full disk): a log line must never take a task down.
-        .log_internal_errors(false)
-        .init();
+    logging::rotate(&service::data_dir().join("host.log"));
+    logging::init();
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()
         && let Err(e) = tokio::task::spawn_blocking(move || service::refresh_statusline(&settings)).await?

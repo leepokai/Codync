@@ -87,11 +87,13 @@ fn publish(daemon: &ServiceDaemon, hub: &Hub, urls: &str) -> Result<String> {
 pub async fn run(hub: Arc<Hub>) {
     let mut advertising: Option<Advertising> = None;
     let mut account = hub.cloud.account_changed.subscribe();
-    // Tried again each round; analytics hears of it once.
+    // Tried again each round (a minute); `host.log` and analytics hear of it once, the retries go to `debug`.
     let mut reported = false;
     let mut failed = |hub: &Hub, stage, e: &anyhow::Error| {
-        tracing::info!(error = format!("{e:#}"), "not advertising on the local network");
-        if !std::mem::replace(&mut reported, true) {
+        if std::mem::replace(&mut reported, true) {
+            tracing::debug!(error = format!("{e:#}"), "not advertising on the local network");
+        } else {
+            tracing::info!(error = format!("{e:#}"), "not advertising on the local network");
             analytics::discovery_failed(hub, stage);
         }
     };

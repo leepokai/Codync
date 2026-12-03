@@ -17,6 +17,17 @@ fn temp_hub() -> Arc<Hub> {
     open_hub(&dir)
 }
 
+#[test]
+fn an_outage_is_logged_once_however_many_retries_it_takes() {
+    let mut outage = None;
+    assert!(Outage::note(&mut outage, false), "the first connection failing starts one");
+    assert!(!Outage::note(&mut outage, false), "a retry failing is the same outage");
+    assert!(!Outage::note(&mut outage, false));
+    assert_eq!(outage.unwrap().attempts, 3);
+    assert!(Outage::note(&mut outage, true), "a connection that had lasted ends: a new outage");
+    assert_eq!(outage.unwrap().attempts, 1);
+}
+
 /// The host over `dir`'s database and identity, as `serve` opens it after a restart.
 fn open_hub(dir: &std::path::Path) -> Arc<Hub> {
     let store = Store::open(&dir.join("t.db")).unwrap();
@@ -461,6 +472,7 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         held: None,
         ready: true,
         retried: false,
+        outage: None,
     };
     (session, out_rx)
 }

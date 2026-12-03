@@ -119,6 +119,45 @@ pub struct EndedViewer {
     pub summary: quality::Summary,
 }
 
+impl EndedViewer {
+    /// What `remote_screen_finished` and the `screen session ended` log line carry: the outcome, whether through
+    /// TURN, how long it lasted from `screenPrepare`, and what the helper measured: the selected pair's path,
+    /// median RTT, packet loss, average frame rate, the smallest and largest frames sent and the share of the
+    /// session bandwidth or CPU held the picture back.
+    pub fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut p = serde_json::Map::new();
+        p.insert("outcome".into(), self.outcome.into());
+        p.insert("relay".into(), self.relay.into());
+        p.insert("seconds".into(), self.seconds.into());
+        let s = &self.summary;
+        let tenths = |x: f64| (x * 10.0).round() / 10.0;
+        if let Some(path) = s.path {
+            p.insert("path".into(), path.as_str().into());
+        }
+        if let Some(rtt) = s.median_rtt_ms() {
+            p.insert("rtt_ms".into(), rtt.round().into());
+        }
+        if let Some(loss) = s.loss() {
+            p.insert("loss_pct".into(), tenths(loss * 100.0).into());
+        }
+        if let Some(fps) = s.avg_fps() {
+            p.insert("avg_fps".into(), tenths(fps).into());
+        }
+        if let Some((w, h)) = s.min_size {
+            p.insert("min_width".into(), w.into());
+            p.insert("min_height".into(), h.into());
+        }
+        if let Some((w, h)) = s.max_size {
+            p.insert("max_width".into(), w.into());
+            p.insert("max_height".into(), h.into());
+        }
+        if let Some(degraded) = s.degraded() {
+            p.insert("degraded_pct".into(), tenths(degraded * 100.0).into());
+        }
+        p
+    }
+}
+
 impl Viewer {
     fn ended(&mut self, now: i64) -> EndedViewer {
         let outcome = match self.state {

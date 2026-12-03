@@ -268,6 +268,8 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
         }
     }
     if let Some(ended) = hub.screen.take_ended(&session) {
+        let summary = Value::Object(ended.fields());
+        tracing::info!(session, %summary, "screen session ended");
         crate::analytics::remote_screen_finished(&hub, &owner, &ended);
     }
 }
@@ -327,8 +329,8 @@ mod tests {
         let sent = crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &ended));
         let p = &sent[0]["properties"];
         assert_eq!(
-            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["min_height"]]),
-            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900]),
+            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["max_height"], p["outcome"]]),
+            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900, "abandoned"]),
             "remote_screen_finished carries the summary"
         );
         assert!(screen.session_stats("gone", &sample).is_none());

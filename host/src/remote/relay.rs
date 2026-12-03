@@ -124,10 +124,34 @@ impl Backoff {
     }
 }
 
+/// Since when the relay connection has been down, and how many connections ended or failed since: one
+/// `warn`/`info` line when it goes down, `debug` for each retry, one `info` line when it's back.
+#[derive(Clone, Copy, Debug)]
+struct Outage {
+    since: Instant,
+    attempts: u32,
+}
+
+impl Outage {
+    /// Counts a connection that ended; `stable` when it had lasted [`STABLE`] (a new outage, not a retry).
+    /// Whether it starts an outage, so its line goes in the production log.
+    fn note(outage: &mut Option<Self>, stable: bool) -> bool {
+        let first = stable || outage.is_none();
+        if first {
+            *outage = Some(Self { since: Instant::now(), attempts: 0 });
+        }
+        if let Some(o) = outage {
+            o.attempts += 1;
+        }
+        first
+    }
+}
+
 async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
     let mut register_wait = Backoff::new(Duration::from_mins(30));
     let mut wait = Backoff::new(Duration::from_mins(1));
     let mut registered = false;
+    let mut outage = None;
     loop {
         if !registered {
             if let Err(e) = cloud::register(hub, address).await {
@@ -148,11 +172,13 @@ async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
             continue;
         }
         let started = Instant::now();
-        let outcome = Box::pin(session(hub, address)).await;
+        let outcome = Box::pin(session(hub, address, outage)).await;
         cloud::update_status(hub, |s| s.connected = false);
         if !owner::wants_relay(hub, address) {
             continue;
         }
+        let stable = started.elapsed() >= STABLE;
+        let first = Outage::note(&mut outage, stable);
         match outcome {
             Ok(Some(REPLACED)) => {
                 tracing::error!(
@@ -163,17 +189,22 @@ async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
                 sleep(REPLACED_WAIT).await;
                 continue;
             }
-            Ok(code) => tracing::info!(code, "relay connection closed"),
+            Ok(code) if first => tracing::info!(code, "relay connection closed"),
+            Ok(code) => tracing::debug!(code, "relay connection closed"),
             Err(e) => {
                 // The relay refused the upgrade: maybe the cloud forgot us; register again.
                 if let Some(tungstenite::Error::Http(res)) = e.downcast_ref::<tungstenite::Error>() {
                     registered = !res.status().is_client_error();
                 }
-                tracing::warn!(error = format!("{e:#}"), "relay connection failed");
+                if first {
+                    tracing::warn!(error = format!("{e:#}"), "relay connection failed");
+                } else {
+                    tracing::debug!(error = format!("{e:#}"), "relay connection failed");
+                }
                 cloud::update_status(hub, |s| s.last_error = Some(format!("{e:#}")));
             }
         }
-        if started.elapsed() >= STABLE {
+        if stable {
             wait.reset();
         }
         sleep(wait.wait()).await;
@@ -210,8 +241,8 @@ type Sink = futures::stream::SplitSink<
     Message,
 >;
 
-/// One relay connection; returns the close code the relay sent, if any.
-async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>> {
+/// One relay connection, `outage` the one it ends (none for the first); returns the close code the relay sent, if any.
+async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: Option<Outage>) -> Result<Option<u16>> {
     let mut req = relay_url(&address.url)?.into_client_request()?;
     let sig = hub.identity.sign_request("GET", &cloud::authority(&address.url)?, PATH, b"");
     req.headers_mut().insert("Codync-Sig", sig.parse()?);
@@ -224,7 +255,7 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>
         s.connected = true;
         s.last_error = None;
     });
-    tracing::info!(computer_id = hub.identity.computer_id(), "connected to the relay");
+    tracing::debug!(computer_id = hub.identity.computer_id(), "connected to the relay");
     let (sink, mut stream) = ws.split();
     let mut s = Session {
         hub: hub.clone(),
@@ -237,6 +268,7 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>
         held: None,
         ready: false,
         retried: false,
+        outage,
     };
     if timeout(STATE_WAIT, pull_state(hub.clone(), address.clone())).await.is_err() {
         tracing::warn!("the cloud state didn't arrive in time; account devices wait for it");
@@ -346,6 +378,7 @@ struct Session {
     ready: bool,
     /// The last ACL was refused once already.
     retried: bool,
+    outage: Option<Outage>,
 }
 
 impl Session {
@@ -498,7 +531,11 @@ impl Session {
                     self.ready = true;
                     self.send(&json!({"t": "ready"})).await?;
                     self.publish_hooks().await?;
-                    tracing::info!(computer_id = self.hub.identity.computer_id(), "relay ready");
+                    if let Some(o) = self.outage {
+                        tracing::info!(attempts = o.attempts, down_secs = o.since.elapsed().as_secs(), "relay back");
+                    } else {
+                        tracing::info!(computer_id = self.hub.identity.computer_id(), "relay ready");
+                    }
                 }
             }
             "error" => {

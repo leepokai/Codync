@@ -183,9 +183,10 @@ impl Sample {
         ))
     }
 
-    /// One `host.log` line. The viewer's address stays out: its type and the path say enough.
+    /// One `debug` line per report (every 5 s): production keeps only the session's end
+    /// ([`Summary`], `screen session ended`). The viewer's address stays out: its type and the path say enough.
     pub fn log(&self, session: &str, path: Option<Path>) {
-        tracing::info!(
+        tracing::debug!(
             session,
             path = path.map(Path::as_str),
             local_type = self.local_type.as_deref(),
@@ -218,8 +219,12 @@ pub struct Summary {
     rtts: Vec<f64>,
     fps_sum: f64,
     fps_count: u32,
-    /// The smallest frame sent (width, height), by long edge.
+    /// The smallest and largest frames sent (width, height), by long edge.
     pub min_size: Option<(u32, u32)>,
+    pub max_size: Option<(u32, u32)>,
+    /// Reports that said what held the encoder back (macOS), and those where something did (bandwidth, CPU).
+    reported_limits: u32,
+    limited: u32,
     packets_lost: f64,
     packets_sent: f64,
 }
@@ -243,6 +248,17 @@ impl Summary {
         {
             self.min_size = Some((w, h));
         }
+        if let (Some(w), Some(h)) = (sample.width, sample.height)
+            && w > 0
+            && h > 0
+            && self.max_size.is_none_or(|(mw, mh)| w.max(h) > mw.max(mh))
+        {
+            self.max_size = Some((w, h));
+        }
+        if let Some(limit) = sample.quality_limitation.as_deref() {
+            self.reported_limits += 1;
+            self.limited += u32::from(limit != "none");
+        }
         // Cumulative counters: the last sample has the session's totals.
         self.packets_lost = sample.packets_lost.unwrap_or(self.packets_lost);
         self.packets_sent = sample.packets_sent.unwrap_or(self.packets_sent);
@@ -256,6 +272,12 @@ impl Summary {
 
     pub fn avg_fps(&self) -> Option<f64> {
         (self.fps_count > 0).then(|| self.fps_sum / f64::from(self.fps_count))
+    }
+
+    /// The share of the session (reports come every 5 s) bandwidth or CPU held the picture back, 0–1;
+    /// none when the helper doesn't say (Linux).
+    pub fn degraded(&self) -> Option<f64> {
+        (self.reported_limits > 0).then(|| f64::from(self.limited) / f64::from(self.reported_limits))
     }
 
     /// Packets the viewer reported lost, out of those sent (0–1).
@@ -352,12 +374,15 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_keeps_the_median_the_average_and_the_smallest_frame() {
+    fn a_summary_keeps_the_median_the_average_the_frame_sizes_and_the_degraded_share() {
         let mut s = Summary::default();
         assert_eq!(s.median_rtt_ms(), None);
-        for (rtt, fps, w, lost, sent) in
-            [(40.0, 30.0, 1600, 0.0, 100.0), (200.0, 20.0, 960, 5.0, 200.0), (60.0, 28.0, 1280, 10.0, 400.0)]
-        {
+        for (rtt, fps, w, lost, sent, limit) in [
+            (40.0, 30.0, 1600, 0.0, 100.0, "none"),
+            (200.0, 20.0, 960, 5.0, 200.0, "bandwidth"),
+            (60.0, 28.0, 1280, 10.0, 400.0, "none"),
+            (60.0, 28.0, 1280, 10.0, 400.0, "none"),
+        ] {
             let sample = Sample {
                 local_type: Some("host".into()),
                 local_address: Some("100.100.1.1".into()),
@@ -368,14 +393,17 @@ mod tests {
                 height: Some(w * 9 / 16),
                 packets_lost: Some(lost),
                 packets_sent: Some(sent),
+                quality_limitation: Some(limit.into()),
                 ..Sample::default()
             };
             s.add(&sample, sample.path());
         }
         assert_eq!(s.path, Some(Path::Tailscale));
         assert_eq!(s.median_rtt_ms(), Some(60.0));
-        assert_eq!(s.avg_fps(), Some(26.0));
+        assert_eq!(s.avg_fps(), Some(26.5));
+        assert_eq!(s.degraded(), Some(0.25));
         assert_eq!(s.min_size, Some((960, 540)));
+        assert_eq!(s.max_size, Some((1600, 900)));
         assert_eq!(s.loss(), Some(10.0 / 400.0));
     }
 }

@@ -450,6 +450,7 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
   let hostRev = 100
   const { store, connect, update, send, drop, nextStream, requests, closed } = storeWithStream(t, async (method) => {
     if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    if (method === 'getBot') throw new HostError(404, 'unknown method')
     if (method === 'send') return new Promise(() => {})
     return { ...hostHello, hostId: 'host', rev: hostRev }
   })
@@ -488,11 +489,18 @@ test('a bot save answered after subscribing keeps chat and pending sends on a no
   assert.ok(!closed.includes(1))
 })
 
-test('a late edit reply keeps the restored bot and accepts its next update', async (t) => {
+test('a late edit reads only the restored bot and accepts its next update', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => storage.clear())
   let answerSave!: (answer: unknown) => void
   let hostRev = 100
-  const { store, connect, send, nextStream, closed } = storeWithStream(t, async (method) => {
+  const reads: unknown[] = []
+  const { store, connect, send, requests } = storeWithStream(t, async (method, body) => {
     if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    if (method === 'getBot') {
+      reads.push(body)
+      return { hostId: 'host', bot: { id: 'a', name: 'Restored settings', rev: 110 } }
+    }
     return { ...hostHello, hostId: 'host', rev: hostRev }
   })
   await connect(100, 1)
@@ -503,11 +511,9 @@ test('a late edit reply keeps the restored bot and accepts its next update', asy
 
   hostRev = 140
   const resumed = await connect(hostRev, 0)
-  const checking = nextStream()
   answerSave({ bot: { id: 'a', name: 'Lost edit', rev: 130 } })
-  const snapshot = await checking
-  snapshot({ type: 'hello', hostId: 'host', rev: hostRev, catchUp: 1 })
-  snapshot({ type: 'bot', rev: 110, bot: { id: 'a', name: 'Restored settings', rev: 110 } })
+  await nextTurn()
+  assert.deepEqual({ subscriptions: requests, reads }, { subscriptions: [0, 99], reads: [{ botId: 'a' }] })
   const outcome = await saving
   const restoredName = store.bots.get('a')?.name
   resumed({ type: 'bot', rev: 111, bot: { id: 'a', name: 'New edit', rev: 111 } })
@@ -515,14 +521,17 @@ test('a late edit reply keeps the restored bot and accepts its next update', asy
   assert.deepEqual({ outcome, restoredName, nextName: store.bots.get('a')?.name }, {
     outcome: 'Try again', restoredName: 'Restored settings', nextName: 'New edit',
   })
-  assert.ok(closed.includes(2))
 })
 
 for (const change of ['update', 'deletion', 'reconnect'] as const) {
   test(`confirming a late edit preserves an intervening ${change}`, async (t) => {
     let answerSave!: (answer: unknown) => void
-    const { store, connect, update, nextStream, closed } = storeWithStream(t, async (method) =>
-      method === 'updateBot' ? new Promise((resolve) => { answerSave = resolve }) : hostHello)
+    let answerRead!: (answer: unknown) => void
+    const { store, connect, update } = storeWithStream(t, async (method) => {
+      if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+      if (method === 'getBot') return new Promise((resolve) => { answerRead = resolve })
+      return hostHello
+    })
     await connect(100, 1)
     update('a', 100, 'idle')
     const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Renamed' })
@@ -530,18 +539,15 @@ for (const change of ['update', 'deletion', 'reconnect'] as const) {
     await nextTurn()
 
     const resumed = await connect(130, 0)
-    const checking = nextStream()
     const saved = { id: 'a', name: 'Renamed', rev: 130 }
     answerSave({ bot: saved })
-    const snapshot = await checking
-    snapshot({ type: 'hello', hostId: 'host', rev: 130, catchUp: 1 })
+    await nextTurn()
     const live = change === 'reconnect' ? await connect(131, 0) : resumed
     live({ type: 'bot', rev: 131, bot: { id: 'a', name: 'Latest', rev: 131, deleted: change === 'deletion' } })
-    snapshot({ type: 'bot', rev: 130, bot: saved })
+    answerRead({ hostId: 'host', bot: saved })
 
     assert.equal(await saving, change === 'update' ? 'Latest' : 'Try again')
     assert.equal(store.bots.get('a')?.name, change === 'deletion' ? undefined : 'Latest')
-    assert.ok(closed.includes(2))
   })
 }
 
@@ -549,8 +555,11 @@ test('a late edit stops reading an old host with no matching bot', async (t) => 
   t.mock.timers.enable({ apis: ['setTimeout'] })
   t.after(() => storage.clear())
   let answerSave!: (answer: unknown) => void
-  const { store, connect, update, nextStream, closed } = storeWithStream(t, async (method) =>
-    method === 'updateBot' ? new Promise((resolve) => { answerSave = resolve }) : hostHello)
+  const { store, connect, update, nextStream, closed } = storeWithStream(t, async (method) => {
+    if (method === 'updateBot') return new Promise((resolve) => { answerSave = resolve })
+    if (method === 'getBot') throw new HostError(404, 'unknown method')
+    return hostHello
+  })
   await connect(100, 1)
   update('a', 100, 'idle')
   const saving = store.save({ ...draftOf(store.bots.get('a')!), name: 'Lost edit' })

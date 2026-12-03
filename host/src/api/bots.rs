@@ -291,6 +291,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "botConversation" => {
             json!({"entries": hub.store.bot_conversation(str_arg(&b, "botId")?, str_arg(&b, "peerId")?, 200)?})
         }
+        "getBot" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || {
+                let bot = hub.store.bot(&id)?.filter(|row| !row.deleted).map(|row| hub.bot_json(&row));
+                anyhow::Ok(json!({"hostId": hub.host_id, "bot": bot}))
+            })
+            .await??
+        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.

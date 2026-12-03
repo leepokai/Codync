@@ -1195,6 +1195,12 @@ export class BotStore extends BotSync {
   }
 
   private async readBotSnapshot(client: HostClient, hostId: string, botId: string) {
+    try {
+      const res = await client.call<{ hostId: string; bot: Bot | null }>('getBot', { botId }, BOT_SNAPSHOT_TIMEOUT)
+      return res.hostId === hostId && res.bot?.id === botId ? normalizeBot(res.bot) : undefined
+    } catch (error) {
+      if (!(error instanceof HostError) || error.message !== 'unknown method') throw error
+    }
     let close: (() => void) | undefined
     let timeout: ReturnType<typeof setTimeout> | undefined
     try {

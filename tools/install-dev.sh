@@ -46,7 +46,7 @@ install_iphone() {
     -derivedDataPath build/dd -destination generic/platform=iOS -quiet || built=$?
   if ((clean)); then git checkout -- apps/Codync.xcodeproj; fi
   if ((built)); then echo "skipped: build failed (log above)"; return; fi
-  link=$(tools/ios-ota.sh "$ios_app") || link="OTA publish failed (log above)"
+  link=$(tools/ios-ota.sh "$ios_app" 2>"$logs/ota.log") || link="OTA publish failed: $(tail -n 1 "$logs/ota.log")"
   if [[ -z $udid ]]; then echo "not connected; install over the tailnet: $link"; return; fi
   # One try each, with a timeout, so an away or locked phone never holds up the run.
   if ! xcrun devicectl --timeout 120 device install app --device "$udid" "$ios_app" 2>&1 | tee "$out"; then

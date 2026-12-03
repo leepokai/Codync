@@ -14,6 +14,18 @@ local_port=18443
 https_port=8443
 plist="$HOME/Library/LaunchAgents/$label.plist"
 
+# The Tailscale CLI: `tailscale` on PATH, else the app's own binary, called by its full path (a symlink to it crashes:
+# the app checks the name it runs under).
+if command -v tailscale >/dev/null; then
+  tailscale_cli=tailscale
+elif [[ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]]; then
+  tailscale_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+else
+  echo "no Tailscale CLI: install Tailscale (app or brew) and sign in to the tailnet" >&2
+  exit 1
+fi
+tailscale() { "$tailscale_cli" "$@"; }
+
 host=$(tailscale status --json | jq -er '.Self.DNSName | rtrimstr(".")')
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 bundle_id=$(info CFBundleIdentifier)

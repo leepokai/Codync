@@ -23,5 +23,6 @@ When asked to **build and install on the Mac mini**, run this script from the ch
 
 - A desktop session must be logged in on the Mac mini (`open` and the launch agent need it).
 - The first run needs one manual grant of Screen Recording and the other permissions in System Settings.
+- To run `tools/install-dev.sh` on the Mac mini itself (it builds the iPhone app there too), install Xcode, `brew install xcodegen jq`, and Tailscale signed in to the tailnet; the Tailscale app alone is enough, the OTA script calls its CLI by full path ([iPhone away from the Mac](development.md#replace-an-installed-macos-build-completely)).
 - Sign in and pair Codync Dev there before testing; nothing carries over from the development Mac.
 - Check the app reached its connected main screen: the script proves the host answers, not what the window shows.

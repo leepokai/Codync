@@ -1,14 +1,15 @@
-//! A turn left running across a host restart (`agent::shim`): as this host stops, the agent working on it stays in its
-//! shim; the next host takes the turn over where it is, the agent never stopped. A turn it can't take over is resumed
-//! as before (`resume_interrupted`), with the kept agent stopped first, so no session ever has two.
+//! An agent left running across a host restart (`agent::shim`): as this host stops, the agent stays in its shim, mid-turn
+//! or idle with what it runs in the background; the next host takes it over where it is, the agent never stopped. A
+//! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
+//! session ever has two.
 
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
-use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Unkept};
+use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
-use crate::store::Lane;
+use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached};
 use serde_json::json;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 impl Actor {
@@ -16,7 +17,7 @@ impl Actor {
     pub(super) async fn take_over(&mut self, lane: Lane, kept: Option<Kept>, done_tx: &mpsc::UnboundedSender<Done>) {
         let Some(kept) = kept else { return self.resume_interrupted(lane, done_tx).await };
         match self.adopt_turn(&lane, &kept, done_tx).await {
-            Ok(()) => self.report_kept(Keeping::Adopted),
+            Ok(()) => self.report_kept(Keeping::Adopted { idle: false }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
                 self.drop_kept(&kept, why).await;
@@ -26,6 +27,27 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// The last host left the bot's agent idle: it is the bot's again, with what it runs in the background; or, when it
+    /// can't be, stopped.
+    pub(super) async fn take_idle(&mut self, kept: &Kept) {
+        match self.adopt_idle(kept).await {
+            Ok(()) => self.report_kept(Keeping::Adopted { idle: true }),
+            Err(why) => {
+                tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
+                self.drop_kept(kept, why).await;
+            }
+        }
+    }
+
+    async fn adopt_idle(&mut self, kept: &Kept) -> Result<(), Unkept> {
+        if kept.backend != self.cfg.backend {
+            return Err(Unkept::AgentChanged);
+        }
+        let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
+        self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        Ok(())
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
@@ -45,20 +67,22 @@ impl Actor {
             return Err(Unkept::AgentChanged);
         }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
-        let attached = Acp::attach(&kept.socket, kept.ack, Some(kept.prompt)).await.map_err(|error| {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't reach a kept agent");
-            Unkept::ShimGone
-        })?;
-        let Attached { acp, inbox, answer } = attached;
+        let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
+        let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.restore_turn(lane, kept, &marked);
+        self.restore_turn(lane, kept, (prompt, turn), &marked);
         await_answer(answer, done_tx);
         Ok(())
     }
 
-    /// The kept agent becomes the bot's, its session loaded as the last host left it.
+    /// The kept agent becomes the bot's, its session loaded as the last host left it, with what it runs in the
+    /// background. Its process was set up by the last host: a new one, set up by this one, takes the next turn, unless
+    /// that would end work it still runs in the background.
     fn restore_conn(&mut self, mut conn: Conn, kept: &Kept) {
-        conn.loaded.insert(kept.session.clone(), Instant::now());
+        // Its idle stop goes on from the last turn's end: a host restart doesn't give an idle agent a new wait.
+        let last_turn = last_turn_at(self.conversation(&kept.session).last_turn, now_ms(), Instant::now());
+        conn.loaded.insert(kept.session.clone(), last_turn);
+        conn.started = last_turn;
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
@@ -66,10 +90,13 @@ impl Actor {
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
+        self.restart_when_free = true;
+        let background = kept.background.clone();
+        self.hub.set_runtime(&self.id(), |r| r.background = background);
     }
 
     /// The turn as the last host left it, for what the agent says next to land on it.
-    fn restore_turn(&mut self, lane: &Lane, kept: &Kept, marked: &Inflight) {
+    fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
         self.begin_task_source();
         if let Some(chain) = marked.follow_up {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.
@@ -77,7 +104,7 @@ impl Actor {
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
         }
         self.lane = lane.clone();
-        self.turn = Some(kept.turn);
+        self.turn = Some(turn);
         self.turn_session = Some(kept.session.clone());
         self.reset_turn_state();
         self.hidden_turn();
@@ -94,13 +121,11 @@ impl Actor {
                 dirty: false,
             };
         }
-        self.prompt_id = Some(kept.prompt);
+        self.prompt_id = Some(prompt);
         self.hub.team.start_turn(&self.cfg.id, crate::chat::team::Turn::Chat(0));
         // What its memory folders change from here is this turn's, as `start_turn` marks it.
         let asked = kept.message.clone().filter(|_| !self.cfg.is_thread());
         crate::chat::memory::turns::begin_turn(&self.cfg, &kept.session, asked);
-        // Its process was set up by the last host: a new one, set up by this one, takes the next turn.
-        self.restart_before_turn = true;
         let (session, message, started) = (kept.session.clone(), kept.message.clone(), marked.started);
         self.hub.set_runtime(&self.id(), |r| {
             r.status = BotStatus::Working;
@@ -112,25 +137,63 @@ impl Actor {
         });
     }
 
-    /// As the host stops: leaves the running turn to the agent's shim for the next host to take over, when the next
-    /// host would resume it anyway and nothing tying it to this process is lost. Whether it did; if not, the agent
-    /// is stopped as before.
+    /// As the host stops: leaves the agent running in its shim for the next host to take over, mid-turn or idle
+    /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
+    /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
-        if !self.hub.is_stopping()
-            || !self.resumes()
-            || self.active_routine.is_some()
-            || self.compacting.is_some()
-            || self.agent_turn.is_some()
-            || self.held_done.is_some()
-            // A switch waiting for the turn to end (`restart_after_turn`) leaves this process no longer the bot's.
-            || self.restart_after_turn
-            || !self.steers_in_flight.is_empty()
-            || Inflight::load(&self.hub.store, &self.cfg.id).is_none()
-        {
+        let Some(conn) = &self.conn else { return false };
+        if !self.hub.is_stopping() {
             return false;
         }
-        let (Some(prompt), Some(session), Some(turn)) = (self.prompt_id, self.turn_session.clone(), self.turn) else {
+        // Without shims on this host every agent stops with it, as it always did: nothing to report per bot.
+        if conn.acp.socket().is_none() && shim::shim().is_none() {
             return false;
+        }
+        let idle = self.turn.is_none();
+        let left = if conn.acp.socket().is_none() {
+            // It should run under a shim but doesn't (`shim::started`): it ends with this host.
+            Err(Unkept::Unshimmed)
+        } else if conn.acp.holds() {
+            // A cloud computer's keeper grants end with this process.
+            Err(Unkept::Tied(Tie::Grants))
+        } else if idle {
+            self.leave_idle().await
+        } else {
+            self.leave_turn().await
+        };
+        let Err(why) = left else { return true };
+        // A thread whose task still works loses it with the agent (`work::pick_up` fails it as cut off).
+        let task = self.task_works();
+        tracing::info!(bot = %self.cfg.id, why = why.name(), idle, task, "the agent stops with the host");
+        self.report_kept(Keeping::Stopped { why, idle, task });
+        false
+    }
+
+    /// Leaves the running turn, when the next host would resume it anyway.
+    async fn leave_turn(&mut self) -> Result<(), Unkept> {
+        let tie = if !self.resumes() {
+            Some(Tie::NotResumable)
+        } else if self.active_routine.is_some() {
+            Some(Tie::Request)
+        } else if self.compacting.is_some() {
+            Some(Tie::Compaction)
+        } else if self.agent_turn.is_some() {
+            Some(Tie::AgentTurn)
+        } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
+            Some(Tie::Steer)
+        } else if self.restart_after_turn {
+            // A switch waiting for the turn to end leaves this process no longer the bot's.
+            Some(Tie::Restart)
+        } else {
+            None
+        };
+        if let Some(tie) = tie {
+            return Err(Unkept::Tied(tie));
+        }
+        Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        let (Some(prompt), Some(session), Some(turn)) = (self.prompt_id, self.turn_session.clone(), self.turn) else {
+            // Its prompt hasn't gone out yet.
+            return Err(Unkept::Tied(Tie::Opening));
         };
         // What it said that this host already took in is in the chat before the next host adds to it.
         self.flush(true);
@@ -140,19 +203,68 @@ impl Actor {
             }
             Seg::None => None,
         };
-        let Some(conn) = self.conn.as_mut() else { return false };
-        // A cloud computer's keeper grants end with this process.
-        if conn.acp.holds() {
-            return false;
+        self.leave(Some((prompt, turn)), session, seg).await
+    }
+
+    /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
+    fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
+        if !self.perms.is_empty() || !self.asked.is_empty() {
+            Some(Tie::Card)
+        } else if self.active_request.is_some()
+            || self.active_group.is_some()
+            || self.active_routine.is_some()
+            || self.active_workflow.is_some()
+            || self.routine_completion.is_some()
+        {
+            Some(Tie::Request)
+        } else if self.compacting.is_some() {
+            Some(Tie::Compaction)
+        } else if self.agent_turn.is_some() {
+            Some(Tie::AgentTurn)
+        } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
+            Some(Tie::Steer)
+        } else if self.cancel_deadline.is_some() {
+            Some(Tie::Cancel)
+        } else if self.restart_after_turn || self.restart_before_turn || conn.spent {
+            Some(Tie::Restart)
+        } else if conn.opening {
+            Some(Tie::Opening)
+        } else {
+            None
         }
+    }
+
+    /// Leaves an agent no turn runs on, in the bot's own session, unless something waits on this process: a card, a
+    /// request, a switch it starts again for. A thread's only while its task still works, whether on what it runs in
+    /// the background (a server among it too, unlike at a turn's end: the restart is the host's, not the end of the
+    /// work) or on the report it hasn't begun yet: the next host takes up the thread through it (`work::pick_up`).
+    async fn leave_idle(&mut self) -> Result<(), Unkept> {
+        let conn = self.conn.as_ref().expect("leave_running checked the agent is connected");
+        if let Some(tie) = self.idle_tie(conn) {
+            return Err(Unkept::Tied(tie));
+        }
+        let Some(session) = self.session_id.clone().filter(|sid| conn.loaded.contains_key(sid)) else {
+            return Err(Unkept::Tied(Tie::NoSession));
+        };
+        if self.cfg.is_thread() && !self.task_works() {
+            return Err(Unkept::Tied(Tie::NoTask));
+        }
+        self.leave(None, session, None).await
+    }
+
+    /// Detaches from the agent (`turn`: the running turn's prompt and number) and records it for the next host.
+    async fn leave(&mut self, turn: Option<(i64, i64)>, session: String, seg: Option<OpenSeg>) -> Result<(), Unkept> {
+        let conn = self.conn.as_mut().expect("leave_running checked the agent is connected");
+        let prompt = turn.map(|(prompt, _)| prompt);
         // A prompt answered already ends the turn here: the answer isn't kept for the next host.
-        let Some((socket, ack)) = conn.acp.detach(&mut conn.rx, Some(prompt)).await else { return false };
+        let Some((socket, ack)) = conn.acp.detach(&mut conn.rx, prompt).await else {
+            return Err(Unkept::Tied(Tie::Detach));
+        };
         let kept = Kept {
             socket,
             ack,
             prompt,
-            turn,
-            session: session.clone(),
+            turn: turn.map(|(_, turn)| turn),
             backend: self.cfg.backend.clone(),
             profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
             command: conn.command.clone(),
@@ -164,20 +276,48 @@ impl Actor {
             seg,
             message: self.hub.runtime(&self.cfg.id).message,
             renamed: conn.renamed.get(&session).cloned(),
+            background: self.hub.runtime(&self.cfg.id).background,
+            session,
         };
+        let idle = turn.is_none();
         if let Err(error) = shim::save(&self.hub.store, &self.cfg.id, &kept) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept turn");
-            self.drop_kept(&kept, Unkept::NotSaved).await;
-            return false;
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record a kept agent");
+            self.conn = None;
+            shim::stop(&kept).await;
+            return Err(Unkept::NotSaved);
         }
         self.conn = None;
-        self.report_kept(Keeping::Left);
-        true
+        tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
+        self.report_kept(Keeping::Left { idle });
+        Ok(())
+    }
+
+    /// Whether this is a thread whose task still works.
+    pub(super) fn task_works(&self) -> bool {
+        self.cfg.is_thread() && crate::chat::work::works_on(&self.hub.store, &self.cfg)
     }
 
     fn report_kept(&self, keeping: Keeping) {
         shim::report(&self.hub, keeping, Some(&self.cfg.backend));
     }
+}
+
+/// Attaches to `kept`'s agent for `bot`, waiting on `prompt`'s answer.
+async fn attach(kept: &Kept, prompt: Option<i64>, bot: &str) -> Result<Attached, Unkept> {
+    Acp::attach(&kept.socket, kept.ack, prompt).await.map_err(|error| {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't reach a kept agent");
+        Unkept::ShimGone
+    })
+}
+
+/// When a turn that ended at `last_turn_ms` (wall clock; 0: none recorded) ended, on this process's clock: `now` at
+/// the latest.
+fn last_turn_at(last_turn_ms: i64, now_ms: i64, now: Instant) -> Instant {
+    if last_turn_ms == 0 {
+        return now;
+    }
+    let ago = Duration::from_millis(u64::try_from(now_ms - last_turn_ms).unwrap_or(0));
+    now.checked_sub(ago).unwrap_or(now)
 }
 
 /// The turn ends with the agent's answer to its prompt.
@@ -194,5 +334,19 @@ fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
         None => {
             let _ = done_tx.send(Ok(json!({"stopReason": "end_turn"})));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_adopted_agent_is_idle_since_its_last_turn() {
+        let now = Instant::now();
+        let at = |last_turn_ms| last_turn_at(last_turn_ms, 1_000_000, now);
+        assert_eq!(at(0), now, "no turn recorded");
+        assert_eq!(now.duration_since(at(1_000_000 - 420_000)), Duration::from_mins(7));
+        assert_eq!(at(1_000_000 + 60_000), now, "a turn in the future, from a clock that moved back");
     }
 }

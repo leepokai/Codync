@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
@@ -257,14 +258,34 @@ impl DevServers {
     pub fn forget_bot(&self, store: &Store, bot: &str) {
         self.agents.locked().remove(bot);
         self.detected.locked().remove(bot);
-        let ids: Vec<String> =
-            self.live.locked().iter().filter(|(_, live)| live.saved.bot == bot).map(|(id, _)| id.clone()).collect();
-        for id in ids {
-            self.live.locked().remove(&id);
-            if let Err(error) = forget(store, &id) {
+        self.take(store, |saved| saved.bot == bot);
+    }
+
+    /// The servers that run in `dir` or below it end with it, whoever's they are: a task's worktree that went (its
+    /// sandbox app, its watch build) leaves nothing running out of a deleted folder. How many there were.
+    pub fn forget_folder(&self, hub: &Hub, dir: &Path) -> usize {
+        let gone = self.take(&hub.store, |saved| Path::new(&saved.folder).starts_with(dir));
+        for server in &gone {
+            report(hub, Event::DevServerStopped, "by", "worktree");
+            hub.emit_bot(&server.saved.bot);
+        }
+        gone.len()
+    }
+
+    /// Takes the servers `which` picks out of the running ones and the saved ones; each stops once its run is dropped.
+    fn take(&self, store: &Store, which: impl Fn(&Saved) -> bool) -> Vec<Live> {
+        let gone: Vec<Live> = {
+            let mut live = self.live.locked();
+            let ids: Vec<String> =
+                live.iter().filter(|(_, live)| which(&live.saved)).map(|(id, _)| id.clone()).collect();
+            ids.iter().filter_map(|id| live.remove(id)).collect()
+        };
+        for server in &gone {
+            if let Err(error) = forget(store, &server.saved.id) {
                 tracing::warn!(error = format!("{error:#}"), "couldn't forget a dev server");
             }
         }
+        gone
     }
 
     /// Stops every server and waits for them, keeping what's wanted so the next start brings it back.
@@ -301,6 +322,32 @@ impl DevServers {
             live.saved.approved = true;
             save(store, &live.saved);
         }
+    }
+}
+
+#[cfg(test)]
+impl DevServers {
+    /// A test's server `id` of bot `b` in `folder`: saved, and stopped.
+    pub(crate) fn add_stopped(&self, store: &Store, id: &str, folder: &str) {
+        let saved = Saved {
+            id: id.into(),
+            bot: "b".into(),
+            name: "web".into(),
+            command: "npm run dev".into(),
+            folder: folder.into(),
+            created_at: 0,
+            wanted: true,
+            approved: false,
+            leader: None,
+            boot_ms: None,
+        };
+        save(store, &saved);
+        self.live.locked().insert(id.into(), Live::stopped(saved));
+    }
+
+    /// Whether server `id` is still known, running or saved.
+    pub(crate) fn knows(&self, store: &Store, id: &str) -> bool {
+        self.live.locked().contains_key(id) || store.kv_get(&key(id)).is_some()
     }
 }
 

@@ -16,13 +16,15 @@ import { avatarColor } from '../../lib/theme'
 import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
 import { QUICK_REACTIONS, type BotStore } from '../../store/bot-store'
 import { AttachmentList } from './Attachments'
-import { copyMessageText, messageCopyItems, type MessageMenu } from './use-image-actions'
+import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-actions'
 import { callLength, relativeTime } from './chat-items'
 import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
-import { canReplyToPart, useSelectedPart } from './selected-part'
+import { canReplyToPart, useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SkillText } from './SkillText'
+import { rewindable } from '@shared/rewind'
+import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
@@ -34,7 +36,7 @@ export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
 }
 
 /** One chat-visible entry, with what can be done to it. */
-export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, openAgent, openArtifact }: {
+export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onRewind, openAgent, openArtifact }: {
   entry: Entry
   groupStart: boolean
   chat: Bot | null
@@ -42,6 +44,8 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
   openTrace?: () => void
   /** Quotes this message in the composer, or the part of it that is selected; absent where the computer can't take replies. */
   onReply?: (quote: ReplyQuote) => void
+  /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
+  onRewind?: (entry: Entry) => void
   /** Opens a bot's Agent settings (a failure notice's "Add a fallback"). */
   openAgent?: (botId: string) => void
   /** Opens an artifact card's artifact over the chat. */
@@ -54,7 +58,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          <UserBubble entry={entry} reply={reply} />
+          <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
         </VStack>
       )
@@ -162,15 +166,23 @@ function showMessage(from: HTMLElement, id: string): boolean {
   return !!row
 }
 
-/** A message's text with a right-click menu (with quick reactions on top). */
-export function Bubble({ className, items, reactions, children }: { className: string; items: () => MenuItem[]; reactions?: ReactionPick; children: React.ReactNode }) {
+/** A message's text with a right-click menu (with quick reactions on top); `items` gets the text selected in it when the menu opened, for its Copy. */
+export function Bubble({ className, items, reactions, children }: { className: string; items: (selection: string) => MenuItem[]; reactions?: ReactionPick; children: React.ReactNode }) {
   const menu = useContextMenu()
+  const selected = useSelectionAtMenu()
   return (
     <>
-      <div className={className} onContextMenu={menu.onContextMenu}>
+      <div
+        className={className}
+        onPointerDownCapture={selected.keep}
+        onContextMenu={(e) => {
+          selected.take(e)
+          menu.onContextMenu(e)
+        }}
+      >
         {children}
       </div>
-      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={items} reactions={reactions} />
+      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={() => items(selected.selection())} reactions={reactions} />
     </>
   )
 }
@@ -183,7 +195,7 @@ export function TimeSeparator({ date }: { date: number }) {
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function UserBubble({ entry, reply }: { entry: Entry; reply?: () => void }) {
+export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
@@ -197,9 +209,10 @@ export function UserBubble({ entry, reply }: { entry: Entry; reply?: () => void 
           <Bubble
             className="bubble user selectable"
             reactions={reactionPick(store, entry)}
-            items={() => [
-              { title: 'Copy', icon: 'square.on.square', action: () => copyMessageText(entry) },
+            items={(selection) => [
+              textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
+              ...(rewind ? [rewindItem(rewind)] : []),
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
@@ -208,7 +221,7 @@ export function UserBubble({ entry, reply }: { entry: Entry; reply?: () => void 
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}
         {/* Beside the bubble, inside its hover region: showing them never changes the height. */}
-        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} copy={messageCopyItems(store, entry)} />
+        <MessageActions className="leading" visible={hovering} reactions={reactionPick(store, entry)} reply={reply} rewind={rewind} copy={messageCopyItems(store, entry)} />
       </div>
     </div>
   )
@@ -258,7 +271,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
         <Bubble
           className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : 'bubble agent'}
           reactions={reactions}
-          items={() => [...messageCopyItems(store, entry), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
+          items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
           {entry.data.artifact ? (
             <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
@@ -379,12 +392,13 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   )
 }
 
-/** Compact actions beside the bubble: a reaction strip, reply, and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, trace, copy }: {
+/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
+function MessageActions({ visible, className, reactions, reply, rewind, trace, copy }: {
   visible: boolean
   className: string
   reactions: ReactionPick
   reply?: () => void
+  rewind?: () => void
   trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
@@ -400,6 +414,7 @@ function MessageActions({ visible, className, reactions, reply, trace, copy }: {
         <Icon name="face.smiling" size={14} />
       </button>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
+      {rewind ? <IconButton {...REWIND_ACTION} size={26} onClick={rewind} /> : null}
       <button ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
       </button>

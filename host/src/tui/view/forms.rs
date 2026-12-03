@@ -43,10 +43,13 @@ fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
 }
 
-/// A compaction threshold as the apps name it: a choice, or the size as "120K".
-fn compaction_label(at: Threshold) -> String {
+/// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
+/// compacts at by the user's settings, after it ("Default · 400K").
+fn compaction_label(at: Threshold, own: Option<u64>) -> String {
     match at {
-        Threshold::Off => tr("Auto (default)").into_owned(),
+        Threshold::Off => {
+            own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
+        }
         Threshold::Early => tr("Early").into_owned(),
         Threshold::NearLimit => tr("Near the limit").into_owned(),
         Threshold::Tokens(n) => format!("{}K", n / 1000),
@@ -97,8 +100,8 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::SelfFallbacks => {
             tr("Let the bot change its fallbacks: it can set this list itself, for example when you ask it to.").into_owned()
         }
-        Field::Advisor => {
-            tr("The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.").into_owned()
+        Field::ThreadSettings => {
+            tr("Threads run on an agent, model and fallbacks of their own, apart from the chat's.").into_owned()
         }
         Field::ThreadFallbacks => {
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
@@ -185,7 +188,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Fast => "Fast mode",
             Field::Fallbacks => "Fallbacks",
             Field::SelfFallbacks => "Bot edits",
-            Field::Advisor => "Advisor mode",
+            Field::ThreadSettings => "Thread settings",
             Field::ThreadAgent => "Threads' agent",
             Field::ThreadFallbacks => "Threads' fallbacks",
             Field::Projects => "Projects",
@@ -338,7 +341,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::Fallbacks | Field::ThreadFallbacks => {
                 let bot = app.bots.get(&f.bot_id);
-                // "In use" is the chat's step: Advisor mode's threads each run their own.
+                // "In use" is the chat's step: Thread settings' threads each run their own.
                 let chat = *field == Field::Fallbacks;
                 let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
                 let mut items: Vec<String> =
@@ -367,7 +370,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::SelfFallbacks => {
                 put(buf, vx, y, vw, switch(f.self_fallbacks), t.text.patch(base));
             }
-            Field::Advisor => {
+            Field::ThreadSettings => {
                 put(buf, vx, y, vw, switch(f.thread_agent.is_some()), t.text.patch(base));
             }
             Field::ThreadAgent => {
@@ -504,7 +507,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {
-                    Some(at) => (format!("‹ {} ›", compaction_label(at)), t.text),
+                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.agent_compact_size)), t.text),
                     None => ("—".to_owned(), t.dim),
                 };
                 put(buf, vx, y, vw, &value, style.patch(base));
@@ -600,7 +603,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::ThreadAgent => "←→ agent · space model · c login profile · tab next",
         Field::Fast
         | Field::SelfFallbacks
-        | Field::Advisor
+        | Field::ThreadSettings
         | Field::MaxThreads
         | Field::SlowNearLimit
         | Field::ThreadWorktrees
@@ -712,4 +715,17 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
         if on_bots { "↑↓ move · space pick · tab name" } else { "tab next field" },
         t.dim.patch(t.panel),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_shows_the_size_the_agent_compacts_at_on_its_own() {
+        // The words are translated (and other tests switch the language), the size isn't.
+        assert!(compaction_label(Threshold::Off, Some(400_000)).ends_with(" · 400K"));
+        assert!(!compaction_label(Threshold::Off, None).contains('·'));
+        assert_eq!(compaction_label(Threshold::Tokens(300_000), Some(400_000)), "300K");
+    }
 }

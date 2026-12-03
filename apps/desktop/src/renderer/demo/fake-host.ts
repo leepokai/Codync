@@ -266,6 +266,21 @@ export class FakeHost {
       }
       case 'newSession':
         return {}
+      // The demo's bots keep no folder versions: only the chat goes back.
+      case 'rewindPoint':
+        return { folder: false }
+      case 'rewind': {
+        const id = str('botId')
+        const at = this.entries.find((x) => x.id === str('entryId'))
+        if (!at) throw fail('That message is gone.')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        for (const e of this.entries.filter((x) => x.botId === id && x.seq >= at.seq)) {
+          e.data = { ...e.data, removed: true }
+          this.emitEntry(e)
+        }
+        this.settle(id)
+        return { text: at.data.text ?? '', removed: 0, folder: 'kept' }
+      }
       case 'createBot':
       case 'updateBot':
         return { bot: this.saveBot(b as unknown as BotDraft | GroupDraft) }

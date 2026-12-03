@@ -92,6 +92,8 @@ struct ThreadChatView: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
+    /// The message of the user's a rewind waits to be confirmed for.
+    @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
     @State private var renaming: ThreadRename?
@@ -147,6 +149,7 @@ struct ThreadChatView: View {
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
@@ -241,6 +244,11 @@ struct ThreadChatView: View {
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
 
+    /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
+    private func rewindable(_ e: Entry) -> Bool {
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+    }
+
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
         let live = task.status.isLive
@@ -295,6 +303,7 @@ struct ThreadChatView: View {
             } else {
                 // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                 ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                        rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                         openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) })
             }
         }

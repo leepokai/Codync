@@ -6,30 +6,16 @@
 use super::offer::{folder_name, listed};
 use super::{State, find, state};
 use crate::LockExt;
-use crate::analytics::{self, Event};
+use crate::analytics::Event;
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane, ProjectChoice};
 use anyhow::Result;
-use serde_json::{Map, json};
+use serde_json::json;
 
 const DONE: &str = "project_settings.migrated";
 
 pub(crate) fn migrate(hub: &Hub) {
-    if hub.store.kv_get(DONE).is_some() {
-        return;
-    }
-    match migrate_all(hub) {
-        Ok(count) => {
-            if count > 0 {
-                let properties = Map::from_iter([("count".to_owned(), count.into())]);
-                analytics::capture(hub, Event::ProjectSettingsMigrated, properties);
-            }
-            if let Err(error) = hub.store.kv_set(DONE, "1") {
-                tracing::warn!(error = format!("{error:#}"), "couldn't mark the project settings migration done");
-            }
-        }
-        Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't turn on project agent settings"),
-    }
+    crate::hub::once::once(hub, DONE, Event::ProjectSettingsMigrated, "turn on project agent settings", migrate_all);
 }
 
 /// How many bots it turned on.

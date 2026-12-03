@@ -4,10 +4,10 @@ import { api, attach, openDetails, showView } from './sandbox.ts'
 type Fallback = { backend: string; model?: string | null }
 type Bot = { backend: string; fallbacks: Fallback[]; threadAgent: Fallback | null; threadFallbacks: Fallback[] | null }
 
-// Advisor mode: in the Agent card, the bot's threads get an agent and fallbacks of their own, apart from the chat's.
-test("Advisor mode sets the threads' own agent and fallbacks, keeps them, and turns off", async () => {
+// Thread settings: in the Agent card, the bot's threads get an agent and fallbacks of their own, apart from the chat's.
+test("Thread settings sets the threads' own agent and fallbacks, keeps them, and turns off", async () => {
   const { browser, page } = await attach()
-  const name = `Advisor e2e ${Date.now()}`
+  const name = `Thread settings e2e ${Date.now()}`
   let botId: string | undefined
   try {
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
@@ -19,13 +19,13 @@ test("Advisor mode sets the threads' own agent and fallbacks, keeps them, and tu
 
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Settings')
-    const advisor = panel.getByRole('switch').filter({ hasText: 'Advisor mode' })
+    const threadSettings = panel.getByRole('switch').filter({ hasText: 'Thread settings' })
     const threadsAgent = panel.getByText("Threads' agent", { exact: true }).locator('..')
-    await expect(advisor).toHaveAttribute('aria-checked', 'false')
+    await expect(threadSettings).toHaveAttribute('aria-checked', 'false')
     await expect(threadsAgent).toHaveCount(0)
 
     // On: the threads start on the bot's own agent and fallbacks, saved as the form is.
-    await advisor.click()
+    await threadSettings.click()
     await expect.poll(async () => (await saved()).threadAgent?.backend).toBe('kimi')
     expect((await saved()).threadFallbacks?.map((f) => f.backend)).toEqual(['codex'])
 
@@ -50,14 +50,14 @@ test("Advisor mode sets the threads' own agent and fallbacks, keeps them, and tu
 
     // Opened again, the form shows what was kept.
     await showView(panel, 'Details')
-    await expect(advisor).toHaveCount(0)
+    await expect(threadSettings).toHaveCount(0)
     await showView(panel, 'Settings')
-    await expect(advisor).toHaveAttribute('aria-checked', 'true')
+    await expect(threadSettings).toHaveAttribute('aria-checked', 'true')
     await expect(threadsAgent).toBeVisible()
     expect((await saved()).threadAgent).toEqual(kept.threadAgent)
 
     // Off: no threads' agent or chain is kept.
-    await advisor.click()
+    await threadSettings.click()
     await expect(threadsAgent).toHaveCount(0)
     await expect.poll(async () => (await saved()).threadAgent).toBeNull()
     expect((await saved()).threadFallbacks).toEqual([])

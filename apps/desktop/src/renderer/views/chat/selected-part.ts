@@ -1,4 +1,4 @@
-import { useRef, type FocusEvent, type SyntheticEvent } from 'react'
+import { useRef, type FocusEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from 'react'
 import { isBelow } from '../../../shared/compat.ts'
 
 /** The first host that takes a reply to a part of a message (`send`'s `replyPart`). */
@@ -14,12 +14,19 @@ export function canReplyToPart(hostVersion: string | undefined): boolean {
  * Empty when nothing is selected, or the selection reaches outside the message or sits in its own quote.
  */
 export function selectedPartIn(row: Element): string {
-  const selection = window.getSelection()
-  if (!selection || selection.isCollapsed || !selection.rangeCount) return ''
-  const within = selection.getRangeAt(0).commonAncestorContainer
+  const live = liveRange()
+  if (!live) return ''
+  const within = live.range.commonAncestorContainer
   const element = within instanceof Element ? within : within.parentElement
   if (!element || !row.contains(element) || element.closest('.bubble-quote')) return ''
-  return selection.toString().trim()
+  return live.selection.toString().trim()
+}
+
+/** The page's selection and its first range, unless nothing is selected. */
+function liveRange(): { selection: Selection; range: Range } | null {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null
+  return { selection, range: selection.getRangeAt(0) }
 }
 
 /**
@@ -40,5 +47,36 @@ export function useSelectedPart() {
       if (e.target instanceof Element && e.target.matches(':focus-visible')) keep(e)
     },
     part: () => kept.current,
+  }
+}
+
+/** The text selected on the page when it touches `message` (inside it, or a selection running across it and others); empty otherwise. */
+export function selectionTouching(message: Element): string {
+  const live = liveRange()
+  if (!live?.range.intersectsNode(message)) return ''
+  const text = live.selection.toString()
+  return text.trim() ? text : ''
+}
+
+/**
+ * What a message's right-click Copy copies in place of the whole message (#758): the selection touching it, read when the
+ * press starts (`keep`, on its pointer-down capture), before the right-click itself may select the word under the pointer.
+ * A menu opened without a press (the keyboard's menu key) reads it at `take`, never a press's kept one: a press whose menu
+ * opened elsewhere (a picture's own menu) or not at all (Control-click off macOS) leaves `kept` behind.
+ */
+export function useSelectionAtMenu() {
+  const kept = useRef<string | undefined>(undefined)
+  const selection = useRef('')
+  return {
+    keep: (e: PointerEvent<HTMLElement>) => {
+      // Only a press that opens the menu: right button, or Control-click on macOS.
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) kept.current = selectionTouching(e.currentTarget)
+    },
+    take: (e: MouseEvent<HTMLElement>) => {
+      const pressed = e.button === 2 || e.ctrlKey
+      selection.current = (pressed ? kept.current : undefined) ?? selectionTouching(e.currentTarget)
+      kept.current = undefined
+    },
+    selection: () => selection.current,
   }
 }

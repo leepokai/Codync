@@ -22,6 +22,16 @@ pub enum OwnMemory {
     Shared,
 }
 
+/// One of the agent's own `/` commands, as the bot lists it (`agentCommands`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentCommand {
+    pub name: String,
+    /// What it says it does, else what it takes after its name.
+    pub about: String,
+    /// One of the agent's skills the host hands over by file: it counts later in a message too.
+    pub skill: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Bot {
     pub id: String,
@@ -51,6 +61,8 @@ pub struct Bot {
     /// Where the user dragged it (see `App::roster`).
     pub position: i64,
     pub hidden: bool,
+    /// The computer's box of threads without a bot (`plain`): always hidden, never listed.
+    pub plain: bool,
     /// Its roster section; `None` for none (the host trims and checks the name).
     pub section: Option<String>,
     pub notify: bool,
@@ -69,13 +81,15 @@ pub struct Bot {
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// The sizes it may take; `None` until the agent has told its window.
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
+    /// Where the agent compacts on its own by the user's settings, shown beside Auto.
+    pub agent_compact_size: Option<u64>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
     pub self_fallbacks: bool,
-    /// Advisor mode: the agent its threads run on; `None`: off.
+    /// Thread settings: the agent its threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
-    /// The threads' fallbacks; `None`: the host has no Advisor mode.
+    /// The threads' fallbacks; `None`: the host has no Thread settings.
     pub thread_fallbacks: Option<Vec<crate::store::Fallback>>,
     /// The fallback agent it's on now; `None` on its own.
     pub agent_step: Option<String>,
@@ -89,8 +103,8 @@ pub struct Bot {
     pub dev_servers: Vec<super::super::manage::DevServer>,
     pub connectors: Vec<String>,
     pub skills: Vec<String>,
-    /// The `/` commands of the agent it runs on now, as `(name, description)`.
-    pub agent_commands: Vec<(String, String)>,
+    /// The `/` commands of the agent it runs on now.
+    pub agent_commands: Vec<AgentCommand>,
     pub status: Status,
     pub activity: String,
     pub started_at: Option<i64>,
@@ -298,6 +312,7 @@ impl Bot {
             lead: v["lead"] == true,
             position: v["position"].as_i64().unwrap_or(0),
             hidden: v["hidden"].as_bool().unwrap_or(false),
+            plain: v["plain"] == true,
             section: v["section"].as_str().map(str::to_owned),
             notify: v["notify"].as_bool().unwrap_or(true),
             computer: v["computer"].as_bool().unwrap_or(false),
@@ -312,6 +327,7 @@ impl Bot {
                 .or_else(|| (v["harnessMemoryShared"] == true).then_some(OwnMemory::Shared)),
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
+            agent_compact_size: v["agentCompactSize"].as_u64(),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
@@ -330,7 +346,11 @@ impl Bot {
                 .filter_map(|c| {
                     // What it says it does, else what it takes after its name, as the other apps show.
                     let about = c["description"].as_str().filter(|d| !d.is_empty()).or(c["hint"].as_str());
-                    Some((c["name"].as_str()?.to_owned(), about.unwrap_or_default().to_owned()))
+                    Some(AgentCommand {
+                        name: c["name"].as_str()?.to_owned(),
+                        about: about.unwrap_or_default().to_owned(),
+                        skill: c["skill"].as_bool().unwrap_or(false),
+                    })
                 })
                 .collect(),
             status: status(&v["status"]).unwrap_or(Status::Idle),

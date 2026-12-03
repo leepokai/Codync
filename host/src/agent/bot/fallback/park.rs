@@ -135,6 +135,18 @@ impl Actor {
     /// `newSession`: every agent's conversation starts over, not only the current one's, and none is told what was
     /// said before.
     pub(in crate::agent::bot) fn forget_parked(&mut self) {
+        self.drop_parked();
+        let bot = &self.base.id;
+        logged(
+            bot,
+            "mark the new session",
+            self.hub.store.kv_set(&fresh_key(bot), &self.hub.store.last_seq(bot).to_string()),
+        );
+    }
+
+    /// Every agent's parked session goes, and whatever handoff was owed is settled: `forget_parked`, without marking
+    /// a new start, so a rewind's recap still reads what came before.
+    pub(in crate::agent::bot) fn drop_parked(&mut self) {
         let bot = self.base.id.clone();
         for step in 0..fallback::steps(&self.base) {
             let forgot = self.hub.store.kv_delete(&parked_key(&bot, &fallback::login(&self.base, step)));
@@ -142,10 +154,5 @@ impl Actor {
         }
         self.relay.recap = None;
         self.handed_off(false);
-        logged(
-            &bot,
-            "mark the new session",
-            self.hub.store.kv_set(&fresh_key(&bot), &self.hub.store.last_seq(&bot).to_string()),
-        );
     }
 }

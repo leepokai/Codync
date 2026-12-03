@@ -20,7 +20,7 @@ pub(in crate::tui) fn step_label(app: &App, f: &Fallback) -> String {
 }
 
 /// Fallback `i` of `bot`'s chain: "1 Codex · gpt-5.5 (in use)", "2 Claude Code (Work) · default (Usage resets 15:00)".
-/// `chat`: of the chat's own chain, whose step the bot is on (Advisor mode's threads each run their own).
+/// `chat`: of the chat's own chain, whose step the bot is on (Thread settings' threads each run their own).
 pub(in crate::tui) fn step_item(app: &App, bot: Option<&Bot>, i: usize, f: &Fallback, chat: bool) -> String {
     let login_profile = f.login_profile.as_deref();
     let item = format!("{} {}", i + 1, step_label(app, f));

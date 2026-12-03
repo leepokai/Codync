@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach } from './sandbox.ts'
+import { animationsDone, api, attach } from './sandbox.ts'
 
 /** How many messages the user has sent to `botId`. */
 async function sent(page: Page, botId: string) {
@@ -32,8 +32,11 @@ async function inGroup(members: [string, string][], body: (page: Page, groupId: 
   }
 }
 
-// Short enough that a whole name still counts as a mention being typed (24 characters).
-const stamp = () => Date.now().toString(36)
+/**
+ * Digits only, since the menu matches any part of a name and a stamp's letters could match a typed `@alp` or `@all`;
+ * and eight of them, so a whole name still counts as a mention being typed (24 characters).
+ */
+const stamp = () => String(Date.now()).slice(-8)
 
 test('typing @ in a group lists its members one per row, and the keyboard or the mouse picks one', async () => {
   const alpha = `Mention Alpha ${stamp()}`
@@ -49,7 +52,7 @@ test('typing @ in a group lists its members one per row, and the keyboard or the
     await expect(rows.nth(0)).toContainText('Reviews the code')
     // Measured once the list has slid into place: during its entrance each row read moves it a fraction of a point.
     await expect(page.locator('.composer-menu')).toHaveClass(/\bshown\b/)
-    await page.locator('.composer-menu').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    await animationsDone(page.locator('.composer-menu'))
     const [top, bottom] = [await rows.nth(0).boundingBox(), await rows.nth(1).boundingBox()]
     expect(bottom!.y).toBeGreaterThanOrEqual(top!.y + top!.height)
     expect(bottom!.x).toBe(top!.x)

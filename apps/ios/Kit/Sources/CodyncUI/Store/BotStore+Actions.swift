@@ -79,6 +79,35 @@ extension BotStore {
 
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
     public func newSession(_ botId: String) { perform { try await $0.newSession(botId) } }
+
+    /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
+    public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+
+    /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
+    public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {
+        let point = try? await withLink {
+            try await $0.rewindPoint(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId)
+        }
+        return point ?? false
+    }
+
+    /// Takes the chat back to the user's `entry` (`rewind`): sync takes it and what followed out of every client, and
+    /// its text goes back to the message box, before an unsent draft. With `folder` the bot's folder goes back too; the
+    /// dialog says when it couldn't.
+    public func rewind(_ entry: Entry, folder: Bool, in thread: WorkThread?) {
+        let draftKey = thread?.draftKey ?? entry.botId
+        perform { client in
+            let done = try await client.rewind(botId: thread?.botId ?? entry.botId, entryId: entry.id,
+                                               taskId: thread?.taskId, folder: folder)
+            self.setComposerDraft(done.refilled(keeping: self.composerDraft(for: draftKey)), for: draftKey)
+            switch done.folder {
+            case .unavailable:
+                self.lastError = L10n.tr("The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.")
+            case .failed: self.lastError = L10n.tr("The chat was rewound, but the bot's folder couldn't go back.")
+            case .kept, .restored: break
+            }
+        }
+    }
     /// A call's audio is on: the lead speaks first, on the call (an older host, which has no lead, never gets this).
     public func callStarted(_ botId: String, call: String) {
         guard bots[botId]?.lead == true else { return }

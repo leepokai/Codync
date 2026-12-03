@@ -24,18 +24,18 @@ import com.codync.android.core.restOf
 import com.codync.android.design.*
 
 /**
- * "Advisor mode", only from a host that has it: the switch, and while it's on the threads' own agent and fallbacks, which
+ * "Thread settings", only from a host that has it: the switch, and while it's on the threads' own agent and fallbacks, which
  * unfold under it split by hairlines like rows of their own.
  */
-internal fun CardRows.advisorRow(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
+internal fun CardRows.threadSettingsRow(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
     if (draft.threadFallbacks == null) return
     row {
         // The threads' rows keep their last setup while they fold away.
         var shown by remember { mutableStateOf(draft) }
         if (draft.threadAgent != null && draft != shown) shown = draft
         Column {
-            SwitchRow("Advisor mode", "The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.",
-                draft.threadAgent != null, { change(draft.withAdvisor(it, agentBackends(state))) })
+            SwitchRow("Thread settings", "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
+                draft.threadAgent != null, { change(draft.withThreadSettings(it, agentBackends(state))) })
             AnimatedVisibility(draft.threadAgent != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
                 val agent = shown.threadAgent ?: return@AnimatedVisibility
@@ -51,7 +51,7 @@ internal fun CardRows.advisorRow(state: AppState, store: AppStore, draft: BotDra
     }
 }
 
-/** Advisor mode's agent for the bot's threads: its login and model picked in place, as the bot's own, and its rest. */
+/** Thread settings' agent for the bot's threads: its login and model picked in place, as the bot's own, and its rest. */
 @Composable private fun ThreadsAgent(state: AppState, store: AppStore, agent: Fallback, bot: Bot?, edit: (Fallback) -> Unit, chooseAgent: (Login) -> Unit) {
     val rest = bot?.restOf(agent.login)
     Field("Threads' agent") {

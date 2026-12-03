@@ -47,9 +47,9 @@ export interface Bot {
   fallbacks: Fallback[]
   /** The bot may set its own fallbacks; null from an older host (no fallbacks there). */
   selfFallbacks: boolean | null
-  /** Advisor mode: the agent its threads run on, null when they run on the bot's own. */
+  /** Thread settings: the agent its threads run on, null when they run on the bot's own. */
   threadAgent: Fallback | null
-  /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+  /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
@@ -92,6 +92,8 @@ export interface Bot {
   compaction: CompactionThreshold | null
   /** The sizes the chat's window allows; null until its agent has told the window. */
   compactionTokens: CompactionSizes | null
+  /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+  agentCompactSize: number | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -191,11 +193,12 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
     createdBy: raw.createdBy ?? null,
-    sharedMemory: raw.sharedMemory ?? raw.managedWorkspace ?? false,
+    sharedMemory: raw.sharedMemory ?? true,
     harnessMemory: raw.harnessMemory ?? null,
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
+    agentCompactSize: raw.agentCompactSize ?? null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -248,6 +251,8 @@ export interface AgentCommand {
   description: string
   /** What to type after the name, for a command that takes input. */
   hint?: string
+  /** One of the agent's skills whose `SKILL.md` the host found: it counts later in a message too. */
+  skill?: boolean
 }
 
 /** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
@@ -1011,7 +1016,7 @@ export interface BotDraft {
   fastMode?: boolean
   fallbacks?: Fallback[]
   selfFallbacks?: boolean
-  /** Left out for a host before Advisor mode; null turns it off. */
+  /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
   pinned?: boolean

@@ -109,11 +109,11 @@ pub struct BotConfig {
     /// Agents that carry on, in order, when the bot's own can't answer (see `agent::fallback`).
     #[serde(default)]
     pub fallbacks: Vec<Fallback>,
-    /// Advisor mode: the agent the bot's threads run on when it isn't the chat's own (`agent::fallback::threads`);
+    /// Thread settings: the agent the bot's threads run on when it isn't the chat's own (`agent::fallback::threads`);
     /// none: the chat's, with the chat's fallbacks.
     #[serde(default)]
     pub thread_agent: Option<Fallback>,
-    /// In Advisor mode, the agents that carry on, in order, when the threads' own can't answer.
+    /// With Thread settings on, the agents that carry on, in order, when the threads' own can't answer.
     #[serde(default)]
     pub thread_fallbacks: Vec<Fallback>,
     /// The bot may set its own fallbacks (`chat` server's `set_fallbacks`). On unless the user turns it off.
@@ -167,8 +167,8 @@ pub struct BotConfig {
     /// The bot that created this one with `create_bot`; none when the user did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
-    /// Uses the memory shared by all bots ("yours"). Unset: on for a bot in its own workspace, off for one in a
-    /// project folder (see `chat::memory::shared`).
+    /// Uses the memory shared by all bots ("yours"). Unset: on (see `chat::memory::shared`); `false` only when the
+    /// user turned it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_memory: Option<bool>,
     /// Keeps the harness's own memory (Claude Code's auto memory…) on beside Codync's. Off unless the user turns it
@@ -300,7 +300,7 @@ impl BotConfig {
         Self { id: self.owner().to_owned(), thread_of: None, ..self.clone() }
     }
 
-    /// The steps the bot runs besides its own agent: its fallbacks and, in Advisor mode, its threads' agent and theirs.
+    /// The steps the bot runs besides its own agent: its fallbacks and, with Thread settings on, its threads' agent and theirs.
     pub fn fallback_steps(&self) -> impl Iterator<Item = &Fallback> {
         self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks)
     }

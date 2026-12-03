@@ -33,7 +33,7 @@ struct FallbackList: View {
     @Binding var draft: BotDraft
     /// The saved bot: the fallback it's on and the agents resting.
     let bot: Bot?
-    /// Advisor mode's, after the threads' own agent.
+    /// Thread settings', after the threads' own agent.
     var threads = false
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,7 +46,7 @@ struct FallbackList: View {
 
     private var key: WritableKeyPath<BotDraft, [BotFallback]?> { threads ? \.threadFallbacks : \.fallbacks }
     private var fallbacks: [BotFallback] { draft[keyPath: key] ?? [] }
-    /// The chain's first agent: the threads' own in Advisor mode, else the bot's.
+    /// The chain's first agent: the threads' own with Thread settings on, else the bot's.
     private var head: AgentLogin { (threads ? draft.threadAgent?.login : nil) ?? draft.login }
 
     /// Each login is in the chain once, its first agent's included: an agent comes again only on another of its login
@@ -73,7 +73,7 @@ struct FallbackList: View {
             }
             // By place, not login: picking another agent keeps the row (and its open picker) where it is.
             ForEach(Array(fallbacks.indices), id: \.self) { i in
-                // The chat's step; Advisor mode's threads each run their own.
+                // The chat's step; Thread settings' threads each run their own.
                 FallbackRow(fallback: step(i), number: i + 1, taken: taken(but: i), bot: bot, inUse: threads ? nil : bot?.stepLogin,
                             expanded: added == i) { menu(at: i) }
                     .id(order)

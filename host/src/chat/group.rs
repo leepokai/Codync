@@ -443,7 +443,7 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
         return format!(
             "User: {}{}{reacted}",
             reply.unwrap_or_default(),
-            crate::chat::prompt::of_message(&hub.store, &me.skills, &root, &e.data)
+            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data)
         );
     }
     let author = e.data["author"].as_str().unwrap_or_default();

@@ -1,21 +1,21 @@
-# Advisor mode in a bot's Agent card: turned on, the threads start on the bot's own agent and fallbacks; another agent
+# Thread settings in a bot's Agent card: turned on, the threads start on the bot's own agent and fallbacks; another agent
 # picked under Threads' agent is theirs alone; + under Threads' fallbacks adds a step to their chain, not the chat's; the app opened again shows it kept; turned off, the host keeps no
 # threads' agent or chain. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
 # makes its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags advisor \
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # The iPhone reads a switch row as one element (its title, then its detail), hence the `.*`.
 appId: com.pokai.Codync.ios.dev
 tags:
-  - advisor
+  - thread-settings
 onFlowComplete:
   - runScript:
-      file: advisor-mode.js
+      file: thread-settings.js
       env:
         CLEANUP: "true"
 ---
-- runScript: advisor-mode.js
+- runScript: thread-settings.js
 - runFlow:
     when:
       platform: iOS
@@ -34,13 +34,13 @@ onFlowComplete:
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "Advisor mode.*"
-- tapOn: "Advisor mode.*"
+    element: "Thread settings.*"
+- tapOn: "Thread settings.*"
 # Its rows unfold under the switch, which may sit at the bottom edge.
 - scrollUntilVisible:
     element: "Threads' fallbacks"
 - runScript:
-    file: advisor-mode.js
+    file: thread-settings.js
     env:
       STEP: "on"
 # Another agent for the threads, picked in place under their own heading: the chat keeps its own. On Android the picker
@@ -61,7 +61,7 @@ onFlowComplete:
     below: "Threads' agent"
 - tapOn: "Claude Code · .*"
 - runScript:
-    file: advisor-mode.js
+    file: thread-settings.js
     env:
       STEP: picked
 # Closed again, so the threads' + sits right under their agent.
@@ -76,7 +76,7 @@ onFlowComplete:
     text: "Add fallback"
     below: "Threads' agent"
 - runScript:
-    file: advisor-mode.js
+    file: thread-settings.js
     env:
       STEP: added
 # Opened again (the app starts over), the form shows what was kept.
@@ -94,16 +94,18 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+# The list settles first: a tap while it still loads can miss the row.
+- waitForAnimationToEnd
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: "Threads' agent"
-- tapOn: "Advisor mode.*"
+- tapOn: "Thread settings.*"
 - extendedWaitUntil:
     notVisible: "Threads' agent"
     timeout: 5000
 - runScript:
-    file: advisor-mode.js
+    file: thread-settings.js
     env:
       STEP: "off"

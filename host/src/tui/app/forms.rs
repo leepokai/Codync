@@ -45,7 +45,7 @@ impl App {
             fast: b.fast_mode,
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
-            advisor: b.thread_fallbacks.is_some(),
+            has_thread_settings: b.thread_fallbacks.is_some(),
             thread_agent: b.thread_agent.clone(),
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
@@ -66,6 +66,7 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction: b.compaction,
             compaction_sizes: b.compaction_sizes.clone(),
+            agent_compact_size: b.agent_compact_size,
             compaction_typed: String::new(),
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -198,7 +199,7 @@ impl App {
                         | Field::LoginProfile
                         | Field::Fast
                         | Field::SelfFallbacks
-                        | Field::Advisor
+                        | Field::ThreadSettings
                         | Field::ThreadAgent
                         | Field::MaxThreads
                         | Field::SlowNearLimit
@@ -242,7 +243,7 @@ impl App {
                     }
                     Field::Fast => f.fast = !f.fast,
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
-                    Field::Advisor => self.toggle_advisor(&mut f),
+                    Field::ThreadSettings => self.toggle_thread_settings(&mut f),
                     Field::ThreadAgent if space => {
                         if let Some(agent) = f.thread_agent.as_mut() {
                             self.cycle_step_model(agent);
@@ -398,8 +399,8 @@ impl Form {
                 fields.insert("sharedFolders".into(), json!(shared));
             }
         }
-        // Only to a host that has Advisor mode.
-        if self.advisor {
+        // Only to a host that has Thread settings.
+        if self.has_thread_settings {
             body["threadAgent"] = json!(self.thread_agent);
             body["threadFallbacks"] = json!(self.thread_fallbacks);
         }

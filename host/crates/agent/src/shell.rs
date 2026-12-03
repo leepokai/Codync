@@ -135,13 +135,13 @@ fn parse_env(dump: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Windows: the user's and the machine's PATH from the registry. A running process keeps the
-/// PATH it started with, so a CLI whose installer just added its folder is only seen there.
+/// Windows: the machine's and the user's PATH from the registry, in the order Windows gives a new process. A running
+/// process keeps the PATH it started with, so a CLI whose installer just added its folder is only seen there.
 #[cfg(windows)]
 pub fn user_path() -> Option<String> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let read = "[Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')";
+    let read = "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
     let out = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", read])
         .stdin(std::process::Stdio::null())

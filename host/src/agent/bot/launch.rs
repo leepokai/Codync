@@ -37,7 +37,20 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if !crate::agent::own_memory::kept(cfg) {
         codync_agent::own_memory::claude_settings_off(&mut settings);
     }
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        acp::claude::set_compact_window(&mut settings, tokens);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+}
+
+/// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
+/// and the size the user set, where Codex compacts on its own.
+pub(super) fn codex_config(cfg: &BotConfig) -> Value {
+    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        config["model_auto_compact_token_limit"] = tokens.into();
+    }
+    config
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
@@ -375,6 +388,37 @@ mod tests {
             kept.get("autoMemoryEnabled").is_none() && kept.get("autoDreamEnabled").is_none(),
             "Claude Code decides"
         );
+    }
+
+    #[test]
+    fn a_size_the_user_set_is_where_claude_code_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let window = |c: Value| claude_options(&bot(c))["settings"]["autoCompactWindow"].clone();
+        assert_eq!(window(json!(300_000)), 300_000);
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit"), json!(60_000)] {
+            assert_eq!(window(agents_own.clone()), Value::Null, "{agents_own}: the user's Claude Code setting");
+        }
+    }
+
+    #[test]
+    fn a_size_the_user_set_is_where_codex_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "codex", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
+        assert_eq!(limit(json!(300_000)), 300_000);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
+            assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
+        }
     }
 
     #[test]

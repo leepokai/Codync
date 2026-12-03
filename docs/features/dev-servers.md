@@ -24,6 +24,7 @@ owner agents use), so the agent can be stopped when idle while it runs.
 | Agent stopped when idle, crashed or changed; new session; routine run ended | Keeps running |
 | User or bot stops it | Its whole tree stops: SIGTERM, then what is left after 3 s on Unix; all of it at once on Windows. It ends from its leaves up: a process whose children have ended gets 3 s to finish by itself, and what is left after 15 s is killed (`crates/agent/src/process.rs`) |
 | It ends by itself | Stopped (exit 0) or failed; it doesn't start again |
+| The task worktree it runs in goes (Codync removed it, or the thread did and the task ended or went on in another) | Stops and is removed, whoever's it is (`DevServers::forget_folder`, `dev_server_stopped` with `by: worktree`): nothing keeps running out of a deleted folder |
 | Bot deleted | Stopped and removed |
 | Host updated or restarted | Stopped, then started again |
 | Computer restarted | Listed as stopped; one action starts it. An abandoned server shouldn't come back at every login |
@@ -108,7 +109,8 @@ white, and color comes from the bots.
   the terminal's header shows it on the right. With more running it's `:5173 +2`; with no port, the server's name; none
   running, `Starting` or `Failed to start`; stopped, nothing. Opening the bot's details is what the title already does.
 - **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
-  name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A click opens it in the browser, or with no port
+  name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
+  name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port
   to open (a watch build, or one that ended) its logs; the rest (copy address, logs, restart, stop, remove) is behind
   `⋯`, which on the desktop shows only when the row is hovered.
 - **Other devices:** a server listening only on its computer can't be opened from a phone, or from a desktop over SSH
@@ -141,7 +143,8 @@ happens.
 `host/tests/dev_server_e2e.rs` runs on every system host CI does, and walks the table above: its Unix-only parts are a
 crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
 a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
-`apps/maestro/dev-servers.yaml` walk the clients.
+`apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
+that a server on nine ports leaves the row on one line.
 
 ## Later
 

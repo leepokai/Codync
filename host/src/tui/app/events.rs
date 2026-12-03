@@ -280,6 +280,7 @@ impl App {
         };
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
+            After::Rewound(bot) => self.rewound(&bot, &v),
             After::Nothing
             | After::Read(_)
             | After::Tracked

@@ -379,7 +379,8 @@ public final class BotStore {
         loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
     }
 
-    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain }.sorted { $0.name < $1.name } }
+    /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.
+    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain } }
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 

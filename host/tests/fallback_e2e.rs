@@ -708,9 +708,7 @@ mod other_logins {
         let gemini = bin.join("gemini");
         std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).expect("write the test file");
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
-        let path =
-            std::env::join_paths([bin.as_path(), std::path::Path::new("/usr/bin"), std::path::Path::new("/bin")]);
-        Host::start_with(&[("PATH", path.expect("test paths hold no path separator").as_os_str())]).await
+        Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await
     }
 
     /// A bot on Gemini CLI, moved by the user to a login profile of it after one message.

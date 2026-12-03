@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use icu_normalizer::DecomposingNormalizerBorrowed;
 use serde_json::json;
 
+use crate::analytics::reported::{Reported, UnhideSource};
+
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Submit, name_fields};
 use super::{After, App, Bot, Click, Confirm, ConfirmAct, Overlay};
@@ -31,6 +33,13 @@ pub enum RosterLine<'a> {
         first: &'a Bot,
     },
     Bot(&'a Bot),
+    /// The Hidden section's label, at the bottom: how many hidden bots there are and the first of them (where the
+    /// cursor lands while it is folded). Never a dot: hidden bots don't notify.
+    Hidden {
+        bots: usize,
+        open: bool,
+        first: &'a Bot,
+    },
 }
 
 impl Bot {
@@ -62,8 +71,14 @@ fn section_key(name: &str) -> (String, String, Reverse<&str>) {
 }
 
 /// `roster` (in `App::roster` order) as lines; a folded section is its label alone. Without pinned
-/// bots or sections there is nothing to tell apart, so no labels.
-pub fn roster_lines<'a>(roster: &[&'a Bot], folded: &HashSet<String>) -> Vec<RosterLine<'a>> {
+/// bots or sections there is nothing to tell apart, so no labels. `hidden` (`App::hidden_bots`) ends it
+/// under the Hidden label, its rows only while `hidden_open`.
+pub fn roster_lines<'a>(
+    roster: &[&'a Bot],
+    hidden: &[&'a Bot],
+    folded: &HashSet<String>,
+    hidden_open: bool,
+) -> Vec<RosterLine<'a>> {
     let labeled = roster.iter().any(|b| b.pinned || b.shown_section().is_some());
     let mut lines = vec![];
     let mut group = None;
@@ -91,6 +106,12 @@ pub fn roster_lines<'a>(roster: &[&'a Bot], folded: &HashSet<String>) -> Vec<Ros
             lines.push(RosterLine::Bot(b));
         }
     }
+    if let Some(&first) = hidden.first() {
+        lines.push(RosterLine::Hidden { bots: hidden.len(), open: hidden_open, first });
+        if hidden_open {
+            lines.extend(hidden.iter().map(|&b| RosterLine::Bot(b)));
+        }
+    }
     lines
 }
 
@@ -99,7 +120,8 @@ pub fn cursor_line(lines: &[RosterLine<'_>], selected: Option<&Bot>) -> Option<u
     let selected = selected?;
     lines.iter().position(|line| match line {
         RosterLine::Bot(b) => b.id == selected.id,
-        RosterLine::Section { name, folded: true, .. } => selected.shown_section() == Some(*name),
+        RosterLine::Section { name, folded: true, .. } => !selected.hidden && selected.shown_section() == Some(*name),
+        RosterLine::Hidden { open: false, .. } => selected.hidden,
         _ => false,
     })
 }
@@ -108,7 +130,9 @@ impl RosterLine<'_> {
     /// The bot the cursor selects on this line: a bot's own, a folded section's first.
     fn stop(&self) -> Option<&str> {
         match self {
-            Self::Bot(b) | Self::Section { first: b, folded: true, .. } => Some(b.id.as_str()),
+            Self::Bot(b)
+            | Self::Section { first: b, folded: true, .. }
+            | Self::Hidden { first: b, open: false, .. } => Some(b.id.as_str()),
             _ => None,
         }
     }
@@ -118,6 +142,7 @@ impl RosterLine<'_> {
         match self {
             Self::Section { name, .. } => Some(Click::Section((*name).to_owned())),
             Self::Bot(b) => Some(Click::Bot(b.id.clone())),
+            Self::Hidden { .. } => Some(Click::Hidden),
             Self::Label(_) => None,
         }
     }
@@ -165,6 +190,18 @@ impl App {
         v
     }
 
+    /// The bots hidden from the roster (never the box of threads without a bot), by name: the Hidden section's.
+    pub fn hidden_bots(&self) -> Vec<&Bot> {
+        let mut v: Vec<&Bot> = self.bots.values().filter(|b| b.hidden && !b.plain).collect();
+        v.sort_by_cached_key(|b| section_key(&b.name));
+        v
+    }
+
+    /// The roster's lines as shown (`roster_lines`).
+    pub fn lines(&self) -> Vec<RosterLine<'_>> {
+        roster_lines(&self.roster(), &self.hidden_bots(), &self.folded, self.hidden_open)
+    }
+
     /// Every section on this computer once (hidden and pinned bots' too), in the roster's order.
     fn section_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.bots.values().filter_map(|b| b.section.as_deref()).collect();
@@ -175,19 +212,23 @@ impl App {
 
     /// j/k in the roster: the next shown bot, a folded section counting as one.
     pub(super) fn move_bot(&mut self, delta: isize) {
-        let Some(id) = step(&roster_lines(&self.roster(), &self.folded), self.bot(), delta) else { return };
+        let Some(id) = step(&self.lines(), self.bot(), delta) else { return };
         self.select(&id);
     }
 
     /// The bot key `n` (from 0 for `1`) selects: the n-th stop, a folded section being one (its first bot).
     pub(super) fn stop_at(&self, n: usize) -> Option<String> {
-        let lines = roster_lines(&self.roster(), &self.folded);
+        let lines = self.lines();
         stops(&lines).get(n).map(|&(_, id)| id.to_owned())
     }
 
     /// `z`: folds the section under the cursor, or unfolds it.
     pub(super) fn toggle_section(&mut self) {
         let Some(bot) = self.bot() else { return };
+        if bot.hidden {
+            self.toggle_hidden();
+            return;
+        }
         let Some(name) = bot.shown_section().map(str::to_owned) else {
             self.flash(NOT_IN_A_SECTION);
             return;
@@ -200,6 +241,46 @@ impl App {
         if !self.folded.remove(name) {
             self.folded.insert(name.to_owned());
         }
+    }
+
+    /// Folds the Hidden section, or unfolds it (`z` on it, a click on its label).
+    pub(super) fn toggle_hidden(&mut self) {
+        self.hidden_open = !self.hidden_open;
+        self.track(Reported::HiddenSectionToggled { open: self.hidden_open });
+    }
+
+    /// A click on the Hidden section's label: folds or unfolds it; opened, its first bot takes the cursor (as
+    /// `click_section`).
+    pub(super) fn click_hidden(&mut self) {
+        self.toggle_hidden();
+        if let Some(id) = self.hidden_open.then(|| self.hidden_bots().first().map(|b| b.id.clone())).flatten() {
+            self.select(&id);
+        }
+    }
+
+    /// `H`: shows the selected hidden bot in the roster again.
+    pub(super) fn unhide(&mut self) {
+        let Some(id) = self.bot().filter(|b| b.hidden).map(|b| b.id.clone()) else {
+            self.flash("This bot isn't hidden");
+            return;
+        };
+        self.unhide_bot(&id, UnhideSource::List);
+    }
+
+    /// Shows bot `id` in the roster again (`H`, the palette's Unhide).
+    pub(super) fn unhide_bot(&mut self, id: &str, source: UnhideSource) {
+        self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
+        self.track(Reported::BotUnhidden { source });
+    }
+
+    /// Whether the selected bot is hidden, flashing why it can't be placed (`p`, `w`): a hidden row is placed
+    /// only once it returns, as on the apps, whose Hidden rows have no Pin or Move to section.
+    pub(super) fn hidden_selected(&mut self) -> bool {
+        let hidden = self.bot().is_some_and(|b| b.hidden);
+        if hidden {
+            self.flash("Unhide this bot first");
+        }
+        hidden
     }
 
     /// A click on section `name`'s label: folds or unfolds it. Opened, its first bot takes the cursor
@@ -243,7 +324,7 @@ impl App {
 
     /// `w`: "Move to section" for the selected bot: one of the sections, a new name, or empty for none.
     pub(super) fn ask_section(&mut self) {
-        if self.bot().is_none() || !self.sections_supported() {
+        if self.bot().is_none() || self.hidden_selected() || !self.sections_supported() {
             return;
         }
         let Some(bot) = self.bot() else { return };
@@ -315,7 +396,7 @@ impl App {
 mod tests {
     use super::super::super::net::Client;
     use super::super::{Bot, Click, Overlay, next_request, recording_host, test_app};
-    use super::{App, NOT_IN_A_SECTION, RosterLine, cursor_line, rename_fold, roster_lines, section_key};
+    use super::{App, NOT_IN_A_SECTION, RosterLine, cursor_line, rename_fold, section_key};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
     use serde_json::json;
@@ -330,15 +411,69 @@ mod tests {
 
     /// The roster as text: labels, `▾ name (bots)` or `▸ name (bots) unread`, bot ids.
     fn shown(app: &App) -> Vec<String> {
-        roster_lines(&app.roster(), &app.folded)
+        app.lines()
             .iter()
             .map(|line| match line {
                 RosterLine::Label(l) => (*l).to_owned(),
                 RosterLine::Section { name, bots, folded: false, .. } => format!("▾ {name} ({bots})"),
                 RosterLine::Section { name, bots, dot, .. } => format!("▸ {name} ({bots}) {dot:?}"),
                 RosterLine::Bot(b) => b.id.clone(),
+                RosterLine::Hidden { bots, open: true, .. } => format!("▾ Hidden ({bots})"),
+                RosterLine::Hidden { bots, .. } => format!("▸ Hidden ({bots})"),
             })
             .collect()
+    }
+
+    fn hide(app: &mut App, id: &str, section: Option<&str>) {
+        let v = json!({"id": id, "name": id, "hidden": true, "section": section});
+        app.bots.insert(id.into(), Bot::parse(&v).expect("a bot with an id parses"));
+    }
+
+    #[tokio::test]
+    async fn hidden_bots_end_the_roster_in_their_own_folded_section() {
+        let mut app = test_app();
+        add(&mut app, "x", false, None, 1, 0);
+        assert_eq!(shown(&app), ["x"], "no hidden bots: no Hidden section");
+        hide(&mut app, "zed", Some("Hidden"));
+        hide(&mut app, "amy", None);
+        let plain = json!({"id": "box", "plain": true, "hidden": true});
+        app.bots.insert("box".into(), Bot::parse(&plain).expect("a bot with an id parses"));
+        // Its own line, never the user's section named "Hidden"; the box of threads without a bot never shows.
+        assert_eq!(shown(&app), ["x", "▸ Hidden (2)"], "folded by default");
+        app.selected = Some("x".into());
+        app.move_bot(1);
+        assert_eq!(app.selected.as_deref(), Some("amy"), "the folded label is one stop: its first bot, by name");
+        app.toggle_section();
+        assert_eq!(shown(&app), ["x", "▾ Hidden (2)", "amy", "zed"]);
+        app.move_bot(1);
+        assert_eq!(app.selected.as_deref(), Some("zed"), "j walks into its rows");
+        app.reorder_bot(-1);
+        assert_eq!(app.bots["zed"].position, 0, "a hidden bot can't be moved");
+        for key in ['p', 'w'] {
+            app.hint = None;
+            app.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+            assert!(!app.bots["zed"].pinned && app.overlays.is_empty(), "{key}: a hidden bot isn't placed");
+            assert_eq!(app.hint.as_ref().map(|(s, _)| s.as_str()), Some("Unhide this bot first"));
+        }
+        app.toggle_section();
+        assert!(!app.hidden_open);
+        assert!(app.folded.is_empty(), "the user's sections keep their folds");
+    }
+
+    #[tokio::test]
+    async fn h_unhides_the_selected_hidden_bot() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        add(&mut app, "x", false, None, 1, 0);
+        hide(&mut app, "h", None);
+        app.selected = Some("x".into());
+        app.unhide();
+        assert_eq!(app.hint.as_ref().map(|(s, _)| s.as_str()), Some("This bot isn't hidden"));
+        app.selected = Some("h".into());
+        app.unhide();
+        let sent = next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/updateBot") && sent.contains(r#""hidden":false"#), "{sent}");
     }
 
     #[tokio::test]
@@ -420,7 +555,7 @@ mod tests {
         app.selected = Some("b".into());
         app.toggle_section();
         assert!(app.folded.contains("Work"));
-        let lines = roster_lines(&app.roster(), &app.folded);
+        let lines = app.lines();
         assert_eq!(cursor_line(&lines, app.bot()), Some(0), "the cursor is on the folded label");
         app.move_bot(1);
         assert_eq!(app.selected.as_deref(), Some("c"));
@@ -459,7 +594,7 @@ mod tests {
         };
         for (folded, selected) in [(true, "c"), (false, "a")] {
             // The label's click, as the full roster and the compact strip (folded: its one cell) register it.
-            let section = roster_lines(&app.roster(), &app.folded).iter().find_map(|l| match l {
+            let section = app.lines().iter().find_map(|l| match l {
                 RosterLine::Section { .. } => l.click(),
                 _ => None,
             });
@@ -468,6 +603,16 @@ mod tests {
             app.on_mouse(click);
             assert_eq!(app.folded.contains("Work"), folded);
             assert_eq!(app.selected.as_deref(), Some(selected), "folding keeps the selection, opening moves it in");
+        }
+        hide(&mut app, "zed", None);
+        hide(&mut app, "amy", None);
+        for (open, selected) in [(true, "amy"), (false, "amy")] {
+            let hidden = app.lines().iter().find_map(|l| matches!(l, RosterLine::Hidden { .. }).then(|| l.click()));
+            assert!(matches!(hidden, Some(Some(Click::Hidden))));
+            app.hits.clicks = hidden.flatten().into_iter().map(|c| (Rect::new(0, 0, 20, 1), c)).collect();
+            app.on_mouse(click);
+            assert_eq!(app.hidden_open, open);
+            assert_eq!(app.selected.as_deref(), Some(selected), "Hidden opens on its first bot, by name");
         }
     }
 

@@ -45,6 +45,24 @@ impl SystemProxy {
     }
 }
 
+/// `host:port` of the proxies an agent started now would reach the internet through, as `apply` gives them: the
+/// environment's HTTPS and catch-all ones, or with no proxy there, the system's HTTP and HTTPS proxies (macOS). For a
+/// caller that checks the agent's way out. An agent's own command or login profile may set others.
+pub fn addresses() -> Vec<String> {
+    let environment = own_environment();
+    if has_proxy(&environment) {
+        let out = |name: &str| matches!(name.to_ascii_lowercase().as_str(), "https_proxy" | "all_proxy");
+        return environment.iter().filter(|(n, _)| out(n)).filter_map(|(_, v)| proxy_host(v)).collect();
+    }
+    system().map(|s| s.http.into_iter().chain(s.https).collect()).unwrap_or_default()
+}
+
+/// `host:port` of a proxy URL, its scheme's port when it names none (`http://user@proxy.lan/` → `proxy.lan:80`).
+fn proxy_host(proxy: &str) -> Option<String> {
+    let url = url::Url::parse(proxy).ok()?;
+    Some(format!("{}:{}", url.host_str()?, url.port_or_known_default()?))
+}
+
 /// Sets the proxy variables on `command`, from the environment it would start with.
 pub(crate) fn apply(command: &mut std::process::Command) {
     let environment = environment(command);
@@ -59,9 +77,7 @@ pub(crate) fn apply(command: &mut std::process::Command) {
 /// This process's environment with `command`'s own variables over it. A variable that isn't Unicode is left out: it
 /// can't be a proxy setting anyone reads.
 fn environment(command: &std::process::Command) -> Vec<(String, String)> {
-    let mut environment: Vec<(String, String)> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect();
+    let mut environment = own_environment();
     for (name, value) in command.get_envs() {
         let Some(name) = name.to_str() else { continue };
         environment.retain(|(n, _)| !same_name(n, name));
@@ -70,6 +86,13 @@ fn environment(command: &std::process::Command) -> Vec<(String, String)> {
         }
     }
     environment
+}
+
+/// This process's environment, but for variables that aren't Unicode.
+fn own_environment() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
 /// Variable names match exactly, except on Windows, where case doesn't count.
@@ -177,6 +200,13 @@ mod tests {
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    #[test]
+    fn a_proxy_url_gives_its_host_and_port() {
+        assert_eq!(proxy_host("http://user:pw@proxy.lan:3128/").as_deref(), Some("proxy.lan:3128"));
+        assert_eq!(proxy_host("socks5://10.0.0.1:1080").as_deref(), Some("10.0.0.1:1080"));
+        assert_eq!(proxy_host("http://proxy.lan").as_deref(), Some("proxy.lan:80"), "the scheme's own port");
     }
 
     /// Every `no_proxy` spelling set to `value`.

@@ -4,9 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
-/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills; in a group,
-/// typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and files where the computer takes them: no
-/// dictation, commands or call. A new thread's (`start`) takes text only, with what the thread runs on in its row.
+/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills, each of which
+/// then stands on a chip; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
+/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
     /// The message the next send quotes, shown above the field until sent or cancelled.
@@ -31,10 +32,10 @@ struct Composer: View {
     @State private var input = ComposerText()
     /// Programmatic edits must discard indices into the previous string. Keyboard edits
     /// bind directly to `input.text` so SwiftUI can maintain selection and IME composition.
-    /// The draft stays the text that is sent (`/<id> rest`), its leading skill shown as a chip.
+    /// The draft is the text that is sent, its skills' `/<id>` words drawn as chips (`skillCapsules`).
     private var draft: String {
-        get { input.draft }
-        nonmutating set { input.show(newValue, commands: chipCommands) }
+        get { input.text }
+        nonmutating set { input.replace(with: newValue) }
     }
     /// Files going out with the next message.
     @State private var files: [OutgoingFile] = []
@@ -96,11 +97,14 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The skills a chip may stand for, among the bot's chat's whole `/` list.
-    private var chipCommands: [SlashCommand] {
+    /// The skills a chip may stand for (Codync's and the agent's own), among the bot's chat's whole `/` list.
+    private var chipSkills: ChipSkills {
         guard thread == nil, start == nil else { return [] }
-        return SlashCommands.all(for: botId, in: model)
+        return SlashCommands.skills(in: SlashCommands.all(for: botId, in: model))
     }
+
+    /// Whether the computer's host reads a skill later in a message: else only a leading one is a chip.
+    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
     /// The `/partial` at the caret, in a bot's or group's own box.
     private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
@@ -274,21 +278,19 @@ struct Composer: View {
     /// send / stop / call.
     private var box: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let chip = input.chip { SkillChip(command: chip).transition(.opacity) }
-                TextField(input.chip == nil ? placeholder : "", text: $input.text, selection: $input.selection, axis: .vertical)
-                    .lineLimit(1...8)
-                    .font(.body)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                    .pastesImages(pasteTarget)
-                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                    .onSubmit(newline)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .animation(Motion.reduced(Motion.morph, reduceMotion), value: input.chip?.id)
+            TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
+                .lineLimit(1...8)
+                .font(.body)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                .pastesImages(pasteTarget)
+                // Each skill it names stands on a chip, wherever it is (only leading it on a host that reads no other).
+                .skillCapsules(chipSkills, later: readsMidText, text: input.text)
+                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                .onSubmit(newline)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
             HStack(spacing: 8) {
                 if canAttach { addButton }
                 Spacer(minLength: 0)
@@ -311,12 +313,9 @@ struct Composer: View {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
-        // A draft kept with a skill's command shows its chip once the computer's skills are read (ChatView reads them).
-        .onChange(of: model.installedSkills.map(\.id)) { input.edited(from: input.text, commands: chipCommands) }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, commands: chipCommands) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, skills: chipSkills, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
-        .onChange(of: input.selection) { input.keepCaretAfterChipMark() }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -325,6 +324,8 @@ struct Composer: View {
             starting?.cancel()
         }
         .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A draft put back from elsewhere (a rewind's message) shows in the box.
+        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
         // Starting a command (a `/` that opens the list): list the computer's skills again.
         .onChange(of: slash?.query.isEmpty == true) { _, opened in
             if opened { Task { await model.refreshPlugins() } }
@@ -443,7 +444,7 @@ struct Composer: View {
             draft = ""
         case .side:
             fill("side")
-        case .skill(let id), .agent(let id, _):
+        case .skill(let id), .agent(let id, _, _):
             fill(id)
         }
         focused = true

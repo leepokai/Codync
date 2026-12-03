@@ -57,6 +57,13 @@ class AnalyticsTest {
             assertEquals("""{"action":"download","from":"viewer","outcome":"failed","error":"$wire"}""",
                 json(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error)))
         }
+        assertEquals("chat_file_saved", AnalyticsEvent.ChatFileSaved(FileDestination.Downloads).name)
+        assertEquals("""{"to":"downloads","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads)))
+        assertEquals("""{"to":"share","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Share)))
+        for ((error, wire) in listOf(FileSaveError.Busy to "busy", FileSaveError.Transfer to "transfer", FileSaveError.Write to "write",
+            FileSaveError.Share to "share")) {
+            assertEquals("""{"to":"downloads","outcome":"failed","error":"$wire"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads, error)))
+        }
         assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
@@ -128,6 +135,22 @@ class AnalyticsTest {
         val properties = CrashReports.properties(error).toString()
         assert("IllegalStateException" in properties)
         assert("secret prompt text" !in properties)
+    }
+
+    @Test fun `an ANR is an AppHang error in the version that hung, as the iPhone's hangs are`() {
+        val properties = JsonObject(CrashReports.hangProperties("2.57.3")).toString()
+        assert(""""type":"AppHang"""" in properties)
+        assert(""""${'$'}exception_level":"error"""" in properties)
+        assert(""""process":"android"""" in properties)
+        assert(""""app_version":"2.57.3"""" in properties)
+    }
+
+    @Test fun `only ANRs newer than the mark are sent, none on the first launch, and the mark moves to the newest exit`() {
+        val exits = listOf(true to 300L, false to 400L, true to 100L)
+        assert(CrashReports.newHangs(exits, since = null) == (0 to 400L))
+        assert(CrashReports.newHangs(exits, since = 200L) == (1 to 400L))
+        assert(CrashReports.newHangs(exits, since = 300L) == (0 to 400L))
+        assert(CrashReports.newHangs(emptyList(), since = 500L) == (0 to 500L))
     }
 
     @Test fun `a session ends after half an hour idle or a day in all`() {

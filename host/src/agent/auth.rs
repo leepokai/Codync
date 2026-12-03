@@ -39,8 +39,8 @@ pub(crate) use agent::{Started, authenticate_account, start_with};
 pub use codync_agent::acp::auth::{Method, MethodKind};
 use codync_agent::acp::auth::{methods, reported_login};
 pub use model_cache::{
-    Wanted as ModelListWanted, forget as forget_model_list, shared_models, signed_in as model_list_signed_in,
-    warm as warm_models,
+    Wanted as ModelListWanted, forget as forget_model_list, kept as kept_models, shared_models,
+    signed_in as model_list_signed_in, warm as warm_models,
 };
 pub use models::{InFlight, custom_models, models};
 

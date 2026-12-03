@@ -110,10 +110,13 @@ for [what Codex is asked without a model turn](#codexs-own-api); pi runs through
 the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npx` and
 `node` they need, then resolve the same way):
 
-1. the process's own `PATH`;
-2. the `PATH` a fresh login would get: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written to a file in
-   a folder only this user can open, as a background job from an rc file can hold a pipe open), on Windows the
-   user's and the machine's from the registry (`shell::user_path`);
+1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
+   `java`/`python3` stubs ahead of the user's own: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written
+   to a file in a folder only this user can open, as a background job from an rc file can hold a pipe open), on
+   Windows the machine's and then the user's from the registry, as Windows orders them (`shell::user_path`;
+   unreadable: the `login_path_unreadable` event). Only `CODYNC_PATH_FIRST`'s folders come before it: the e2e
+   sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
+2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
    `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
    Hermes's folders.
@@ -373,6 +376,11 @@ Two agents lose servers an app asks for, and the crate gets them through.
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+- **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
+  `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
+  (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
+  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  [commands](marketplace.md#commands).
 
 ## The agent's own memory
 
@@ -402,6 +410,8 @@ choose another login, how it signs in (its CLI in a terminal, or ACP `authentica
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.
+Claude Code's global `CLAUDE.md` is linked and listed in the slot's `claudeMdExcludes`, so it loads once, as the
+user's: a bot folder under the user's home would otherwise find `~/.claude/CLAUDE.md` again as a project's.
 `shares_sessions` says whether a session one login opened can be reopened on another: false for OpenCode and Devin,
 whose slot keeps its own sessions. The host uses it when the user switches a bot's or a
 [thread's](work.md#a-threads-model) agent or login ([carrying the turn over](agent-fallback.md#carrying-the-turn-over),

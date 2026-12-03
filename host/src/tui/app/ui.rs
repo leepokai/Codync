@@ -141,6 +141,11 @@ pub enum ConfirmAct {
     },
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
+    /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
+    Rewind {
+        bot: String,
+        entry: String,
+    },
 }
 
 pub struct Confirm {
@@ -211,11 +216,11 @@ pub enum Field {
     Fast,
     Fallbacks,
     SelfFallbacks,
-    /// Advisor mode: the bot's threads run on an agent of their own; only on a host that has it.
-    Advisor,
-    /// In Advisor mode, the agent its threads run on.
+    /// Thread settings: the bot's threads run on an agent of their own; only on a host that has it.
+    ThreadSettings,
+    /// With Thread settings on, the agent its threads run on.
     ThreadAgent,
-    /// In Advisor mode, the threads' fallbacks.
+    /// With Thread settings on, the threads' fallbacks.
     ThreadFallbacks,
     /// The folders its threads work in, the first its default; only on a host with projects (`hello.projects`).
     Projects,
@@ -256,13 +261,15 @@ pub const FIELDS: [Field; 31] = [
     Field::Model,
     Field::ModelOptions,
     Field::Fast,
+    // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
+    // compact there too.
+    Field::Compaction,
     Field::Permissions,
     Field::Fallbacks,
     Field::SelfFallbacks,
-    Field::Advisor,
+    Field::ThreadSettings,
     Field::ThreadAgent,
     Field::ThreadFallbacks,
-    Field::Compaction,
     Field::Projects,
     Field::ProjectSettings,
     Field::SharedFolders,
@@ -302,9 +309,9 @@ pub struct Form {
     /// Agents that carry on, in order, when the bot's own can't answer.
     pub fallbacks: Vec<crate::store::Fallback>,
     pub self_fallbacks: bool,
-    /// The host has Advisor mode.
-    pub advisor: bool,
-    /// In Advisor mode, the agent the threads run on; `None`: off.
+    /// The host has Thread settings.
+    pub has_thread_settings: bool,
+    /// With Thread settings on, the agent the threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,
@@ -337,6 +344,8 @@ pub struct Form {
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// `None` until the agent has told its window.
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
+    /// Where the agent compacts on its own by the user's settings, shown beside Auto.
+    pub agent_compact_size: Option<u64>,
     /// The digits of a size being typed, in thousands of tokens.
     pub compaction_typed: String,
     pub color: usize,
@@ -493,6 +502,8 @@ pub enum Click {
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.
     Section(String),
+    /// The Hidden section's label: folds or unfolds it.
+    Hidden,
 }
 
 #[derive(Default)]

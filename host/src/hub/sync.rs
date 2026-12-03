@@ -23,6 +23,9 @@ impl Hub {
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, &cfg.id)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
+        // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
+        v["agentCompactSize"] =
+            compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();
@@ -61,8 +64,7 @@ impl Hub {
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
-            let agent = rt.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str());
-            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, agent));
+            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);

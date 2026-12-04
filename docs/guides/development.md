@@ -123,6 +123,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
 | iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code.md#lint-rules) |
 | Android lint | `cd apps/android && ./gradlew :app:detekt` | JDK 21 |
+| Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code.md#lint-rules) |
 | Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack.md#in-ci)) |
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck` | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
@@ -148,7 +149,8 @@ git config core.hooksPath .githooks
 
 The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
 
-It runs CI's checks for each part a commit touches, so a failure shows up before the push:
+Every commit first goes through `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit changes as the index holds them; well under a second), and `commit-msg` checks the message against [the commit rules](../../AGENTS.md#commit--pull-request-guidelines) (`tools/commit-msg.mjs`).
+Then it runs CI's checks for each part a commit touches, so a failure shows up before the push:
 host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
 relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`), the Android app (detekt, core and app unit tests, and a Kotlin compile of
@@ -156,8 +158,8 @@ the app and its instrumentation tests, with JDK 21; not for its Markdown alone),
 screen helper's Swift sources (on macOS), the PR validation script against the PR template
 (`tools/pr-validation-test.py`, which no CI job runs), the release workflow and its deploy script (`tools/release-deploy-test.py`
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
-`tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash guard hook
-(`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, which no CI job runs, when they, `after-change.js` or
+`tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash and edit guard hooks
+(`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, `tools/hooks/edit-guard-test.mjs`, when they, `after-change.js` or
 `.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the review-issue-pr workflow's tier rules and routing
 (`tools/review-issue-pr/plan-test.mjs` and `workflow-test.mjs`, which no CI job runs, when `tools/review-issue-pr/`,
 `tools/after-change/plan.mjs`, `tools/pr-security-scan.py` or `review-issue-pr.js` change: [issue and PR review](issue-pr-review.md#tiers)), the worktree seeding hook

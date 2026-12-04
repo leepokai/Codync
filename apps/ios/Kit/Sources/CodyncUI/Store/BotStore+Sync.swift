@@ -147,6 +147,7 @@ extension BotStore {
             onBotUpdated?(bot)
             onRosterChanged?()
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
+            acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
             removeComposerDrafts(for: id)
             bots[id] = nil
@@ -168,6 +169,7 @@ extension BotStore {
         case let .threadEntry(thread, e):
             putThreadEntry(e, thread: thread)
             bump(e.rev)
+            acknowledgeVisibleConversations(thread, entry: e)
         case let .call(cue):
             // The computer decides what the voice hears; this device hands each cue over once.
             guard let id = UUID(uuidString: cue.call), let call = voiceCalls[id], cue.seq > heardCues[id, default: 0] else { break }
@@ -187,6 +189,10 @@ extension BotStore {
             hello?.name = name
         case let .autoOrder(on):
             hello?.autoOrder = on
+        case let .botThreadStatus(on):
+            hello?.botThreadStatus = on
+        case let .autoResend(on):
+            hello?.autoResend = on
         case let .threadKeepDays(days):
             hello?.threadKeepDays = days
             resetOlderThreads()

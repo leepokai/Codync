@@ -21,6 +21,35 @@ use super::trace::push_nested;
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
+use crate::usage::{Level, Ring};
+
+/// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
+/// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
+/// "(out of date)", when its agent's checks fail, as the apps grey a stale ring.
+fn plan_spans(plan: &Ring) -> Vec<Span<'static>> {
+    let t = theme();
+    let secondary = t.secondary.patch(t.panel);
+    let style = match plan.level {
+        _ if plan.out_of_date => secondary,
+        Level::Low => secondary,
+        Level::Near => t.amber.patch(t.panel),
+        Level::Exhausted => t.dot_failed.patch(t.panel),
+    };
+    let used = fill(&tr("{percent}% used"), &[("percent", &plan.percent.to_string())]);
+    let mut spans = vec![Span::styled(format!("{} {used}", tr(window_title(&plan.label))), style)];
+    if plan.out_of_date {
+        spans.push(Span::styled(format!(" ({})", tr("Out of date").to_lowercase()), secondary));
+    }
+    spans
+}
+
+/// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label (the apps' `windowTitle`).
+fn window_title(label: &str) -> &str {
+    if label == "5-hour" {
+        return "Session";
+    }
+    label.split_once(" · ").map_or(label, |(_, model)| model)
+}
 
 /// What a thread was told shows this many lines until `T` unfolds it.
 const TOLD_LINES: usize = 6;
@@ -72,8 +101,24 @@ enum Keys {
     Reading { lines: bool },
 }
 
-/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens.
-fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
+/// What the page's keys do about its fallback: `X` cancels a resend that waits for a limit to reset (instead of
+/// stopping), `b` switches back while it runs on a fallback, `F` follows the bot while it's pinned.
+#[derive(Clone, Copy, Default)]
+struct FallbackKeys {
+    resend: bool,
+    back: bool,
+    follow: bool,
+}
+
+impl FallbackKeys {
+    fn of(task: &WorkTask) -> Self {
+        Self { resend: task.limit_reset().is_some(), back: task.fallback.is_some(), follow: task.pinned }
+    }
+}
+
+/// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
+/// names it anew; `fallback`: what it does about its fallback.
+fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -83,11 +128,21 @@ fn thread_keys(live: bool, pr: bool, keys: Keys) -> String {
         }
         Keys::Reading { lines } => lines,
     };
-    let stop = live.then(|| tr("X stops"));
+    let stop = if fallback.resend { Some(tr("X cancels the resend")) } else { live.then(|| tr("X stops")) };
+    let back = fallback.back.then(|| tr("b switches back"));
+    let follow = fallback.follow.then(|| tr("F follows the bot"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
     let pr = pr.then(|| tr("p opens the PR"));
-    let keys: Vec<_> =
-        stop.into_iter().chain(tab).chain(pr).chain([tr("T full"), tr("↑↓ scroll · esc close")]).collect();
+    let rename = renames.then(|| tr("R renames"));
+    let keys: Vec<_> = stop
+        .into_iter()
+        .chain(back)
+        .chain(follow)
+        .chain(tab)
+        .chain(pr)
+        .chain(rename)
+        .chain([tr("T full"), tr("↑↓ scroll · esc close")])
+        .collect();
     format!(" {}", keys.join(" · "))
 }
 
@@ -160,6 +215,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         let x = put(buf, inner.x, inner.y + 1, 1, if live { glyph } else { "·" }, style.patch(t.panel)) + 1;
         let secondary = t.secondary.patch(t.panel);
         let mut line = vec![Span::styled(standing(task), secondary)];
+        // On a fallback: what it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
+        if let Some(title) = super::fallbacks::thread_step_title(app, task) {
+            line.push(Span::styled(format!(" · {title}"), t.amber.patch(t.panel)));
+        }
         if let Some(app) = &task.started_by {
             line.push(Span::styled(
                 format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
@@ -174,6 +233,16 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 Span::styled(number, pull_style(pr).patch(t.panel)),
                 Span::styled(format!(" {state}"), secondary),
             ]);
+        }
+        // How much of its plan its account has used (the phones' header ring).
+        if let Some(plan) = &task.plan {
+            line.push(Span::styled(" · ", secondary));
+            line.extend(plan_spans(plan));
+        }
+        // How full its conversation is: what the phones' Usage sheet adds under the plan, here after it.
+        if let Some(percent) = task.context_percent() {
+            let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
+            line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), secondary)]);
         }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();
@@ -194,7 +263,20 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else {
         Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
     };
-    put(buf, inner.x, foot, inner.width, &thread_keys(live, s.pr(task).is_some(), keys), t.dim.patch(t.panel));
+    put(
+        buf,
+        inner.x,
+        foot,
+        inner.width,
+        &thread_keys(
+            live,
+            s.pr(task).is_some(),
+            task.is_some_and(|t| app.renames(t)),
+            keys,
+            task.map(FallbackKeys::of).unwrap_or_default(),
+        ),
+        t.dim.patch(t.panel),
+    );
     // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
     let mut bottom = foot;
     if talks {
@@ -314,8 +396,31 @@ mod tests {
         assert_eq!(words(State::Merged, Some(Checks::Passing)), ("#7".into(), "Merged ✓".into()));
         assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
         assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
-        assert!(thread_keys(false, true, Keys::Reading { lines: false }).contains("p opens the PR"));
-        assert!(!thread_keys(false, false, Keys::Reading { lines: false }).contains("PR"));
+        assert!(
+            thread_keys(false, true, false, Keys::Reading { lines: false }, FallbackKeys::default())
+                .contains("p opens the PR")
+        );
+        assert!(
+            !thread_keys(false, false, false, Keys::Reading { lines: false }, FallbackKeys::default()).contains("PR")
+        );
+        assert!(
+            thread_keys(false, false, true, Keys::Reading { lines: false }, FallbackKeys::default())
+                .contains("R renames")
+        );
+    }
+
+    #[test]
+    fn a_thread_on_a_fallback_or_pinned_or_waiting_for_a_limit_hints_its_keys() {
+        let reading = Keys::Reading { lines: false };
+        let plain = thread_keys(true, false, false, reading, FallbackKeys::default());
+        assert!(plain.starts_with(" X stops") && !plain.contains("b switches") && !plain.contains("F follows"));
+        let on = FallbackKeys { resend: false, back: true, follow: true };
+        assert!(
+            thread_keys(true, false, false, reading, on).starts_with(" X stops · b switches back · F follows the bot")
+        );
+        let waits = FallbackKeys { resend: true, back: false, follow: false };
+        let keys = thread_keys(true, false, false, reading, waits);
+        assert!(keys.starts_with(" X cancels the resend") && !keys.contains("X stops"), "{keys}");
     }
 
     /// Bot `a` with this `work`.
@@ -477,6 +582,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_heading_says_how_much_of_its_plan_is_used_amber_near_the_limit_then_its_context() {
+        let mut app = test_app();
+        let task = |id: &str, percent: u8, level: &str| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id,
+                "plan": {"id": "seven_day", "label": "Weekly", "percent": percent, "level": level},
+                "context": {"used": 176_000, "size": 200_000}})
+        };
+        let stale = json!({"id": "stale", "title": "Fix login", "status": "working", "thread": "stale",
+            "plan": {"id": "five_hour", "label": "5-hour", "percent": 100, "level": "exhausted", "outOfDate": true}});
+        let full = json!({"id": "full", "title": "Fix login", "status": "working", "thread": "full",
+            "plan": {"id": "seven_day_opus", "label": "Weekly · Opus", "percent": 100, "level": "exhausted"}});
+        bot(
+            &mut app,
+            &json!([task("low", 15, "low"), task("high", 88, "near"), stale, full,
+                {"id": "none", "title": "Quiet", "status": "working", "thread": "none"}]),
+        );
+        let heading = |id: &str| {
+            let area = Rect::new(0, 0, 100, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, &app, &sheet);
+            let y = (0..area.height)
+                .find(|&y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("Working"))
+                .expect("how it stands");
+            let row: String = (0..100).map(|x| buf[(x, y)].symbol()).collect();
+            let at = ["Weekly", "Session", "Opus"].iter().find_map(|w| row.find(w)).map(|at| row[..at].chars().count());
+            (row.trim().trim_matches('│').trim().to_owned(), at.map(|x| buf[(u16::try_from(x).expect("narrow"), y)].fg))
+        };
+        let t = theme();
+        let (low, fg) = heading("low");
+        assert_eq!(low, "◷ Working · Weekly 15% used · Context 88% full");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg);
+        let (high, fg) = heading("high");
+        assert_eq!(high, "◷ Working · Weekly 88% used · Context 88% full");
+        assert_eq!(fg, t.amber.patch(t.panel).fg, "amber near the limit");
+        let (stale, fg) = heading("stale");
+        assert_eq!(stale, "◷ Working · Session 100% used (out of date)", "named as the apps name it");
+        assert_eq!(fg, t.secondary.patch(t.panel).fg, "grey while out of date, as the apps' ring");
+        let (full, fg) = heading("full");
+        assert_eq!(full, "◷ Working · Opus 100% used");
+        assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
+        assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
+    }
+
+    #[tokio::test]
     async fn the_transcript_has_a_composer_for_the_bots_own_task_and_says_why_another_has_none() {
         let mut app = test_app();
         app.home = "/Users/me".into();
@@ -499,8 +649,10 @@ mod tests {
             lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
         };
         let mut own = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
-        let lines = draw(&app, &own);
         let at = |lines: &[String], text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at(&draw(&app, &own), "R renames").is_none(), "a host before renameWork has no R");
+        app.rename_threads = true;
+        let lines = draw(&app, &own);
         assert!(at(&lines, "◷ Working · ~/code/app").is_some(), "where it works: {lines:?}");
         assert!(at(&lines, "you").is_some_and(|row| lines[row].contains("use tabs")), "what was sent is a step");
         let waits = at(&lines, "› and the tests").expect("what waits, over the composer");
@@ -509,7 +661,7 @@ mod tests {
             lines[waits + 1].starts_with("› Message this thread") && lines[waits + 1].ends_with("i to type"),
             "{lines:?}"
         );
-        assert!(lines[waits + 2].contains("X stops · T full"), "{lines:?}");
+        assert!(lines[waits + 2].contains("X stops · R renames · T full"), "{lines:?}");
         assert_eq!(lines.iter().filter(|line| line.contains("and the tests")).count(), 1, "not among the steps");
 
         own.typing = true;

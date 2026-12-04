@@ -27,7 +27,7 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
-    /// A thread answered the bot's `ask_task` after the call gave up waiting, or asks the bot something
+    /// A thread answered the bot's `ask_thread` after the call gave up waiting, or asks the bot something
     /// (`ask_chat`): a turn in its chat with it.
     TaskAnswer {
         prompt: String,
@@ -125,6 +125,13 @@ pub enum Cmd {
         reply: tokio::sync::oneshot::Sender<bool>,
     },
     NewSession,
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
@@ -183,7 +190,7 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A thread's answer to the bot's `ask_task` that came after the call gave up, or a thread's question
+    /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
     /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
 }

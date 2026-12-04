@@ -5,11 +5,11 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation and lead fields never change here.
+/// clears it. The id, creation, lead and project settings fields never change here.
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead") {
+        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
             merged[k] = v.clone();
         }
     }
@@ -35,10 +35,6 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     // Options belong to one model; an app that doesn't know them can't clear them itself.
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
-    }
-    // So do modes, to one agent: on another, a picked mode becomes its Auto mode, as the apps do it.
-    if cfg.backend != stored.backend && patch.get("mode").is_none() {
-        cfg.mode = codync_agent::modes::on_other_agent(cfg.mode.as_deref());
     }
     // An older app sends the bool it knows: on keeps Always, off is Off.
     if patch.get("worktreeMode").is_none()
@@ -68,6 +64,26 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn a_patch_never_changes_the_project_settings_answer() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))
+        .expect("a bot config");
+        let answer = |patch| patched(&stored, &patch).expect("a valid patch").project_settings;
+        let kept = stored.project_settings.clone();
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "on": false}})),
+            kept,
+            "an older app's echo"
+        );
+        assert_eq!(answer(json!({"projectSettings": null})), kept);
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "state": "on", "files": []}})),
+            kept,
+            "the wire shape"
+        );
     }
 
     #[test]
@@ -116,12 +132,12 @@ mod tests {
     }
 
     #[test]
-    fn another_agent_works_in_its_auto_mode_unless_the_patch_picks_one() {
+    fn another_agent_keeps_the_picked_mode_unless_the_patch_picks_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "mode": "plan"}))
                 .expect("a bot config");
         let mode = |patch| patched(&stored, &patch).expect("a valid patch").mode;
-        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("auto"), "plan is Claude's");
+        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("plan"), "Codex runs it as its stand-in");
         assert_eq!(mode(json!({"backend": "codex", "mode": "read-only"})).as_deref(), Some("read-only"));
         assert_eq!(mode(json!({"name": "b"})).as_deref(), Some("plan"));
     }

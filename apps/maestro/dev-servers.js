@@ -15,7 +15,7 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const name = `Dev server check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
-    name, backend: 'custom', command: 'unused', connectors: [], skills: [], permission: 'auto', notify: false,
+    name, backend: 'custom', command: 'unused', connectors: [], skills: [], mode: 'approveAll', notify: false,
   }).bot
   const start = (server, command) =>
     api('chatCall', { botId: bot.id, name: 'start_dev_server', arguments: { name: server, command } })

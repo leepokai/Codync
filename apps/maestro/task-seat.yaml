@@ -1,6 +1,6 @@
 # A thread waiting on the user keeps its seat, on the phones: with two threads at once, "Audit the repo" working and a
 # task whose approval card is up take both, so the next task waits in the Event box and Threads reads `2 / 2`, none
-# Free. The bot passes words on to a working task (`tell_task`): in that task's thread they read as what it was told,
+# Free. The bot passes words on to a working task (`tell_thread`): in that task's thread they read as what it was told,
 # never as the user's message waiting with Send now. The card answered, the first task reports and the next takes its
 # seat. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow

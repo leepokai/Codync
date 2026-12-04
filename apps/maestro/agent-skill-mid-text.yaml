@@ -1,0 +1,79 @@
+# A / mid-text lists the agent's own skills beside Codync's (not its other commands); a picked one stands on a chip,
+# Backspace takes it out whole, and a message naming one later in the text goes as plain `/<id>` text; typed in full at
+# the start, the agent's skill is a chip too (Backspace takes it whole) and goes as typed
+# (docs/features/marketplace.md, "Commands"). Run it like skill-mid-text.yaml, with the stand-in agent's full path:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/commands_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: agent-skill-mid-text.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: agent-skill-mid-text.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "Ask .*"
+- inputText: "hello /"
+- assertVisible: ${output.skill.name}
+- assertVisible: "Tidy up the text"
+- assertNotVisible: "Summarize the conversation"
+- takeScreenshot: agent-skill-mid-text-list
+- tapOn: "Tidy up the text"
+- assertNotVisible: "Tidy up the text"
+- assertVisible: "hello /tidy ?"
+- takeScreenshot: agent-skill-mid-text-chip
+# The space after the chip, then the chip whole.
+- eraseText: 1
+- eraseText: 1
+- assertVisible: "hello ?"
+- assertNotVisible: ".*/tidy.*"
+- eraseText: 10
+- inputText: "fix /tidy now"
+# iOS types as a hardware keyboard, which hides the simulator's; touch the field and let the keyboard settle first.
+- tapOn: "fix /tidy now"
+- waitForAnimationToEnd
+- tapOn: "Send"
+- runScript:
+    file: agent-skill-mid-text.js
+    env:
+      VERIFY: "fix /tidy now"
+- assertVisible: ".*fix /tidy now.*"
+- takeScreenshot: agent-skill-mid-text-bubble
+# Typed in full at the start: a chip, so one Backspace at its end takes the whole word (the box is empty again).
+- tapOn: "Ask .*"
+- inputText: "/tidy"
+- assertVisible: "/tidy"
+- takeScreenshot: agent-skill-leading-typed
+- eraseText: 1
+- assertVisible: "Ask .*"
+- inputText: "/tidy please"
+- tapOn: "/tidy please"
+- waitForAnimationToEnd
+- takeScreenshot: agent-skill-leading-chip
+- tapOn: "Send"
+- runScript:
+    file: agent-skill-mid-text.js
+    env:
+      VERIFY: "/tidy please"
+# The bubble leads with the chip (labeled `/tidy`), the words beside it.
+- assertVisible: "/tidy"
+- assertVisible: ".*please"
+- takeScreenshot: agent-skill-leading-bubble

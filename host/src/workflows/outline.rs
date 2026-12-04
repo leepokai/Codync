@@ -1,8 +1,6 @@
 //! The phone's step list. A graph it can express is edited as columns; any other shape
 //! keeps its lines and only its settings change.
 
-#![allow(clippy::map_unwrap_or, clippy::items_after_statements, clippy::cast_precision_loss, clippy::manual_find)]
-
 use super::graph::loop_edges;
 use super::model::{Branch, Edge, Graph, Node, NodeKind, Point, PortType};
 use serde::{Deserialize, Serialize};
@@ -103,8 +101,8 @@ pub fn outline_of(graph: &Graph) -> Option<Outline> {
     let core: HashSet<&str> = reached.iter().copied().filter(|id| kinds.get(id) != Some(&NodeKind::Output)).collect();
     let chain = core_chain(trigger.as_str(), &core, &kinds, &graph.edges)?;
     let order = |left: &str, right: &str| {
-        let a = nodes.get(left).map(|n| (n.at.x, n.at.y)).unwrap_or((0.0, 0.0));
-        let b = nodes.get(right).map(|n| (n.at.x, n.at.y)).unwrap_or((0.0, 0.0));
+        let a = nodes.get(left).map_or((0.0, 0.0), |n| (n.at.x, n.at.y));
+        let b = nodes.get(right).map_or((0.0, 0.0), |n| (n.at.x, n.at.y));
         a.0.partial_cmp(&b.0)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
@@ -174,18 +172,13 @@ pub fn outline_of(graph: &Graph) -> Option<Outline> {
 
 fn lane_end(chain: &Core, branch: Branch) -> (String, Option<Branch>) {
     let list = if branch == Branch::Yes { &chain.yes } else { &chain.no };
-    list.last()
-        .map(|id| (id.clone(), None))
-        .unwrap_or_else(|| (chain.condition.clone().unwrap_or_default(), Some(branch)))
+    list.last().map_or_else(|| (chain.condition.clone().unwrap_or_default(), Some(branch)), |id| (id.clone(), None))
 }
 
 fn list_mut<'a>(outline: &'a mut Outline, id: &str) -> Option<&'a mut Vec<String>> {
-    for list in [&mut outline.main, &mut outline.yes, &mut outline.no, &mut outline.after] {
-        if list.iter().any(|item| item == id) {
-            return Some(list);
-        }
-    }
-    None
+    [&mut outline.main, &mut outline.yes, &mut outline.no, &mut outline.after]
+        .into_iter()
+        .find(|list| list.iter().any(|item| item == id))
 }
 
 fn core_chain(trigger: &str, core: &HashSet<&str>, kinds: &HashMap<&str, NodeKind>, edges: &[Edge]) -> Option<Core> {
@@ -199,7 +192,7 @@ fn core_chain(trigger: &str, core: &HashSet<&str>, kinds: &HashMap<&str, NodeKin
         *incoming.entry(edge.to.as_str()).or_insert(0) += 1;
     }
     for id in core {
-        let ways = out.get(id).map(Vec::as_slice).unwrap_or(&[]);
+        let ways = out.get(id).map_or(&[][..], Vec::as_slice);
         if kinds.get(id) == Some(&NodeKind::Condition) {
             if ways.iter().any(|e| e.branch.is_none())
                 || ways.iter().filter(|e| e.branch == Some(Branch::Yes)).count() > 1
@@ -294,6 +287,11 @@ fn run<'a>(
 
 /// Rewrites the lines of an outline and lays the steps out in columns. Notes and loose lines stay.
 pub fn graph_from_outline(graph: &Graph, outline: &Outline) -> Graph {
+    #[derive(Clone)]
+    struct Source {
+        from: String,
+        branch: Option<Branch>,
+    }
     let kinds: HashMap<&str, NodeKind> = graph.nodes.iter().map(|n| (n.id.as_str(), n.kind)).collect();
     let mut edges = Vec::new();
     let link = |edges: &mut Vec<Edge>, from: &str, to: &str, branch: Option<Branch>| {
@@ -303,11 +301,6 @@ pub fn graph_from_outline(graph: &Graph, outline: &Outline) -> Graph {
         };
         edges.push(Edge { id, from: from.to_owned(), to: to.to_owned(), port: PortType::Text, branch });
     };
-    #[derive(Clone)]
-    struct Source {
-        from: String,
-        branch: Option<Branch>,
-    }
     let walk = |edges: &mut Vec<Edge>, items: &[String], start: Vec<Source>| {
         let mut sources = start;
         let mut prompts = Vec::new();
@@ -358,13 +351,13 @@ pub fn graph_from_outline(graph: &Graph, outline: &Outline) -> Graph {
 }
 
 fn place(graph: &mut Graph, outline: &Outline) {
-    let mut col = 0_i64;
-    let set = |graph: &mut Graph, id: &str, column: i64, y: f64| {
+    let mut col = 0_i32;
+    let set = |graph: &mut Graph, id: &str, column: i32, y: f64| {
         if let Some(node) = graph.nodes.iter_mut().find(|n| n.id == id) {
-            node.at = Point { x: 80.0 + column as f64 * 400.0, y };
+            node.at = Point { x: 80.0 + f64::from(column) * 400.0, y };
         }
     };
-    let place_list = |graph: &mut Graph, items: &[String], mut column: i64, y: f64| {
+    let place_list = |graph: &mut Graph, items: &[String], mut column: i32, y: f64| {
         for id in items {
             column += 1;
             set(graph, id, column, y);
@@ -397,7 +390,7 @@ pub fn reading_order(graph: &Graph) -> Vec<String> {
         }
     }
     let mut ready: Vec<&str> = indegree.iter().filter(|(_, n)| **n == 0).map(|(id, _)| *id).collect();
-    let pos = |id: &str| steps.iter().find(|n| n.id == id).map(|n| (n.at.x, n.at.y)).unwrap_or((0.0, 0.0));
+    let pos = |id: &str| steps.iter().find(|n| n.id == id).map_or((0.0, 0.0), |n| (n.at.x, n.at.y));
     ready.sort_by(|a, b| {
         pos(a)
             .0

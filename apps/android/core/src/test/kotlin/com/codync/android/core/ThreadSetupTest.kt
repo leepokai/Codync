@@ -19,7 +19,7 @@ class ThreadSetupTest {
         val model = setup["model"]!!.jsonObject
         assertFalse("id" in model)
         assertEquals(buildJsonObject { put("effort", "high") }, model["options"])
-        assertEquals(buildJsonObject { put("permission", "ask"); put("mode", "auto") }, setup["approval"])
+        assertEquals(buildJsonObject { put("mode", "auto") }, setup["approval"])
     }
 
     @Test fun `the default login and an unknown home are left to the host`() {
@@ -33,7 +33,7 @@ class ThreadSetupTest {
     @Test fun `a thread with a bot sends only the folder and model picked`() {
         assertNull(ThreadSetup.withBot(cwd = null, model = null))
         val body = ThreadSetup.withBot("/p/app", ThreadSetup.Model("sonnet", mapOf("effort" to "high")))!!.body()
-        assertEquals("the bot's agent, login and approvals stay", setOf("cwd", "model"), body.keys)
+        assertEquals("the bot's agent, login and mode stay", setOf("cwd", "model"), body.keys)
         assertEquals(JsonPrimitive("/p/app"), body["cwd"])
         assertEquals(buildJsonObject { put("effort", "high") }, body["model"]!!.jsonObject["options"])
         assertEquals(setOf("cwd"), ThreadSetup.withBot("/p/docs", null)!!.body().keys)
@@ -71,19 +71,20 @@ class ThreadSetupTest {
     @Test fun `a bot's new thread starts on its threads' agent`() {
         val bot = Bot("b", "Mika", backend = "claude", loginProfile = "work", model = "opus", modelOptions = mapOf("effort" to "high"))
         assertEquals(Fallback("claude", model = "opus", modelOptions = mapOf("effort" to "high"), loginProfile = "work"), bot.threadsAgent)
-        val advisor = bot.copy(threadAgent = Fallback("codex", model = "gpt-5"))
-        assertEquals("Advisor mode: the threads' agent", Login("codex"), advisor.threadsAgent.login)
-        assertEquals(ThreadSetup.Model("gpt-5"), ThreadSetup.Model.of(advisor.threadsAgent))
+        val threadSettings = bot.copy(threadAgent = Fallback("codex", model = "gpt-5"))
+        assertEquals("Thread settings: the threads' agent", Login("codex"), threadSettings.threadsAgent.login)
+        assertEquals(ThreadSetup.Model("gpt-5"), ThreadSetup.Model.of(threadSettings.threadsAgent))
     }
 
     @Test fun `a thread's model pick waits for the save still out and isn't resent once refused`() {
-        val saved = ThreadSetup.Model("sonnet")
-        val first = ThreadSetup.Model("opus")
-        val second = ThreadSetup.Model("haiku")
+        val claude = Login("claude")
+        val saved = ThreadPick(claude, ThreadSetup.Model("sonnet"))
+        val first = ThreadPick(claude, ThreadSetup.Model("opus"))
+        val second = ThreadPick(claude, ThreadSetup.Model("haiku"))
         fun toSend(
-            draft: ThreadSetup.Model, sent: ThreadSetup.Model? = null, failed: ThreadSetup.Model? = null,
+            draft: ThreadPick, sent: ThreadPick? = null, failed: ThreadPick? = null,
             saving: Boolean = false, online: Boolean = true,
-        ) = ThreadSetup.Model.toSend(draft, saved, sent, failed, saving, online)
+        ) = ThreadPick.toSend(draft, saved, sent, failed, saving, online)
         assertEquals(first, toSend(first))
         assertNull("the row names it", toSend(saved))
         assertNull("offline", toSend(first, online = false))
@@ -93,5 +94,25 @@ class ThreadSetupTest {
         assertEquals("going back to the row's model is sent too", saved, toSend(saved, sent = first))
         assertNull("refused: not resent on its own", toSend(first, failed = first))
         assertEquals(second, toSend(second, failed = first))
+    }
+
+    @Test fun `another login of the thread's agent keeps its model and another agent starts on its default`() {
+        val saved = ThreadPick(Login("claude"), ThreadSetup.Model("opus", mapOf("effort" to "high")))
+        assertEquals(ThreadPick(Login("claude", "work"), saved.model), saved.picked(Login("claude", "work")))
+        assertEquals(ThreadPick(Login("codex"), ThreadSetup.Model()), saved.picked(Login("codex")))
+        assertEquals("a login on its own is a pick to send", saved.picked(Login("claude", "work")),
+            ThreadPick.toSend(saved.picked(Login("claude", "work")), saved, null, null, saving = false, online = true))
+    }
+
+    @Test fun aThreadWithoutABotStartsOnWhatTheLastOneDid() {
+        val json = { text: String -> kotlinx.serialization.json.Json.parseToJsonElement(text) }
+        val setup = ThreadSetup.decode(json(
+            """{"backend":"codex","loginProfile":"","model":{"id":"gpt-5","options":{"effort":"high"}},"approval":{"mode":"plan"}}""",
+        ))!!
+        assertEquals(ThreadPick(Login("codex"), ThreadSetup.Model("gpt-5", mapOf("effort" to "high"))), ThreadPick.lastOf(setup))
+        assertEquals(ThreadSetup.Approval("plan"), setup.approval)
+        assertEquals("its mode goes with it", setup.approval, ThreadSetup.plain(Login("codex"), null, "gpt-5", emptyMap(), setup.approval).approval)
+        assertEquals(null, ThreadSetup.decode(kotlinx.serialization.json.JsonNull))
+        assertEquals(null, ThreadPick.lastOf(ThreadSetup.decode(json("""{"model":{"id":"x"}}"""))!!))
     }
 }

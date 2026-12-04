@@ -2,7 +2,8 @@ import CodyncKit
 import SwiftUI
 
 /// Above the agents: an install that ended or asks something while its sheet was closed, until the user opens it or
-/// puts it away. Failing and asking bring the user back; a finished one just says so. As the desktop's SetupNotices.
+/// puts it away. Failing and asking bring the user back; a finished one just says so. A failed one carries the coral
+/// notification dot. As the desktop's SetupNotices.
 struct SetupNotices: View {
     /// Opens the install: an agent's sheet on its progress, or Node.js's sheet (nil).
     let open: (Backend?) -> Void
@@ -66,6 +67,8 @@ private struct SetupNoticeRow: View {
                 Text(L10n.fill(L10n.tr(detail), ["computer": computer])).font(.caption).foregroundStyle(Palette.secondary)
             }
             Spacer(minLength: 0)
+            // A failed install is news until it's opened or put away: the coral dot, as on the desktop.
+            if notice.state == .failed { NotificationDotView(.failed) }
             if notice.state != .done {
                 Button(L10n.tr(notice.state == .failed ? "Details" : "Answer"), action: open)
                     .buttonStyle(.plain)

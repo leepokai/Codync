@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.Bot
 import com.codync.android.core.CloudComputer
 import com.codync.android.core.Computer
 import com.codync.android.core.ConnectionRoute
@@ -46,8 +45,6 @@ import com.codync.android.core.LinkState
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Computer management: every computer this phone can use or ask for (paired here and in the account,
@@ -91,10 +88,6 @@ import kotlinx.serialization.json.put
                 }
             }
             if (signedIn) CloudSettings(app, accounts)
-            val hidden = states.flatMap { state -> state.bots.filter { it.hidden && !it.plain && !it.deleted }.map { state to it } }
-            if (hidden.isNotEmpty()) CardSection("Hidden bots") {
-                for ((state, bot) in hidden) row { accounts.store(state.computer.id)?.let { HiddenBotRow(state, it, bot) } }
-            }
             CardSection(footer = if (signedIn) "Computers in your account need your OK on the computer before this phone can use them."
                 else "Each bot runs on its own computer. Sign in to see the computers in your account.") {
                 row {
@@ -138,7 +131,7 @@ private class ComputerActions(val extensions: () -> Unit, val workflows: () -> U
 /**
  * The paired computer as the rows of its card: its connection and whether it's in the account, then
  * Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke), how long it keeps
- * threads, whether it sends push alerts here
+ * threads, whether a turn every agent rests for goes out again once one resets, whether it sends push alerts here
  * (saved with the computer, so another account's computer keeps its own), how it's reached, the Codync it runs
  * (and its update) and, for a stale pairing, Remove (iOS `ComputerRows`).
  */
@@ -154,6 +147,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
             RowLabel("MCP access", "key", chevron = true, modifier = Modifier.plainButton(action = actions.mcp))
         }
         threadKeepDays(state.hello)?.let { days -> row { DeleteOldThreadsRow(days, store::setThreadKeepDays) } }
+        autoResend(state.hello)?.let { on -> row { AutoResendRow(on, store::setAutoResend) } }
     }
     if (state.connection !is LinkState.Ready && state.offersWorkflows) row { WorkflowsComputerRow(state, online = false, action = {}) }
     if (BuildConfig.PUSH_CONFIGURED) row {
@@ -294,6 +288,19 @@ private const val NETWORK_ICON = "codync.network"
     }
 }
 
+/** *Resend when the limit resets* (iOS `AutoResendRow`): a turn every agent of a bot rests for goes out again by itself once
+ *  the first one resets, as its notice says; off, it tries the agent that recovers first. On by default. */
+@Composable private fun AutoResendRow(on: Boolean, change: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CodyncSwitch(on, change, Modifier.fillMaxWidth()) {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("arrow.clockwise", size = 20.dp, tint = Palette.text) }
+            Text(tr("Resend when the limit resets"), Modifier.weight(1f), style = Type.body, color = Palette.text)
+        }
+        Text(tr("When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first."), Modifier.padding(start = 38.dp),
+            style = Type.footnote, color = Palette.secondary)
+    }
+}
+
 @Composable private fun ConnectionRowContent(route: ConnectionRoute, cloud: String?, chevron: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol(route.icon, size = 20.dp, tint = Palette.text) }
@@ -345,19 +352,6 @@ private const val NETWORK_ICON = "codync.network"
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(computer.name, style = Type.body.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Older copy of this computer$seen", style = Type.subheadline, color = Palette.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable private fun HiddenBotRow(state: AppState, store: AppStore, bot: Bot) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BotAvatar(bot, state.bots, 28.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(bot.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(state.hostName, style = Type.caption, color = Palette.tertiary)
-        }
-        IconButton("Unhide", "eye") {
-            store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
         }
     }
 }

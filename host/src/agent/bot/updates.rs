@@ -177,7 +177,7 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
-        if self.hub.ceilings.approves_by_itself(&self.cfg)
+        if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
             let _ = request.choose(Some(option)).await;
@@ -212,8 +212,8 @@ impl Actor {
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
-    /// shows a card for it, so it gets what a turn would answer without asking, where the bot approves by itself
-    /// (`Ceilings::approves_by_itself`), for one of this bot's own sessions, unless the user stopped its last turn.
+    /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
+    /// one of this bot's own sessions, unless the user stopped its last turn.
     /// Anything else is declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
         let Some(conn) = &self.conn else { return };
@@ -254,16 +254,23 @@ impl Actor {
         self.hub.store.bot(&entry.bot_id).ok().flatten().map_or_else(|| self.cfg.clone(), |row| row.config)
     }
 
+    /// Where an alert about a card this bot posted in `chat` takes the user: this thread, when they started it, else
+    /// `chat` ([`crate::chat::work::card_alert_target`]).
+    pub(super) fn alert_target(&self, chat: BotConfig) -> BotConfig {
+        crate::chat::work::card_alert_target(&self.hub.store, &self.cfg, chat)
+    }
+
     /// Posts an approval card where the user is and tells them it needs them.
     fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
-        let target = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let target = self.alert_target(chat);
         if let Some(e) = card {
             self.perms.insert(e.id, answer);
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.status = BotStatus::NeedsInput;
+            r.status = BotStatus::NeedsYou;
             r.activity = format!("Needs approval: {title}");
         });
         push::notify(
@@ -446,7 +453,7 @@ impl Actor {
             Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
             _ => None,
         };
-        // A thread's message that answers its bot's question (`ask_task`) goes to the bot, not into its report.
+        // A thread's message that answers its bot's question (`ask_thread`) goes to the bot, not into its report.
         if let Some((entry_id, text)) = text
             && crate::chat::work::ask::answered(&self.hub, &self.cfg, &text)
             && mid_turn

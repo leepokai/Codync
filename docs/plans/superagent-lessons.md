@@ -13,11 +13,11 @@ a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. 
 |---|---|---|---|---|
 | 1 | Watchdog | An external control loop judges whether Workers make progress or drift | An hourly look at whether a thread's process is still there | Three layers, below |
 | 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the chat to hand work on | Unchanged: not built ([§2](#2-the-chat-hands-work-on)); the spike found a refusal reaches the user as a question or a card, not a task |
-| 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The chat could only replace a working task (its session closes) or queue more | `tell_task`: the chat passes words to a working thread, at its next step |
+| 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The chat could only replace a working task (its session closes) or queue more | `tell_thread`: the chat passes words to a working thread, at its next step |
 | 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | Reverted in 2.55.0: it lent its seat, and the answer took the bot one past `maxThreads` ("6 working; at most 5"), which users read as a broken limit. It keeps its seat again |
 | 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time, over the last 30 days; ended threads are kept until the computer's Delete old threads |
 
-A sixth came from the same idea (the Router and the Workers needn't be one model): **Advisor mode**, below.
+A sixth came from the same idea (the Router and the Workers needn't be one model): **Thread settings**, below.
 
 Not taken (yet): event triggers from outside sources (GitHub, email) with code-then-model filtering, acting in
 advance, and moving the agent loop off the user's computer.
@@ -40,7 +40,7 @@ All three layers are built ([watchdog](../features/work.md#watchdog)).
 - **Layer 2, the bot looks** (only on a flag): `card` reminds the user once (a push, no agent). The others go
   to the bot's own chat as a host turn, with the task and what shows it stuck (the repeated call, the failed calls,
   the minutes without a step); the bot reads its steps with `recall_task` and decides with the tools it
-  has (`tell_task` to nudge, `steer_task` to start again or stop) and answers `(pass)` when it is fine. Each thread
+  has (`tell_thread` to nudge, `steer_task` to start again or stop) and answers `(pass)` when it is fine. Each thread
   is looked at by the bot at most once an hour.
 
 ## 2. The chat hands work on
@@ -51,9 +51,9 @@ editing or running commands (`modes::under`, as a network ceiling does), and Cod
 so. An agent without such a mode is not held. **Not built**: on real Claude and Codex the refusal reaches the user as a
 question or a card instead of a task ([spike](#spike)).
 
-## 3. `tell_task`
+## 3. `tell_thread`
 
-`tell_task {task, text, now?}` on the `chat` server. A waiting task takes the words as a note its thread reads when it
+`tell_thread {thread, text, now?}` on the `chat` server. A waiting task takes the words as a note its thread reads when it
 starts. A working one gets them in its thread, marked as passed on from the chat (`from: host`, `relay`): after its
 current step's turn, or with `now` at its next step where the agent takes messages mid-turn (otherwise its current
 turn stops for them). Like the user's, a passed-on message that waits keeps the task going until a turn takes it, so
@@ -80,15 +80,15 @@ read whole) for the archive (`work/archive.rs`), which `recall_task` reads too (
 its threads are kept until the computer's `threadKeepDays` ([older threads](../features/work.md#older-threads)).
 `work_recalled` counts its use.
 
-## 6. Advisor mode
+## 6. Thread settings
 
-Bot settings → Agent → Advisor mode: the bot's threads run on an agent of their own, with their own fallbacks, while
+Bot settings → Agent → Thread settings: the bot's threads run on an agent of their own, with their own fallbacks, while
 the chat stays on the bot's agent (a strong model that plans and routes, a cheaper or faster one that does the work, or
 another vendor's). `BotConfig.thread_agent` (none: off) and `thread_fallbacks`; `agent::fallback::threads` is the bot
 as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). Every
 thread starts in a new session from its brief, on whichever agent ([no fork](bots-projects-threads.md#no-fork); as
-first built, one on the chat's own agent and login forked the chat's session). A thread keeps the agent it started on: a change of the chain
-reaches running threads whose first agent it is. Routine runs and other bots' requests are threads too, so they run
+first built, one on the chat's own agent and login forked the chat's session). A change of the threads' agent leaves a thread already started on its own (the
+user can move one from its model chip): a change of the chain reaches running threads whose first agent it is. Routine runs and other bots' requests are threads too, so they run
 on the threads' agent. Usage, rests and login profiles count both chains. `bot_updated` says `advisorMode`.
 
 ## Spike
@@ -108,7 +108,7 @@ me git diff" in the chat, its edit and shell cards refused:
 - **What the chat did is what `EACH_TURN` asks.** A two-call edit is "work of a few tool calls", which the chat may do
   itself; the failure that prompt was written for (2026-11-15: 90 seconds of reading in the chat's turn) is reading,
   which a lowered mode allows anyway.
-- **Advisor mode, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
+- **Thread settings, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
   chat's session (`start: fork`), switched to Haiku (it wrote `claude-haiku-5-5` when asked for its model id) and
   reported. Not tried: a threads' model with a smaller context window than the chat's.
 

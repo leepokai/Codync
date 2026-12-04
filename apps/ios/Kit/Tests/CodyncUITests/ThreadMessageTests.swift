@@ -126,12 +126,24 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
         #expect(await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "entryId": "q1"])
         try await client.stopWork(botId: "b1", taskId: "i1")
         #expect(await fake.bodies["stopWork"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
+        try await client.workCutIn(botId: "b1", taskId: "i1", insteadOf: "i2")
+        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "insteadOf": "i2"])
+        // A plain cut-in: the host picks the thread that started last to give way.
+        try await client.workCutIn(botId: "b1", taskId: "i1")
+        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
+        // Start anyway is its own method, which only hosts that name a task `taskId` know: it goes as it is.
+        try await client.work("workStartAnyway", botId: "b1", taskId: "i1")
+        #expect(await fake.bodies["workStartAnyway"] == ["botId": "b1", "taskId": "i1"])
 
         let update = OldHostWire.request("updateBot", Data(#"{"id":"b1","maxThreads":2,"threadWorktrees":false}"#.utf8), speaksThreads: client.speaksThreads)
         let fields = try #require(JSONSerialization.jsonObject(with: update.body) as? [String: Any])
         #expect(update.method == "updateBot")
         #expect(fields["maxAgents"] as? Int == 2 && fields["taskWorktrees"] as? Bool == false)
         #expect(fields["maxThreads"] as? Int == 2 && fields["threadWorktrees"] as? Bool == false)
+        // Hosts before 2.57.0 (goes when minHost reaches 2.57.0): a thread's setup carries the permission they require.
+        let started = OldHostWire.request("startThread", Data(#"{"text":"x","setup":{"approval":{"mode":"approveAll"}}}"#.utf8), speaksThreads: client.speaksThreads)
+        let setup = try #require((JSONSerialization.jsonObject(with: started.body) as? [String: Any])?["setup"] as? [String: Any])
+        #expect(setup["approval"] as? [String: String] == ["mode": "approveAll", "permission": "auto"])
         // A call that names no task or thread goes as it is.
         #expect(OldHostWire.request("markRead", Data("{}".utf8), speaksThreads: client.speaksThreads).body == Data("{}".utf8))
     }

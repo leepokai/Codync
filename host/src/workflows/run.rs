@@ -1,14 +1,5 @@
 //! One run: a snapshot of the graph, then steps until only a bot or a person is left.
 
-#![allow(
-    clippy::too_many_arguments,
-    clippy::map_unwrap_or,
-    clippy::needless_pass_by_value,
-    clippy::collapsible_if,
-    clippy::redundant_closure,
-    clippy::redundant_closure_for_method_calls
-)]
-
 use super::graph::BotState;
 use super::graph::loop_edges;
 use super::limits::{MAX_RUN_PAGE, MAX_STEPS, MAX_TEXT};
@@ -78,21 +69,11 @@ pub fn start(
             bail!("A run is already in progress");
         }
         let snapshot = graph.clone();
+        let new = NewRun { workflow: id, from, source, payload, scheduled_for, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(
-                hub,
-                id,
-                &summary,
-                &snapshot,
-                request,
-                from,
-                source,
-                payload,
-                scheduled_for,
-                &key,
-            )?)
+            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot)?)
         } else {
-            Begun::Graph(start_graph(hub, id, from, source, payload, scheduled_for, &key, &summary, &snapshot)?)
+            Begun::Graph(start_graph(hub, &new, &summary, &snapshot)?)
         }
     };
     match begun {
@@ -105,17 +86,19 @@ pub fn start(
     }
 }
 
-fn start_graph(
-    hub: &Hub,
-    id: &str,
-    from: Option<&str>,
-    source: RunSource,
-    payload: &str,
-    scheduled_for: Option<i64>,
-    key: &str,
-    summary: &Value,
-    snapshot: &Graph,
-) -> Result<Value> {
+/// What a new `workflow_runs` row records besides its graph: the workflow, where and why it starts, its idempotency key.
+#[derive(Clone, Copy)]
+pub(super) struct NewRun<'a> {
+    pub workflow: &'a str,
+    pub from: Option<&'a str>,
+    pub source: RunSource,
+    pub payload: &'a str,
+    pub scheduled_for: Option<i64>,
+    pub key: &'a str,
+}
+
+fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -> Result<Value> {
+    let NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
     let scope = scope_of(snapshot, from)?;
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
@@ -297,25 +280,27 @@ fn reuse(
             params![workflow, node],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
         ).optional()? else { continue };
-        let kind = graph.nodes.iter().find(|n| n.id == node).map(|n| n.kind.as_str()).unwrap_or("prompt");
+        let kind = graph.nodes.iter().find(|n| n.id == node).map_or("prompt", |n| n.kind.as_str());
         insert_step(
             tx,
-            &new_id(),
-            workflow,
-            Some(run),
-            &node,
-            1,
-            &format!("{run}:{node}:reused"),
-            kind,
-            None,
-            StepStatus::Done,
-            "",
-            previous.0.as_deref().unwrap_or(""),
-            previous.1.as_deref(),
-            1,
-            false,
-            None,
-            now,
+            &NewStep {
+                id: &new_id(),
+                workflow,
+                run: Some(run),
+                node: &node,
+                attempt: 1,
+                request: &format!("{run}:{node}:reused"),
+                kind,
+                bot: None,
+                status: StepStatus::Done,
+                input: "",
+                output: previous.0.as_deref().unwrap_or(""),
+                branch: previous.1.as_deref(),
+                passes: 1,
+                truncated: false,
+                error: None,
+                now,
+            },
         )?;
     }
     Ok(())
@@ -382,88 +367,53 @@ fn apply(hub: &Hub, run: &RunRow, graph: &Graph, action: &Action, effects: &mut 
     let now = now_ms();
     match action {
         Action::Skip { .. } => {
-            write_terminal(hub, run, &node, StepStatus::Skipped, "", None, None, false, None, 1, now)
+            record(hub, run, &node, &StepWrite::new(StepStatus::Skipped, "", false, 1), now).map(drop)
         }
         Action::Fail { error, .. } => {
-            write_terminal(hub, run, &node, StepStatus::Failed, "", None, None, false, Some(error), 1, now)
+            let failed = StepWrite { error: Some(error), ..StepWrite::new(StepStatus::Failed, "", false, 1) };
+            record(hub, run, &node, &failed, now).map(drop)
         }
-        Action::Start { input, truncated, passes, .. } => match node.kind {
-            NodeKind::Trigger => write_terminal(
-                hub,
-                run,
-                &node,
-                StepStatus::Done,
-                input,
-                Some(run.payload.clone()),
-                None,
-                *truncated,
-                None,
-                *passes,
-                now,
-            ),
-            NodeKind::Prompt => {
-                let text = field_str(&node.fields, "text").unwrap_or("").to_owned();
-                write_terminal(
-                    hub,
-                    run,
-                    &node,
-                    StepStatus::Done,
-                    input,
-                    Some(text),
-                    None,
-                    *truncated,
-                    None,
-                    *passes,
-                    now,
-                )
-            }
-            NodeKind::Condition => {
-                let branch = condition_branch(&node, input);
-                write_terminal(
-                    hub,
-                    run,
-                    &node,
-                    StepStatus::Done,
-                    input,
-                    Some(input.clone()),
-                    Some(branch),
-                    *truncated,
-                    None,
-                    *passes,
-                    now,
-                )
-            }
-            NodeKind::Approval => {
-                let step = write_open(hub, run, &node, StepStatus::Approval, input, *truncated, *passes, now)?;
-                if let Some(push) = approval_push(hub, run, &node, &step, input) {
-                    effects.pushes.push(push);
+        Action::Start { input, truncated, passes, .. } => {
+            let started = StepWrite::new(StepStatus::Done, input, *truncated, *passes);
+            match node.kind {
+                NodeKind::Trigger => {
+                    record(hub, run, &node, &StepWrite { output: Some(&run.payload), ..started }, now).map(drop)
                 }
-                Ok(())
-            }
-            NodeKind::Output => finish_output(hub, run, &node, input, *truncated, *passes, now, effects),
-            NodeKind::Agent => {
-                let bot = field_str(&node.fields, "botId").unwrap_or("").trim().to_owned();
-                if bot.is_empty() || !matches!(store::bot_state(&hub.store, &bot), BotState::Ok) {
-                    return write_terminal(
-                        hub,
-                        run,
-                        &node,
-                        StepStatus::Failed,
-                        input,
-                        None,
-                        None,
-                        false,
-                        Some("Choose a bot for this step"),
-                        *passes,
-                        now,
-                    );
+                NodeKind::Prompt => {
+                    let text = field_str(&node.fields, "text").unwrap_or("");
+                    record(hub, run, &node, &StepWrite { output: Some(text), ..started }, now).map(drop)
                 }
-                let step = write_open(hub, run, &node, StepStatus::Running, input, *truncated, *passes, now)?;
-                effects.agents.push((bot, step));
-                Ok(())
+                NodeKind::Condition => {
+                    let branch = condition_branch(&node, input);
+                    let done = StepWrite { output: Some(input.as_str()), branch: Some(branch), ..started };
+                    record(hub, run, &node, &done, now).map(drop)
+                }
+                NodeKind::Approval => {
+                    let step = record(hub, run, &node, &StepWrite { status: StepStatus::Approval, ..started }, now)?;
+                    if let Some(push) = approval_push(hub, run, &node, &step, input) {
+                        effects.pushes.push(push);
+                    }
+                    Ok(())
+                }
+                NodeKind::Output => finish_output(hub, run, &node, started, now, effects),
+                NodeKind::Agent => {
+                    let bot = field_str(&node.fields, "botId").unwrap_or("").trim().to_owned();
+                    if bot.is_empty() || !matches!(store::bot_state(&hub.store, &bot), BotState::Ok) {
+                        let failed = StepWrite {
+                            status: StepStatus::Failed,
+                            truncated: false,
+                            error: Some("Choose a bot for this step"),
+                            ..started
+                        };
+                        return record(hub, run, &node, &failed, now).map(drop);
+                    }
+                    let step = record(hub, run, &node, &StepWrite { status: StepStatus::Running, ..started }, now)?;
+                    effects.agents.push((bot, step));
+                    Ok(())
+                }
+                NodeKind::Text | NodeKind::Note | NodeKind::Shape => Ok(()),
             }
-            NodeKind::Text | NodeKind::Note | NodeKind::Shape => Ok(()),
-        },
+        }
     }
 }
 
@@ -480,55 +430,30 @@ fn condition_branch(node: &Node, input: &str) -> Branch {
     if yes { Branch::Yes } else { Branch::No }
 }
 
+/// `started`: the output step's input, as `Action::Start` handed it over.
 fn finish_output(
     hub: &Hub,
     run: &RunRow,
     node: &Node,
-    input: &str,
-    truncated: bool,
-    passes: i64,
+    started: StepWrite<'_>,
     now: i64,
     effects: &mut Effects,
 ) -> Result<()> {
-    let shown = output_text(node, input);
+    let shown = output_text(node, started.input);
     if OutputTarget::parse(field_str(&node.fields, "target")).is_chat() {
         let bot = field_str(&node.fields, "botId").unwrap_or("").trim();
         if !matches!(store::bot_state(&hub.store, bot), BotState::Ok) {
-            return write_terminal(
-                hub,
-                run,
-                node,
-                StepStatus::Failed,
-                input,
-                None,
-                None,
-                truncated,
-                Some("Choose a bot for this step"),
-                passes,
-                now,
-            );
+            let failed = StepWrite { status: StepStatus::Failed, error: Some("Choose a bot for this step"), ..started };
+            return record(hub, run, node, &failed, now).map(drop);
         }
         let step = new_id();
         let turn = hub.store.max_turn(bot) + 1;
         let data = json!({"text": clip(&shown), "workflowId": run.workflow, "runId": run.id, "stepId": step, "notice": "workflow-output"});
         hub.add_entry_once(&format!("workflow-output-{step}"), &Lane::main(bot), EntryKind::Notice, turn, &data)?;
-        write_step(
-            &hub.store,
-            run,
-            node,
-            &step,
-            StepStatus::Done,
-            input,
-            Some(&shown),
-            None,
-            truncated,
-            None,
-            passes,
-            now,
-        )?;
+        write_step(&hub.store, run, node, &step, &StepWrite { output: Some(&shown), ..started }, now)?;
         return Ok(());
     }
-    let step = write_open(hub, run, node, StepStatus::Done, &shown, truncated, passes, now)?;
+    let step = record(hub, run, node, &StepWrite { input: &shown, output: Some(&shown), ..started }, now)?;
     if let Some(bot) = anchor(hub, run, Some(node)) {
         effects.pushes.push(Push {
             bot,
@@ -623,24 +548,24 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
         Ok(())
     })?;
     for step in &steps {
-        if step.kind == "agent" {
-            if let Some(bot) = &step.bot {
-                let _ = hub.store.kv_delete(&run_session_key(bot, &format!("workflow-{}", step.id)));
-            }
+        if step.kind == "agent"
+            && let Some(bot) = &step.bot
+        {
+            let _ = hub.store.kv_delete(&run_session_key(bot, &format!("workflow-{}", step.id)));
         }
     }
-    if status == RunStatus::Failed {
-        if let (Some(bot), Some(error)) = (anchor(hub, run, None), error.clone()) {
-            effects.pushes.push(Push {
-                bot,
-                title: run.title.clone(),
-                body: clip(&error),
-                kind: AlertKind::Failed,
-                workflow: run.workflow.clone(),
-                run: Some(run.id.clone()),
-                step: steps.first().map(|s| s.id.clone()).unwrap_or_default(),
-            });
-        }
+    if status == RunStatus::Failed
+        && let (Some(bot), Some(error)) = (anchor(hub, run, None), error.clone())
+    {
+        effects.pushes.push(Push {
+            bot,
+            title: run.title.clone(),
+            body: clip(&error),
+            kind: AlertKind::Failed,
+            workflow: run.workflow.clone(),
+            run: Some(run.id.clone()),
+            step: steps.first().map(|s| s.id.clone()).unwrap_or_default(),
+        });
     }
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
     let _ = status;
@@ -668,38 +593,28 @@ fn outcome(stopping: bool, steps: &[StepRow]) -> (RunStatus, Option<String>) {
     (status, failed.and_then(|s| s.error.clone()))
 }
 
-fn write_terminal(
-    hub: &Hub,
-    run: &RunRow,
-    node: &Node,
+/// What a new step row holds about its node: where it stands, what went in and came out.
+#[derive(Clone, Copy)]
+struct StepWrite<'a> {
     status: StepStatus,
-    input: &str,
-    output: Option<String>,
+    input: &'a str,
+    output: Option<&'a str>,
     branch: Option<Branch>,
     truncated: bool,
-    error: Option<&str>,
+    error: Option<&'a str>,
     passes: i64,
-    now: i64,
-) -> Result<()> {
-    let step = new_id();
-    write_step(&hub.store, run, node, &step, status, input, output.as_deref(), branch, truncated, error, passes, now)?;
-    emit_step(hub, &run.workflow, Some(&run.id), &step);
-    Ok(())
 }
 
-fn write_open(
-    hub: &Hub,
-    run: &RunRow,
-    node: &Node,
-    status: StepStatus,
-    input: &str,
-    truncated: bool,
-    passes: i64,
-    now: i64,
-) -> Result<String> {
+impl<'a> StepWrite<'a> {
+    const fn new(status: StepStatus, input: &'a str, truncated: bool, passes: i64) -> Self {
+        Self { status, input, output: None, branch: None, truncated, error: None, passes }
+    }
+}
+
+/// Writes a new step for `node` and tells the clients; returns its id.
+fn record(hub: &Hub, run: &RunRow, node: &Node, write: &StepWrite<'_>, now: i64) -> Result<String> {
     let step = new_id();
-    let output = (status == StepStatus::Done).then_some(input);
-    write_step(&hub.store, run, node, &step, status, input, output, None, truncated, None, passes, now)?;
+    write_step(&hub.store, run, node, &step, write, now)?;
     emit_step(hub, &run.workflow, Some(&run.id), &step);
     Ok(step)
 }
@@ -711,67 +626,74 @@ pub(super) fn emit_step(hub: &Hub, workflow: &str, run: Option<&str>, step: &str
     );
 }
 
-fn write_step(
-    store: &Store,
-    run: &RunRow,
-    node: &Node,
-    step: &str,
-    status: StepStatus,
-    input: &str,
-    output: Option<&str>,
-    branch: Option<Branch>,
-    truncated: bool,
-    error: Option<&str>,
-    passes: i64,
-    now: i64,
-) -> Result<()> {
+fn write_step(store: &Store, run: &RunRow, node: &Node, step: &str, write: &StepWrite<'_>, now: i64) -> Result<()> {
     let attempt = next_attempt(store, &run.id, &node.id)?;
-    let ended = (!status.is_open()).then_some(now);
     let bot = field_str(&node.fields, "botId").map(str::trim).filter(|id| !id.is_empty());
     store.with_immediate(|tx| {
         insert_step(
             tx,
-            step,
-            &run.workflow,
-            Some(&run.id),
-            &node.id,
-            attempt,
-            &format!("{}:{}:{attempt}", run.id, node.id),
-            node.kind.as_str(),
-            bot,
-            status,
-            input,
-            output.unwrap_or(""),
-            branch.map(Branch::as_str),
-            passes,
-            truncated,
-            error,
-            now,
+            &NewStep {
+                id: step,
+                workflow: &run.workflow,
+                run: Some(&run.id),
+                node: &node.id,
+                attempt,
+                request: &format!("{}:{}:{attempt}", run.id, node.id),
+                kind: node.kind.as_str(),
+                bot,
+                status: write.status,
+                input: write.input,
+                output: write.output.unwrap_or(""),
+                branch: write.branch.map(Branch::as_str),
+                passes: write.passes,
+                truncated: write.truncated,
+                error: write.error,
+                now,
+            },
         )
-    })?;
-    let _ = ended;
-    Ok(())
+    })
 }
 
-fn insert_step(
-    tx: &rusqlite::Transaction<'_>,
-    id: &str,
-    workflow: &str,
-    run: Option<&str>,
-    node: &str,
+/// A new `workflow_steps` row, a field per column the INSERT binds.
+#[derive(Clone, Copy)]
+struct NewStep<'a> {
+    id: &'a str,
+    workflow: &'a str,
+    run: Option<&'a str>,
+    node: &'a str,
     attempt: i64,
-    request: &str,
-    kind: &str,
-    bot: Option<&str>,
+    request: &'a str,
+    kind: &'a str,
+    bot: Option<&'a str>,
     status: StepStatus,
-    input: &str,
-    output: &str,
-    branch: Option<&str>,
+    input: &'a str,
+    output: &'a str,
+    branch: Option<&'a str>,
     passes: i64,
     truncated: bool,
-    error: Option<&str>,
+    error: Option<&'a str>,
     now: i64,
-) -> Result<()> {
+}
+
+fn insert_step(tx: &rusqlite::Transaction<'_>, row: &NewStep<'_>) -> Result<()> {
+    let &NewStep {
+        id,
+        workflow,
+        run,
+        node,
+        attempt,
+        request,
+        kind,
+        bot,
+        status,
+        input,
+        output,
+        branch,
+        passes,
+        truncated,
+        error,
+        now,
+    } = row;
     tx.execute(
         "INSERT INTO workflow_steps(id, workflow_id, run_id, node_id, attempt, request_id, kind, bot_id, status, input, output, branch, passes, truncated, error, started_at, ended_at, created_at, updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?18)",
@@ -815,8 +737,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
 }
 
 fn step_json(step: &StepRow, graph: &Graph) -> Value {
-    let title =
-        graph.nodes.iter().find(|n| n.id == step.node_id).map(|n| step_title(n)).unwrap_or_else(|| step.kind.clone());
+    let title = graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title);
     json!({
         "id": step.id,
         "nodeId": step.node_id,
@@ -827,7 +748,7 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "status": step.status.as_str(),
         "input": clip(&step.input),
         "output": step.output.as_ref().map(|t| clip(t)),
-        "branch": step.branch.map(|b| b.as_str()),
+        "branch": step.branch.map(Branch::as_str),
         "passes": step.passes,
         "truncated": step.truncated,
         "error": step.error.as_ref().map(|t| clip(t)),
@@ -974,7 +895,6 @@ fn recorded(steps: &[StepRow]) -> Vec<Recorded> {
     steps
         .iter()
         .map(|s| Recorded {
-            id: s.id.clone(),
             node_id: s.node_id.clone(),
             status: s.status,
             output: s.output.clone().unwrap_or_default(),
@@ -1112,6 +1032,24 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
     let step = new_id();
     let attempt = solo_attempt(&hub.store, workflow, node_id)?;
     let bot = field_str(&node.fields, "botId").map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned);
+    let solo = NewStep {
+        id: &step,
+        workflow,
+        run: None,
+        node: node_id,
+        attempt,
+        request,
+        kind: node.kind.as_str(),
+        bot: None,
+        status: StepStatus::Done,
+        input: &input,
+        output: "",
+        branch: None,
+        passes: 1,
+        truncated: false,
+        error: None,
+        now,
+    };
     match node.kind {
         NodeKind::Agent => {
             if bot.as_deref().is_none_or(|id| !matches!(store::bot_state(&hub.store, id), BotState::Ok)) {
@@ -1121,25 +1059,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
                 bail!("This step needs instructions");
             }
             hub.store.with_immediate(|tx| {
-                insert_step(
-                    tx,
-                    &step,
-                    workflow,
-                    None,
-                    node_id,
-                    attempt,
-                    request,
-                    "agent",
-                    bot.as_deref(),
-                    StepStatus::Running,
-                    &input,
-                    "",
-                    None,
-                    1,
-                    false,
-                    None,
-                    now,
-                )
+                insert_step(tx, &NewStep { bot: bot.as_deref(), status: StepStatus::Running, ..solo })
             })?;
             if let Some(bot) = &bot {
                 dispatch_agents(hub, &Effects { agents: vec![(bot.clone(), step.clone())], pushes: Vec::new() });
@@ -1148,49 +1068,11 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
         NodeKind::Condition => {
             let branch = condition_branch(&node, &input);
             hub.store.with_immediate(|tx| {
-                insert_step(
-                    tx,
-                    &step,
-                    workflow,
-                    None,
-                    node_id,
-                    attempt,
-                    request,
-                    "condition",
-                    None,
-                    StepStatus::Done,
-                    &input,
-                    &input,
-                    Some(branch.as_str()),
-                    1,
-                    false,
-                    None,
-                    now,
-                )
+                insert_step(tx, &NewStep { output: &input, branch: Some(branch.as_str()), ..solo })
             })?;
         }
         NodeKind::Approval => {
-            hub.store.with_immediate(|tx| {
-                insert_step(
-                    tx,
-                    &step,
-                    workflow,
-                    None,
-                    node_id,
-                    attempt,
-                    request,
-                    "approval",
-                    None,
-                    StepStatus::Approval,
-                    &input,
-                    "",
-                    None,
-                    1,
-                    false,
-                    None,
-                    now,
-                )
-            })?;
+            hub.store.with_immediate(|tx| insert_step(tx, &NewStep { status: StepStatus::Approval, ..solo }))?;
             if let Some(bot) = lead(&hub.store) {
                 let question = field_str(&node.fields, "question").unwrap_or("").trim();
                 let body = if question.is_empty() { "Approve this step?" } else { question };
@@ -1211,7 +1093,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
                 );
             }
         }
-        NodeKind::Output => finish_solo_output(hub, workflow, &title, &node, &step, attempt, request, &input, now)?,
+        NodeKind::Output => finish_solo_output(hub, &title, &node, solo)?,
         _ => bail!("This step can't run on its own"),
     }
     emit_step(hub, workflow, None, &step);
@@ -1232,17 +1114,9 @@ impl MissingInput for Option<String> {
     }
 }
 
-fn finish_solo_output(
-    hub: &Hub,
-    workflow: &str,
-    title: &str,
-    node: &Node,
-    step: &str,
-    attempt: i64,
-    request: &str,
-    input: &str,
-    now: i64,
-) -> Result<()> {
+/// `solo`: the step row `run_solo` began, which this fills in for an output node.
+fn finish_solo_output(hub: &Hub, title: &str, node: &Node, solo: NewStep<'_>) -> Result<()> {
+    let NewStep { id: step, workflow, input, .. } = solo;
     let shown = output_text(node, input);
     if OutputTarget::parse(field_str(&node.fields, "target")).is_chat() {
         let bot = field_str(&node.fields, "botId").unwrap_or("").trim();
@@ -1270,25 +1144,7 @@ fn finish_solo_output(
         );
     }
     hub.store.with_immediate(|tx| {
-        insert_step(
-            tx,
-            step,
-            workflow,
-            None,
-            &node.id,
-            attempt,
-            request,
-            "output",
-            field_str(&node.fields, "botId"),
-            StepStatus::Done,
-            input,
-            &shown,
-            None,
-            1,
-            false,
-            None,
-            now,
-        )
+        insert_step(tx, &NewStep { bot: field_str(&node.fields, "botId"), output: &shown, ..solo })
     })
 }
 
@@ -1302,12 +1158,12 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
         }
         return Ok(());
     }
-    if row.kind == "agent" && row.status == StepStatus::Running {
-        if let Some(bot) = &row.bot {
-            if hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step_id.to_owned() }).is_ok() {
-                return Ok(());
-            }
-        }
+    if row.kind == "agent"
+        && row.status == StepStatus::Running
+        && let Some(bot) = &row.bot
+        && hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step_id.to_owned() }).is_ok()
+    {
+        return Ok(());
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1483,8 +1339,8 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
     Ok(json!({"step": step_json(&row, &graph)}))
 }
 
-fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {
-    Ok(store::load(&hub.store, workflow)?.map(|(_, graph)| graph).unwrap_or_else(empty_graph))
+pub(super) fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {
+    Ok(store::load(&hub.store, workflow)?.map_or_else(empty_graph, |(_, graph)| graph))
 }
 
 fn empty_graph() -> Graph {

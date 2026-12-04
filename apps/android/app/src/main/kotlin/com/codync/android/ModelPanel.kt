@@ -35,9 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
-import com.codync.android.core.ApprovalChoice
 import com.codync.android.core.Bot
-import com.codync.android.core.BotDraft
+import com.codync.android.core.Compaction
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
@@ -45,7 +44,6 @@ import com.codync.android.core.listValue
 import com.codync.android.core.selected
 import com.codync.android.core.settings
 import com.codync.android.core.showsFast
-import com.codync.android.core.withApproval
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -58,14 +56,19 @@ private const val NEWEST = 6
  * logins, and adding a login profile to an agent that has them) and a search button. Then the agent's models, the newest
  * ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
- * the model's effort (a slider) and its other settings, the approvals (where [approvals] is given) and Fast mode (where
- * [setFast] is given and the agent has it), then [notes]. Picking a model keeps the panel open, so its settings can follow;
- * another model starts without settings. [bot] is nil for a thread without one.
+ * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
+ * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
+ * permission control (the [mode], where [setMode] is given: [ModeMenu]), then [notes]. Picking a
+ * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
+ * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
+ * when a resting login of the agent row resets.
  */
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
-    approvals: BotDraft? = null, setApprovals: (BotDraft) -> Unit = {}, modifier: Modifier = Modifier) {
+    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: Compaction? = null,
+    setCompaction: ((Compaction) -> Unit)? = null, status: (@Composable () -> Unit)? = null,
+    seatNote: (Login) -> String? = { null }, modifier: Modifier = Modifier) {
     val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
@@ -92,7 +95,8 @@ private const val NEWEST = 6
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
 
     Column(modifier.fillMaxSize()) {
-        PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, loadingFirst = models.loading && catalog == null,
+        status?.invoke()
+        PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             SearchField(query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), prompt = "Search or enter a model ID",
@@ -126,8 +130,8 @@ private const val NEWEST = 6
             }
         }
         // While searching, the list gets the room the keyboard leaves.
-        if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, approvals, setApprovals, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal)
+        if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
+            fast == true, bot?.fastModeRefusal, compaction?.let { c -> setCompaction?.let { CompactionControl(c, bot, it) } })
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -135,15 +139,18 @@ private const val NEWEST = 6
     }
 }
 
-/** The agent in use ([current]), a menu of the agents' logins and "Add login profile"; then a spinner while the first list loads, and search. */
+/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote]) and "Add login
+ *  profile"; then a spinner while the first list loads, and search. */
 @Composable private fun PanelTop(state: AppState, store: AppStore, backend: String, current: Login, seats: List<LoginSeat>, pickSeat: (Login) -> Unit,
-    loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
+    seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DropdownMenu({
-            seats.map { seat -> MenuItem(seat.name, selected = seat.login == current, verbatim = true) { if (seat.login != current) pickSeat(seat.login) } } +
+            seats.map { seat ->
+                MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
+            } +
                 listOfNotNull(addsLogin?.let { MenuItem("Add login profile", icon = "plus", divider = true) { adding = true } })
         }, Modifier.clip(Capsule()), label = "Agent") {
             ChipLabel {
@@ -174,14 +181,17 @@ private const val NEWEST = 6
 }
 
 /**
- * The model's effort as a slider and its other settings as menus ([setOptions] takes them all), then [approvals] and Fast
- * mode (when [setFast] is given; [refusal]: why the agent turned it down): one card, none when there's nothing to set.
+ * The model's effort as a slider and its other settings as menus ([setOptions] takes them all), then Fast mode (when
+ * [setFast] is given; [refusal]: why the agent turned it down), then at the bottom ([PanelMenus]) when the chat is
+ * summarized ([compaction], middle) and the permission control (right, when [setMode] is given): one card, none when
+ * there's nothing to set.
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
-    approvals: BotDraft?, setApprovals: (BotDraft) -> Unit, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?) {
+    mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
+    compaction: CompactionControl?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
-    if (settings.isEmpty() && error == null && approvals == null && setFast == null) return
+    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null) return
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (option in settings) {
@@ -195,12 +205,6 @@ private const val NEWEST = 6
             }
         }
         error?.let { Text(it, style = Type.caption, color = Palette.warning) }
-        if (approvals != null) {
-            val (all, current) = ApprovalChoice.choices(approvals, catalog)
-            SettingLine("Approvals") {
-                ChoicePicker(current.id, all.map { it.id to it.label }, { setApprovals(approvals.withApproval(it)) }, label = "Approvals")
-            }
-        }
         if (setFast != null) {
             CodyncSwitch(fast, setFast, Modifier.fillMaxWidth().heightIn(min = 32.dp)) {
                 Symbol("bolt", size = 14.dp, tint = Palette.secondary)
@@ -208,5 +212,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
+        PanelMenus(compaction, mode, catalog, setMode)
     }
 }

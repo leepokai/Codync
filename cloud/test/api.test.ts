@@ -104,7 +104,7 @@ describe("basics", () => {
   it("errors carry a code and a requestId", async () => {
     const r = await call("GET", "/v1/nope");
     expect(r.status).toBe(404);
-    expect(r.body.error.code).toBe("notFound");
+    expect(r.body.error).toEqual({ code: "notFound", message: "no such route" });
     expect(typeof r.body.requestId).toBe("string");
   });
 });

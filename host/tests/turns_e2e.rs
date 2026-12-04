@@ -2,10 +2,6 @@
 //! that a newer group message replaced, a reaction as the whole reply, Fast mode across session resumes, and the
 //! agent mode a bot works in.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -28,9 +24,9 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-turns-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
-        let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
+        let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
         Self { child, base, token, home }
     }
 
@@ -48,9 +44,9 @@ impl Host {
             .json(&body)
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = res.status();
-        let v: Value = res.json().await.unwrap();
+        let v: Value = res.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method} failed: {v}");
         v
     }
@@ -60,13 +56,13 @@ impl Host {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(fixture);
         let bot = json!({
             "name": name, "backend": "custom", "command": common::python_agent(&agent),
-            "permission": "ask", "notify": false,
+            "notify": false,
         });
-        self.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
     async fn entries(&self, chat: &str) -> Vec<Value> {
-        self.call("history", json!({"botId": chat})).await["entries"].as_array().unwrap().clone()
+        self.call("history", json!({"botId": chat})).await["entries"].as_array().expect("entries is a list").clone()
     }
 
     /// Polls `chat`'s history until `pred` matches an entry.
@@ -86,7 +82,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_mins(1);
         while common::snapshot(&self.base, &self.token).await["bots"]
             .as_array()
-            .unwrap()
+            .expect("bots is a list")
             .iter()
             .any(|b| b["status"] != "idle")
         {
@@ -159,7 +155,7 @@ async fn a_turn_ends_when_its_agent_exits_leaving_a_process_holding_its_output()
     })
     .await;
     let sync = common::snapshot(&host.base, &host.token).await;
-    assert_eq!(common::bot(&sync, &bot)["status"], "error");
+    assert_eq!(common::bot(&sync, &bot)["status"], "failed");
 }
 
 #[tokio::test]
@@ -201,13 +197,13 @@ async fn room_of_two(host: &Host) -> (String, PathBuf) {
     let alpha = host.bot("Alpha", "tests/fixtures/team_agent.py").await;
     let beta = host.bot("Beta", "tests/fixtures/team_agent.py").await;
     let group = host.call("createBot", json!({"name": "Room", "kind": "group", "members": [alpha, beta]})).await;
-    (group["bot"]["id"].as_str().unwrap().to_owned(), common::folder(&host.home, "Alpha"))
+    (group["bot"]["id"].as_str().expect("id is a string").to_owned(), common::folder(&host.home, "Alpha"))
 }
 
 /// The ACP calls named `method` Alpha's agent got (the fixture names every session alike).
 fn session_calls(folder: &std::path::Path, method: &str) -> usize {
     let log = std::fs::read_to_string(folder.join("sessions.jsonl")).unwrap_or_default();
-    log.lines().filter(|l| serde_json::from_str::<Value>(l).unwrap()["method"] == method).count()
+    log.lines().filter(|l| serde_json::from_str::<Value>(l).expect("valid JSON")["method"] == method).count()
 }
 
 #[tokio::test]
@@ -427,11 +423,8 @@ async fn a_new_bot_works_in_its_agents_auto_mode_until_the_user_picks_another() 
     let cwd = common::folder(&host.home, "Moded");
     // The agent leaves the mode by itself during a turn, as Claude leaves Plan.
     std::fs::write(cwd.join("planless"), "").unwrap();
-    assert_eq!(
-        (&created["permission"], &created["mode"]),
-        (&json!("ask"), &json!("auto")),
-        "the default: Auto, then ask"
-    );
+    assert_eq!(created["mode"], "auto", "the default: Auto");
+    assert!(created.get("permission").is_none(), "the agent's mode alone says how it is approved");
     let bot = created["id"].as_str().unwrap().to_owned();
     let log = || std::fs::read_to_string(cwd.join("calls.jsonl")).unwrap();
 
@@ -448,7 +441,7 @@ async fn a_new_bot_works_in_its_agents_auto_mode_until_the_user_picks_another() 
     host.call("send", json!({"botId": bot, "text": "three"})).await;
     host.wait_for(&bot, Duration::from_mins(1), speed_reply("mode read-only ", "three")).await;
     // Left again (planless); without a mode of its own, the bot goes back to the one its session opened in.
-    host.call("updateBot", json!({"id": bot, "permission": "ask", "mode": null})).await;
+    host.call("updateBot", json!({"id": bot, "mode": null})).await;
     host.call("send", json!({"botId": bot, "text": "four"})).await;
     host.wait_for(&bot, Duration::from_mins(1), speed_reply("mode read-only ", "four")).await;
     let log = log();

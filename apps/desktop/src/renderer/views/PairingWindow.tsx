@@ -3,7 +3,7 @@ import type { CloudStatus, PairingInfo } from '@shared/models'
 import { LoopbackTransport } from '../client/host-client'
 import { useApp } from '../store/context'
 import { PairingCode } from './PairingCode'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 /** The pairing window: this computer's code, without a mirror of its bots. */
 export function PairingWindow() {

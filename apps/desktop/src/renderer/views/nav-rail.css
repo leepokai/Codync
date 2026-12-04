@@ -32,7 +32,14 @@
   background: rgba(var(--text-rgb), 0.1);
   color: var(--text);
 }
-/* How many: threads at work, devices waiting to be let in. */
+/* An entry's notification dot (NotificationDot), in its corner. */
+.nav-rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+}
+/* How many devices wait to be let in. */
 .nav-rail-count {
   position: absolute;
   top: 2px;
@@ -71,7 +78,6 @@
 }
 .update-badge:hover:not(:disabled) { opacity: .85; }
 .update-badge:active:not(:disabled) { transform: scale(.94); }
-.update-badge .spinner circle { stroke: currentColor; }
 @keyframes update-badge-in { from { opacity: 0; transform: scale(.6); } }
 @media (prefers-reduced-motion: reduce) {
   .update-badge:active:not(:disabled) { transform: none; }

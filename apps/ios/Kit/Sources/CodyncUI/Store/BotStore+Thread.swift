@@ -68,13 +68,31 @@ extension BotStore {
         try await withLink { try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup) }
     }
 
+    /// What the last thread without a bot started on here, for the next one to start on; nil when there was none or it
+    /// can't run now. A host before it doesn't know the call: the app's own default then.
+    public func lastPlainThread() async -> ThreadSetup? {
+        (try? await withLink { try await $0.lastPlainThread() }) ?? nil
+    }
+
     /// Whether a thread's model can be switched here (`setThreadModel`); false before hello or on older hosts.
     public var switchesThreadModels: Bool { hello?.threadModel == true }
 
-    /// Switches the model `botId`'s task `taskId` runs on; sync brings its row with it. Not replayed: the next pick
-    /// sends its own.
-    public func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
-        try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model) }
+    /// Whether a thread's agent and login can be switched here too (`setThreadModel` with `backend`).
+    public var switchesThreadAgents: Bool { hello?.threadAgent == true }
+
+    /// Switches the model `botId`'s task `taskId` runs on, and with `login` its agent and login; sync brings its row with
+    /// it. Not replayed: the next pick sends its own.
+    public func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
+        try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model, login: login) }
+    }
+
+    /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.
+    public var renamesThreads: Bool { hello?.renameThreads == true }
+
+    /// Names `botId`'s task `taskId` `title`; sync brings a recent row with it, and an older thread's is named here.
+    public func renameWork(botId: String, taskId: String, title: String) async throws {
+        try await withLink { try await $0.renameWork(botId: botId, taskId: taskId, title: title) }
+        olderThreads.retitle(taskId, of: botId, to: title)
     }
 
     /// `taskId`'s task once sync brings it with a thread, or nil when it has none within `wait` (it waits behind

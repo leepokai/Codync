@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::sign_in::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
-use crate::chat::context::{self, Snapshot};
+use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::team::no_reply;
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -44,7 +44,7 @@ impl Actor {
         // A thread's instructions are its own (`context::render`): most reminders are for a bot's own sessions.
         let own_chat = self.in_own_chat() && self.active_workflow.is_none() && !self.cfg.is_thread();
         let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
-        let reminders = reminders(&snapshot.system, own_chat, known);
+        let (missing, reminders) = reminders(&snapshot.system, &snapshot.told, own_chat, known);
         let mut prompt = text.to_owned();
         // The user's handoff first, then what the fallback chain carries in.
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
@@ -59,9 +59,14 @@ impl Actor {
         // A thread on a handed-out task holds neither memory nor who the bot is in its instructions, so no change to
         // them is news.
         let as_bot = context::as_bot(&self.cfg, &self.task_source);
-        if as_bot && let Some((notice, revision)) = memory::change_notice(&self.hub.store, &self.cfg.as_owner(), sid) {
-            prompt = format!("{notice}\n\n{prompt}");
-            self.turn_memory_revision = revision;
+        if as_bot && let Some(due) = memory::change_notice(&self.hub.store, &self.cfg.as_owner(), sid) {
+            if let Some(text) = due.text {
+                prompt = format!("{text}\n\n{prompt}");
+            }
+            if let Some(notice) = due.notice {
+                analytics::memory_notice(&self.hub, notice);
+            }
+            self.turn_memory_revision = due.revision;
         }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
@@ -75,8 +80,14 @@ impl Actor {
             snapshot.announced = snapshot.system_identity.clone();
             prompt = format!("<bot-profile>\n{PROFILE_AGAIN}\n\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
         }
+        self.turn_reminders = missing.len();
+        if !missing.is_empty() {
+            self.told = Some((snapshot.clone(), missing));
+        }
         if as_bot && let Some((update, identity)) = context::profile_update(&self.hub.store, &snapshot, &self.cfg) {
-            prompt = format!("{prompt}\n\n{update}");
+            if let Some(update) = update {
+                prompt = format!("{prompt}\n\n{update}");
+            }
             self.announce = Some((snapshot, identity));
         }
         for reminder in reminders {
@@ -93,15 +104,9 @@ impl Actor {
         Ok(prompt)
     }
 
-    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
-    pub(super) async fn start_turn(
-        &mut self,
-        lane: Lane,
-        entry_ids: &[String],
-        text: &str,
-        hidden: bool,
-        done_tx: &mpsc::UnboundedSender<Done>,
-    ) -> Result<()> {
+    /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
+    /// routine run, by its time limit from now.
+    pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
             // Another computer's request holds the thread's turn to its ceiling, as it holds a turn in the chat.
@@ -113,6 +118,18 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
+    pub(super) async fn start_turn(
+        &mut self,
+        lane: Lane,
+        entry_ids: &[String],
+        text: &str,
+        hidden: bool,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) -> Result<()> {
+        self.begin_task_source();
         // A routine run keeps the turn its notice took when it began (`Routines::begin`).
         let run_turn = self
             .active_routine
@@ -191,10 +208,14 @@ impl Actor {
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         let picked_up = self.hear_thread(&written);
-        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
-        let went_on = (written.is_empty() && self.session_fresh && self.cfg.is_thread())
-            .then(|| work::went_on(&self.hub.store, &self.cfg))
+        let fresh_thread = written.is_empty() && self.session_fresh && self.cfg.is_thread();
+        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        let told = self.told_to_thread(entry_ids);
+        let resumed = (fresh_thread && told > 0)
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
             .flatten();
+        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
+        let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::ask::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -262,8 +283,8 @@ impl Actor {
             text.to_owned()
         } else if !written.is_empty() {
             work::in_thread(text, picked_up)
-        } else if let Some(earlier) = went_on {
-            format!("{earlier}\n\n{text}")
+        } else if let Some(work) = resumed.or(went_on) {
+            format!("{work}\n\n{text}")
         } else {
             text.to_owned()
         };
@@ -272,6 +293,7 @@ impl Actor {
         } else {
             self.compose(&sid, text).await?
         };
+        self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
         let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
@@ -280,7 +302,9 @@ impl Actor {
             self.set_inflight(true);
         }
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
-        self.versions.before(&self.hub, &self.cfg, text).await;
+        if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
+            self.note_version(&version);
+        }
         // From here what changes in its memory folders is the bot's, however it changed them: a thread's too, as
         // its own turn's, in its own session. A thread only adds to memory, also in a turn the user's message to its
         // thread started: what the user wants forgotten, the bot does in the chat.
@@ -288,6 +312,7 @@ impl Actor {
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
         let answer = acp.session(&sid).prompt(prompt).await?;
+        self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -314,14 +339,22 @@ impl Actor {
         entries.map(|e| work::written(&e.data)).collect()
     }
 
+    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
+    /// question).
+    fn told_to_thread(&self, entry_ids: &[String]) -> usize {
+        let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::Passed::kept(entries.iter().map(|e| &e.data))
+    }
+
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
     /// report. What goes before the message: the work itself, when the session that did it couldn't be picked up
-    /// and this one is new.
+    /// and this one is new (not after a rewind: its recap tells the thread as it stands, without what was taken back).
     fn hear_thread(&mut self, written: &[String]) -> Option<String> {
         if written.is_empty() {
             return None;
         }
-        let picked_up = self.session_fresh.then(|| work::picked_up(&self.hub.store, &self.cfg)).flatten();
+        let fresh = self.session_fresh && !self.rewind_owed();
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
         work::heard(&self.hub, &self.cfg, written);
         picked_up
     }
@@ -376,7 +409,11 @@ impl Actor {
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.prompt_id = None;
         self.turn_memory_revision.clear();
+        self.told = None;
+        self.turn_reminders = 0;
+        self.turn_context_bytes = 0;
         self.announce = None;
         self.first_prompt = None;
         self.stop_requested = false;
@@ -384,6 +421,7 @@ impl Actor {
         self.cancel_deadline = None;
         self.exit_tail = None;
         self.agent_error = None;
+        self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
         self.plan_entry = None;
@@ -402,11 +440,15 @@ impl Actor {
         if self.turn.is_none() {
             return false;
         }
+        // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
+        let compaction = self.compacting.is_some();
         self.after_turn(done);
+        self.forget_tried();
         self.versions.after(&self.hub);
         // The bot's own edits to its memory files, checked and shown in the chat it made them from.
         memory::turns::scan_after_turn(self.hub.clone(), &self.cfg);
-        if let (Some(conn), Some(sid)) = (self.conn.as_mut(), &self.turn_session)
+        if !compaction
+            && let (Some(conn), Some(sid)) = (self.conn.as_mut(), &self.turn_session)
             && let Some(used) = conn.loaded.get_mut(sid)
         {
             *used = Instant::now();
@@ -506,7 +548,7 @@ impl Actor {
             self.routine_deadline = None;
             self.routine_timed_out = false;
             self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output, error, stopped_step);
+            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
             if !keep {
                 let slot = crate::workflows::session_slot(&step);
                 self.set_session(Some(&slot), None);
@@ -560,6 +602,11 @@ impl Actor {
         {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the profile update");
         }
+        if let (Ok(_), Some((snapshot, missing))) = (&done, self.told.take())
+            && let Err(error) = context::mark_told(&self.hub.store, self.cfg.owner(), &snapshot, &missing)
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the paragraphs told");
+        }
         if let (Ok(_), Some(sent)) = (&done, self.first_prompt.take())
             && let Err(error) = context::mark_prompted(&self.hub.store, self.cfg.owner(), &sent)
         {
@@ -577,11 +624,15 @@ impl Actor {
             }
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
+        // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
+        let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() {
-                BotStatus::NeedsInput
+            r.status = if waits_alone {
+                BotStatus::Working
+            } else if needs.is_some() {
+                BotStatus::NeedsYou
             } else if failed {
-                BotStatus::Error
+                BotStatus::Failed
             } else {
                 BotStatus::Idle
             };
@@ -665,7 +716,9 @@ impl Actor {
         let started = self.hub.runtime(&self.id()).started_at.unwrap_or_else(now_ms);
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
-        analytics::turn_finished(&self.hub, &self.cfg, TurnEnd { outcome, stop_reason, failure, source, work, ms });
+        let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
+        let end = TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders };
+        analytics::turn_finished(&self.hub, &self.cfg, end);
     }
 
     /// A room turn that expected to go on in its session got a new one (a reload that failed, a new agent): its prompt
@@ -733,33 +786,21 @@ impl Actor {
     }
 }
 
+/// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
+/// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
+/// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
+fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
+    let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
+    let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
+    if own_chat && known && !owed.contains(&Missing::Work) {
+        texts.push(format!("[Codync: {}]", work::EACH_TURN));
+    }
+    (owed, texts)
+}
+
 /// A finished turn alerts once the user's work is done: not when it's `quiet` (their next message
 /// is already queued, or it said nothing on purpose). A turn that ended short of `end_turn` always
 /// reports the failure.
-/// What a turn's prompt ends with, for a session whose frozen instructions are `system`: in every chat it works in (its
-/// own, a group's, a thread's), that the user's own settings come first; in the bot's own chat (`own_chat`), what
-/// predates its instructions there (`send_file`, artifacts, the follow-up brief as it is now) and its box (`known`: the
-/// agent is a harness Codync knows, `work::reminder`).
-fn reminders(system: &str, own_chat: bool, known: bool) -> Vec<String> {
-    let mut reminders: Vec<String> = context::precedence_reminder(system).into_iter().collect();
-    if !own_chat {
-        return reminders;
-    }
-    if !system.contains("send_file") {
-        reminders.push("[Codync: send_file(path, name?) shares any regular file up to 100 MiB as a downloadable card. Use it instead of sending a local path.]".to_owned());
-    }
-    if !system.contains("publish_artifact") {
-        reminders.push("[Codync: for a report, plan, tracker or dashboard the user will come back to, write one self-contained HTML file and publish_artifact(path, title) instead of a long message. To change it, edit a copy of its HTML (list_artifacts) and publish_artifact(path, artifact: its id); notify: false skips a new card in the chat.]".to_owned());
-    }
-    if !system.contains(crate::routines::BRIEF) {
-        reminders.push(format!("[Codync: {}]", crate::routines::BRIEF));
-    }
-    if let Some(about) = work::reminder(system.contains("add_task"), known) {
-        reminders.push(format!("[Codync: {about}]"));
-    }
-    reminders
-}
-
 fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind> {
     if failed || !matches!(stop_reason, "end_turn" | "cancelled") {
         return Some(AlertKind::Failed);
@@ -781,19 +822,39 @@ mod tests {
     }
 
     #[test]
-    fn every_session_from_before_precedence_hears_it_each_turn() {
+    fn a_session_from_before_a_paragraph_hears_it_once() {
         let hub = crate::chat::calls::context::tests::hub();
-        let current = context::render(&hub.store, &crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp"));
-        let precedence = context::precedence_reminder("").expect("the reminder");
+        let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let current = context::render(&hub.store, &bot);
+        let precedence = Missing::Precedence.text();
+        let each_turn = format!("[Codync: {}]", work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
-        assert_eq!(reminders("", false, true), std::slice::from_ref(&precedence));
-        let own = reminders("", true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
-        // A session that holds it hears it no more.
-        assert_eq!(reminders(&current, false, true), [] as [String; 0]);
-        assert_eq!(
-            reminders(&current, true, true),
-            [format!("[Codync: {}]", work::reminder(true, true).expect("the box, each turn"))]
-        );
+        assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
+        let (owed, own) = reminders("", &[], true, true);
+        assert_eq!((own.first(), own.len()), (Some(&precedence), 4), "{own:?}");
+        assert!(!own.contains(&each_turn), "the whole box brief goes instead");
+        // Told once: the next turns carry the box's line alone, as a current session's do.
+        assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));
+        assert_eq!(reminders("", &owed, false, true).1, [] as [String; 0]);
+        // A session that holds them hears none.
+        assert_eq!(reminders(&current, &[], false, true).1, [] as [String; 0]);
+        assert_eq!(reminders(&current, &[], true, true).1, [each_turn]);
+        assert_eq!(reminders(&current, &[], true, false).1, [] as [String; 0], "a custom command");
+        // Rules for messages written before the current ones: the bot's chat server no longer repeats them.
+        let stale = current.replace(&crate::chat::outbox::instructions(false), "Older message rules.");
+        assert_eq!(reminders(&stale, &[], true, false).0, [Missing::Messages]);
+
+        // What was told stays told across turns, until the instructions are rendered anew.
+        let mut old = context::resolve(&hub.store, &bot, "s1").expect("a snapshot");
+        old.system = old.system.replace(crate::routines::BRIEF, "");
+        hub.store.kv_set("context.b1.s1", &serde_json::to_string(&old).unwrap()).unwrap();
+        let (owed, _) = reminders(&old.system, &old.told, true, true);
+        assert_eq!(owed, [Missing::FollowUp]);
+        context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
+        let next = context::resolve(&hub.store, &bot, "s1").unwrap();
+        assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
+        context::refresh(&hub.store, "b1", "s1").unwrap();
+        let fresh = context::resolve(&hub.store, &bot, "s1").unwrap();
+        assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
     }
 }

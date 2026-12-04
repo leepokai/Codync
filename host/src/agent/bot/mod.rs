@@ -16,6 +16,7 @@
 //! group (an actor of its own, writing to the group's transcript; see `group::thread`). A
 //! routine run talks in its chat from a session of its own (see `session`).
 
+mod adopt;
 mod background_tasks;
 mod background_work;
 mod cmd;
@@ -32,6 +33,7 @@ mod launch;
 mod lifecycle;
 mod modes;
 mod queue;
+mod rewind;
 mod session;
 mod sign_in;
 mod steer;
@@ -42,13 +44,15 @@ mod updates;
 pub use cmd::Cmd;
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
-pub use commands::listed as agent_commands;
-pub use compaction::{context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, owe_move};
+pub use commands::{NamedSkills, listed as agent_commands, listed_skills as agent_skills};
+pub use compaction::{agents_own_size, context_window, offers_threshold};
+pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::resumable;
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
+pub use rewind::{Rewound, point as rewind_point};
 
+use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};
 use crate::chat::group::GroupTurn;
 use crate::chat::memory;
@@ -84,6 +88,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
     let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
+    let kept = hub.adoptions.take(&hub.store, &cfg.id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
     let dreamer =
         if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
@@ -122,12 +127,16 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
+        told: None,
+        turn_reminders: 0,
+        turn_context_bytes: 0,
         announce: None,
         first_prompt: None,
         turn: None,
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,
+        joined_failure: None,
         active_request: None,
         task_source: crate::chat::work::Source::Bot,
         reply_hops: None,
@@ -155,12 +164,16 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         exit_tail: None,
         agent_error: None,
         restart_before_turn: false,
+        restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
+        background_ended_at: None,
         relay: fallback::Relay::default(),
+        prompt_id: None,
+        rewinding: None,
     };
-    let task = tokio::spawn(actor.run(rx, interrupted));
+    let task = tokio::spawn(actor.run(rx, interrupted, kept));
     BotHandle { tx, task }
 }
 
@@ -191,15 +204,18 @@ pub(crate) enum ServerWatch {
     Seen,
 }
 
-#[allow(clippy::struct_excessive_bools, reason = "independent facts about the agent process")]
 pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
+    /// Its `initialize` answer, and the command it runs as: what a later host needs to take it over (`adopt`).
+    init: Value,
+    command: String,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
     servers: ServerWatch,
-    /// Sessions already created or loaded in this process, and when each was last used.
+    /// Sessions already created or loaded in this process, and when each was last used (or when work
+    /// its agent ran in the background last ended: `idle_from_now`).
     loaded: HashMap<String, Instant>,
     /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
@@ -262,8 +278,8 @@ enum Reacted {
     Refused,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum SegKind {
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SegKind {
     Text,
     Thought,
 }
@@ -273,8 +289,6 @@ enum Seg {
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
 }
 
-// These flags describe independent actor concerns, not interchangeable states.
-#[allow(clippy::struct_excessive_bools)]
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.
@@ -324,6 +338,11 @@ struct Actor {
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
     turn_memory_revision: String,
+    /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
+    told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
+    /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
+    turn_reminders: usize,
+    turn_context_bytes: usize,
     /// A profile update this turn carried, recorded once the agent got it.
     announce: Option<(Snapshot, Identity)>,
     /// The snapshot of a new session's first prompt, marked delivered once the agent answered it.
@@ -353,6 +372,8 @@ struct Actor {
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
     agent_turn: Option<background_tasks::AgentTurn>,
+    /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
+    joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     done_tx: Option<mpsc::UnboundedSender<Done>>,
     plan_entry: Option<String>,
@@ -391,14 +412,24 @@ struct Actor {
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     restart_before_turn: bool,
+    /// The agent was taken over from the last host (`adopt`), which set it up: as `restart_before_turn`, unless it runs
+    /// work in the background then, which a restart would end; the turn after checks again.
+    restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     restart_after_turn: bool,
     /// What the agent says about Fast mode; clients see it in the bot's runtime.
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
+    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
+    /// idle clock), for `thread_idle_report`'s `background` minutes.
+    background_ended_at: Option<Instant>,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
+    /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
+    prompt_id: Option<i64>,
+    /// A rewind waiting for the running turn to end (`rewind`).
+    rewinding: Option<rewind::Pending>,
 }
 
 struct RoutineCompletion {
@@ -428,6 +459,7 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
@@ -452,17 +484,25 @@ impl Actor {
         self.next_in_queue(done_tx).await;
     }
 
-    /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first.
-    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Cmd>, interrupted: Option<Lane>) {
+    /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
+    /// that turn running in the agent's shim, to take over instead.
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Cmd>, interrupted: Option<Lane>, kept: Option<Kept>) {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
         if let Some(run) = self.hub.routines.recovery(&self.cfg.id) {
+            if let Some(kept) = &kept {
+                self.drop_kept(kept, Unkept::Routine).await;
+            }
             self.active_routine = Some(run.id.clone());
             self.routine_deadline = Some(Instant::now() + self.hub.routines.timeout(&run.id));
             self.resume_interrupted(Lane::main(&self.cfg.id), &done_tx).await;
         } else if let Some(lane) = interrupted {
-            self.resume_interrupted(lane, &done_tx).await;
+            self.take_over(lane, kept, &done_tx).await;
+        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
+            self.take_idle(kept).await;
+        } else if let Some(kept) = &kept {
+            self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
             tokio::select! {
@@ -475,6 +515,10 @@ impl Actor {
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
+                    // The agent's shim holds only what this host hasn't handled yet.
+                    if let Some(conn) = &self.conn {
+                        conn.acp.ack(&conn.rx).await;
+                    }
                     self.expire_abandoned().await;
                     if self.routine_completion.is_some() && self.retry_routine_completion() {
                         self.set_inflight(false);
@@ -498,6 +542,8 @@ impl Actor {
                 },
             }
         }
+        // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
+        self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_request(Err(anyhow!("recipient shut down")), true);

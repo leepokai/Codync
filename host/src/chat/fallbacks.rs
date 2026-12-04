@@ -142,11 +142,7 @@ pub fn describe(store: &Store, list: &[Fallback]) -> String {
     let names: Vec<String> = list
         .iter()
         .map(|f| {
-            let agent = fallback::name(&f.backend);
-            let agent = match crate::agent::login_profiles::name_of(store, &f.backend, f.login_profile.as_deref()) {
-                Some(profile) => format!("{agent} ({profile})"),
-                None => agent,
-            };
+            let agent = fallback::named(store, &f.backend, f.login_profile.as_deref());
             match &f.model {
                 Some(m) => format!("{agent} · {m}"),
                 None => agent,

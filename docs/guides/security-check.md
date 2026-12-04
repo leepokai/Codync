@@ -14,8 +14,9 @@ approved only after it (an approved run executes the contributor's code with the
 Look hardest at:
 
 - **CI and tooling:** `.github/` (new or changed workflows, `pull_request_target`, `secrets.*`, unpinned or unknown
-  third-party actions, uploads), `.githooks/`, `tools/`, build scripts, `package.json` scripts, `build.gradle*`,
-  `project.yml` build phases.
+  third-party actions, uploads), `.githooks/`, `tools/`, build scripts, `package.json` scripts, `*.gradle*`,
+  Gradle version catalogs and wrapper properties, `rust-toolchain.toml`, `.cargo/`, `.npmrc`, `wrangler.toml`,
+  bundler and test configs (`*.config.js`/`.ts`), `project.yml` build phases.
 - **Dependencies:** new crates, npm packages, Gradle or Swift packages, their features (`fuzz`, `unsafe`, native
   build scripts), lockfile changes that swap sources or registries, vendored binaries or minified blobs.
 - **What runs and where it goes:** process spawning (`Command::new`, `spawn`, `exec`), new network calls or hosts,

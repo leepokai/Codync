@@ -44,6 +44,8 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
+    ComposerPageupScrolledChat,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -52,6 +54,11 @@ pub enum Reported {
         /// Screen recording and control granted.
         ready: bool,
         onboarding: bool,
+    },
+    ComputerAccessResumed {
+        page: AccessPage,
+        /// Its permission was granted meanwhile, so setup moved on to the next page.
+        advanced: bool,
     },
     SignInStarted {
         provider: Provider,
@@ -90,6 +97,23 @@ pub enum Reported {
         /// Why a copy or download failed.
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<ImageFailure>,
+    },
+    /// A connector's detail sheet opened; nothing connects until Connect.
+    ConnectorDetailOpened {
+        from: ConnectorFrom,
+        state: ConnectorState,
+    },
+    /// Connect tapped on a connector's detail sheet: `step` says what the tap did.
+    ConnectorConnectTapped {
+        from: ConnectorFrom,
+        step: ConnectStep,
+    },
+    /// How a Connect ended; `error` only when it failed.
+    ConnectorConnectFinished {
+        from: ConnectorFrom,
+        outcome: ConnectOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<ConnectFailure>,
     },
     /// Find in a conversation opened (desktop ⌘F, terminal `/` or ^f).
     ConversationFindOpened,
@@ -178,6 +202,12 @@ pub enum Reported {
         opened: bool,
     },
     WhatsNewShown,
+    IslandCompositionReset,
+    /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
+    /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
+    MessageCopied {
+        part: CopiedPart,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -198,14 +228,39 @@ pub enum Reported {
     PreviewOpened {
         from: PreviewFrom,
     },
-    /// Group by computer or Sort by status switched on a desktop list.
+    /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
         list: ListName,
         option: ListOption,
         on: bool,
     },
+    /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it (`user` | `bot`)
+    /// and whether *Show bot threads' status* was on. `bot` with it off is the folded-heading bug fixed in 2.56.2 (always 0).
+    ThreadsHeadingMark {
+        source: ThreadSource,
+        bot_status: bool,
+    },
+    /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
+    /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
+    BotDragRefused {
+        grouped: bool,
+    },
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    HiddenSectionToggled {
+        open: bool,
+    },
+    /// A hidden bot was shown in the Bots list again: from its row's menu in the Hidden section (`list`) or the
+    /// terminal's command palette (`palette`).
+    BotUnhidden {
+        source: UnhideSource,
+    },
     DesktopNotificationsSet {
         on: bool,
+    },
+    /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
+    /// Where it stood (`start` | `text`); never which skill.
+    SkillChipRemoved {
+        place: ChipPlace,
     },
     DesktopNotificationOpened {
         kind: AlertKind,
@@ -221,6 +276,26 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnhideSource {
+    List,
+    Palette,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a removed skill chip stood in the message box (`market::SkillPlace`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChipPlace {
+    Start,
+    Text,
     #[serde(other)]
     Other,
 }
@@ -253,6 +328,20 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// A page of the desktop's computer access setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessPage {
+    Helper,
+    Capture,
+    Input,
+    Portal,
+    Control,
+    Star,
     #[serde(other)]
     Other,
 }
@@ -305,6 +394,62 @@ pub enum ImageAction {
 pub enum ImageFrom {
     Viewer,
     Menu,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a connector's detail sheet was opened: Extensions' catalog, or a connection request in a chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorFrom {
+    Extensions,
+    Chat,
+    #[serde(other)]
+    Other,
+}
+
+/// What a connector's detail sheet showed as it opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorState {
+    NotConnected,
+    Connected,
+    NeedsSignIn,
+    NeedsRuntime,
+    #[serde(other)]
+    Other,
+}
+
+/// What a Connect tap did: showed the way to run and keys to fill in, installed, or started the sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectStep {
+    Setup,
+    Install,
+    SignIn,
+    #[serde(other)]
+    Other,
+}
+
+/// How a Connect ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOutcome {
+    Connected,
+    /// The sign-in was cancelled; the sheet stays as it was.
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Which step of a Connect failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectFailure {
+    Install,
+    SignIn,
+    Verify,
     #[serde(other)]
     Other,
 }
@@ -373,6 +518,26 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// What a message's Copy copied: the text selected in it, or the whole message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiedPart {
+    Selection,
+    Whole,
+    #[serde(other)]
+    Other,
+}
+
+/// Who started the thread behind a folded heading's mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadSource {
+    User,
+    Bot,
     #[serde(other)]
     Other,
 }
@@ -668,6 +833,7 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -675,6 +841,10 @@ mod tests {
             (
                 json!({"event": "computer_access_finished", "app": "desktop", "ready": true, "onboarding": false}),
                 Event::ComputerAccessFinished,
+            ),
+            (
+                json!({"event": "computer_access_resumed", "app": "desktop", "page": "input", "advanced": true}),
+                Event::ComputerAccessResumed,
             ),
             (json!({"event": "sign_in_started", "app": "desktop", "provider": "apple"}), Event::SignInStarted),
             (
@@ -728,6 +898,19 @@ mod tests {
                 Event::VoiceCallQuality,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded"}), Event::WindowRecovery),
+            (
+                json!({"event": "connector_detail_opened", "app": "desktop", "from": "chat", "state": "needs_runtime"}),
+                Event::ConnectorDetailOpened,
+            ),
+            (
+                json!({"event": "connector_connect_tapped", "app": "tui", "from": "extensions", "step": "setup"}),
+                Event::ConnectorConnectTapped,
+            ),
+            (
+                json!({"event": "connector_connect_finished", "app": "desktop", "from": "extensions", "outcome": "failed",
+                    "error": "sign_in"}),
+                Event::ConnectorConnectFinished,
+            ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
@@ -739,6 +922,8 @@ mod tests {
                 Event::KofiInviteAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
+            (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,
@@ -755,6 +940,14 @@ mod tests {
                 json!({"event": "list_layout_changed", "app": "desktop", "list": "threads", "option": "computer", "on": true}),
                 Event::ListLayoutChanged,
             ),
+            (
+                json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
+                Event::ThreadsHeadingMark,
+            ),
+            (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
+            (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
+            (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

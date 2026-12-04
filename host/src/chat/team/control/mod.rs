@@ -100,7 +100,7 @@ pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
     outcome
 }
 
-/// A worker call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
+/// A call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
 /// analytics like any other, never with the token.
 pub fn refused_token(hub: &Arc<Hub>, tool: &str, args: &Value, refusal: anyhow::Error) -> anyhow::Error {
     keep(hub, json!({"client": null, "via": null}), false, tool, args, Some(&refusal));

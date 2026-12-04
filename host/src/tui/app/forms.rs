@@ -45,19 +45,19 @@ impl App {
             fast: b.fast_mode,
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
-            advisor: b.thread_fallbacks.is_some(),
+            has_thread_settings: b.thread_fallbacks.is_some(),
             thread_agent: b.thread_agent.clone(),
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
             max_threads: b.max_threads,
             // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
+            slow_near_limit: b.slow_near_limit,
             projects: self.projects.then(|| b.projects.clone()),
             worktree_mode: b.worktree_mode.unwrap_or_default(),
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
-            auto: b.auto,
             mode: b.mode.clone(),
             notify: b.notify,
             computer: b.computer,
@@ -66,6 +66,7 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction: b.compaction,
             compaction_sizes: b.compaction_sizes.clone(),
+            agent_compact_size: b.agent_compact_size,
             compaction_typed: String::new(),
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -154,6 +155,12 @@ impl App {
                 self.open_folder(&start);
                 return None;
             }
+            KeyCode::Enter if field == Field::ProjectSettings => {
+                let id = f.bot_id.clone();
+                self.overlays.push(Overlay::Form(f));
+                self.open_project_files(&id);
+                return None;
+            }
             // A login profile is added and signed in on the agent's own sheet.
             KeyCode::Enter if matches!(field, Field::Agent | Field::LoginProfile) => {
                 let backend = f.backend.clone();
@@ -163,7 +170,7 @@ impl App {
             }
             // The bot's own agent again, while it runs on a fallback.
             KeyCode::Char('b') if field == Field::Agent && self.on_fallback(&f.bot_id) => {
-                self.call("switchBack", json!({"botId": f.bot_id}), After::Nothing);
+                self.switch_back(&f.bot_id, None);
             }
             KeyCode::Char('i') if field == Field::Skills => {
                 let id = f.skills.get(f.sub).map(|t| t.id.clone());
@@ -192,12 +199,14 @@ impl App {
                         | Field::LoginProfile
                         | Field::Fast
                         | Field::SelfFallbacks
-                        | Field::Advisor
+                        | Field::ThreadSettings
                         | Field::ThreadAgent
                         | Field::MaxThreads
+                        | Field::SlowNearLimit
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
-                        | Field::Approvals
+                        | Field::ProjectSettings
+                        | Field::Permissions
                         | Field::Compaction
                         | Field::Notify
                         | Field::Computer
@@ -225,8 +234,6 @@ impl App {
                             f.login_profile = None;
                             let own = f.backend.clone();
                             f.fallbacks.retain(|x| x.backend != own || x.login_profile.is_some());
-                            // Nor its mode ids: a picked mode becomes the new agent's Auto mode (or, without one, asking).
-                            f.mode = codync_agent::modes::on_other_agent(f.mode.as_deref());
                             self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }
@@ -236,7 +243,7 @@ impl App {
                     }
                     Field::Fast => f.fast = !f.fast,
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
-                    Field::Advisor => self.toggle_advisor(&mut f),
+                    Field::ThreadSettings => self.toggle_thread_settings(&mut f),
                     Field::ThreadAgent if space => {
                         if let Some(agent) = f.thread_agent.as_mut() {
                             self.cycle_step_model(agent);
@@ -244,14 +251,16 @@ impl App {
                     }
                     Field::ThreadAgent => self.cycle_thread_agent(&mut f, d),
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
+                    Field::SlowNearLimit => f.slow_near_limit = f.slow_near_limit.map(|on| !on),
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
+                    Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
                     Field::MaxThreads if !space => {
                         // Unlimited is the step past six, on a host that has it.
                         let top = MAX_THREADS + u8::from(self.unlimited_threads);
                         let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
                         f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
-                    Field::Approvals => self.cycle_approval(&mut f, d),
+                    Field::Permissions => self.cycle_mode(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,
@@ -331,7 +340,7 @@ impl App {
 
     /// Whether bot `id` runs on a fallback now.
     pub(in crate::tui) fn on_fallback(&self, id: &str) -> bool {
-        self.bots.get(id).is_some_and(|b| b.agent_step.is_some())
+        self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
     /// Agents a bot can switch to: runnable ones on this computer first.
@@ -358,7 +367,7 @@ impl Form {
             "cwd": self.cwd,
             "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
-            "permission": if self.auto { "auto" } else { "ask" },
+            "slowNearLimit": self.slow_near_limit,
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),
@@ -390,8 +399,8 @@ impl Form {
                 fields.insert("sharedFolders".into(), json!(shared));
             }
         }
-        // Only to a host that has Advisor mode.
-        if self.advisor {
+        // Only to a host that has Thread settings.
+        if self.has_thread_settings {
             body["threadAgent"] = json!(self.thread_agent);
             body["threadFallbacks"] = json!(self.thread_fallbacks);
         }
@@ -626,7 +635,11 @@ mod tests {
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         f.field = at - 1;
         let f = press(&mut app, f, [KeyCode::Tab]);
-        assert_eq!(f.field, at + 2, "past the fields it doesn't have: this one and Worktree per thread");
+        assert_eq!(
+            f.field,
+            at + 3,
+            "past the fields it doesn't have: this one, Slow down near usage limit and Worktree per thread"
+        );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
     }

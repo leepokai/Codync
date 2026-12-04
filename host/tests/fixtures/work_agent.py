@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now]` (passes words on to a task), `ASKTASK title|question` (asks a working task), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now]` (passes words on to a thread), `ASKTASK title|question` (asks a working thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result and thread's steps). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -14,11 +14,13 @@ turn while that command still runs: asked by the host to wait for what it left r
 and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
-(`AFTER:<seconds>` in the brief: it ends after that long; `STOP`: the workflow is stopped instead, and no such turn
+(`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
+after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
-A thread's question (`ask_chat`) the chat answers with `answer_task` (`Chat: <the question>`) and `(pass)`;
+`CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
+A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
 and answers that only the user can decide.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
@@ -39,7 +41,7 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`ask_task`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 62 seconds), and
+ends with `joined <the message>`; the bot's question (`ask_thread`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 62 seconds), and
 a late answer's turn in the chat replies `Late: <the answer>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
@@ -160,9 +162,11 @@ def task_id(title):
 
 def relayed(text):
     """What the chat says of the reports in `text`: each task's report, or why it didn't finish."""
-    reports = text.split("\n\n[Codync: these are reports", 1)[0].removeprefix("[Codync: your task ")
+    reports = text.split("\n\n[Codync: task reports, not the user", 1)[0].removeprefix("[Codync: your task ")
     parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
-    return "Relayed: " + " | ".join(body.strip() or head for head, _, body in parts)
+    # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
+    heads = [re.sub(r'^("[^"]*") \([^)]*\)', r"\1", head) for head, _, _ in parts]
+    return "Relayed: " + " | ".join(body.strip() or head for head, (_, _, body) in zip(heads, parts))
 
 
 def hold(text, word="HOLD"):
@@ -245,13 +249,15 @@ def work(text, session):
             send({"method": "session/update", "params": {"sessionId": session, "update": update}})
         if "JOIN" in brief:
             # It ends as this turn does: the agent's own turn begins before this one's end and goes on after it.
-            ended = workflow_end(title, False)
+            ended = workflow_end(title, False, "TURNFAILS" in brief)
             send_updates(session, ended[:2])
             threading.Thread(target=send_updates, args=(session, ended[2:], 0.5), daemon=True).start()
         else:
             after = re.search(r"AFTER:(\d+)", brief)
+            gap = re.search(r"GAP:(\d+)", brief)
             threading.Thread(target=run_workflow, daemon=True, args=(
-                session, workflow.group(1), title, "STOP" in brief, int(after.group(1)) if after else None)).start()
+                session, workflow.group(1), title, "STOP" in brief, int(after.group(1)) if after else None,
+                int(gap.group(1)) if gap else 0)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -264,6 +270,10 @@ def work(text, session):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
+    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
+    if context:
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "usage_update", "used": int(context.group(1)), "size": int(context.group(2))}}})
     if "LOOP" in brief:
         for n in range(6):
             send({"method": "session/update", "params": {"sessionId": session, "update": {
@@ -312,16 +322,19 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, stopped, after):
-    """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds."""
+def run_workflow(session, name, title, stopped, after, gap):
+    """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
+    agent's own turn begins `gap` seconds after its end."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
-    send_updates(session, workflow_end(title, stopped))
+    ended = workflow_end(title, stopped)
+    send_updates(session, ended[:1])
+    send_updates(session, ended[1:], gap)
 
 
-def workflow_end(title, stopped):
-    """The workflow's end, and the agent's own turn that answers it and reports (none after a stop)."""
+def workflow_end(title, stopped, fails=False):
+    """The workflow's end, and the agent's own turn that answers it and reports (none after a stop; `fails`: it fails)."""
     updates = [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "w1",
                 "state": "stopped" if stopped else "completed"}]
     if not stopped:
@@ -332,7 +345,8 @@ def workflow_end(title, stopped):
              "status": "completed"},
             {"sessionUpdate": "agent_message_chunk",
              "content": {"type": "text", "text": f"Report {title}: the workflow passed"}},
-            {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1", "state": "completed"},
+            {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1",
+             "state": "failed" if fails else "completed"},
         ]
     return updates
 
@@ -370,7 +384,7 @@ def answer_asked(session, question):
 
 
 def chat_answer(text):
-    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_task`, then passes."""
+    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
     task, question = re.search(r"\(([^)]+)\) asks you this while it works[^\n]*\n([^\n]*)", text).groups()
     if "QUIET" in question:
         return "(pass)"
@@ -378,7 +392,7 @@ def chat_answer(text):
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
         answer = "Only the user can decide that: ask them"
-    log("answer_task.jsonl", chat_tool("answer_task", {"task": task, "answer": answer}))
+    log("answer_thread.jsonl", chat_tool("answer_thread", {"thread": task, "answer": answer}))
     return "(pass)"
 
 
@@ -397,6 +411,8 @@ def answer(text, session):
         return waited()
     if "[Codync: your background work" in text:
         return "Report after the stop"
+    if "[Codync: nothing you started in the background" in text:
+        return "Report at the idle stop"
     if ASKED in text:
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + text.split("\n\n" + ASKED, 1)[0].strip().splitlines()[-1]
@@ -454,11 +470,11 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"task": task_id(title), "text": words, "now": "now" in flags}
-        return said(chat_tool("tell_task", arguments), "Told: ")
+        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
+        return said(chat_tool("tell_thread", arguments), "Told: ")
     if name == "ASKTASK":
         title, question = rest.split("|", 1)
-        return said(chat_tool("ask_task", {"task": task_id(title), "question": question}), "Asked: ")
+        return said(chat_tool("ask_thread", {"thread": task_id(title), "question": question}), "Asked: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:

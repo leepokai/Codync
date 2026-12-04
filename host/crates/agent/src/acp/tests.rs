@@ -113,7 +113,8 @@ async fn a_stopped_agent_that_exits_cleanly_does_not_hold_the_host_for_the_grace
     // Times this agent's own stop: its task takes the process once yielded to, and lets go when the agent has ended.
     // `stopped()` would also wait for other tests' agents (#375).
     tokio::task::yield_now().await;
-    drop(acp.child.lock().await);
+    let Owner::Local(child) = &acp.owner else { unreachable!("spawned here") };
+    drop(child.lock().await);
     assert!(started.elapsed() < EXIT_GRACE / 2, "stopping waited out the grace period");
     assert!(matches!(rx.recv().await, Some(Incoming::Closed { .. })));
 }
@@ -143,6 +144,40 @@ fn content_text_flattens_blocks() {
     ]);
     assert_eq!(content_text(&v), "a\nb");
     assert_eq!(truncate("héllo", 2), "h…");
+}
+
+#[test]
+fn vibe_usage_limits_count_as_usage_limit_exceeded() {
+    for error in [
+        json!({"code": INTERNAL_ERROR, "message": "Vibe budget exhausted."}),
+        json!({"code": VIBE_RATE_LIMITED, "message": "Payment required", "data": {"reason": "usage_limit"}}),
+    ] {
+        assert_eq!(rpc_error(&error).kind.as_deref(), Some("usage_limit_exceeded"), "{error}");
+    }
+}
+
+#[test]
+fn vibe_usage_classification_requires_the_error_code_and_reason() {
+    for (code, data) in [
+        (VIBE_RATE_LIMITED, json!({})),
+        (VIBE_RATE_LIMITED, json!({"reason": "rate_limit"})),
+        (INTERNAL_ERROR, json!({"reason": "usage_limit"})),
+    ] {
+        let error = json!({"code": code, "message": "Request rejected", "data": data});
+        assert_eq!(rpc_error(&error).kind, None, "{error}");
+    }
+}
+
+#[test]
+fn vibe_usage_classification_keeps_the_adapters_category() {
+    for (field, category) in [("errorKind", "overloaded"), ("category", "auth")] {
+        let error = json!({
+            "code": VIBE_RATE_LIMITED,
+            "message": "Vibe budget exhausted.",
+            "data": {"reason": "usage_limit", (field): category},
+        });
+        assert_eq!(rpc_error(&error).kind.as_deref(), Some(category), "{error}");
+    }
 }
 
 #[tokio::test]

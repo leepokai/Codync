@@ -131,17 +131,22 @@ impl Store {
             "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
             [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window and cache life
-        // (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size and cache
+        // life (`agent::bot::compaction`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
+                format!("compaction.own.{id}"),
                 format!("cache.life.{id}"),
             ],
         )?;
+        // A thread's context use (`chat::work::context_use`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
+        // The versions of its folder its turns started from (`agent::versions::at_key`).
+        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         Ok(rev)
@@ -178,16 +183,23 @@ impl Store {
         logged("unread", badge).unwrap_or_default()
     }
 
-    /// Unread across the roster the phones show (no deleted or hidden bots): the app icon's badge.
-    pub fn total_unread(&self) -> i64 {
+    /// What the app icon's badge sums, in one pass: `unread` across the roster the phones show (no deleted or hidden
+    /// bots), for apps from before dots; `waiting`, the cards waiting on the user there and in the threads without a
+    /// bot (their hidden box), which is all the icon counts now.
+    pub fn totals(&self) -> Badge {
         let rows = self.bots().unwrap_or_else(|error| {
-            tracing::warn!(error = format!("{error:#}"), "couldn't list bots for the unread total");
+            tracing::warn!(error = format!("{error:#}"), "couldn't list bots for the app icon's totals");
             Vec::new()
         });
-        rows.iter()
-            .filter(|b| !b.deleted && !b.config.hidden)
-            .map(|b| self.badge(&b.config.id, b.read_rev).unread)
-            .sum()
+        let mut totals = Badge::default();
+        for b in rows.iter().filter(|b| !b.deleted && (!b.config.hidden || b.config.plain)) {
+            let badge = self.badge(&b.config.id, b.read_rev);
+            if !b.config.hidden {
+                totals.unread += badge.unread;
+            }
+            totals.waiting += badge.waiting;
+        }
+        totals
     }
 
     /// Newest chat-visible line for the roster preview, with its author
@@ -222,7 +234,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::model::{BotKind, EntryKind, Lane, Permission};
+    use crate::store::model::{BotKind, EntryKind, Lane};
     use crate::store::tests::temp_store;
 
     #[test]
@@ -240,7 +252,6 @@ mod tests {
             command: None,
             login_profile: None,
             cwd: "/tmp".into(),
-            permission: Permission::Ask,
             mode: None,
             model: None,
             model_options: std::collections::BTreeMap::new(),
@@ -258,6 +269,7 @@ mod tests {
             section: None,
             notify: None,
             projects: vec![],
+            project_settings: None,
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec![],
             skills: vec![],
@@ -273,6 +285,7 @@ mod tests {
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
+            slow_near_limit: false,
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.
@@ -290,9 +303,9 @@ mod tests {
         assert_eq!(s.badge("b1", 0).unread, 0, "narration is not unread");
         let a2 = s.update_entry(&a.id, &serde_json::json!({"text": "yo!", "final": true})).unwrap().unwrap();
         assert_eq!(s.badge("b1", 0).unread, 1);
-        assert_eq!(s.total_unread(), 1);
+        assert_eq!(s.totals().unread, 1);
         s.save_bot(&BotConfig { hidden: true, ..cfg.clone() }).unwrap();
-        assert_eq!(s.total_unread(), 0, "a hidden bot isn't on the phone's roster");
+        assert_eq!(s.totals().unread, 0, "a hidden bot isn't on the phone's roster");
         s.save_bot(&cfg).unwrap();
         assert_eq!(s.entries_since(a2.rev - 1, 500).unwrap().len(), 1);
         assert_eq!(s.entries_since(0, 1).unwrap().len(), 1, "fresh sync is capped per bot");
@@ -300,7 +313,7 @@ mod tests {
         let r = s.mark_read("b1").unwrap();
         assert_eq!(s.badge("b1", r).unread, 0);
         assert_eq!(s.history("b1", a.seq, 10).unwrap().len(), 1);
-        assert_eq!(s.bot("b1").unwrap().unwrap().config.permission, Permission::Ask);
+        assert_eq!(s.bot("b1").unwrap().unwrap().config.mode, None);
         assert!(s.bot("missing").unwrap().is_none());
         // A voice call's messages show only behind its line: neither preview nor unread.
         let said = serde_json::json!({"text": "said on a call", "call": "c"});
@@ -314,7 +327,7 @@ mod tests {
         let card = s.insert_entry(&Lane::main("b1"), EntryKind::Permission, 3, &pending).unwrap();
         let waiting = Badge { unread: 1, waiting: 1 };
         assert_eq!((s.badge("b1", r), waiting.unseen()), (waiting, 0), "nothing to read, still waiting");
-        assert_eq!(s.total_unread(), 1, "a waiting card counts on the app icon too");
+        assert_eq!(s.totals().unread, 1, "a waiting card counts on the app icon too");
         let r = s.mark_read("b1").unwrap();
         assert_eq!(s.badge("b1", r), waiting, "read, still waiting");
         s.update_entry(&card.id, &serde_json::json!({"status": "answered"})).unwrap();
@@ -331,15 +344,16 @@ mod tests {
         s.kv_set("fallback.session.b1.codex", "s1").unwrap();
         s.kv_set("fallback.on.b1", "codex").unwrap();
         s.kv_set("fallback.on.b10", "codex").unwrap();
-        let compaction = ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "cache.life.b1"];
+        let compaction =
+            ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "compaction.own.b1", "cache.life.b1"];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }
         s.kv_set("context.window.b10", "1").unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &reply).unwrap();
-        assert_eq!(s.total_unread(), 1);
+        assert_eq!(s.totals().unread, 1);
         s.delete_bot("b1").unwrap();
-        assert_eq!(s.total_unread(), 0, "a deleted bot isn't on the phone's roster");
+        assert_eq!(s.totals().unread, 0, "a deleted bot isn't on the phone's roster");
         assert_eq!((s.kv_get("fallback.session.b1.codex"), s.kv_get("fallback.on.b1")), (None, None));
         assert!(compaction.iter().all(|k| s.kv_get(k).is_none()), "its compaction records");
         assert!(s.kv_get("context.window.b10").is_some(), "another bot's window");

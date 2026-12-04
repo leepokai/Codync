@@ -90,7 +90,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const views = [...fixed, ...multiTabViews(layout.flatMap((p) => p.tabs), own, tr)]
   const view = (id: string, at: number) =>
     !bot ? null : id === 'details' ? (
-      <WorkTimeline bot={bot} openCard={openCard} openThread={(taskId) => setStored(showView(layout, threadTab(taskId), at))}>
+      <WorkTimeline bot={bot} openCard={openCard} openThread={(taskId) => setStored(showView(layout, threadTab(taskId), at))} openSettings={() => setStored(showView(layout, 'settings', at))}>
         <RoutinesView botId={botId} initialId={routineId} />
         <DevServersSection bot={bot} />
       </WorkTimeline>

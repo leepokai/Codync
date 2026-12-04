@@ -29,7 +29,7 @@ import { canLoadHistory } from '@shared/mirror-window'
 import { fromOldBot, fromOldEntry } from '@shared/old-host'
 import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
@@ -198,6 +198,36 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** *Show bot threads' status* as this computer keeps it for the account; undefined before hello or on older hosts. */
+  get botThreadStatus() {
+    return this.hello?.botThreadStatus
+  }
+
+  /** Whether this computer's bot-started threads show their status marks: its switch, always on an older host, which
+   * has none and hides nothing, and hidden until its hello says which (the cache keeps no hello). */
+  get showsBotThreadStatus() {
+    return this.hello ? (this.hello.botThreadStatus ?? true) : false
+  }
+
+  /** *Show bot threads' status* as the computer has it: switched here, or its `botThreadStatus` event (another device). */
+  showBotThreadStatus(on: boolean) {
+    if (!this.hello || this.hello.botThreadStatus === on) return
+    this.hello = { ...this.hello, botThreadStatus: on }
+    this.changed()
+  }
+
+  /** *Resend when the limit resets* as this computer has it; undefined before hello or on older hosts. */
+  get autoResend() {
+    return this.hello?.autoResend
+  }
+
+  /** *Resend when the limit resets* as the computer has it: switched here, or its `autoResend` event (another device). */
+  showAutoResend(on: boolean) {
+    if (!this.hello || this.hello.autoResend === on) return
+    this.hello = { ...this.hello, autoResend: on }
+    this.changed()
+  }
+
   /** When old threads are deleted as the computer has it: chosen here, or its `threadKeepDays` event (another device). */
   showThreadKeepDays(days: number) {
     if (!this.hello || this.hello.threadKeepDays === days) return
@@ -280,7 +310,8 @@ export class BotMirror extends Observable {
   hostVersionLine(now = Date.now()): HostVersionLine | null {
     if (!this.hello) return null
     return hostVersionLine(this.hello.version, this.hello.latestVersion, this.mismatch,
-      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null)
+      offerHostUpdate(this.hostUpdate, this.hello.canUpdate === true, now), this.hostName, this.hello.os, this.cloudHosting !== null,
+      this.hello.keepsWork === true)
   }
 
   /** Out of reach while an update asked from here installs: the computer restarts on its own, so it
@@ -305,8 +336,9 @@ export class BotMirror extends Observable {
     return this.hello !== null && mixesAgents([...this.bots.values()].filter((b) => !b.hidden))
   }
 
+  /** The bots hidden from the list, never the plain box; unsorted: `hiddenSection` orders them. */
   get hiddenBots(): Bot[] {
-    return [...this.bots.values()].filter((b) => b.hidden && !b.plain).sort((a, b) => a.name.localeCompare(b.name))
+    return [...this.bots.values()].filter((b) => b.hidden && !b.plain)
   }
 
   /** The computer's box for threads without a bot, once the first one started. */
@@ -531,7 +563,9 @@ export class BotMirror extends Observable {
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries.map(fromOldEntry)) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: unreadable, starting from the host', error)
+    }
   }
 
   protected scheduleSave() {
@@ -555,7 +589,9 @@ export class BotMirror extends Observable {
     const cache = { stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept }
     try {
       localStorage.setItem(this.cacheKey, JSON.stringify(cache))
-    } catch {}
+    } catch (error) {
+      console.warn('bot cache: could not save', error)
+    }
   }
 }
 

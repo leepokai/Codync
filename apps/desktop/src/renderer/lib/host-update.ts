@@ -1,6 +1,6 @@
 import { isBelow, type VersionMismatch } from '../../shared/compat.ts'
 import { fill } from '../../shared/fill.ts'
-import { trNow } from './l10n.ts'
+import { trNow } from './tr-now.ts'
 
 /** An update this app asked of a computer that's behind it (`installHostUpdate`). */
 export type HostUpdate = { kind: 'requested'; at: number } | { kind: 'failed'; message: string }
@@ -12,6 +12,15 @@ export type HostUpdate = { kind: 'requested'; at: number } | { kind: 'failed'; m
  * says how to update it on the computer instead.
  */
 export type HostUpdateOffer = { kind: 'updating' } | { kind: 'available'; last: HostUpdate | null } | { kind: 'unavailable' }
+
+/** Said when offering an update a computer takes without stopping its bots' work (`hello.keepsWork`). */
+const KEEPS_WORK = "Bots and threads won't be interrupted."
+
+/** The Version row's detail in Settings > Updates: with an update waiting on a computer whose bots keep working through it, says
+ *  so; otherwise when the app last checked. */
+export function appUpdateDetail(availableVersion: string | null, keepsWork: boolean, lastChecked: string | null): string | null {
+  return availableVersion && keepsWork ? trNow(KEEPS_WORK) : lastChecked
+}
 
 /** How long a requested update may take before the notice offers it again. */
 export const HOST_UPDATE_WAIT = 10 * 60_000
@@ -68,9 +77,10 @@ export interface HostVersionLine {
   accessory: { kind: 'updating' } | { kind: 'button'; title: string } | null
 }
 
-/** `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud computer. */
+/** `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud
+ *  computer; `keepsWork`: its bots keep working through the update (`hello.keepsWork`). */
 export function hostVersionLine(version: string, latest: string | null | undefined, mismatch: VersionMismatch | null,
-  offer: HostUpdateOffer, host: string, os: string | null | undefined, cloud = false): HostVersionLine {
+  offer: HostUpdateOffer, host: string, os: string | null | undefined, cloud = false, keepsWork = false): HostVersionLine {
   const line = (detail: string[], warns = false, accessory: HostVersionLine['accessory'] = null) => ({ version, detail, warns, accessory })
   if (offer.kind === 'updating') return line([updateNeededText.updating(host)], false, { kind: 'updating' })
   const minimum = mismatch?.kind === 'updateHost' ? mismatch.minimum : null
@@ -79,5 +89,6 @@ export function hostVersionLine(version: string, latest: string | null | undefin
   if (!due) return line(latest ? [trNow('Up to date')] : [])
   if (offer.kind === 'unavailable') return line([due, updateNeededText.how(os, cloud)], minimum !== null)
   if (offer.last) return line([updateNeededText.notUpdated(offer.last, host)], true, { kind: 'button', title: trNow('Try again') })
-  return line([due], minimum !== null, { kind: 'button', title: trNow('Update') })
+  const keeps = keepsWork ? [trNow(KEEPS_WORK)] : []
+  return line([due, ...keeps], minimum !== null, { kind: 'button', title: trNow('Update') })
 }

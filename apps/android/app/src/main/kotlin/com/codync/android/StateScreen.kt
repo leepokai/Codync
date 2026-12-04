@@ -70,15 +70,13 @@ private enum class Surface { Widget, LiveUpdate, StatusBar }
 /**
  * Where your bots show up outside the app, each designed and switched on here: Home Screen
  * widgets, Live updates (Android's Live Activity) and the status bar chip (its Dynamic Island).
- * Usage limits open from the header.
  */
-@Composable internal fun StateScreen(app: AccountContext, report: JsonObject?, accounts: AccountStore?, usage: () -> Unit, bottomInset: Dp, active: Boolean = true,
+@Composable internal fun StateScreen(app: AccountContext, report: JsonObject?, accounts: AccountStore?, bottomInset: Dp, active: Boolean = true,
     close: () -> Unit) {
     var surface by rememberSaveable { mutableStateOf(Surface.Widget) }
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         ScreenHeader(leading = { IconButton("Close", "xmark", action = close) },
-            title = { Text(tr("State"), style = Type.body.semibold, color = Palette.text) },
-            trailing = { IconButton("Usage limits", "chart.bar", action = usage) })
+            title = { Text(tr("State"), style = Type.body.semibold, color = Palette.text) })
         SegmentedChoice(surface, listOf(Surface.Widget to "Widget", Surface.LiveUpdate to "Live update", Surface.StatusBar to "Status bar"),
             { surface = it }, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         AnimatedContent(surface, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },

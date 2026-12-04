@@ -17,6 +17,79 @@ private let installed = [("pdf", "PDF"), ("code-review", "Code Review"), ("xlsx"
     #expect(SlashCommands.query("hi /pdf") == nil)
 }
 
+/// The trigger in `marked`, whose `|` is the caret.
+private func trigger(_ marked: String) -> SlashTrigger? {
+    let text = marked.replacingOccurrences(of: "|", with: "")
+    return SlashTrigger(text, caret: text.index(text.startIndex, offsetBy: marked.distance(from: marked.startIndex, to: marked.firstIndex(of: "|")!)))
+}
+
+@Test func aSlashAfterWhitespaceAtTheCaretStartsATrigger() {
+    #expect(trigger("/pd|")?.query == "pd")
+    #expect(trigger("/pd|")?.place == .wholeDraft)
+    #expect(trigger("|") == nil)
+    #expect(trigger("summarize /pd|")?.query == "pd")
+    #expect(trigger("summarize /pd|")?.place == .midText)
+    #expect(trigger("summarize /| this")?.query == "", "a bare / before a space")
+    #expect(trigger("first line\n/co|")?.query == "co", "at a line's start")
+    #expect(trigger("/pd| then more")?.place == .midText, "a leading / with text after the caret")
+    #expect(trigger("this and/or| that") == nil, "inside a word")
+    #expect(trigger("see https://a/b|") == nil, "a URL")
+    #expect(trigger("/pd|f") == nil, "the caret mid-word")
+    #expect(trigger("/pdf merge|") == nil, "the name already ended")
+    #expect(trigger("a //x|") == nil)
+}
+
+@Test func pickingASkillReplacesThePartialAndPutsTheCaretAfterItsSpace() throws {
+    func fill(_ marked: String, _ name: String) throws -> String {
+        let text = marked.replacingOccurrences(of: "|", with: "")
+        let filled = try #require(trigger(marked)).fill(name, in: text)
+        var shown = filled.text
+        shown.insert("|", at: filled.caret)
+        return shown
+    }
+    #expect(try fill("/pd|", "pdf") == "/pdf |")
+    #expect(try fill("summarize /pd|", "pdf") == "summarize /pdf |")
+    #expect(try fill("summarize /pd| this", "pdf") == "summarize /pdf |this", "the space already there")
+    #expect(try fill("one\n/| two", "code-review") == "one\n/code-review |two")
+}
+
+@Test func midTextListsOnlyTheBotsSkills() throws {
+    let commands = #"[{"name":"review","description":"Review the changes"}]"#
+    let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf","code-review"],"fastModeSupport":"offered","agentCommands":\#(commands)}"#)
+    #expect(SlashCommands.list(for: claude, query: "", skills: installed).map(\.name) == ["fast", "side", "pdf", "code-review", "review"])
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed).map(\.name) == ["pdf", "code-review"])
+    #expect(SlashCommands.list(for: claude, query: "Review", place: .midText, skills: installed).map(\.name) == ["code-review"], "by title too")
+    let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
+    #expect(SlashCommands.list(for: group, members: [claude], query: "", place: .midText, skills: installed).map(\.name) == ["pdf", "code-review"])
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.57.1").count == 2)
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.2").isEmpty,
+            "an older host reads a skill only at the start")
+}
+
+@Test func midTextListsTheAgentsOwnSkillsButNotItsCommands() throws {
+    let commands = #"[{"name":"tidy","description":"Tidy up the text","skill":true},{"name":"review"},{"name":"compact"}]"#
+    let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)
+    let mid = SlashCommands.list(for: claude, query: "", place: .midText, skills: installed)
+    #expect(mid.map(\.name) == ["pdf", "tidy"])
+    #expect(mid.last?.action == .agent(name: "tidy", agent: "claude", skill: true), "listed under the agent's heading, filled in as typed")
+    #expect(SlashCommands.groups(mid).map(\.agent) == [nil, "claude"])
+    #expect(SlashCommands.list(for: claude, query: "ti", place: .midText, skills: installed).map(\.name) == ["tidy"])
+    #expect(SlashCommands.list(for: claude, query: "comp", place: .midText, skills: installed).isEmpty, "/compact only at the start")
+    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.2").isEmpty)
+    let all = SlashCommands.list(for: claude, query: "", skills: installed)
+    #expect(all.map(\.name) == ["fast", "side", "pdf", "tidy", "review", "compact"], "at the start, every command as before")
+    #expect(SlashCommands.skills(in: all) == ChipSkills(codync: ["pdf"], agent: ["tidy"]), "the agent's skill is a chip; its commands stay text")
+    #expect(SlashCommands.skillWords("fix /tidy now", skills: SlashCommands.skills(in: all), later: true) == [4..<9])
+    #expect(SlashCommands.wholeSkillDeleted(old: "fix /tidy now", new: "fix /tid now", skills: SlashCommands.skills(in: all), later: true)! == ("fix  now", 4))
+    #expect(SlashCommands.skillWords("/tidy this with /pdf", skills: SlashCommands.skills(in: all), later: true) == [0..<5],
+            "starting it, the agent's skill is a chip that goes as typed, so nothing after it asks")
+    #expect(SlashCommands.skillWords("/tidy", skills: SlashCommands.skills(in: all), later: false) == [0..<5], "typed in full")
+    #expect(SlashCommands.wholeSkillDeleted(old: "/tidy", new: "/tid", skills: SlashCommands.skills(in: all), later: true)! == ("", 0))
+    #expect(SlashCommands.chip("/tidy this", commands: all)?.rest == "this", "it leads its bubble as a chip")
+    let older = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"tidy"}]}"#)
+    #expect(SlashCommands.list(for: older, query: "", place: .midText, skills: installed).isEmpty, "a host that sends no `skill`")
+}
+
 @Test func builtInCommandsComeFirstThenOnlyTheBotsOwnSkills() throws {
     let offered = try bot(#"{"id":"b","skills":["pdf","code-review"],"fastModeSupport":"offered"}"#)
     #expect(SlashCommands.list(for: offered, query: "", skills: installed).map(\.name) == ["fast", "side", "pdf", "code-review"])
@@ -32,12 +105,12 @@ private let installed = [("pdf", "PDF"), ("code-review", "Code Review"), ("xlsx"
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"fastModeSupport":"unsupported","agentCommands":\#(commands)}"#)
     let list = SlashCommands.list(for: claude, query: "", skills: installed)
     #expect(list.map(\.name) == ["side", "pdf", "review", "compact"])
-    #expect(list[2].action == .agent(name: "review", agent: "claude"))
+    #expect(list[2].action == .agent(name: "review", agent: "claude", skill: false))
     #expect(list[3].detail == "what to keep", "the hint stands in for a missing description")
     #expect(SlashCommands.list(for: claude, query: "rev", skills: installed).map(\.name) == ["review"])
     let fallback = #"{"step":1,"agent":"codex","since":0}"#
     let onFallback = try bot(#"{"id":"b","backend":"claude","fastModeSupport":"unsupported","agentStep":\#(fallback),"agentCommands":\#(commands)}"#)
-    #expect(SlashCommands.list(for: onFallback, query: "rev", skills: []).first?.action == .agent(name: "review", agent: "codex"))
+    #expect(SlashCommands.list(for: onFallback, query: "rev", skills: []).first?.action == .agent(name: "review", agent: "codex", skill: false))
     let groups = SlashCommands.groups(list)
     #expect(groups.map(\.agent) == [nil, "claude"], "Codync's, then the agent's")
     #expect(groups.map { $0.commands.map(\.name) } == [["side", "pdf"], ["review", "compact"]])
@@ -114,4 +187,55 @@ private let installed = [("pdf", "PDF"), ("code-review", "Code Review"), ("xlsx"
     }
     #expect(height(2) < 140, "two rows, not the 280-point cap")
     #expect(height(20) == 280)
+}
+
+@Test func aLeadingSkillIsOneChipAndTheTextStaysAsTyped() throws {
+    let gstack = #"[{"name":"gstack","description":""}]"#
+    let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"fastModeSupport":"offered","agentCommands":\#(gstack)}"#)
+    let commands = SlashCommands.list(for: claude, query: "", skills: installed)
+    func chip(_ text: String) -> [String]? { SlashCommands.chip(text, commands: commands).map { [$0.command.name, $0.rest] } }
+    #expect(chip("/gstack ") == nil, "an agent's own command stays text")
+    #expect(chip("/pdf merge these") == ["pdf", "merge these"])
+    #expect(chip("/pdf") == ["pdf", ""], "a sent bubble may end at the name")
+    #expect(chip("/side why?") == nil, "so does a side question")
+    #expect(chip("/fast ") == nil, "Fast mode runs, never sits in the box")
+    #expect(chip("/pd merge") == nil, "not a command")
+    #expect(chip("/pdf\nmerge") == nil, "only the space the list fills in")
+    #expect(chip("hi /pdf") == nil)
+    let parts = try #require(SlashCommands.chip("/pdf  a", commands: commands))
+    #expect("/\(parts.command.name) \(parts.rest)" == "/pdf  a", "the chip and the rest make the text again")
+}
+
+@MainActor @Test func backspaceOnAChipInTheBoxTakesItWholeAndTheWordsStay() {
+    var input = ComposerText(text: "/pd merge")
+    #expect(input.edited(from: "/pdf merge", skills: ["pdf"], later: true) == .start, "reported as a chip taken out, leading the box")
+    #expect(input.text == " merge")
+    #expect(input.selection == TextSelection(insertionPoint: input.text.startIndex))
+    input = ComposerText(text: "fix /tid now")
+    #expect(input.edited(from: "fix /tidy now", skills: ["tidy"], later: true) == .text)
+    #expect(input.text == "fix  now")
+    input = ComposerText(text: "fix /tid")
+    #expect(input.edited(from: "fix /ti", skills: ["tidy"], later: true) == nil, "typing")
+    #expect(input.text == "fix /tid")
+}
+
+@Test func backspaceAtTheEndOfASkillLaterInTheTextTakesTheWord() {
+    let skills: ChipSkills = ["pdf"]
+    let deleted = { (old: String, new: String, later: Bool) in SlashCommands.wholeSkillDeleted(old: old, new: new, skills: skills, later: later) }
+    #expect(deleted("merge /pdf now", "merge /pd now", true)! == ("merge  now", 6))
+    #expect(deleted("merge /pdf", "merge /pd", true)! == ("merge ", 6))
+    #expect(deleted("a/pdf", "a/pd", true) == nil, "inside a word")
+    #expect(deleted("/pdfs", "/pdf", true) == nil, "not a skill")
+    #expect(deleted("/pdf x", "/df x", true) == nil, "not at its end")
+    #expect(deleted("/pdf", "/pdfx", true) == nil, "typing")
+    #expect(deleted("merge /pdf", "merge /pd", false) == nil, "a host that reads only a leading one draws no chip there")
+    #expect(deleted("/compact keep /pdf", "/compact keep /pd", true) == nil, "after the agent's own command, no chip")
+}
+
+@Test func aSentMessageMarksTheSkillsItNamesAsTheHostReadsThem() {
+    let skills: ChipSkills = ["pdf"]
+    #expect(SlashCommands.skillWords("/pdf merge\nthen /pdf and/pdf /pdfx", skills: skills, later: true) == [0..<4, 16..<20])
+    #expect(SlashCommands.skillWords("use /pdf now", skills: skills, later: true) == [4..<8])
+    #expect(SlashCommands.skillWords("/compact keep /pdf", skills: skills, later: true).isEmpty, "the agent's own command goes as typed")
+    #expect(SlashCommands.skillWords("/pdf with /pdf", skills: skills, later: false) == [0..<4], "the host's words: only a leading one")
 }

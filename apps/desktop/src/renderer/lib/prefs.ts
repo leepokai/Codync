@@ -1,10 +1,11 @@
 import type { ThreadGrouping } from '@shared/work'
 import { DEFAULT_PANEL, type PanelLayout } from '../../shared/panel-layout.ts'
-import type { AppLanguage } from './l10n'
+import type { AppLanguage } from '../../shared/l10n'
 import { useSyncExternalStore } from 'react'
 import type { StarAsk } from './star-ask'
 import type { ActiveDays, KofiAsk } from './kofi-ask'
 import type { VoiceTap } from '../../shared/voice-shortcut'
+import type { AccessPage } from '../../shared/computer-access'
 
 /** A stored value, or the fallback when it's missing, unreadable or of another kind (a `null` where a string
  * belongs crashed the chat window). A `null` fallback takes any value. */
@@ -40,7 +41,9 @@ export function pref<T>(key: string, fallback: T) {
       value = next
       try {
         localStorage.setItem(key, JSON.stringify(next))
-      } catch {}
+      } catch (error) {
+        console.warn('prefs: could not save', key, error)
+      }
       for (const l of listeners) l()
     },
     subscribe(l: () => void) {
@@ -70,15 +73,26 @@ export function stepTextSize(size: number, up: boolean) {
   return (up ? TEXT_SIZES.find((s) => s > size) : [...TEXT_SIZES].reverse().find((s) => s < size)) ?? size
 }
 
+/** Threads' Sort by status became a grouping (2.57.0): a window that had it on starts grouped by status, once. */
+export function moveThreadsByStatus(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage) {
+  try {
+    if (storage.getItem('threadsByStatus') === 'true') storage.setItem('threadsGroup', JSON.stringify('status'))
+    storage.removeItem('threadsByStatus')
+    // eslint-disable-next-line no-restricted-syntax -- storage this window can't write (as `pref` reads it): the choice stays as it was
+  } catch {}
+}
+
+moveThreadsByStatus()
+
 export const prefs = {
   textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE),
-  /** How the Bots list and the Threads list are laid out: under their computer's heading, and by status. */
+  /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
   botsByComputer: pref('botsByComputer', true),
   botsByStatus: pref('botsByStatus', false),
-  /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, or not at all. */
+  /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, by computer, by status,
+   * or not at all. */
   threadsGroup: pref<ThreadGrouping>('threadsGroup', 'folder'),
   /** How the Threads list orders the rows of each group, beside how it groups them. */
-  threadsByStatus: pref('threadsByStatus', false),
   threadsByActivity: pref('threadsByActivity', false),
   /** The list beside the rail (the bots, the threads) is folded away. */
   listHidden: pref('listHidden', false),
@@ -91,10 +105,14 @@ export const prefs = {
   panelLayout: pref<PanelLayout>('panelLayout', DEFAULT_PANEL),
   hiddenComputers: pref('hiddenComputers', ''),
   computerOrder: pref<string[]>('computerOrder', []),
+  /** How the computers' bots interleave with Group by computer off (`computer/bot` keys, `mergedRoster`): on this device only. */
+  mergedBotOrder: pref<string[]>('mergedBotOrder', []),
   collapsedComputers: pref<string[]>('collapsedComputerSections', []),
   /** Folded roster sections, by name: on this device only. */
   rosterSectionOrder: pref<Record<string, string[]>>('rosterSectionOrder', {}),
   collapsedRosterSections: pref<string[]>('collapsedRosterSections', []),
+  /** Roster blocks whose Hidden section is unfolded (a computer's id, or the merged list's): on this device only; folded by default. */
+  openHiddenSections: pref<string[]>('openHiddenSections', []),
   /** Folded groups of the Threads list, by the group's key: on this device only. */
   foldedThreadSections: pref<string[]>('foldedThreadSections', []),
   /** Folded computers of the Workflows list, by computer id: on this device only. */
@@ -103,6 +121,8 @@ export const prefs = {
   workflowToolsFolded: pref('workflowToolsFolded', false),
   /** Folded sections of a settings form (a bot's), by the section's key: on this device only. */
   foldedCardSections: pref<string[]>('foldedCardSections', []),
+  /** Agents folded in a bot's Project agent settings, by agent id (every bot's): on this device only. */
+  foldedProjectAgents: pref<string[]>('foldedProjectAgents', []),
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),
@@ -110,6 +130,8 @@ export const prefs = {
   /** Chose to go on without signing in; signing in ends it. */
   withoutAccount: pref('withoutAccount', false),
   computerAccessSetup: pref<'ready' | 'later' | null>('computerAccessSetup', null),
+  /** The setup page shown, so setup picks up there when macOS quits and reopens the app for a permission. */
+  accessOnboardingPage: pref<AccessPage | null>('accessOnboardingPage', null),
   starAsk: pref<StarAsk>('githubStarAsk', { kind: 'never' }),
   /** Prompts this computer delivered, voice calls aside; they bring the second star ask. */
   promptsSent: pref('promptsSent', 0),

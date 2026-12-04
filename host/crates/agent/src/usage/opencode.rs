@@ -77,7 +77,6 @@ fn has_table(conn: &Connection, name: &str) -> bool {
 
 fn number(row: &rusqlite::Row<'_>, index: usize) -> Option<f64> {
     match row.get_ref(index).ok()? {
-        #[allow(clippy::cast_precision_loss)]
         rusqlite::types::ValueRef::Integer(n) => Some(n as f64),
         rusqlite::types::ValueRef::Real(n) => Some(n),
         rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok()?.parse().ok(),

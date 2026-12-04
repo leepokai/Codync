@@ -50,9 +50,9 @@ public enum SharedStore {
 
         fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
-        /// One key per computer (`pushedUnread.<id>`), so the app and the notification extension never write over
+        /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
-        fileprivate static let pushedPrefix = "pushedUnread."
+        fileprivate static let pushedPrefix = "pushedWaiting."
         fileprivate func key(_ name: String) -> String { accountID == nil ? name : "account.\(id).\(name)" }
         public static func digest(_ value: String) -> String {
             SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -79,17 +79,17 @@ public enum SharedStore {
             get { read([BotSnapshot].self, "bots") ?? [] }
             nonmutating set { write(newValue, "bots") }
         }
-        /// Each computer's unread total from its latest alert while the app was away; the app drops a
+        /// Each computer's waiting total from its latest alert while the app was away; the app drops a
         /// computer's once its roster has caught up with the host (`IconBadge.settled`).
-        public var pushedUnread: [ComputerID: Int] {
+        public var pushedWaiting: [ComputerID: Int] {
             let prefix = key(Self.pushedPrefix)
             return defaults.dictionaryRepresentation().reduce(into: [:]) { pushed, item in
-                if item.key.hasPrefix(prefix), let unread = item.value as? Int { pushed[String(item.key.dropFirst(prefix.count))] = unread }
+                if item.key.hasPrefix(prefix), let count = item.value as? Int { pushed[String(item.key.dropFirst(prefix.count))] = count }
             }
         }
         /// Sets (nil: drops) one computer's alert total, leaving the others' untouched.
-        public func setPushedUnread(_ unread: Int?, for computerId: ComputerID) {
-            defaults.set(unread, forKey: key(Self.pushedPrefix + computerId))
+        public func setPushedWaiting(_ count: Int?, for computerId: ComputerID) {
+            defaults.set(count, forKey: key(Self.pushedPrefix + computerId))
         }
         public var usage: [ComputerID: Usage] {
             get { read([ComputerID: Usage].self, "usage") ?? [:] }
@@ -152,7 +152,7 @@ public enum SharedStore {
         /// `erase()`, except for the mirror caches in `kept` (`adopt(from:)`).
         fileprivate func erase(keeping kept: [URL]) {
             for name in Self.names { defaults.removeObject(forKey: key(name)) }
-            for computerId in pushedUnread.keys { setPushedUnread(nil, for: computerId) }
+            for computerId in pushedWaiting.keys { setPushedWaiting(nil, for: computerId) }
             DeviceIdentity.delete(context: self)
             do { try ActivityIconCache.erase(context: id) }
             catch { Logger(subsystem: "com.pokai.Codync", category: "CustomIcon").error("Cannot erase activity icons: \(error.localizedDescription)") }

@@ -14,7 +14,7 @@ test('an approval card reads in the app language, its answers and outcome too', 
     await page.reload()
     const name = `Approval language e2e ${Date.now()}`
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, permission: 'ask',
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, mode: 'ask',
     })
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()

@@ -28,15 +28,21 @@ import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
 import { PanelBarButtons } from './PanelBarButtons'
+import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
 import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
-import { StopWorkDialog, WORK_MARK, WorkDot } from './WorkDialogs'
+import { StopWorkDialog } from './WorkDialogs'
+import { useDoubleEsc } from './double-esc'
+import { canRewind, rewindable } from '@shared/rewind'
+import { RewindDialog, type RewindTarget } from './RewindDialog'
+import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
 import { WhereCopy } from './WorkWhere'
+import { UsageRing } from './UsageRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
 import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
@@ -74,7 +80,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsInput' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
     [bot, task.status, task.activity, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
@@ -93,7 +99,18 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const [panelWidth, setPanelWidth] = usePref(prefs.detailsPanelWidth)
   const view = useRef<HTMLDivElement>(null)
   const panel = useSidePanelWidth(view, CONVERSATION_MIN, panelWidth)
+  // Maximized, or with no room beside it, the panel fills the window; open, it covers the thread.
+  const filled = panelFilled || !panel.beside
+  const covered = panelOpen && filled
+  // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
+  useReading(store, threadId, !covered)
   const [stopping, setStopping] = useState(false)
+  const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
+  const threadDraftKey = `${bot.id}/thread/${task.id}`
+  // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
+  const rewinds = task.talk && !store.mismatch && canRewind(store.hostVersion?.version)
+  // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
+  useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
@@ -120,7 +137,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     if (e.kind === 'user') {
       return (
         <VStack align="flex-end" gap={4} className={cls}>
-          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} /></div></div>
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -137,12 +154,13 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
       {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
       {pr ? <PullChip pr={pr} /> : null}
+      {task.plan ? <UsageRing plan={task.plan} context={task.context} /> : null}
     </HStack>
   )
   return (
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" ref={root} inert={panelOpen && (panelFilled || !panel.beside)}>
+      <div className="conversation" ref={root} inert={covered}>
         <div className="top-chrome">
           <div className="top-fade" />
           {bar.title ? createPortal(<>
@@ -185,7 +203,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: `${bot.id}/thread/${task.id}`,
+                    draftKey: threadDraftKey,
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
@@ -210,7 +228,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         </div>
         {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
-      <ChatSidePanel open={panelOpen} filled={!panel.beside || panelFilled} width={panel.width} max={panel.max} onResize={(w) => setPanelWidth(panel.fit(w))}>
+      <ChatSidePanel open={panelOpen} filled={filled} width={panel.width} max={panel.max} onResize={(w) => setPanelWidth(panel.fit(w))}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane
             pane={pane}
@@ -245,6 +263,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
   )
 }

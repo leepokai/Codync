@@ -55,13 +55,105 @@ public struct AgentStep: Codable, Hashable, Sendable {
     /// The login profile the step runs on; nil for the computer's own login.
     public var loginProfile: String?
     public var model: String?
+    /// The step's model settings (effort…); empty from an older host.
+    public var modelOptions: [String: String]
     public var since: Int64
     public var reason: String?
+    /// The bot's own login rests no more: its next message goes back to it. False from an older host.
+    public var headBack: Bool
+
+    public init(step: Int, agent: String, loginProfile: String? = nil, model: String? = nil, modelOptions: [String: String] = [:],
+                since: Int64 = 0, reason: String? = nil, headBack: Bool = false) {
+        self.step = step
+        self.agent = agent
+        self.loginProfile = loginProfile
+        self.model = model
+        self.modelOptions = modelOptions
+        self.since = since
+        self.reason = reason
+        self.headBack = headBack
+    }
+
+    /// Lenient past which step and agent it is: a field it can't read is left out.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        step = try c.decode(Int.self, forKey: .step)
+        agent = try c.decode(String.self, forKey: .agent)
+        loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0?.isEmpty == false ? $0 : nil }
+        model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? nil
+        modelOptions = (try? c.decodeIfPresent([String: String].self, forKey: .modelOptions)) ?? [:]
+        since = (try? c.decodeIfPresent(Int64.self, forKey: .since)) ?? 0
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
+        headBack = (try? c.decodeIfPresent(Bool.self, forKey: .headBack)) ?? false
+    }
 }
 
 extension Bot {
     /// The agent the bot runs on right now: its fallback's while it's on one.
     public var runningAgent: String { agentStep?.agent ?? backend }
+
+    /// What its chat runs on now, as its message box shows and picks it: the fallback's login and model while on one,
+    /// else its own.
+    public var chatPick: ThreadPick {
+        guard let step = agentStep else {
+            return ThreadPick(login: login, model: ThreadSetup.Model(id: model, options: modelOptions))
+        }
+        return ThreadPick(login: AgentLogin(backend: step.agent, loginProfile: step.loginProfile),
+                          model: ThreadSetup.Model(id: step.model, options: step.modelOptions))
+    }
+
+    /// Its chat on a fallback, for the message box's ↪, dot and status row; nil on its own agent.
+    public var fallbackRun: FallbackRun? {
+        guard let step = agentStep else { return nil }
+        return FallbackRun(on: AgentLogin(backend: step.agent, loginProfile: step.loginProfile), head: login,
+                           headRest: rest(of: login).map { HeadRest(until: $0.until, reason: $0.reason) }, headBack: step.headBack)
+    }
+}
+
+/// Why the head of a chain (what a chat or thread goes back to) rests, and until when (ms).
+public struct HeadRest: Codable, Hashable, Sendable {
+    public var until: Int64
+    public var reason: String
+
+    public init(until: Int64, reason: String) {
+        self.until = until
+        self.reason = reason
+    }
+}
+
+/// A chat or a thread on a fallback step (`on`), away from the head of its chain (`head`): the bot's own login, or a
+/// thread's pick. `headBack`: the head rests no more, so the next message goes back to it.
+public struct FallbackRun: Hashable, Sendable {
+    public var on: AgentLogin
+    public var head: AgentLogin
+    public var headRest: HeadRest?
+    public var headBack: Bool
+
+    public init(on: AgentLogin, head: AgentLogin, headRest: HeadRest? = nil, headBack: Bool = false) {
+        self.on = on
+        self.head = head
+        self.headRest = headRest
+        self.headBack = headBack
+    }
+
+    /// The status row over a message box's model list: "Using Codex: Claude Code reached its usage limit, resets 3:00 PM",
+    /// or once the head recovered, "Claude Code has recovered; your next message goes back to it". `name` says what to
+    /// call a login, `own` naming the computer's own login by its login profile too (two logins of one agent).
+    public func status(now: Date = .now, name: (AgentLogin, _ own: Bool) -> String) -> FallbackPhrase {
+        let same = on.backend == head.backend
+        let to = name(on, same), own = name(head, same)
+        let rest = headRest.flatMap { Date(milliseconds: $0.until) > now ? $0 : nil }
+        if headBack || (headRest != nil && rest == nil) {
+            return FallbackPhrase(key: "{own} has recovered; your next message goes back to it", values: ["own": own])
+        }
+        guard let rest else { return FallbackPhrase(key: "Using {to} while {own} can't answer", values: ["to": to, "own": own]) }
+        guard rest.reason == "usageLimit" else {
+            let phrase = AgentRest(agent: head.backend, until: rest.until, reason: rest.reason).phrase
+            return FallbackPhrase(key: "Using {to} while {own} \(phrase)", values: ["to": to, "own": own])
+        }
+        return FallbackPhrase(key: "Using {to}: {own} reached its usage limit, resets {time}",
+                              values: ["to": to, "own": own, "time": RelativeTime.clock(Date(milliseconds: rest.until))])
+    }
 }
 
 extension Sequence<Bot> {
@@ -76,6 +168,19 @@ public struct AgentRest: Codable, Hashable, Sendable {
     public var loginProfile: String?
     public var until: Int64
     public var reason: String
+    /// A model family ("opus") resting on that login alone, after its own weekly limit; nil: the whole login rests.
+    public var model: String?
+
+    public init(agent: String, loginProfile: String? = nil, until: Int64, reason: String, model: String? = nil) {
+        self.agent = agent
+        self.loginProfile = loginProfile
+        self.until = until
+        self.reason = reason
+        self.model = model
+    }
+
+    /// "Resets 3:00 PM": beside a resting login or model in a message box's list.
+    public var resetsLine: String { L10n.fill(L10n.tr("Resets {time}"), ["time": RelativeTime.clock(Date(milliseconds: until))]) }
 
     /// "Usage resets 3:00 PM" / "Resting until 3:00 PM".
     public var line: String {
@@ -115,6 +220,8 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
     public var manual: Bool?
     /// Where a switch the user made is (nil from an older host, or a state this app doesn't know).
     public var state: UserSwitchState?
+    /// Switched to another login of the same agent, which reopened the session it was in: nothing was carried.
+    public var resumed: Bool?
     /// What the chat calls each side: the agent, with its login profile ("Claude Code (Work)").
     public var fromName: String?
     public var toName: String?
@@ -129,6 +236,7 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
         carried = try? c.decodeIfPresent(String.self, forKey: .carried)
         manual = try? c.decodeIfPresent(Bool.self, forKey: .manual)
         state = try? c.decodeIfPresent(UserSwitchState.self, forKey: .state)
+        resumed = try? c.decodeIfPresent(Bool.self, forKey: .resumed)
         fromName = try? c.decodeIfPresent(String.self, forKey: .fromName)
         toName = try? c.decodeIfPresent(String.self, forKey: .toName)
     }
@@ -136,7 +244,8 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
 
 public extension BotDraft {
     /// The bot on `login` (an agent on one of its logins): a fallback on that login goes (a login is in the chain once,
-    /// as the host keeps it). Another agent starts on its default model.
+    /// as the host keeps it). Another agent starts on its default model and keeps the picked mode, which one that lacks
+    /// it runs in its freest mode no freer than that (the host's stand-in).
     mutating func setAgent(_ login: AgentLogin) {
         guard self.login != login else { return }
         loginProfile = login.loginProfile
@@ -145,13 +254,11 @@ public extension BotDraft {
         backend = login.backend
         model = nil
         modelOptions = [:]
-        // A picked mode becomes the new agent's Auto mode (or, without one, asking).
-        if mode != nil { mode = AgentMode.auto }
     }
 
-    /// Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
+    /// Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
     /// custom command, which the threads' picker doesn't offer, on the first installed agent); off: none.
-    mutating func setAdvisor(_ on: Bool, backends: [Backend]) {
+    mutating func setThreadSettings(_ on: Bool, backends: [Backend]) {
         guard on else {
             threadAgent = nil
             threadFallbacks = []
@@ -173,12 +280,5 @@ public extension BotDraft {
         if threadAgent?.backend == login.backend { threadAgent?.loginProfile = login.loginProfile }
         else { threadAgent = BotFallback(backend: login.backend, loginProfile: login.loginProfile) }
         threadFallbacks?.removeAll { $0.login == login }
-    }
-}
-
-extension HostClient {
-    /// The bot's own agent again: now when idle, otherwise for its next turn. The host posts the chat line.
-    public func switchBack(_ botId: String) async throws {
-        let _: Empty = try await call("switchBack", ["botId": botId])
     }
 }

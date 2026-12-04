@@ -5,7 +5,6 @@ use serde_json::Value;
 
 /// An agent's capabilities, from its `initialize` answer.
 // Each flag is one capability the agent advertised, independent of the others.
-#[allow(clippy::struct_excessive_bools, reason = "independent facts the agent advertised")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Capabilities {
@@ -112,6 +111,14 @@ pub enum Adapter {
 }
 
 impl Adapter {
+    /// Whether a session reopened in a new process (`session/load`) sends the same prompt prefix, so its next turn
+    /// reads the provider's cache while that is still warm. Claude: measured on Codync Dev's turns (2026-12-03), the
+    /// first turn after a reopen 31–60 minutes into a one-hour cache wrote only its new message (0.8k–31k tokens
+    /// against 256k–862k read, 12 of 12). Codex looked the same on a few small October sessions: not enough yet.
+    pub fn resume_reads_cache(self) -> bool {
+        matches!(self, Self::Claude)
+    }
+
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude

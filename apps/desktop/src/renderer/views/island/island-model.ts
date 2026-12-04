@@ -156,8 +156,14 @@ export class IslandModel extends Observable {
     this.update(() => (this.messageRef = bots[(at + 1) % bots.length]!.ref))
   }
 
+  /** From the message field: re-renders now so an IME's composition survives (#761). */
   setDraft(text: string) {
-    this.update(() => (this.draft = text))
+    this.update(() => (this.draft = text), 'now')
+  }
+
+  /** The message field lost an IME composition to a stale re-render: the failure event of #761. */
+  compositionReset() {
+    window.codync.island.track({ event: 'island_composition_reset' })
   }
 
   send() {
@@ -291,7 +297,7 @@ export class IslandModel extends Observable {
     })
   }
 
-  private update(change: () => void) {
+  private update(change: () => void, notify: 'batched' | 'now' = 'batched') {
     change()
     const frame = this.frame
     if (frame.width !== this.shape.width || frame.height !== this.shape.height) {
@@ -304,6 +310,7 @@ export class IslandModel extends Observable {
       this.keys = keys
       window.codync.island.setKeys(keys)
     }
-    this.changed()
+    if (notify === 'now') this.changedNow()
+    else this.changed()
   }
 }

@@ -172,6 +172,11 @@ impl Running {
         RUNNING.locked().push(id.to_owned());
         Self(id.to_owned())
     }
+
+    /// The login profile held.
+    pub(crate) fn id(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The login profiles being removed: gone already for a bot that would be set to one, or a process started on it.
@@ -354,6 +359,17 @@ pub fn env(store: &Store, backend: &str, profile: Option<&str>) -> Result<(Vec<(
     }
 }
 
+/// The value `profile` gives `backend`'s variable `name`: an account's folder, or an API key profile's own variable.
+/// None on the default login, or when the profile doesn't set it. Reads nothing an agent start would change.
+pub fn value(store: &Store, backend: &str, profile: Option<&str>, name: &str) -> Result<Option<String>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+    match profile.kind {
+        Kind::Account => Ok(account::env(&profile.account)?.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)),
+        Kind::ApiKey if profile.vars.iter().any(|v| v == name) => keys::value(store, &profile.account.id, name),
+        Kind::ApiKey => Ok(None),
+    }
+}
+
 /// Takes the login keys `env` doesn't set away from the process (an empty value: `shell::apply_env`), so a key the
 /// host itself was started with never signs the agent in over the profile.
 fn only_own_login(agent: &str, env: &mut Vec<(String, String)>) {
@@ -420,11 +436,18 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
 
 /// Before an agent starts on a profile: an account's slot is brought up to date with the user's own setup
 /// (skills, rules, MCP servers, sessions). The process keeps what this returns for as long as it runs.
-pub async fn prepare(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
-    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+pub async fn prepare(hub: &Hub, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
+    let Some(profile) = resolve(&hub.store, backend, profile)? else { return Ok(None) };
     let running = Running::on(&profile.account.id);
-    share(&profile).await?;
+    share(&profile).await.inspect_err(|e| setup_failed(hub, backend, e))?;
     Ok(Some(running))
+}
+
+fn setup_failed(hub: &Hub, backend: &str, error: &anyhow::Error) {
+    let reason = crate::analytics::LinkFailure::of(error);
+    let properties =
+        serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("reason".to_owned(), json!(reason))]);
+    crate::analytics::capture(hub, crate::analytics::Event::LoginProfileSetupFailed, properties);
 }
 
 /// Before a usage check runs the agent's CLI on a profile: only kept from being removed meanwhile ([`prepare`] without

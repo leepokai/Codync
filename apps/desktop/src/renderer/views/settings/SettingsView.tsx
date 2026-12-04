@@ -8,7 +8,7 @@ import { Icon } from '../../components/Icon'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
-import { appLanguages, languageTitle } from '../../lib/l10n'
+import { appLanguages, languageTitle } from '../../../shared/l10n'
 import { useTr } from '../../lib/use-language'
 import { DEFAULT_TEXT_SIZE, prefs, TEXT_SIZES, usePref } from '../../lib/prefs'
 import { useAccount } from '../../store/account'
@@ -17,6 +17,7 @@ import { StoreContext, useApp } from '../../store/context'
 import { SwitchRow } from '../bots/parts'
 import { ComputerBadge } from '../ComputerBadge'
 import { UpdateButton, useUpdates } from '../UpdateButton'
+import { appUpdateDetail } from '../../lib/host-update'
 import { ComputersView } from './ComputersView'
 import { NetworkView } from './NetworkView'
 import { errorText, isMac, thisMac } from './parts'
@@ -25,7 +26,7 @@ import { VoiceChatSettingsView } from './VoiceChatSettingsView'
 import { ComputerAccessView } from '../computer-access/ComputerAccessView'
 import { FormSheet } from '../marketplace/pieces'
 import { AnalyticsSheet } from './AnalyticsSheet'
-import { HiddenBotsSection } from './HiddenBotsSection'
+import { BotTransferSection } from './BotTransferSection'
 
 /** The chat window's settings pages. Computers, Network and Usage are each an entry of the window's rail; the rest
  * are the Settings entry's, listed in its sidebar (ChatGPT's settings layout). */
@@ -250,7 +251,7 @@ function GeneralSettings() {
         </Switch>
       </CardSection>
       <PrivacySettings />
-      <HiddenBotsSection />
+      <BotTransferSection />
       {/* One row a link, as the card's other rows: the card is their fill, so they need none of their own. */}
       <CardSection title="Support">
         {([
@@ -320,6 +321,7 @@ function UsageLimitsList() {
 /** The app's update check and preferences, the same as the menu bar's Updates menu. */
 function UpdateSettings() {
   const tr = useTr()
+  const app = useApp()
   const updates = useUpdates()
   if (!updates) return null
   const footer = updates.supported ? null : 'Updates are available in release builds.'
@@ -330,7 +332,7 @@ function UpdateSettings() {
     <CardForm>
       <CardSection title="Codync" footer={footer}>
         {[
-          <ValueRow key="version" label="Version" detail={lastChecked}>
+          <ValueRow key="version" label="Version" detail={appUpdateDetail(updates.availableVersion, app.local?.hello?.keepsWork === true, lastChecked)}>
             <HStack as="span" gap={10}>
               <span>{window.codync.appVersion}</span>
               <UpdateButton updates={updates} />

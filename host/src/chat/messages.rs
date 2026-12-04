@@ -32,8 +32,11 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     let e = hub
         .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
         .ok_or_else(|| anyhow!("couldn't save the message"))?;
-    // Before the turn starts, so its reply lands unread.
-    if let Err(error) = hub.mark_read(&cfg.id) {
+    // Before the turn starts, so its reply lands unread. Not a thread's: a message to one is posted under its box's
+    // lock, which marking it seen takes (`work::mark_seen`); the app showing the thread marks it.
+    if !cfg.is_thread()
+        && let Err(error) = hub.mark_read(&cfg.id)
+    {
         tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after send");
     }
     Ok(e)
@@ -46,6 +49,7 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         crate::chat::side::handle(hub, cfg, e);
         return Ok(());
     }
+    report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).
@@ -56,4 +60,26 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
         hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
     }
     Ok(())
+}
+
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on, or its
+/// agent's own skills later in the text (a warning too when one's file is gone).
+fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
+    if e.data["from"] == "host" {
+        return;
+    }
+    let text = e.data["text"].as_str().unwrap_or_default();
+    let (enabled, agent) = if cfg.is_group() {
+        (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
+    } else {
+        (cfg.skills.clone(), crate::agent::bot::agent_skills(hub, cfg, text))
+    };
+    let skills = crate::market::Askable { enabled: &enabled, agent: &agent.found };
+    let Some(asked) = crate::market::asked_skills(skills, &agent.gone, text, crate::market::Words::of(&e.data)) else {
+        return;
+    };
+    if asked.agent_skills_missing > 0 {
+        tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
+    }
+    crate::analytics::skill_command_sent(hub, asked);
 }

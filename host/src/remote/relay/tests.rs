@@ -1,5 +1,5 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
+use crate::LockExt;
 use crate::remote::identity::Identity;
 use crate::store::{BotConfig, Device, DeviceAccount, DeviceSource, Scope, Store, now_ms};
 use axum::extract::ws::{Message as AxMessage, WebSocket, WebSocketUpgrade};
@@ -15,6 +15,19 @@ fn temp_hub() -> Arc<Hub> {
     let dir = std::env::temp_dir().join(format!("codync-relay-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     open_hub(&dir)
+}
+
+#[test]
+fn an_outage_is_logged_once_however_many_retries_it_takes() {
+    let mut outage = None;
+    assert!(Outage::note(&mut outage, false), "the first connection failing starts one");
+    assert!(!Outage::note(&mut outage, false), "a retry failing is the same outage");
+    assert!(!Outage::note(&mut outage, false));
+    assert_eq!(outage.unwrap().attempts, 3);
+    assert!(Outage::note(&mut outage, true), "a connection that had lasted ends: a new outage");
+    assert_eq!(outage.unwrap().attempts, 1);
+    outage = None;
+    assert!(Outage::note(&mut outage, false), "a connection that got ready ends, however soon: a new outage");
 }
 
 /// The host over `dir`'s database and identity, as `serve` opens it after a restart.
@@ -42,7 +55,7 @@ struct Fake {
 
 fn note_token(f: &Fake, req: &Request) {
     let token = req.headers().get("codync-relay-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
-    f.relay_tokens.lock().unwrap().push((req.uri().path().to_owned(), token));
+    f.relay_tokens.locked().push((req.uri().path().to_owned(), token));
 }
 
 fn check_sig(req: &Request, sign_pub: &[u8; 32], authority: &str) -> bool {
@@ -68,7 +81,7 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
             post(move |State(f): State<Arc<Fake>>, req: Request| async move {
                 note_token(&f, &req);
                 let ok = req.headers().contains_key("codync-sig");
-                f.signatures_ok.lock().unwrap().push(ok);
+                f.signatures_ok.locked().push(ok);
                 axum::Json(json!({"computerId": cid, "owned": false}))
             }),
         )
@@ -76,13 +89,13 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
             "/v1/host/state",
             get(move |State(f): State<Arc<Fake>>, req: Request| async move {
                 note_token(&f, &req);
-                f.signatures_ok.lock().unwrap().push(check_sig(&req, &sign_pub, &a1));
-                let mut failures = f.state_failures.lock().unwrap();
+                f.signatures_ok.locked().push(check_sig(&req, &sign_pub, &a1));
+                let mut failures = f.state_failures.locked();
                 if *failures > 0 {
                     *failures -= 1;
                     return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({}))).into_response();
                 }
-                axum::Json(f.state.lock().unwrap().clone()).into_response()
+                axum::Json(f.state.locked().clone()).into_response()
             }),
         )
         .route(
@@ -100,13 +113,13 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
 async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
     while let Some(Ok(AxMessage::Text(t))) = ws.recv().await {
         let v: Value = serde_json::from_str(t.as_str()).unwrap();
-        f.from_host.lock().unwrap().push(v.clone());
+        f.from_host.locked().push(v.clone());
         let reply = match v["t"].as_str().unwrap() {
             "acl" => {
                 let d = crypto::unb64(v["d"].as_str().unwrap()).unwrap();
                 let acl: Value = serde_json::from_slice(&d).unwrap();
                 let ver = acl["ver"].as_i64().unwrap();
-                let mut stored = f.stored_ver.lock().unwrap();
+                let mut stored = f.stored_ver.locked();
                 if ver <= *stored {
                     json!({"t": "error", "code": "staleVersion", "ver": *stored})
                 } else {
@@ -115,7 +128,7 @@ async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
                 }
             }
             "ready" => {
-                let script: Vec<Value> = f.script.lock().unwrap().drain(..).collect();
+                let script: Vec<Value> = f.script.locked().drain(..).collect();
                 for m in script {
                     ws.send(AxMessage::Text(m.to_string().into())).await.unwrap();
                 }
@@ -157,8 +170,8 @@ fn in_an_account(hub: &Hub) {
 
 async fn wait_for(f: &Fake, pred: impl Fn(&[Value]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !pred(&f.from_host.lock().unwrap()) {
-        assert!(Instant::now() < deadline, "timed out; host sent {:?}", f.from_host.lock().unwrap());
+    while !pred(&f.from_host.locked()) {
+        assert!(Instant::now() < deadline, "timed out; host sent {:?}", f.from_host.locked());
         sleep(Duration::from_millis(20)).await;
     }
 }
@@ -167,14 +180,14 @@ async fn wait_for(f: &Fake, pred: impl Fn(&[Value]) -> bool) {
 async fn a_computer_in_no_account_connects_only_while_a_phone_may_pair() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
-    *fake.state.lock().unwrap() = json!({"owner": null, "requests": [], "grants": []});
+    *fake.state.locked() = json!({"owner": null, "requests": [], "grants": []});
     let base = fake_cloud(fake.clone(), hub.clone()).await;
     hub.store.kv_set("test_cloud_url", &base).unwrap();
     tokio::spawn(run(hub.clone()));
     while !hub.cloud_synced.load(Ordering::Acquire) {
         sleep(Duration::from_millis(10)).await;
     }
-    assert!(fake.from_host.lock().unwrap().is_empty(), "it read its state without opening a socket");
+    assert!(fake.from_host.locked().is_empty(), "it read its state without opening a socket");
     assert!(!hub.cloud.status().connected);
 
     hub.pairing.locked().issue();
@@ -187,7 +200,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
     // The relay remembers version 7 from before this database was deleted.
-    *fake.stored_ver.lock().unwrap() = 7;
+    *fake.stored_ver.locked() = 7;
     let grant_key = SigningKey::from_bytes(&crypto::random());
     let phone = SigningKey::from_bytes(&crypto::random());
     let dk = b64(phone.verifying_key().as_bytes());
@@ -206,7 +219,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
         })
         .unwrap();
     let injected = b64(grant_key.verifying_key().as_bytes());
-    *fake.state.lock().unwrap() = json!({"owner": test_owner(), "requests": [],
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [],
         "grants": [{"grantId": "grt_x", "deviceKey": injected, "deviceName": "x", "platform": "ios", "scopes": ["control"]}]});
 
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
@@ -219,7 +232,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
     let stranger = SigningKey::from_bytes(&crypto::random());
-    *fake.script.lock().unwrap() = vec![
+    *fake.script.locked() = vec![
         json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000}),
         json!({"t": "mbox.item", "seq": 2, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000}),
         json!({"t": "mbox.item", "seq": 3, "from": b64(stranger.verifying_key().as_bytes()), "nonce": nonce, "d": blob, "exp": 0}),
@@ -234,7 +247,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
 
     wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "mbox.ack").count() == 3).await;
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "close" && v["link"] == "L1")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let kinds: Vec<&str> = sent.iter().map(|v| v["t"].as_str().unwrap()).collect();
     assert_eq!(&kinds[..3], ["acl", "acl", "ready"], "stale ACL is re-signed once, then ready");
     let acl: Value = serde_json::from_slice(&crypto::unb64(sent[1]["d"].as_str().unwrap()).unwrap()).unwrap();
@@ -246,7 +259,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
         &crypto::unb64_n(sent[1]["sig"].as_str().unwrap()).unwrap(),
     )
     .unwrap();
-    assert!(fake.signatures_ok.lock().unwrap().iter().all(|ok| *ok));
+    assert!(fake.signatures_ok.locked().iter().all(|ok| *ok));
     assert!(hub.cloud_synced.load(Ordering::Acquire), "the state was applied on this connection");
 
     let acks: Vec<&Value> = sent.iter().filter(|v| v["t"] == "mbox.ack").collect();
@@ -281,17 +294,16 @@ async fn registers_webhooks_and_runs_public_deliveries_once() {
         json!({"t": "hook.item", "seq": seq, "hook": id, "delivery": delivery,
             "headers": {"Authorization": format!("Bearer {auth}"), "X-Delivery-Id": delivery}, "body": body, "at": now_ms()})
     };
-    *fake.script.lock().unwrap() =
-        vec![item(1, &key, "d1"), item(2, &key, "d1"), item(3, "wrong", "d2"), item(4, &key, "d3")];
+    *fake.script.locked() = vec![item(1, &key, "d1"), item(2, &key, "d1"), item(3, "wrong", "d2"), item(4, &key, "d3")];
 
-    *fake.state.lock().unwrap() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
     let base = fake_cloud(fake.clone(), hub.clone()).await;
     hub.store.kv_set("test_cloud_url", &base).unwrap();
     in_an_account(&hub);
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "hook.ack").count() == 4).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let hooks = sent.iter().find(|v| v["t"] == "hooks").unwrap();
     assert_eq!(hooks["hooks"], json!([{"id": id, "key": key, "enabled": true}]), "registered right after ready");
     let acks: Vec<(Option<bool>, Option<bool>, Option<&str>)> = sent
@@ -344,10 +356,10 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
             account: DeviceAccount::Unrecorded,
         })
         .unwrap();
-    *fake.state.lock().unwrap() =
+    *fake.state.locked() =
         json!({"owner": test_owner(), "requests": [], "grants": [{"grantId": "grt_a", "deviceKey": dk}]});
     // The pull on connect fails: without the fix the item below would be refused for good.
-    *fake.state_failures.lock().unwrap() = 1;
+    *fake.state_failures.locked() = 1;
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
@@ -356,7 +368,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
     let nonce = "9A1B2C3D-4F89-11D3-9A0C-0305E82C3301";
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
-    *fake.script.lock().unwrap() =
+    *fake.script.locked() =
         vec![json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000})];
 
     let base = fake_cloud(fake.clone(), hub.clone()).await;
@@ -365,7 +377,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "mbox.ack")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let ack = sent.iter().find(|v| v["t"] == "mbox.ack").unwrap();
     assert_eq!(ack["ok"], true, "delivered once the retried pull confirmed the grant: {ack}");
     assert!(hub.cloud_synced.load(Ordering::Acquire));
@@ -392,7 +404,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
             account: DeviceAccount::Unrecorded,
         })
         .unwrap();
-    *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
+    *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
@@ -401,7 +413,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
     let nonce = "5D6E7F80-4F89-11D3-9A0C-0305E82C3301";
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
-    *fake.script.lock().unwrap() =
+    *fake.script.locked() =
         vec![json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000})];
     let routine = hub
         .routines
@@ -415,7 +427,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "mbox.ack")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let ack = sent.iter().find(|v| v["t"] == "mbox.ack").unwrap();
     assert_eq!(
         (ack["ok"].as_bool(), ack["code"].as_str()),
@@ -423,7 +435,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
         "refused, not held: {ack}"
     );
     assert_eq!(
-        *fake.relay_tokens.lock().unwrap(),
+        *fake.relay_tokens.locked(),
         [("/v1/host/register".to_owned(), Some("s3cret-token-value".to_owned())), ("/v1/relay/host".to_owned(), None)],
         "only enrolling carries the token, and a private relay's state is never pulled"
     );
@@ -462,6 +474,7 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         held: None,
         ready: true,
         retried: false,
+        outage: None,
     };
     (session, out_rx)
 }

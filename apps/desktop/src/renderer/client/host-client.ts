@@ -20,7 +20,7 @@ import { parseCallCue, type CallCue } from '@shared/calls'
 import type { NetworkView } from '@shared/network'
 import { fromOldAnswer, fromOldEvent, toHost } from '@shared/old-host'
 import { parseThreadEntry } from '@shared/threads'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 /** How a client reaches a host API: loopback (the computer's own host or an SSH tunnel) or the relay (a cloud computer). */
 export type HostRoute = 'loopback' | 'direct' | 'relay'
@@ -132,6 +132,10 @@ export type HostEvent =
   | { type: 'name'; name: string }
   /** The computer's automatic bot order was switched (from any device): its `hello` says it from now on. */
   | { type: 'autoOrder'; enabled: boolean }
+  /** *Show bot threads' status* was switched (from any device): its `hello` says it from now on. */
+  | { type: 'botThreadStatus'; enabled: boolean }
+  /** *Resend when the limit resets* was switched (from any device): its `hello` says it from now on. */
+  | { type: 'autoResend'; enabled: boolean }
   /** The computer's choice of when old threads are deleted changed (from any device): its `hello` says it from now on. */
   | { type: 'threadKeepDays'; days: number }
   /** This computer's network changed (members, roles, presence, offered bots) or cloud assistants were switched. */
@@ -212,6 +216,8 @@ export function parseEvent(line: string): HostEvent | null {
     case 'name':
       return typeof raw.name === 'string' ? { type, name: raw.name } : null
     case 'autoOrder':
+    case 'botThreadStatus':
+    case 'autoResend':
       return typeof raw.enabled === 'boolean' ? { type, enabled: raw.enabled } : null
     case 'threadKeepDays':
       return typeof raw.days === 'number' ? { type, days: raw.days } : null

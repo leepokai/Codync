@@ -16,21 +16,29 @@ final class LiftItem: NSItemProvider {
 }
 
 /// One row in the roster: a computer's heading or a bot, which the user can drag, or a section's
-/// heading or the "Bots" label on a computer (its id carried along: `id` can't read the main-actor store).
+/// heading, the "Bots" label, a Group by status heading or the Hidden section's heading and rows (`HiddenRoster`, which
+/// never move) on a computer, or on the merged list (`MergedRoster.scope`): its id carried along, as `id` can't read the
+/// main-actor store.
 enum RosterLine: Identifiable {
     case computer(ComputerID, BotStore)
     case section(RosterSection, ComputerID, BotStore)
     case label(ComputerID)
+    case status(StatusGroup, Int, ComputerID)
     case bot(RosterItem, BotStore)
     case workflow(String, ComputerID, BotStore)
+    case hidden(RosterSection, ComputerID)
+    case hiddenBot(RosterItem, BotStore)
 
     var id: String {
         switch self {
         case let .computer(id, _): "computer:\(id)"
         case let .section(section, computerId, _): "section:\(computerId):\(section.name)"
         case let .label(computerId): "label:\(computerId)"
+        case let .status(group, _, computerId): "status:\(computerId):\(group.rawValue)"
         case let .bot(item, _): "bot:\(item.ref.computerId):\(item.bot.id)"
         case let .workflow(id, computerId, _): "workflow:\(computerId):\(id)"
+        case let .hidden(_, computerId): "hidden:\(computerId)"
+        case let .hiddenBot(item, _): "hidden-bot:\(item.ref.computerId):\(item.bot.id)"
         }
     }
 
@@ -55,8 +63,8 @@ enum RosterLine: Identifiable {
         }
     }
 
-    func botId(on computerId: ComputerID) -> String? {
-        if case let .bot(item, _) = self, item.ref.computerId == computerId { item.bot.id } else { nil }
+    var botRef: BotReference? {
+        if case let .bot(item, _) = self { item.ref } else { nil }
     }
 }
 

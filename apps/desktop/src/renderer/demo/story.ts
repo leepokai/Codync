@@ -1,4 +1,6 @@
+import type { Dot } from '@shared/dot'
 import type { Bot, EntryData, Usage } from '@shared/models'
+import type { WorkStatus } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
 // isoWeek / weeklyTotals bug), the "Ship room" group, replies quoting earlier messages and a pending
@@ -8,12 +10,23 @@ import type { Bot, EntryData, Usage } from '@shared/models'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'permission' | 'status' | 'activity' | 'unread'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
 
 const bots: SeedBot[] = [
-  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', permission: 'ask', status: 'needsInput', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
+  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
-  { id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1 },
+  {
+    id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
+    // Not asked yet about the project's agent settings: its chat has the offer (`projectSettingsOffer`).
+    projectSettings: {
+      project: CWD, state: 'ask',
+      files: [
+        { path: 'CLAUDE.md', name: 'CLAUDE.md', agent: 'claude', category: 'instructions', status: 'linked' },
+        { path: '.claude/skills/release', name: 'release', agent: 'claude', category: 'skills', status: 'linked' },
+        { path: '.mcp.json', name: '.mcp.json', agent: 'claude', category: 'mcp', status: 'linked', servers: [{ name: 'postgres', as: 'postgres' }, { name: 'memory', as: 'project-memory' }] },
+      ],
+    },
+  },
   { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1 },
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
@@ -69,7 +82,14 @@ const isoWeekPatch = [
 const relaySummary = reply('l2', 'relay', 'relay', 40, 'Added `weeklyTotals` to group run distance and time by ISO week, with a test for the 2026 to 2027 rollover. Reviewer found no blockers. An invalid-date guard is being added in Ship room.')
 const scoutGuard = reply('g3', 'ship', 'scout', 19, 'Added the guard: `weeklyTotals` now throws a `RangeError` on an invalid date, and all 5 tests pass. Weeks are still grouped in UTC, so say if they should follow the runner\'s local time instead.')
 
+/** The offer a new bot gets when its default project has agent settings of its own. */
+const projectSettingsOffer: SeedEntry = {
+  id: 'r0', botId: 'reviewer', kind: 'notice', at: 240,
+  data: { style: 'info', projectSettings: CWD, text: "pace has its own agent settings: CLAUDE.md, .claude/skills/release, .mcp.json. Use them in this chat? Codync links them into the bot's folder, so edits in the project apply here too." },
+}
+
 const entries: SeedEntry[] = [
+  projectSettingsOffer,
   // Scout builds weeklyTotals.
   user('s1', 'scout', 58, 'Add a weeklyTotals(runs) helper that sums distance and time per ISO week, with a test.'),
   thought('s2', 'scout', 58, 'isoWeek already lives in src/pace.js, so weeklyTotals can key on it and stay small.'),
@@ -140,6 +160,44 @@ const replies: Record<string, string[]> = {
   ],
 }
 
+/** A thread of a bot's, with its transcript: one the user started notifies (its `dot`), one a routine ran doesn't. */
+export interface SeedThread {
+  id: string
+  botId: string
+  title: string
+  status: WorkStatus
+  /** Minutes ago it started, and how long it ran. */
+  at: number
+  ran: number
+  origin: 'user' | 'bot'
+  dot?: Dot
+  /** The routine whose run it is. */
+  routine?: string
+  result?: string
+  said: { kind: 'user' | 'agent'; text: string }[]
+}
+
+const threads: SeedThread[] = [
+  {
+    id: 'thread-chart', botId: 'scout', title: 'Add a weekly pace chart', status: 'done', at: 40, ran: 6, origin: 'user', dot: 'unread',
+    said: [
+      { kind: 'user', text: 'Add a small chart of the weekly pace under the totals.' },
+      { kind: 'agent', text: 'Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.' },
+    ],
+  },
+  {
+    id: 'thread-nightly', botId: 'scout', title: 'Nightly test run', status: 'failed', at: 300, ran: 7, origin: 'bot', routine: 'nightly', result: '1 test failed: sync › uploads a run recorded offline',
+    said: [{ kind: 'agent', text: '212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.' }],
+  },
+  {
+    id: 'thread-readme', botId: 'relay', title: 'Update the README for weekly totals', status: 'done', at: 120, ran: 3, origin: 'user',
+    said: [
+      { kind: 'user', text: 'Mention weekly totals in the README.' },
+      { kind: 'agent', text: 'Added a "Weekly totals" section with a screenshot placeholder.' },
+    ],
+  },
+]
+
 /** One computer in the demo: what its host says about itself, its bots and their history. */
 export interface DemoComputer {
   id: string
@@ -148,11 +206,13 @@ export interface DemoComputer {
   device: string
   bots: SeedBot[]
   entries: SeedEntry[]
+  /** Its bots' threads. */
+  threads?: SeedThread[]
   /** What a bot says back to a new message: rotated so repeated sends read differently. */
   replies: Record<string, string[]>
 }
 
-export const macBook: DemoComputer = { id: 'demo-mac', name: 'MacBook Pro', device: 'laptop', bots, entries, replies }
+export const macBook: DemoComputer = { id: 'demo-mac', name: 'MacBook Pro', device: 'laptop', bots, entries, threads, replies }
 
 const e2eRun = '212 passing (6m 04s)\n1 failing\n\n1) sync › uploads a run recorded offline:\n   Error: Timeout of 30000ms exceeded'
 

@@ -40,6 +40,9 @@ async function startHost() {
     CODYNC_CLOUD_URL: CLOUD,
     CODYNC_DEVICE_CERT_KEY: local.certPub,
     CODYNC_AGENT_CHECKS: "off",
+    CODYNC_AGENT_SHIMS: "off",
+    // Online by its own port, whatever this machine's network (`fallback::network`).
+    CODYNC_NET_PROBE: `127.0.0.1:${hostPort}`,
   });
   await waitFor("host /health", () => fetch(`http://127.0.0.1:${hostPort}/health`).then((r) => r.ok || undefined).catch(() => undefined), 30_000);
 }

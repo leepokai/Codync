@@ -72,7 +72,9 @@ class SSHComputers {
   constructor(private file: string, private emit: (s: SSHState) => void, private reportStale: () => void) {
     try {
       this.profiles = JSON.parse(readFileSync(file, 'utf8')) as SSHProfile[]
-    } catch {}
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('ssh: could not read the saved profiles', error)
+    }
   }
 
   get state(): SSHState {

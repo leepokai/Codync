@@ -27,6 +27,10 @@ public enum HostEvent: Sendable {
     case name(String)
     /// The computer's automatic bot order was switched (from any device): its `hello` says it from now on.
     case autoOrder(Bool)
+    /// *Show bot threads' status* was switched (from any device): its `hello` says it from now on.
+    case botThreadStatus(Bool)
+    /// *Resend when the limit resets* was switched (from any device): its `hello` says it from now on.
+    case autoResend(Bool)
     /// How long the computer keeps ended threads changed (from any device): its `hello` says it from now on.
     case threadKeepDays(Int)
     case resync
@@ -59,7 +63,7 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
-        // Advisor mode off, on a host that has it; an older one gets neither key.
+        // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
 }
@@ -183,6 +187,12 @@ public struct HostClient: Sendable {
         case "autoOrder":
             struct AutoOrderWrap: Decodable { var enabled: Bool }
             return (try? d.decode(AutoOrderWrap.self, from: data)).map { .autoOrder($0.enabled) }
+        case "botThreadStatus":
+            struct StatusWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(StatusWrap.self, from: data)).map { .botThreadStatus($0.enabled) }
+        case "autoResend":
+            struct ResendWrap: Decodable { var enabled: Bool }
+            return (try? d.decode(ResendWrap.self, from: data)).map { .autoResend($0.enabled) }
         case "threadKeepDays":
             struct KeepWrap: Decodable { var days: Int }
             return (try? d.decode(KeepWrap.self, from: data)).map { .threadKeepDays($0.days) }
@@ -256,14 +266,17 @@ public extension HostClient {
     }
 
     /// One change to a task in a bot's box: `workFirst` (a waiting task moves to the front), `dropWork` (a waiting
-    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last).
+    /// or ended task goes), `retryWork` (a stopped or failed task waits again, last), `workStartAnyway` (a task that
+    /// waits for usage starts beside the others, closing none).
     func work(_ method: String, botId: String, taskId: String) async throws {
         let _: Empty = try await call(method, ["botId": botId, "taskId": taskId])
     }
 
-    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later.
-    func workCutIn(botId: String, taskId: String, insteadOf: String) async throws {
-        let _: Empty = try await call("workCutIn", ["botId": botId, "taskId": taskId, "insteadOf": insteadOf])
+    /// Starts a waiting task now: the working task `insteadOf` gives way, and starts again later. Without one, the
+    /// thread that started last gives way.
+    func workCutIn(botId: String, taskId: String, insteadOf: String? = nil) async throws {
+        struct Body: Encodable { var botId: String; var taskId: String; var insteadOf: String? }
+        let _: Empty = try await call("workCutIn", Body(botId: botId, taskId: taskId, insteadOf: insteadOf))
     }
 
     /// Stops one working task of the bot's, or all of them.
@@ -336,10 +349,37 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
-    /// Puts `botId`'s task `taskId` on `model`: its thread runs on it from its next turn, its bot's setup stays.
-    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model) async throws {
-        struct Req: Encodable { var botId: String; var taskId: String; var model: ThreadSetup.Model }
-        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId, model: model))
+    /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
+    /// next turn, its bot's setup stays.
+    /// `botId`'s task `taskId` drops the agent, login and model picked for it and runs on its bot's again.
+    func followBot(botId: String, taskId: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var follow = true }
+        let _: Empty = try await call("setThreadModel", Req(botId: botId, taskId: taskId))
+    }
+
+    func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var model: ThreadSetup.Model
+            var backend: String?
+            var loginProfile: String?
+        }
+        let req = Req(botId: botId, taskId: taskId, model: model, backend: login?.backend, loginProfile: login?.loginProfile)
+        let _: Empty = try await call("setThreadModel", req)
+    }
+
+    func renameWork(botId: String, taskId: String, title: String) async throws {
+        struct Req: Encodable { var botId: String; var taskId: String; var title: String }
+        let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
+    }
+
+    /// What the last thread without a bot started on here (`lastPlainThread`), for the next one to start on; nil when
+    /// there was none or it can't run now.
+    func lastPlainThread() async throws -> ThreadSetup? {
+        struct Res: Decodable { var setup: ThreadSetup? }
+        let res: Res = try await call("lastPlainThread", [String: String]())
+        return res.setup
     }
 
     /// The chat read; a no-op when nothing there is unread.
@@ -430,6 +470,11 @@ public extension HostClient {
         let _: Empty = try await self.call("setAutoOrder", ["enabled": enabled])
     }
 
+    /// Whether the Threads lists show bot-started threads' status marks, for every device of the account.
+    func setBotThreadStatus(_ enabled: Bool) async throws {
+        let _: Empty = try await self.call("setBotThreadStatus", ["enabled": enabled])
+    }
+
     /// How many days after a thread last finished the computer deletes it (0 never, else 7 to 3650); answers the
     /// days it keeps now.
     func setThreadKeepDays(_ days: Int) async throws -> Int {
@@ -447,6 +492,14 @@ public extension HostClient {
     /// The user makes this bot the lead, in place of the one before.
     func setLead(_ botId: String) async throws {
         let _: Empty = try await self.call("setLead", ["botId": botId])
+    }
+
+    /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
+    func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var on: Bool; var via: String? }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setProjectSettings", Body(botId: botId, on: on, via: via))
+        return res.bot
     }
 
     /// A call's audio is live: a lead opens it, and its opening is the call's.
@@ -498,6 +551,21 @@ public extension HostClient {
 
     func stop(_ botId: String) async throws {
         let _: Empty = try await call("stop", ["botId": botId])
+    }
+
+    /// Whether a rewind to the user's message `entryId` can take the bot's folder back too (host 2.57.2). `taskId`: the
+    /// bot's task whose thread the message is in.
+    func rewindPoint(botId: String, entryId: String, taskId: String? = nil) async throws -> Bool {
+        struct Res: Decodable { var folder: Bool }
+        let res: Res = try await call("rewindPoint", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+        return res.folder
+    }
+
+    /// Takes the chat back to the user's message `entryId` (host 2.57.2): it and what followed leave every client
+    /// through sync; the message's text comes back for the message box. `folder`: the bot's folder goes back too.
+    func rewind(botId: String, entryId: String, taskId: String? = nil, folder: Bool) async throws -> Rewound {
+        struct Body: Encodable { var botId: String; var entryId: String; var taskId: String?; var folder: Bool }
+        return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
     }
 
     /// The bot's agent starts over with a fresh context; the chat stays.

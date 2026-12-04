@@ -7,11 +7,12 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Confirm, ConfirmAct, Focus, Overlay, Sections, Threads, WorkStatus, WorkTask, can_cut_in,
-    threads_at_once,
+    After, App, Background, Bot, Confirm, ConfirmAct, Focus, Overlay, Sections, Threads, WorkStatus, WorkTask,
+    can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
+use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
 pub enum DetailRow<'a> {
@@ -118,43 +119,72 @@ pub enum WorkAct {
     Stop,
     First,
     CutIn,
+    /// A task waiting near the usage limit starts now, beside the thread that works (`workStartAnyway`).
+    StartAnyway,
+    /// The bot's Settings, where Slow down near usage limit is, from a task that waits near the limit.
+    UsageSetting,
     Drop,
     Retry,
 }
 
+/// What a bot's rows may offer beyond what each row holds.
+#[derive(Clone, Copy, Default)]
+pub struct Offers {
+    /// The first in line may cut in (`can_cut_in`).
+    pub cut_in: bool,
+    /// The host has the usage guard's setting (`slowNearLimit`): a task it holds starts anyway, or opens the setting.
+    /// An older host has no `workStartAnyway`.
+    pub usage_guard: bool,
+}
+
+impl Offers {
+    /// What `bot`'s rows offer; none for a bot this terminal doesn't have.
+    pub fn of(bot: Option<&Bot>) -> Self {
+        bot.map_or_else(Self::default, |bot| Self {
+            cut_in: can_cut_in(&bot.work, bot.max_threads),
+            usage_guard: bot.slow_near_limit.is_some(),
+        })
+    }
+}
+
 impl WorkAct {
     /// Each act's key and what the page's last line calls it (catalog phrases).
-    const KEYS: [(Self, KeyCode, &str, &str); 6] = [
+    const KEYS: [(Self, KeyCode, &str, &str); 8] = [
         (Self::Open, KeyCode::Enter, "↵ opens", ""),
         (Self::Stop, KeyCode::Char('X'), "X stops", ""),
+        (Self::StartAnyway, KeyCode::Char('S'), "S", "Start anyway"),
+        (Self::UsageSetting, KeyCode::Char('U'), "U", "Slow down near usage limit"),
         (Self::First, KeyCode::Char('F'), "F", "First"),
         (Self::CutIn, KeyCode::Char('C'), "C", "Cut in"),
         (Self::Drop, KeyCode::Char('D'), "D", "Drop"),
         (Self::Retry, KeyCode::Char('A'), "A", "Try again"),
     ];
 
-    /// Whether `row` offers it; `cut_in`: the first in line may cut in (`can_cut_in`).
-    fn offered(self, row: &DetailRow<'_>, cut_in: bool) -> bool {
+    /// Whether `row` offers it, of a bot whose rows offer `offers`.
+    fn offered(self, row: &DetailRow<'_>, offers: Offers) -> bool {
         match (self, row) {
             (Self::Open, DetailRow::Thread(task) | DetailRow::Recent(task)) => {
                 task.thread.is_some() || task.status == WorkStatus::NeedsYou
             }
             (Self::Stop, DetailRow::Thread(_)) | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
-            (Self::CutIn, DetailRow::Waiting(1, _)) => cut_in,
+            (Self::CutIn, DetailRow::Waiting(1, _)) => offers.cut_in,
+            (Self::StartAnyway | Self::UsageSetting, DetailRow::Waiting(_, task)) => {
+                offers.usage_guard && task.near_limit()
+            }
             (Self::Retry, DetailRow::Recent(task)) => task.can_retry(),
             _ => false,
         }
     }
 
     /// What `key` does on `row`.
-    pub(super) fn of(key: KeyCode, row: &DetailRow<'_>, cut_in: bool) -> Option<Self> {
-        Self::KEYS.iter().find(|(act, code, ..)| *code == key && act.offered(row, cut_in)).map(|(act, ..)| *act)
+    pub(super) fn of(key: KeyCode, row: &DetailRow<'_>, offers: Offers) -> Option<Self> {
+        Self::KEYS.iter().find(|(act, code, ..)| *code == key && act.offered(row, offers)).map(|(act, ..)| *act)
     }
 
     /// The keys `row` offers, as the page's last line lists them; empty on a row that isn't a task's.
-    pub fn keys(row: &DetailRow<'_>, cut_in: bool) -> Vec<String> {
-        let offered = Self::KEYS.iter().filter(|(act, ..)| act.offered(row, cut_in));
+    pub fn keys(row: &DetailRow<'_>, offers: Offers) -> Vec<String> {
+        let offered = Self::KEYS.iter().filter(|(act, ..)| act.offered(row, offers));
         offered.map(|(_, _, key, word)| [tr(key), tr(word)].join(" ").trim().to_owned()).collect()
     }
 
@@ -164,7 +194,8 @@ impl WorkAct {
             Self::First => Some("workFirst"),
             Self::Drop => Some("dropWork"),
             Self::Retry => Some("retryWork"),
-            Self::Open | Self::Stop | Self::CutIn => None,
+            Self::StartAnyway => Some("workStartAnyway"),
+            Self::Open | Self::Stop | Self::CutIn | Self::UsageSetting => None,
         }
     }
 }
@@ -216,7 +247,8 @@ impl App {
     pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, DetailsPage> {
         let (work, max_threads) = self.box_of(&l.bot);
         let picked = l.picked(work, max_threads);
-        let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, can_cut_in(work, max_threads)));
+        let offers = Offers::of(self.bots.get(&l.bot));
+        let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
         let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
         let bot = l.bot.clone();
         Ok(self.work_act(&bot, act, &task, Overlay::Details(l)))
@@ -242,6 +274,15 @@ impl App {
         match act {
             WorkAct::Open => self.open_thread(bot, task),
             WorkAct::Stop => self.confirm_stop(bot.to_owned(), task),
+            WorkAct::UsageSetting => {
+                self.edit_bot_of(bot);
+                // At the switch itself.
+                if let Some(Overlay::Form(f)) = self.overlays.last_mut()
+                    && let Some(at) = FIELDS.iter().position(|field| *field == Field::SlowNearLimit)
+                {
+                    f.field = at;
+                }
+            }
             _ => self.overlays.push(Overlay::CutIn(CutIn { bot: bot.to_owned(), task: task.id.clone(), cursor: 0 })),
         }
         None
@@ -467,7 +508,7 @@ pub(in crate::tui) mod tests {
         let acts = |row: &DetailRow<'_>, full: bool| {
             let keys = [KeyCode::Enter, KeyCode::Char('X'), KeyCode::Char('F'), KeyCode::Char('C')];
             let keys = keys.into_iter().chain([KeyCode::Char('D'), KeyCode::Char('A'), KeyCode::Char('x')]);
-            keys.filter_map(|key| WorkAct::of(key, row, full)).collect::<Vec<_>>()
+            keys.filter_map(|key| WorkAct::of(key, row, Offers { cut_in: full, usage_guard: true })).collect::<Vec<_>>()
         };
         assert_eq!(acts(&DetailRow::Thread(&working), true), [Open, Stop]);
         assert_eq!(acts(&DetailRow::Thread(&asks), false), [Open, Stop]);
@@ -482,7 +523,7 @@ pub(in crate::tui) mod tests {
         let run = WorkTask { source: Some(Source::Routine), ..failed.clone() };
         assert_eq!(acts(&DetailRow::Recent(&asked), true), [Drop], "A isn't offered on a request");
         assert_eq!(acts(&DetailRow::Recent(&run), true), [Drop, Retry]);
-        assert_eq!(WorkAct::keys(&DetailRow::Recent(&asked), true), ["D Drop"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Recent(&asked), Offers { cut_in: true, usage_guard: true }), ["D Drop"]);
         // Only work the bot added gives way to a task that cuts in.
         let live = [
             WorkTask { id: "w".into(), ..working.clone() },
@@ -494,14 +535,63 @@ pub(in crate::tui) mod tests {
         assert_eq!(acts(&DetailRow::Routine(&routine), true), [], "a routine's keys are its own");
         assert_eq!(acts(&DetailRow::FollowUp(&routine), true), []);
 
-        assert_eq!(WorkAct::keys(&DetailRow::Waiting(2, &waiting), true), ["F First", "D Drop"]);
-        assert_eq!(WorkAct::keys(&DetailRow::Thread(&working), true), ["↵ opens", "X stops"]);
-        assert_eq!(WorkAct::keys(&DetailRow::Recent(&failed), true), ["D Drop", "A Try again"]);
-        assert_eq!(WorkAct::keys(&DetailRow::Routine(&routine), true), [""; 0]);
+        assert_eq!(
+            WorkAct::keys(&DetailRow::Waiting(2, &waiting), Offers { cut_in: true, usage_guard: true }),
+            ["F First", "D Drop"]
+        );
+        assert_eq!(
+            WorkAct::keys(&DetailRow::Thread(&working), Offers { cut_in: true, usage_guard: true }),
+            ["↵ opens", "X stops"]
+        );
+        assert_eq!(
+            WorkAct::keys(&DetailRow::Recent(&failed), Offers { cut_in: true, usage_guard: true }),
+            ["D Drop", "A Try again"]
+        );
+        assert_eq!(WorkAct::keys(&DetailRow::Routine(&routine), Offers { cut_in: true, usage_guard: true }), [""; 0]);
         let methods = [First, Drop, Retry, Open, Stop, CutIn].map(WorkAct::method);
         assert_eq!(methods, [Some("workFirst"), Some("dropWork"), Some("retryWork"), None, None, None]);
         assert_eq!(cut_in_body("a", "q1", Some("w2")), json!({"botId": "a", "taskId": "q1", "insteadOf": "w2"}));
         assert_eq!(cut_in_body("a", "q1", None), json!({"botId": "a", "taskId": "q1"}), "the host picks");
+    }
+
+    #[tokio::test]
+    async fn a_task_waiting_near_the_usage_limit_starts_anyway_or_opens_the_setting() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
+            {"id": "q", "title": "Docs", "status": "waiting", "wait": {"kind": "usage", "agent": "Claude Code"}},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "slowNearLimit": true});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        app.selected = Some("a".into());
+        let waiting = app.bots["a"].work[1].clone();
+        assert_eq!(waiting.line(), "Waiting: Claude Code usage near limit");
+        let row = DetailRow::Waiting(1, &waiting);
+        let offers = Offers::of(app.bots.get("a"));
+        assert_eq!(WorkAct::keys(&row, offers), ["S Start anyway", "U Slow down near usage limit", "D Drop"]);
+        // Behind another, it may still go first.
+        let second = DetailRow::Waiting(2, &waiting);
+        assert_eq!(
+            WorkAct::keys(&second, offers),
+            ["S Start anyway", "U Slow down near usage limit", "F First", "D Drop"]
+        );
+        // One that gave way earlier (`cutIn`) and now waits for usage offers the same.
+        let mut gave_way = waiting.clone();
+        gave_way.cut_in = true;
+        assert_eq!(
+            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..2],
+            ["S Start anyway", "U Slow down near usage limit"]
+        );
+        // An older host has no Start anyway (its cut-in would close a thread) and no setting to open.
+        let old = Offers { usage_guard: false, ..offers };
+        assert_eq!(WorkAct::keys(&row, old), ["D Drop"]);
+        assert_eq!(WorkAct::keys(&second, old), ["F First", "D Drop"]);
+        assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workStartAnyway"));
+        details(&mut app);
+        pick(&mut app, "q");
+        key(&mut app, 'U');
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the bot's Settings are open") };
+        assert_eq!((f.current(), f.slow_near_limit), (Field::SlowNearLimit, Some(true)), "at the switch");
     }
 
     #[tokio::test]

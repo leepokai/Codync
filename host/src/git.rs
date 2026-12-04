@@ -62,6 +62,14 @@ pub async fn run(dir: &Path, args: &[&str], limit: Duration) -> Result<String> {
         .map_err(|_| anyhow!("git {} took too long", args.first().copied().unwrap_or_default()))?
 }
 
+/// The path `git rev-parse <args>` names (`--git-common-dir`, `--git-path <name>`), as [`run`] in `dir`, made
+/// absolute: git prints it relative to `dir` in a repository's own checkout and absolute in a linked worktree.
+/// Not with `--path-format=absolute`: Git before 2.31 prints that flag back as part of the path.
+pub async fn rev_parse_path(dir: &Path, args: &[&str], limit: Duration) -> Result<PathBuf> {
+    let path = run(dir, &[&["rev-parse"], args].concat(), limit).await?;
+    Ok(dir.join(path))
+}
+
 /// As [`run`], with no time limit, and never stopped, not even when the host stops: for git whose stop would leave
 /// its lock behind (`agent::versions`). What git printed is given as it is, untrimmed: a `-z` list's names may start
 /// or end with a space.

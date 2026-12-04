@@ -285,6 +285,11 @@ impl App {
                     self.flash("Copied");
                 }
             }
+            KeyCode::Char('z') => {
+                if let Some(e) = picked {
+                    self.ask_rewind(&id, &e);
+                }
+            }
             KeyCode::Esc => self.pick = None,
             _ => return false,
         }

@@ -186,7 +186,7 @@ Moving between two steps on the same login is a change of model, not of agent: t
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with
 `session/set_config_option` or `session/set_model`); the handoff owed is a `Change::Model` with `resume`, told as a
 recap only when the agent can't reopen it (`Actor::change_model`). The chat says "Opus reached its usage limit; Sonnet
-carries on." (`modelFallback`), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
+carries on." (the text alone: `modelFallback`, which the apps word as a weekly limit, goes only with one), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
 is the same move the other way. Rests, `headBack` and the network rules are unchanged: a turn starts from the top,
 and the head is back once neither its login nor its own model rests (`fallback::head_rest`, on the wire as
 `agentStep.headRest`).
@@ -200,7 +200,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
   clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
-  or model forgets its session.
+  or model forgets its login's parked session, unless another step on that login is still in the chain as it was (one
+  login's steps share its session, `Actor::forget_changed`).
 - **What the next agent hears**, before the turn's messages (`fallback::carry`), decided once its session is up. Only
   the user's messages and the bot's replies count:
   - a new session (also when its parked session won't load): a recap of the chat (the last summary of the session it
@@ -338,7 +339,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   signed in, and its default model, open on its pickers; when the bot's own agent has other signed-in logins, **+**
   offers them first, labelled **Suggested**, with an ⓘ: another login of the same agent picks up the same session, so
   nothing of the conversation is lost; on the desktop and iPhone **+** also offers the bot's own login again, on its
-  default model and open on its pickers, for another model on it; on Android and in the terminal that step comes from
+  default model and open on its pickers, for another model on it, unless the chain has that login on that model already
+  (**+** never offers a step the chain has); on Android and in the terminal that step comes from
   the row's agent picker or `a`/`c`); a row per fallback, edited in place with the same picker as the bot's own agent:
   its number, the "Agent · Model" summary ("Agent (login profile) · Model" on one) that opens on the Agent and Model
   pickers and, for an agent with login profiles, a Login profile picker (every agent and signed-in login, the bot's own
@@ -400,7 +402,7 @@ All additive (no `minApp` change):
   `setThreadModel {botId, taskId, follow: true}` (`hello.threadFollow`), `cancelResend {botId, taskId?}`,
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
-  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}`.
+  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
 - Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)

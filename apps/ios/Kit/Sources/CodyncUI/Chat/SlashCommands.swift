@@ -4,7 +4,7 @@ import CodyncKit
 struct SlashCommand: Identifiable, Equatable {
     /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row); `skill`, one of
     /// its skills (`AgentCommand.skill`) the host hands to the agent later in the text too.
-    enum Action: Hashable { case fast, side, skill(String), agent(name: String, agent: String, skill: Bool) }
+    enum Action: Hashable { case fast, side, newSession, skill(String), agent(name: String, agent: String, skill: Bool) }
 
     /// What follows the `/`.
     let name: String
@@ -21,7 +21,7 @@ struct SlashCommand: Identifiable, Equatable {
     var isSkill: Bool {
         switch action {
         case .skill, .agent(_, _, skill: true): true
-        case .fast, .side, .agent: false
+        case .fast, .side, .newSession, .agent: false
         }
     }
 
@@ -205,12 +205,17 @@ enum SlashCommands {
     /// The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it.
     static let midTextSkillHost = "2.57.1"
 
+    /// The first host that draws `/new`'s *New session* divider; with an older one only the bot menu's confirmed New
+    /// session shows, since nothing in the chat would show `/new` ran.
+    static let newSessionHost = "2.57.3"
+
     /// Whether the computer's host reads a skill later in a message (one whose version isn't known yet counts as new).
     static func readsMidText(_ hostVersion: String?) -> Bool {
         !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
     }
 
-    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question.
+    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question and a new
+    /// session.
     private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {
         if bot.isGroup {
             let group = GroupFastMode(members)
@@ -218,10 +223,18 @@ enum SlashCommands {
         }
         let own = bot.fastModeShown ? [fast(bot.fastModeDetail, bot.fastModeState)] : []
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        guard hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true else { return own }
-        return own + [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                                   detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
-                                   warning: false, action: .side)]
+        let side = hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true
+            ? [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
+                            detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
+                            warning: false, action: .side)]
+            : []
+        // The bot menu's New session, typed: no confirm, typing it is the ask.
+        let newSession = hostVersion.map({ !AppVersion.isBelow($0, newSessionHost) }) ?? true
+            ? [SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
+                            detail: "Start over with a fresh context; the messages above stay in the chat",
+                            warning: false, action: .newSession)]
+            : []
+        return own + side + newSession
     }
 
     private static func fast(_ detail: String, _ state: Bot.FastModeState) -> SlashCommand {

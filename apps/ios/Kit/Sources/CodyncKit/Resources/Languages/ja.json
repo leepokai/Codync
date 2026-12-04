@@ -439,6 +439,7 @@
   "Turn off and return to standard speed": "電源を切って標準速度に戻す",
   "Side question": "サイド質問",
   "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "これまでの会話について質問を 1 つ。ツールも新しいターンも使いません（Claude Code のボット）",
+  "Start over with a fresh context; the messages above stay in the chat": "新しいコンテキストでやり直します。上のメッセージはチャットに残ります",
   "Turn on for every bot here: faster replies and more usage": "ここですべてのボットをオンにすると、返信が速くなり、使用量が増えます。",
   "Turn off for every bot here and return to standard speed": "ここのすべてのボットをオフにし、標準速度に戻します",
   "Let the bot change its fallbacks": "ボットにフォールバックを変更させます",

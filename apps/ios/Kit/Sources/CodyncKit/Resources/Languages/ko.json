@@ -439,6 +439,7 @@
   "Turn off and return to standard speed": "전원을 끄고 표준 속도로 돌아갑니다.",
   "Side question": "사이드 질문",
   "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "지금까지의 대화에 대해 질문 하나를 합니다. 도구나 새 턴 없이(Claude Code 봇)",
+  "Start over with a fresh context; the messages above stay in the chat": "새 컨텍스트로 다시 시작합니다. 위의 메시지는 채팅에 남아 있습니다",
   "Turn on for every bot here: faster replies and more usage": "여기에서 모든 봇을 활성화하세요: 더 빠른 응답과 더 많은 사용량",
   "Turn off for every bot here and return to standard speed": "여기의 모든 봇을 끄고 표준 속도로 돌아갑니다.",
   "Let the bot change its fallbacks": "봇이 대체 항목을 변경하도록 허용",

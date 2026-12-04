@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -161,6 +162,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 reply = { store.sendText(entry.botId, it) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
+        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
+            SessionDivider(entry.text ?: "New session")
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
             // A switch the user made is a divider of its own.
@@ -449,6 +452,17 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
             if (retrying) Spinner(14.dp)
             else IconButton("Try again", "arrow.clockwise", action = retry)
         }
+    }
+}
+
+/** Where the user started a new session: the messages above it stay in sight, but the agent heard none of them (iOS
+ *  `SessionDivider`). */
+@Composable private fun SessionDivider(text: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+        Text(tr(text), style = Type.footnote, color = Palette.tertiary)
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
     }
 }
 

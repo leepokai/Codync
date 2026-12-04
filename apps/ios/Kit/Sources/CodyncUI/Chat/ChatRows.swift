@@ -66,6 +66,8 @@ struct ChatRow: View {
                 .padding(.top, 12)
             } else if let request = entry.data.connectionRequest {
                 ConnectionRequestCard(entry: entry, request: request).padding(.top, 12)
+            } else if entry.data.newSession == true {
+                SessionDivider(text: entry.data.text ?? "New session").padding(.top, 10)
             } else if let card = entry.data.handoff {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
             } else if let change = entry.data.agentSwitch {
@@ -88,6 +90,24 @@ struct ChatRow: View {
                 NoticeRow(entry: entry, addFallback: addFallback).padding(.top, 10)
             }
         }
+    }
+}
+
+/// Where the user started a new session: the messages above it stay in sight, but the agent heard none of them.
+struct SessionDivider: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            rule
+            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).fixedSize()
+            rule
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Palette.border).frame(height: 1)
     }
 }
 

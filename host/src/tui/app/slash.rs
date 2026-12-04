@@ -16,6 +16,12 @@ const SIDE_SINCE: &str = "2.55.0";
 /// The first host that reads a `/<skill id>` later in a message, not only at its start.
 const MID_TEXT_SKILL_SINCE: &str = "2.57.1";
 
+/// The first host that draws `/new`'s *New session* divider: with an older one only ^k's confirmed one shows.
+const NEW_SESSION_SINCE: &str = "2.57.3";
+
+/// What `/new` says in the list, the same on every client.
+const NEW_SESSION_DETAIL: &str = "Start over with a fresh context; the messages above stay in the chat";
+
 /// What picking a command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlashAction {
@@ -23,6 +29,8 @@ pub enum SlashAction {
     DevServers,
     /// A read-only question answered from the chat so far (`chat::side`), filled in as `/side `.
     Side,
+    /// The bot's agent starts a new session (`newSession`), under the chat's *New session* divider.
+    NewSession,
     Skill,
     /// One of the agent's own commands; `title` names the agent. `skill`: one of its skills the host hands over by
     /// file, which counts later in the text too.
@@ -61,7 +69,7 @@ impl SlashCommand {
             SlashAction::Skill | SlashAction::Agent { .. } if self.detail.is_empty() => self.title.clone(),
             SlashAction::Skill => self.detail.replace('\n', " "),
             SlashAction::Agent { .. } => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
-            SlashAction::Fast | SlashAction::DevServers | SlashAction::Side => {
+            SlashAction::Fast | SlashAction::DevServers | SlashAction::Side | SlashAction::NewSession => {
                 format!("{} · {}", self.title, self.detail)
             }
         }
@@ -154,7 +162,17 @@ impl App {
                     action: SlashAction::Side,
                 }
             });
-        fast.into_iter().chain(servers).chain(side).collect()
+        // The same as the bot's menu, without its confirm: typing it is the ask. Only a bot's own chat.
+        let new_session = self
+            .bot()
+            .filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, NEW_SESSION_SINCE))
+            .map(|_| SlashCommand {
+                name: "new".into(),
+                title: "New session".into(),
+                detail: NEW_SESSION_DETAIL.into(),
+                action: SlashAction::NewSession,
+            });
+        fast.into_iter().chain(servers).chain(side).chain(new_session).collect()
     }
 
     /// Built-in commands, then the skills the bot (or any member of a group) has on, whose name
@@ -369,6 +387,12 @@ impl App {
                 self.open_dev_servers();
                 Editor::default()
             }
+            SlashAction::NewSession => {
+                if let Some(bot) = self.bot().map(|b| b.id.clone()) {
+                    self.call("newSession", json!({"botId": bot, "via": "command"}), After::Nothing);
+                }
+                Editor::default()
+            }
             // In place of the `/partial`, wherever it is in the text.
             SlashAction::Skill | SlashAction::Agent { .. } | SlashAction::Side => {
                 let draft = self.draft();
@@ -444,14 +468,14 @@ mod tests {
         let mut app =
             app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf", "docx"], "fastModeSupport": "offered"}));
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["fast", "side", "pdf", "docx"], "only skills the bot has on");
+        assert_eq!(names(&app), ["fast", "side", "new", "pdf", "docx"], "only skills the bot has on");
         app.drafts.insert("b".into(), super::Editor::with("/new"));
-        assert!(names(&app).is_empty(), "a new session is in the ^k menu");
+        assert_eq!(names(&app), ["new"], "the bot menu's New session, as a command");
         app.bots.get_mut("b").expect("the bot").fast_support = "unknown".into();
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["fast", "side", "pdf", "docx"], "offered until the agent says otherwise");
+        assert_eq!(names(&app), ["fast", "side", "new", "pdf", "docx"], "offered until the agent says otherwise");
         app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
-        assert_eq!(names(&app), ["side", "pdf", "docx"], "no Fast mode on offer");
+        assert_eq!(names(&app), ["side", "new", "pdf", "docx"], "no Fast mode on offer");
     }
 
     #[test]
@@ -537,8 +561,8 @@ mod tests {
             &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "fastModeSupport": "unsupported", "agentCommands": commands}),
         );
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["side", "pdf", "review", "compact", "plan"]);
-        let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
+        assert_eq!(names(&app), ["side", "new", "pdf", "review", "compact", "plan"]);
+        let about: Vec<String> = app.slash_commands().iter().skip(3).map(super::SlashCommand::about).collect();
         assert_eq!(about, ["custom · Review the changes", "custom", "custom · what to plan"], "marked with the agent");
         app.drafts.insert("b".into(), super::Editor::with("/cust"));
         assert!(names(&app).is_empty(), "the agent's name isn't a command's");
@@ -702,13 +726,15 @@ mod tests {
     async fn sending_just_a_built_in_command_runs_it() {
         let mut app = app_with(&json!({"id": "b", "name": "Bot", "fastModeSupport": "offered"}));
         assert!(!app.built_in_command("/fast please"), "only the bare command");
-        assert!(!app.built_in_command("/new"), "reaches the agent as typed");
+        assert!(app.built_in_command("/new"), "a bare /new starts a new session, with no confirm");
+        assert_eq!(app.draft().text, "");
         app.drafts.insert("b".into(), super::Editor::with("/si"));
         assert!(app.slash_commands().iter().any(|c| c.name == "side"), "a side question is listed");
         assert!(app.built_in_command("/side"), "a bare /side fills in the question");
         assert_eq!(app.draft().text, "/side ");
         app.host_version = "2.54.0".into();
         assert!(!app.built_in_command("/side"), "an older host would run it as a turn");
+        assert!(!app.built_in_command("/new"), "an older host draws no divider: ^k's New session, with its confirm");
         assert!(app.built_in_command("/fast"));
         app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
         assert!(!app.built_in_command("/fast"), "without Fast mode it reaches the agent");

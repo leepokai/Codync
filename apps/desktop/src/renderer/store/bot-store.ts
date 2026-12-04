@@ -232,9 +232,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** The bot's agent starts over with a fresh context; the chat stays. */
-  newSession(botId: string) {
-    this.perform((c) => c.call('newSession', { botId }))
+  /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
+  newSession(botId: string, via: 'menu' | 'command' = 'menu') {
+    this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */

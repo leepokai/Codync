@@ -439,6 +439,7 @@
   "Turn off and return to standard speed": "关闭，回到正常速度",
   "Side question": "旁问",
   "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "就目前的对话问一个问题，不用工具、不开新回合（Claude Code bot）",
+  "Start over with a fresh context; the messages above stay in the chat": "以全新的上下文重新开始；上面的消息仍留在聊天中",
   "Turn on for every bot here: faster replies and more usage": "给这里的每个 Bot 打开：回复更快，用量也更高",
   "Turn off for every bot here and return to standard speed": "给这里的每个 Bot 关闭，回到正常速度",
   "Let the bot change its fallbacks": "让 Bot 自己改备用列表",

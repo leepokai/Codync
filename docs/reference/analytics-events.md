@@ -156,7 +156,7 @@ host answers and sends it once the host is up.
 | `context_compacted` | host | Codync starts summarizing a bot's chat ([context and memory](../features/context-and-memory.md)) | `agent`, `when` (`turn_end`/`idle`), `threshold` (the bot's Summarize long chats: `early`/`nearLimit`/`tokens`) |
 | `usage_read_failed` | host | Reading an agent's usage stopped, once per failing run, for the readers that start the agent's server or read a CLI's JSON report ([usage limits](../features/usage-limits.md#failures)) | `agent`, `stage` (`start`/`session`/`no_command`/`prompt`/`timeout`/`parse`: the agent's report changed format) |
 | `model_list_fetched` | host | The host read an agent's model list from the agent (`agent::auth::model_cache`) | `agent`, `outcome` (`loaded`/`failed`), `background` (true when a kept list answered the client, or at start), `seconds` |
-| `session_reset` | host | `newSession` | — |
+| `session_reset` | host | `newSession` | `via` (`menu`: the bot's menu; `command`: `/new` typed in its chat) |
 | `chat_rewound` | host | A rewind of a chat or a task's thread to one of the user's messages (`rewind`, `agent::bot::rewind`) | `outcome` (`rewound`/`failed`), `reason` when it failed (`not_found`, `removed`, `not_users`, `superseded`, `other`), `folder` (`kept`, `restored`, `unavailable`, `failed`), `removed` (entries taken back), `stopped` (a turn was running), `thread`, `agent` |
 | `permission_answered` | host | `respondPermission` | `choice` (`allow_once`/`allow_always`/`reject_once`/`reject_always`/`other`) |
 | `reaction_added` | host | `react` | — |

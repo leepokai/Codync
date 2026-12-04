@@ -249,7 +249,7 @@ Type `/` at the start of a message to see the bot's commands:
 
 On the desktop a picked skill sits in the message box as one chip, its symbol and name; typing a skill's whole `/<id>` makes the same chip, and Backspace right after the chip takes the whole skill out and keeps your words. Later in the message a skill is a chip too. On iPhone and Android a skill shows as its `/<id>` on a capsule, at the start or anywhere later, and Backspace at its end deletes the whole skill. Sent, the message still reads `/<id> …`; its bubble shows the leading skill as the same chip and sets off the later ones. In the terminal UI each skill is highlighted instead, in the box and in the sent message.
 
-A message that starts with one of the agent's commands goes to the agent exactly as you typed it, so the agent runs it, even when it names a skill later on. Any other `/command` goes to the agent unchanged too, so the agent's own commands keep working. In the terminal UI that includes `/servers` while the bot has no dev servers. New session isn't a command; it's in the bot's menu in the list. See [Bots](/docs/bots#sessions).
+A message that starts with one of the agent's commands goes to the agent exactly as you typed it, so the agent runs it, even when it names a skill later on. Any other `/command` goes to the agent unchanged too, so the agent's own commands keep working. In the terminal UI that includes `/servers` while the bot has no dev servers. `/new` sent on its own starts a [new session](/docs/bots#sessions), the same as **New session** in the bot's menu but without the confirm; it's not in a group chat, which has no session of its own.
 
 ## Follow-ups
 

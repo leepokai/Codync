@@ -78,7 +78,7 @@ extension BotStore {
     }
 
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
-    public func newSession(_ botId: String) { perform { try await $0.newSession(botId) } }
+    public func newSession(_ botId: String, via: NewSessionVia = .menu) { perform { try await $0.newSession(botId, via: via) } }
 
     /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
     public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }

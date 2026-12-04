@@ -8,7 +8,7 @@ use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
-use crate::store::run_session_key;
+use crate::store::{EntryKind, Lane, run_session_key};
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
@@ -455,6 +455,16 @@ impl Actor {
     /// Drops the main ACP session so the next turn starts a fresh one.
     pub(super) fn forget_session(&mut self) {
         self.set_session(None, None);
+    }
+
+    /// The *New session* divider in the bot's own chat: what is above it stays in sight but no agent hears it. In the
+    /// turn the chat is on, not the later ones its queued messages hold.
+    pub(super) fn new_session_line(&self) {
+        let bot = &self.base.id;
+        let data = json!({"text": "New session", "newSession": true});
+        if self.hub.add_entry(&Lane::main(bot), EntryKind::Notice, self.hub.store.live_turn(bot), &data).is_none() {
+            tracing::warn!(bot = %bot, "couldn't add the new session divider");
+        }
     }
 
     /// Whether the agent dropped Codync's MCP servers from its sessions (OpenCode 2.x once it has been idle a while,

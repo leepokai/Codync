@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.57.3
 ### zh-Hant
+- 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
 - 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
@@ -18,6 +19,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停，改在 agent 用量超過 90% 時暫停並顯示「繼續」。
 ### en-US
+- Send /new alone to start a new session; a New session divider marks where the agent stops reading.
 - Fallbacks can use another model on one account.
 - Download saves a file to Downloads/Codync; hold the card to Share it.
 - A skill at the start (like /ego-browser) shows as a capsule too.

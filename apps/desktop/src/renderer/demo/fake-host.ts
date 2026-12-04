@@ -264,8 +264,13 @@ export class FakeHost {
         this.settle(id)
         return {}
       }
-      case 'newSession':
+      case 'newSession': {
+        const id = str('botId')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        this.settle(id)
+        this.add({ botId: id, kind: 'notice', data: { text: 'New session', newSession: true } })
         return {}
+      }
       // The demo's bots keep no folder versions: only the chat goes back.
       case 'rewindPoint':
         return { folder: false }

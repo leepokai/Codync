@@ -15,7 +15,7 @@ import com.codync.android.core.runningAgent
  * agent's own the host hands over by file (`AgentCommand.skill`).
  */
 internal data class SlashCommand(val name: String, val icon: String, val title: String, val detail: String, val warning: Boolean,
-    val skill: String? = null, val agent: String? = null, val side: Boolean = false) {
+    val skill: String? = null, val agent: String? = null, val side: Boolean = false, val newSession: Boolean = false) {
     /** Picking it fills in `/<name> ` rather than running it. */
     val fills: Boolean get() = skill != null || agent != null || side
     /**
@@ -76,6 +76,9 @@ private const val SIDE_HOST = "2.55.0"
 
 /** The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it. */
 private const val MID_TEXT_SKILL_HOST = "2.57.1"
+
+/** The first host that draws `/new`'s New session divider; with an older one only the bot menu's confirmed New session shows. */
+private const val NEW_SESSION_HOST = "2.57.3"
 
 /**
  * The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone, Codync's and
@@ -184,7 +187,7 @@ internal object SlashCommands {
     fun builtIn(bot: Bot, draft: String, members: List<Bot> = emptyList(), hostVersion: String? = null): SlashCommand? =
         query(draft.trim())?.let { name -> builtIn(bot, members, hostVersion).firstOrNull { it.name == name } }
 
-    /** Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question. */
+    /** Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question and a new session. */
     private fun builtIn(bot: Bot, members: List<Bot>, hostVersion: String?): List<SlashCommand> {
         if (bot.kind == "group") {
             val group = GroupFastMode(members)
@@ -192,9 +195,14 @@ internal object SlashCommands {
         }
         val fast = if (bot.fastModeShown) listOf(fast(bot.fastModeDetail, bot.fastModeState)) else emptyList()
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        if (hostVersion != null && AppVersion.isBelow(hostVersion, SIDE_HOST)) return fast
-        return fast + SlashCommand("side", "questionmark.circle", "Side question",
-            "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)", false, side = true)
+        val side = if (hostVersion != null && AppVersion.isBelow(hostVersion, SIDE_HOST)) emptyList()
+        else listOf(SlashCommand("side", "questionmark.circle", "Side question",
+            "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)", false, side = true))
+        // The bot menu's New session, typed: no confirm, typing it is the ask.
+        val newSession = if (hostVersion != null && AppVersion.isBelow(hostVersion, NEW_SESSION_HOST)) emptyList()
+        else listOf(SlashCommand("new", "arrow.counterclockwise", "New session",
+            "Start over with a fresh context; the messages above stay in the chat", false, newSession = true))
+        return fast + side + newSession
     }
 
     private fun fast(detail: String, state: FastModeState) =

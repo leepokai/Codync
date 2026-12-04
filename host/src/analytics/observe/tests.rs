@@ -574,3 +574,16 @@ fn a_stop_says_whether_the_user_pressed_stop_or_esc_twice() {
     let thread = props("stopWork", &json!({"botId": "b1", "taskId": "t", "via": "doubleEsc"})).expect("tracked");
     assert_eq!(thread.1["via"], "double_esc");
 }
+
+#[test]
+fn a_new_session_names_where_it_was_started_with_a_fixed_word() {
+    let via = |b: Value| {
+        let (event, p) = props("newSession", &b).expect("tracked");
+        assert_eq!(event, Event::SessionReset);
+        p["via"].clone()
+    };
+    assert_eq!(via(json!({"botId": "b1", "via": "command"})), "command");
+    assert_eq!(via(json!({"botId": "b1", "via": "menu"})), "menu");
+    assert_eq!(via(json!({"botId": "b1"})), "menu", "a client from before `/new`");
+    assert_eq!(via(json!({"botId": "b1", "via": "something else"})), "menu", "never the value as sent");
+}

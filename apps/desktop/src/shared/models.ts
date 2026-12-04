@@ -509,6 +509,8 @@ export interface EntryData {
   modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
+  /** notice: the user started a new session here (the bot's menu or `/new`); drawn as a divider, and nothing above it reaches the agent. */
+  newSession?: boolean
   /** notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once. */
   continueChain?: boolean
   /** notice (info): offers the bot's default project's agent settings (this path); answered with `setProjectSettings`. */

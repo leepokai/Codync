@@ -439,6 +439,7 @@
   "Turn off and return to standard speed": "Выключить и вернуться к обычной скорости",
   "Side question": "Вопрос в сторону",
   "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Задайте один вопрос о чате на данный момент, без инструментов и нового хода (боты Claude Code)",
+  "Start over with a fresh context; the messages above stay in the chat": "Начать заново с чистым контекстом; сообщения выше останутся в чате",
   "Turn on for every bot here: faster replies and more usage": "Включить для всех ботов здесь: быстрее отвечают и больше расход",
   "Turn off for every bot here and return to standard speed": "Выключить для всех ботов здесь и вернуть обычную скорость",
   "Let the bot change its fallbacks": "Разрешить боту менять запасных агентов",

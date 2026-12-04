@@ -42,7 +42,7 @@ mod tool_entry;
 mod turn;
 mod updates;
 
-pub use cmd::Cmd;
+pub use cmd::{Cmd, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{

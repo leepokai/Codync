@@ -901,3 +901,53 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     assert_eq!(full[0]["properties"]["queue"], "sender");
     assert_eq!(full[0]["properties"]["agent"], "opencode");
 }
+
+/// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages
+/// above it stay. A group member's reply thread rolling over gets no line.
+#[tokio::test]
+async fn new_session_draws_its_divider_under_the_old_messages() {
+    let f = Fixture::new();
+    f.send_user("first").await;
+    f.until(|| f.took("b", 1)).await;
+    let local = crate::api::devices::Caller::Local;
+    crate::api::dispatch(&f.hub, &local, "newSession", json!({"botId": "b", "via": "command"})).await.unwrap();
+    let divider =
+        || f.hub.store.history("b", i64::MAX, 200).unwrap().into_iter().find(|e| e.data["newSession"] == true);
+    f.until(|| divider().is_some()).await;
+    let line = divider().unwrap();
+    assert_eq!(line.kind, "notice");
+    assert_eq!(line.data["text"], "New session");
+    let history = f.hub.store.history("b", i64::MAX, 200).unwrap();
+    assert!(history.iter().any(|e| e.kind == "user" && e.seq < line.seq), "the old messages stay above it");
+    // The new start is marked on the divider itself: a recap or catch-up never reaches past it.
+    f.until(|| f.hub.store.kv_get("fallback.fresh.b") == Some(line.seq.to_string())).await;
+    // The actor takes its commands in order: a rollover's line would land before the next new session's.
+    f.hub.send_cmd("b", Cmd::NewSession(crate::agent::bot::StartedBy::Rollover)).unwrap();
+    crate::api::dispatch(&f.hub, &local, "newSession", json!({"botId": "b"})).await.unwrap();
+    let dividers =
+        || f.hub.store.history("b", i64::MAX, 200).unwrap().iter().filter(|e| e.data["newSession"] == true).count();
+    f.until(|| dividers() >= 2).await;
+    assert_eq!(dividers(), 2, "a rollover draws nothing");
+    f.shutdown().await;
+}
+
+/// A message queued behind the running turn runs in the new session, so the chat shows it below the divider.
+#[tokio::test]
+async fn a_queued_message_moves_below_the_new_session_divider() {
+    let f = Fixture::new();
+    f.send_user("BLOCK until stopped").await;
+    f.until(|| f.prompts().len() == 1).await;
+    f.send_user("next").await;
+    let local = crate::api::devices::Caller::Local;
+    crate::api::dispatch(&f.hub, &local, "newSession", json!({"botId": "b"})).await.unwrap();
+    f.until(|| f.took("b", 2)).await;
+    assert!(f.prompts()[1].contains("next"), "{:?}", f.prompts());
+    let history = f.hub.store.history("b", i64::MAX, 200).unwrap();
+    let shown: Vec<_> = history.iter().filter(|e| e.data["removed"] != true).collect();
+    let divider = shown.iter().find(|e| e.data["newSession"] == true).expect("the divider").seq;
+    let next: Vec<_> = shown.iter().filter(|e| e.kind == "user" && e.data["text"] == "next").collect();
+    assert_eq!(next.len(), 1, "one copy shows: {history:?}");
+    assert!(next[0].seq > divider, "below the divider");
+    assert_eq!(next[0].data["status"], "sent", "the moved copy is the one that ran");
+    f.shutdown().await;
+}

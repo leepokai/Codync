@@ -171,7 +171,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
     fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")
     fun run(command: SlashCommand) {
-        if (command.fills) fill(command.name) else { store.toggleFastMode(bot); clear() }
+        when {
+            command.fills -> fill(command.name)
+            command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }
+            else -> { store.toggleFastMode(bot); clear() }
+        }
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.

@@ -6,7 +6,7 @@
 //! lately and the work the bot has under way ([`snapshot`]).
 
 use crate::LockExt;
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, StartedBy};
 use crate::chat::work::as_thread;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Lane, ROOM_PREFIX, Store, now_ms};
@@ -37,7 +37,7 @@ pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String,
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
     // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
     if turns >= MAX_TURNS && hub.runtime(&id).status == crate::hub::BotStatus::Idle {
-        hub.send_cmd(&id, Cmd::NewSession)?;
+        hub.send_cmd(&id, Cmd::NewSession(StartedBy::Rollover))?;
         turns = 0;
     }
     hub.store.kv_set(&key, &(turns + 1).to_string())?;

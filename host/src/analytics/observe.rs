@@ -174,7 +174,12 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::TurnStopped
         }
         "unqueue" => Event::QueuedMessageRemoved,
-        "newSession" => Event::SessionReset,
+        "newSession" => {
+            // Where the user started it: the bot's menu, or `/new` typed in its chat. A fixed name only.
+            let via = if b["via"] == "command" { "command" } else { "menu" };
+            p.insert("via".into(), via.into());
+            Event::SessionReset
+        }
         "respondPermission" => Event::PermissionAnswered,
         "react" => Event::ReactionAdded,
         "saveRoutine" => Event::RoutineSaved,

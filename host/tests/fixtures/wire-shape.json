@@ -309,6 +309,7 @@
     "hello.minApp": "string",
     "hello.name": "string",
     "hello.os": "string",
+    "hello.planThreads": "bool",
     "hello.projects": "bool",
     "hello.renameThreads": "bool",
     "hello.rev": "number",

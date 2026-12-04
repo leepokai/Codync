@@ -110,8 +110,16 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             let told = match chat {
                 ChatOf::Bot => crate::chat::outbox::BOT_SERVER.to_owned(),
                 ChatOf::Thread | ChatOf::Room => crate::chat::outbox::instructions(true),
+                ChatOf::Plan => crate::chat::work::plan::PROMPT.to_owned(),
             };
-            ("codync-chat", told, chat_tools(chat))
+            let mut tools = chat_tools(chat);
+            // Only the lead bot suggests plan threads; the host refuses any other's call too.
+            if LEAD_CHAT.get() != Some(&true)
+                && let Some(list) = tools.as_array_mut()
+            {
+                list.retain(|tool| tool["name"] != crate::chat::work::plan::tools::OPEN);
+            }
+            ("codync-chat", told, tools)
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -195,11 +203,33 @@ pub(crate) enum ChatOf {
     Thread,
     /// A group reply thread (`chat::group::thread`): a thread that answers a room, so it reacts there.
     Room,
+    /// A plan thread (`chat::work::plan`): its plan tools and what reads, nothing else.
+    Plan,
+}
+
+/// Set as a `chat` server starts for a plan thread (`codync-host mcp chat --plan`).
+static PLAN_CHAT: OnceLock<bool> = OnceLock::new();
+/// Set as a `chat` server starts for the lead bot (`--lead`): it lists `open_plan`.
+static LEAD_CHAT: OnceLock<bool> = OnceLock::new();
+
+/// Serves the `chat` server for `bot`, a plan thread's when `plan`, the lead bot's when `lead`.
+pub async fn serve_chat(bot: String, port: u16, plan: bool, lead: bool) -> Result<()> {
+    // Set once, as the process starts: there is no earlier value to keep.
+    let _ = PLAN_CHAT.set(plan);
+    let _ = LEAD_CHAT.set(lead);
+    serve(bot, port, Server::Chat).await
 }
 
 impl ChatOf {
+    /// Whose `chat` server `bot`'s is, as the host's config says (`BotConfig::plan` for a plan thread).
+    pub(crate) fn of_config(cfg: &crate::store::BotConfig) -> Self {
+        if cfg.plan { Self::Plan } else { Self::of(&cfg.id) }
+    }
+
     pub(crate) fn of(bot: &str) -> Self {
-        if crate::store::is_room_id(bot) {
+        if PLAN_CHAT.get() == Some(&true) {
+            Self::Plan
+        } else if crate::store::is_room_id(bot) {
             Self::Room
         } else if crate::store::is_thread_id(bot) {
             Self::Thread
@@ -221,6 +251,7 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
+        list.extend(crate::chat::work::plan::tools::tools());
         list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());

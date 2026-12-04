@@ -64,12 +64,33 @@ fn chat_only(name: &str) -> bool {
 /// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, a thread's none of the
 /// [`chat_only`] ones but `react` for a group reply thread, which answers its room's messages.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
-    chat == ChatOf::Bot || !chat_only(name) || (chat == ChatOf::Room && name == crate::chat::reactions::TOOL)
+    use super::plan::tools::{IN_PLAN, OPEN, PLAN_ONLY};
+    match chat {
+        // A plan thread: its plan tools and what reads, and anything added later is refused until listed.
+        ChatOf::Plan => IN_PLAN.contains(&name),
+        _ if PLAN_ONLY.contains(&name) => false,
+        // The bot's own chat with the user (only the lead bot's call goes through).
+        ChatOf::Bot => true,
+        _ if name == OPEN => false,
+        _ => !chat_only(name) || (chat == ChatOf::Room && name == crate::chat::reactions::TOOL),
+    }
 }
 
 /// Refuses a thread a call to a tool its `chat` server doesn't list ([`thread_may`]).
 pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
-    if thread_may(ChatOf::of(bot), name) { Ok(()) } else { refuse_in_thread(hub, bot, name) }
+    let chat = hub.store.bot(bot)?.map_or_else(|| ChatOf::of(bot), |row| ChatOf::of_config(&row.config));
+    if thread_may(chat, name) {
+        return Ok(());
+    }
+    if chat == ChatOf::Plan {
+        let properties = json!({"tool": name});
+        analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
+        bail!("{name} isn't available in a plan thread: it reads and plans; write what should be done into the plan");
+    }
+    if super::plan::tools::PLAN_ONLY.contains(&name) {
+        bail!("{name} works only in a plan thread");
+    }
+    refuse_in_thread(hub, bot, name)
 }
 
 pub fn tools() -> Vec<Value> {

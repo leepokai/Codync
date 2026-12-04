@@ -27,6 +27,7 @@ pub mod external;
 mod fill;
 mod phase;
 pub mod plain;
+pub mod plan;
 pub mod plan_ring;
 mod prompts;
 pub mod pull;
@@ -395,7 +396,8 @@ impl TaskMark {
 /// for a bot's own.
 pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
     // A group reply thread's cards go in the room it answers, as the room's other entries do.
-    let bot = cfg.thread_of.clone().filter(|_| cfg.in_box())?;
+    // A plan thread's cards stay in it: it is a conversation with the user of its own.
+    let bot = cfg.thread_of.clone().filter(|_| cfg.in_box() && !cfg.plan)?;
     let (task, title) = card_task(store, cfg).unzip();
     Some(TaskMark { bot, thread: cfg.id.clone(), title: title.unwrap_or_default(), task })
 }
@@ -703,6 +705,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         "outcome": task.status,
         "minutes": (now_ms() - task.started_at.unwrap_or(task.created_at)) / 60_000,
         "source": task.source.kind(), "worktree": task.worktree.is_some(),
+        "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(),
     });
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -764,6 +767,7 @@ pub fn forget(hub: &Hub, bot: &str) {
     sources::forget_requests(hub, &tasks);
     worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
+    plan::forget(&tasks);
     tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);
     hub.work.rings.forget(bot);

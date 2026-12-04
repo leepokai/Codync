@@ -380,6 +380,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);",
         )?;
         c.execute_batch(super::archive::TABLES)?;
+        c.execute_batch(super::plans::TABLES)?;
         migrate(&c)?;
         codync_mem::schema::migrate(&c)?;
         let secret_key = if path == Path::new(":memory:") {

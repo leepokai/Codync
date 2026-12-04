@@ -21,6 +21,7 @@ Upstream: [agentclientprotocol/claude-agent-acp](https://github.com/agentclientp
 | Reports background work (`async_task_*`) only to a client that names itself JetBrains AIR (`_meta.jetbrains.air`, `asyncTasks`); no ACP capability for it | `host/src/agent/bot/launch.rs` (`Background::Reported`, a thread's session only), `host/crates/agent/src/acp/claude.rs` (`background_tasks_meta`), `host/crates/agent/src/events/task.rs` | none | ACP or the adapter offers background tasks to any client |
 | In that mode it sends a tool call's `_meta.claudeCode` keys (`toolName`, `parentToolUseId`) only when they change, and a permission request's `toolCall` without its kind and diff | `host/crates/agent/src/acp/calls.rs`: remembers them per call (the last 256) and fills them back in | none | The adapter sends every update and permission request whole in that mode |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
+| Setting the `plan` mode switched the session's model by itself (haiku to sonnet, adapter 0.114.0, 2026-12-05): its plan mode carries its own model choice | none: a plan thread runs in Plan mode with whatever model that picks; the model panel shows the session's model | No issue opened yet: may be intended (`opusplan`-style) | Plan mode keeps the session's model |
 
 ## Subagents
 
@@ -69,3 +70,12 @@ host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adap
 [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)). Claude Code's changelog has broken this before
 (2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
 (`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.
+
+## Read only (plan threads)
+
+Checked 2026-12-05 with adapter 0.114.0 for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).
+Plan mode stops edits, but runs read-only commands (`ls`, `git status`) and any command an `allow` rule covers without
+asking, in Plan and Manual alike. A session `_meta.settings` with `permissions.ask: ["Bash"]` makes every command ask
+(an `ask` rule beats an `allow` from the same settings), and `permissions.deny` for `Edit`/`Write` removes those tools.
+Leaving Plan (ExitPlanMode) asks as a permission request of kind `switch_mode`, titled "Approve Plan"; refusing it ends
+the turn with `stopReason: cancelled`. A project's `.claude` settings are ignored in a folder Claude Code doesn't trust.

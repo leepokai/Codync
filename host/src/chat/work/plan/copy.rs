@@ -2,8 +2,9 @@
 //! (`codync_agent::readonly::Hold::Copy`: it may write without asking): whatever it changes there is thrown away with
 //! the copy, and the user's folder is never its working directory.
 //!
-//! A folder in a git repository (with a commit) gets a detached git worktree of its checkout at a commit of the files as they are now
-//! (`git stash create`: committed and uncommitted changes to tracked files; untracked files are left out). Any other
+//! A folder in a git repository (with a commit) gets a clone of its own (`--shared`, no remote), checked out at a
+//! commit of the files as they are now (`git stash create`: committed and uncommitted changes to tracked files;
+//! untracked files are left out). Any other
 //! folder is copied file by file, up to [`MOST_FILES`] and [`MOST_BYTES`]. Copies live outside Codync's data folder
 //! (which a plan thread may not read), in the user's cache folder.
 
@@ -62,8 +63,13 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
     let state = git(top, &["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"])?;
-    let rev = if state.is_empty() { "HEAD".to_owned() } else { state };
-    git(top, &["worktree", "add", "--detach", &dest.to_string_lossy(), &rev])?;
+    let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
+    // A clone of its own (refs, stash, config), reading the user's objects in place and with no remote: nothing the
+    // agent does to the copy's repository reaches theirs.
+    let dest_text = dest.to_string_lossy();
+    git(top, &["clone", "--quiet", "--shared", "--no-checkout", ".", &dest_text])?;
+    git(dest, &["remote", "remove", "origin"])?;
+    git(dest, &["checkout", "--quiet", "--detach", &rev])?;
     Ok(())
 }
 
@@ -105,22 +111,13 @@ fn plain_copy(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Throws the copy at or under `cwd` away (a worktree's record in its repository too). Nothing outside the copies'
-/// folder is ever removed.
+/// Throws the copy at or under `cwd` away. Nothing outside the copies' folder is ever removed.
 pub fn remove(cwd: &str) {
     let root = root();
     let Some(copy) = Path::new(cwd).strip_prefix(&root).ok().and_then(|rel| rel.components().next()) else { return };
     let copy = root.join(copy);
-    // A worktree's `.git` file names its repository's record of it, pruned once the folder is gone.
-    let common = std::fs::read_to_string(copy.join(".git"))
-        .ok()
-        .and_then(|link| link.trim().strip_prefix("gitdir:").map(|p| PathBuf::from(p.trim())))
-        .and_then(|record| record.parent().and_then(Path::parent).map(Path::to_path_buf));
     if let Err(error) = std::fs::remove_dir_all(&copy) {
         tracing::warn!(copy = %copy.display(), error = format!("{error:#}"), "couldn't remove a plan copy");
-    }
-    if let Some(common) = common {
-        let _ = crate::git::blocking_command(&root).arg("--git-dir").arg(common).args(["worktree", "prune"]).output();
     }
 }
 
@@ -164,9 +161,14 @@ mod tests {
         let task = format!("t{}", uuid::Uuid::new_v4().simple());
         let copy = make(&repo.to_string_lossy(), &task).expect("copied");
         assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        // The copy's repository is its own: what the agent does to it never reaches the user's.
+        let in_copy = |args: &[&str]| git(Path::new(&copy), args);
+        assert_eq!(in_copy(&["remote"]).expect("git"), "", "no remote to push to");
+        in_copy(&["branch", "made-in-copy"]).expect("git");
+        assert!(!run(&["branch", "--list"]).contains("made-in-copy"));
+        assert!(!run(&["worktree", "list"]).contains(&task), "no worktree of the user's repository");
         remove(&copy);
         assert!(!Path::new(&copy).exists());
-        assert!(!run(&["worktree", "list"]).contains(&task), "its record in the repository is pruned");
         let _ = std::fs::remove_dir_all(repo);
     }
 

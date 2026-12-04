@@ -209,8 +209,9 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 
 **4. A throwaway copy** for an agent nothing above can hold (`Hold::Copy`): the plan thread's folder is a copy of the
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
-into their own folder): a git folder with commits gets a detached
-worktree of `git stash create` (its uncommitted tracked changes included, untracked files not), any other folder a
+into their own folder): a git folder with commits gets a clone of its
+own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
+(its uncommitted tracked changes included, untracked files not), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told
 the folder is a copy and names the user's. The working thread runs in the user's folder. The copy is removed with the
 plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.

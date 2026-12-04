@@ -35,18 +35,13 @@ enum Request {
 
     private static let fallbackIcon = "terminal"
 
-    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry.
+    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry. The
+    /// chosen option's name is part of it, so a folded run's one line is true of every request in it.
     static func ending(_ e: Entry) -> String? {
         guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
-        let options = e.data.options ?? []
-        let chosen = options.first { $0.optionId == e.data.selected }
-        if let chosen {
-            let name = chosen.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if options.filter({ $0.kind == chosen.kind }).count > 1, !name.isEmpty {
-                return "\(status):\(chosen.kind):\(name)"
-            }
-        }
-        return "\(status):\(chosen?.kind ?? "")"
+        let chosen = e.data.options?.first { $0.optionId == e.data.selected }
+        let name = PermissionCard.nativeName(chosen)
+        return "\(status):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
     }
 
     /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.

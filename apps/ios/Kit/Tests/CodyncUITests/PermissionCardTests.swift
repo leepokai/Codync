@@ -3,44 +3,42 @@ import Testing
 @testable import CodyncUI
 
 @MainActor @Suite struct PermissionCardTests {
-    @Test func duplicateAllowAlwaysOptionsKeepDistinctAgentNames() {
-        let options = [
-            PermissionOption(optionId: "once", name: "Yes", kind: "allow_once"),
-            PermissionOption(optionId: "session", name: "Always allow for this session", kind: "allow_always"),
-            PermissionOption(optionId: "forever", name: "Always allow", kind: "allow_always"),
-            PermissionOption(optionId: "deny", name: "No", kind: "reject_once"),
-        ]
-        #expect(PermissionCard.optionLabel(options[0], in: options) == L10n.tr("Allow once"))
-        #expect(PermissionCard.optionLabel(options[1], in: options) == "Always allow for this session")
-        #expect(PermissionCard.optionLabel(options[2], in: options) == "Always allow")
-        #expect(PermissionCard.optionLabel(options[3], in: options) == L10n.tr("Deny"))
+    private let options = [
+        PermissionOption(optionId: "once", name: "Yes", kind: "allow_once"),
+        PermissionOption(optionId: "session", name: " Always allow `create_issue` ", kind: "allow_always"),
+        PermissionOption(optionId: "forever", name: "Always allow for all sessions", kind: "allow_always"),
+        PermissionOption(optionId: "deny", name: "No", kind: "reject_once"),
+        PermissionOption(optionId: "never", name: "   ", kind: "reject_always"),
+    ]
 
+    private func answered(_ selected: String, status: String = "answered") -> EntryData {
         var data = EntryData()
-        data.status = "answered"
-        data.selected = "session"
+        data.status = status
+        data.selected = selected
         data.options = options
-        #expect(PermissionCard.outcome(data) == "Always allow for this session")
-
-        var foreverData = EntryData()
-        foreverData.status = "answered"
-        foreverData.selected = "forever"
-        foreverData.options = options
-        let sessionEntry = Entry(id: "p1", seq: 1, botId: "b1", rev: 1, kind: "permission", turn: 1, data: data, createdAt: 0, updatedAt: 0)
-        let foreverEntry = Entry(id: "p2", seq: 2, botId: "b1", rev: 1, kind: "permission", turn: 1, data: foreverData, createdAt: 0, updatedAt: 0)
-        #expect(Request.ending(sessionEntry) != Request.ending(foreverEntry))
+        return data
     }
 
-    @Test func singleAllowAlwaysKeepsLocalizedLabel() {
-        let options = [
-            PermissionOption(optionId: "once", name: "Yes", kind: "allow_once"),
-            PermissionOption(optionId: "always", name: "Yes, always", kind: "allow_always"),
-        ]
-        #expect(PermissionCard.optionLabel(options[1], in: options) == L10n.tr("Always allow"))
+    private func entry(_ data: EntryData) -> Entry {
+        Entry(id: "p", seq: 1, botId: "b1", rev: 1, kind: "permission", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
 
-        var data = EntryData()
-        data.status = "answered"
-        data.selected = "always"
-        data.options = options
-        #expect(PermissionCard.outcome(data) == L10n.tr("Always allowed"))
+    @Test func optionsReadAsTheAgentNamedThem() {
+        #expect(options.map(PermissionCard.optionLabel) == [
+            "Yes", "Always allow `create_issue`", "Always allow for all sessions", "No", L10n.tr("Never"),
+        ])
+    }
+
+    @Test func settledCardShowsTheChosenOptionsName() {
+        #expect(PermissionCard.outcome(answered("session")) == "Always allow `create_issue`")
+        #expect(PermissionCard.outcome(answered("once")) == "Yes")
+        #expect(PermissionCard.outcome(answered("never")) == L10n.tr("Never allowed"))
+        #expect(PermissionCard.outcome(answered("gone")) == L10n.tr("Answered"))
+    }
+
+    @Test func settledRunsFoldOnlyForTheSameNamedOption() {
+        #expect(Request.ending(entry(answered("session"))) == Request.ending(entry(answered("session"))))
+        #expect(Request.ending(entry(answered("session"))) != Request.ending(entry(answered("forever"))))
+        #expect(Request.ending(entry(answered("session", status: "pending"))) == nil)
     }
 }

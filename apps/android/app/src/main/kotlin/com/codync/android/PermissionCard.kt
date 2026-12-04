@@ -139,7 +139,7 @@ internal val Entry.takesOwnWords: Boolean
                             if (answering && chosen == id) Spinner(12.dp)
                             else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
                         }
-                        Text(permissionOptionLabel(option, options, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
+                        Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
                     }
                 }
             }
@@ -147,36 +147,36 @@ internal val Entry.takesOwnWords: Boolean
     }
 }
 
-private fun hasDuplicateKind(kind: String, options: List<JsonObject>): Boolean =
-    options.count { it.text("kind").orEmpty() == kind } > 1
+/** The agent's own name for an option, trimmed; empty when it sent none. */
+private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
 
-internal fun permissionOptionLabel(option: JsonObject, options: List<JsonObject>, translate: (String) -> String): String {
-    val kind = option.text("kind").orEmpty()
-    val name = option.text("name").orEmpty().trim()
-    if (hasDuplicateKind(kind, options) && name.isNotEmpty()) return name
-    return when (kind) {
-        "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
-        else -> option.text("name").orEmpty()
+/**
+ * An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`"); Codync's
+ * standard label for its kind only when the name is blank.
+ */
+internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> String): String =
+    nativeName(option).ifEmpty {
+        when (option.text("kind")) {
+            "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
+            else -> ""
+        }
     }
-}
 
+/** What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none. */
 internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String): String = when (d.text("status")) {
     "answered" -> {
-        val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        val chosen = options.firstOrNull { it.text("optionId") == d.text("selected") }
-        val kind = chosen?.text("kind").orEmpty()
-        val name = chosen?.text("name").orEmpty().trim()
-        if (chosen != null && hasDuplicateKind(kind, options) && name.isNotEmpty()) name
-        else when (chosen?.text("kind")) {
-            "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
-            else -> chosen?.text("name") ?: translate("Answered")
+        val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
+        nativeName(chosen).ifEmpty {
+            when (chosen?.text("kind")) {
+                "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
+                else -> translate("Answered")
+            }
         }
     }
     "cancelled" -> translate("Cancelled")
     else -> translate("Expired — the agent moved on")
 }
 
-/** The answer given, in Codync's words for the usual kinds; an agent's own option keeps its name. */
 @Composable private fun outcome(d: JsonObject): String = permissionOutcomeLabel(d, translator())
 
 /** One file's change: its name and line counts over the colored patch. */

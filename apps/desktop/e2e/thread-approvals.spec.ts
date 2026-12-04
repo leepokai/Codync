@@ -56,7 +56,7 @@ test("a bot's Permissions reach its task threads, also while they work", async (
     writeFileSync(join(workspace(botId), 'release-asks'), '')
     const card = page.locator('.permission-card', { hasText: 'Work · Asks' })
     await expect(card).toBeVisible()
-    await card.getByRole('button', { name: 'Allow once' }).click()
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(page.locator('.transcript')).toContainText('Report Asks')
 
     // And to Bypass permissions while one works: it switches mid-turn and asks nothing.

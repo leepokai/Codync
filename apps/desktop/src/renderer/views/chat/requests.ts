@@ -1,17 +1,14 @@
 import type { Entry, PermissionOption } from '@shared/models'
 
-const hasDuplicateKind = (kind: string, options?: PermissionOption[]) =>
-  (options?.filter((o) => o.kind === kind).length ?? 0) > 1
-
-const trimmedName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
+const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
 /**
- * Label for a permission option: Codync's own words when each kind appears once, or the agent's own option name when
- * multiple options share a kind (e.g. Codex MCP sending two `allow_always` scopes).
+ * Label for a permission option: the agent's own words for it, since only they say its real scope ("Always allow
+ * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.
  */
-export function permissionOptionLabel(o: PermissionOption, options: PermissionOption[] | undefined, tr: (s: string) => string): string {
-  const name = trimmedName(o.name)
-  if (hasDuplicateKind(o.kind, options) && name) return name
+export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => string): string {
+  const name = nativeName(o.name)
+  if (name) return name
   switch (o.kind) {
     case 'allow_once':
       return tr('Allow once')
@@ -22,11 +19,11 @@ export function permissionOptionLabel(o: PermissionOption, options: PermissionOp
     case 'reject_always':
       return tr('Never')
     default:
-      return typeof o.name === 'string' ? o.name : ''
+      return ''
   }
 }
 
-/** Label for a settled permission card; keeps the agent's own name when multiple options share the chosen kind. */
+/** Label for a settled permission card: the chosen option's own name, or Codync's words for its kind when it has none. */
 export function permissionOutcomeLabel(
   status: string | undefined,
   selected: string | undefined,
@@ -36,10 +33,8 @@ export function permissionOutcomeLabel(
   switch (status) {
     case 'answered': {
       const chosen = options?.find((o) => o.optionId === selected)
-      const chosenName = trimmedName(chosen?.name)
-      if (chosen && hasDuplicateKind(chosen.kind, options) && chosenName) {
-        return chosenName
-      }
+      const name = nativeName(chosen?.name)
+      if (name) return name
       switch (chosen?.kind) {
         case 'allow_once':
           return tr('Allowed once')
@@ -50,7 +45,7 @@ export function permissionOutcomeLabel(
         case 'reject_always':
           return tr('Never allowed')
         default:
-          return (typeof chosen?.name === 'string' ? chosen.name : null) ?? tr('Answered')
+          return tr('Answered')
       }
     }
     case 'cancelled':
@@ -71,16 +66,15 @@ export function requestName(title: string): { name: string; source: string | nul
   return { name: words.charAt(0).toUpperCase() + words.slice(1), source: tool[1], literal: false }
 }
 
-/** What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. */
+/**
+ * What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. The chosen
+ * option's name is part of it, so a folded run's one line ("Always allow `create_issue`") is true of every row in it.
+ */
 export function settledAs(e: Entry): string | null {
   if (e.kind !== 'permission' || !e.data.status || e.data.status === 'pending') return null
-  const options = e.data.options
-  const chosen = options?.find((o) => o.optionId === e.data.selected)
-  const chosenName = trimmedName(chosen?.name)
-  if (chosen && hasDuplicateKind(chosen.kind, options) && chosenName) {
-    return `${e.data.status}:${chosen.kind}:${chosenName}`
-  }
-  return `${e.data.status}:${chosen?.kind ?? ''}`
+  const chosen = e.data.options?.find((o) => o.optionId === e.data.selected)
+  const name = nativeName(chosen?.name)
+  return `${e.data.status}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
 }
 
 /**

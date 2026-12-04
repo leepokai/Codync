@@ -36,8 +36,8 @@ const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_on
 /** Allow before deny, once before always. */
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
-export function optionLabel(o: PermissionOption, options?: PermissionOption[]) {
-  return permissionOptionLabel(o, options, trNow)
+export function optionLabel(o: PermissionOption) {
+  return permissionOptionLabel(o, trNow)
 }
 
 /** Under what a thread put in the chat (its approval or choice card, a file, an artifact): that it comes from the bot's
@@ -149,7 +149,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
               onClick={() => respond(o.optionId)}
             >
               <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-              <Text size="body" tone="text" className="decision-option-label">{optionLabel(o, options)}</Text>
+              <Text size="body" tone="text" className="decision-option-label">{optionLabel(o)}</Text>
             </button>
           ))}
         </VStack>

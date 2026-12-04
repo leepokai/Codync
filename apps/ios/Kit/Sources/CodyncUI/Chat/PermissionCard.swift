@@ -128,19 +128,22 @@ struct PermissionCard: View {
         return (d.options ?? []).sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 
-    private static func hasDuplicateKind(_ kind: String, in options: [PermissionOption]) -> Bool {
-        options.filter { $0.kind == kind }.count > 1
+    /// The agent's own name for an option, trimmed; empty when it sent none.
+    static func nativeName(_ o: PermissionOption?) -> String {
+        o?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    static func optionLabel(_ o: PermissionOption, in options: [PermissionOption]) -> String {
-        let name = o.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if hasDuplicateKind(o.kind, in: options), !name.isEmpty { return name }
-        switch o.kind {
-        case "allow_once": return L10n.tr("Allow once")
-        case "allow_always": return L10n.tr("Always allow")
-        case "reject_once": return L10n.tr("Deny")
-        case "reject_always": return L10n.tr("Never")
-        default: return o.name
+    /// An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`");
+    /// Codync's standard label for its kind only when the name is blank.
+    static func optionLabel(_ o: PermissionOption) -> String {
+        let name = nativeName(o)
+        if !name.isEmpty { return name }
+        return switch o.kind {
+        case "allow_once": L10n.tr("Allow once")
+        case "allow_always": L10n.tr("Always allow")
+        case "reject_once": L10n.tr("Deny")
+        case "reject_always": L10n.tr("Never")
+        default: ""
         }
     }
 
@@ -153,7 +156,7 @@ struct PermissionCard: View {
                         RowNumber {
                             if answering == o.optionId { Spinner(size: 12) } else { Text(verbatim: "\(i + 1)") }
                         }
-                        Text(Self.optionLabel(o, in: options)).font(.body).foregroundStyle(Palette.text)
+                        Text(Self.optionLabel(o)).font(.body).foregroundStyle(Palette.text)
                         Spacer(minLength: 0)
                     }
                     .decisionRow()
@@ -166,21 +169,19 @@ struct PermissionCard: View {
         .padding(.horizontal, -8)
     }
 
+    /// What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none.
     static func outcome(_ d: EntryData) -> String {
         switch d.status {
         case "answered":
-            let options = d.options ?? []
-            let chosen = options.first { $0.optionId == d.selected }
-            if let chosen {
-                let name = chosen.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if hasDuplicateKind(chosen.kind, in: options), !name.isEmpty { return name }
-            }
+            let chosen = d.options?.first { $0.optionId == d.selected }
+            let name = nativeName(chosen)
+            if !name.isEmpty { return name }
             return switch chosen?.kind {
             case "allow_once": L10n.tr("Allowed once")
             case "allow_always": L10n.tr("Always allowed")
             case "reject_once": L10n.tr("Denied")
             case "reject_always": L10n.tr("Never allowed")
-            default: chosen?.name ?? L10n.tr("Answered")
+            default: L10n.tr("Answered")
             }
         case "cancelled": return L10n.tr("Cancelled")
         default: return L10n.tr("Expired — the agent moved on")

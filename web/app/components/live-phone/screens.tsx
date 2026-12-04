@@ -232,11 +232,12 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
 function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const pending = p.outcome === null;
+  // Each option reads as the agent named it, and a settled card shows the chosen one's name.
   const options = [
-    { label: "Allow once", outcome: "Allowed once", strong: true, color: palette.text },
-    { label: "Always allow", outcome: "Always allowed", strong: false, color: palette.text },
-    { label: "Deny", outcome: "Denied", strong: false, color: palette.danger },
-  ];
+    { label: "Yes", strong: true, color: palette.text },
+    { label: "Yes, allow all edits during this session", strong: false, color: palette.text },
+    { label: "No", strong: false, color: palette.danger },
+  ].map((o) => ({ ...o, outcome: o.label }));
   return (
     <div className="mr-[40px] flex flex-col gap-[10px] rounded-[22px] p-[16px]" style={{ background: palette.bubbleAgent }}>
       <div className="flex items-center gap-[8px]">

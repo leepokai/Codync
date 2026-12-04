@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { agentPages } from "./agents/agents";
 import { rivals } from "./compare/rivals";
 import { docPages, docSections } from "./docs/pages";
+import { FILM, PRODUCT_HUNT } from "./links";
 import { SITE } from "./site";
 
 const intro = () => readFile(join(process.cwd(), "app/llms-intro.md"), "utf8");
@@ -34,8 +35,8 @@ function manual(): string {
 
 const OPTIONAL = `## Optional
 
-- [Launch film (YouTube)](https://youtu.be/QAhyZWpV70U)
-- [Product Hunt](https://www.producthunt.com/products/codync?launch=codync-2)
+- [Launch film (YouTube)](https://youtu.be/${FILM})
+- [Product Hunt](${PRODUCT_HUNT})
 - [Privacy policy](${SITE}/privacy) · [Terms](${SITE}/terms)`;
 
 export async function llmsTxt(): Promise<string> {

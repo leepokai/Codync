@@ -39,7 +39,8 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
+Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
+database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
 to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 

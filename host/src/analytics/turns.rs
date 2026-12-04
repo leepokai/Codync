@@ -300,6 +300,14 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `opencode_logins_imported`: the registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s
+/// new logins again ([`Reimport`](codync_agent::opencode::Reimport)), or couldn't look
+/// ([`ReimportFailure`](codync_agent::opencode::ReimportFailure)).
+pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
 /// report (`background`: minutes since its last reported background work ended, if any did).
 pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {

@@ -32,6 +32,7 @@ mod inflight;
 mod launch;
 mod lifecycle;
 mod modes;
+mod opencode_logins;
 mod queue;
 mod rewind;
 mod session;

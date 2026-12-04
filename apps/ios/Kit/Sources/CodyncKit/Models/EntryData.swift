@@ -21,7 +21,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
-    /// notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once.
+    /// notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once.
     public var continueChain: Bool?
     /// notice (info): offers the bot's chat this project's agent settings (`setProjectSettings`).
     public var projectSettings: String?

@@ -79,10 +79,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
-/// Work that goes on in a row with no message of the user's in between (a report's turn adding the next task, or
-/// telling an ended thread to go on).
-const MAX_HOPS: u8 = 8;
-const _: () = assert!(MAX_HOPS == 8, "chat::team::limit::NOTICE and its translations say 8");
 /// Tasks a box holds waiting at most.
 const MAX_WAITING: usize = 20;
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
@@ -213,19 +209,18 @@ impl Work {
     }
 }
 
-/// What the bot is told when more work would go on past [`MAX_HOPS`].
-const HOPS_OVER: &str = "too much work went on in a row without the user: the user has a Continue button in the chat; \
-tell them where things stand and end your turn";
-
-/// The hop that work `bot`'s running turn adds, or has go on, takes in its chain; past [`MAX_HOPS`] the user gets
-/// the Continue notice and the bot [`HOPS_OVER`].
-fn next_hop(hub: &Hub, bot: &str) -> Result<u8, &'static str> {
-    let hops = hub.work.hops(bot) + 1;
-    if hops > MAX_HOPS {
-        crate::chat::team::limit::stopped(hub, bot, bot, crate::chat::team::limit::Via::Work);
-        return Err(HOPS_OVER);
+/// The hop that work `bot`'s running turn adds, or has go on, takes in its chain (work that goes on in a row with no
+/// message of the user's in between: a report's turn adding the next task, or telling an ended thread to go on). Near
+/// the usage limit of `bot`'s agent or the one its threads start on, the chain pauses (`limit`): the user gets the
+/// Continue notice and the bot [`limit::PAUSED`].
+fn next_hop(hub: &Hub, bot: &BotConfig) -> Result<u8, &'static str> {
+    use crate::chat::team::limit;
+    let hops = hub.work.hops(&bot.id);
+    if limit::braked(hub, hops, &[bot, &dispatch::starts_on(hub, bot)]) {
+        limit::paused(hub, &bot.id, &bot.id, limit::Via::Work, hops);
+        return Err(limit::PAUSED);
     }
-    Ok(hops)
+    Ok(hops.saturating_add(1))
 }
 
 /// `bot`'s thread bots, without its group reply threads (`chat::group::thread`), which aren't the box's.

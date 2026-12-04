@@ -297,7 +297,7 @@ impl App {
     }
 
     /// `F`, on the picked notice, else the newest in this chat: runs a failed routine run's work again, or continues a
-    /// bot chain stopped at its handoff limit.
+    /// bot chain paused near its usage limit.
     pub(super) fn retry_or_continue(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
         let notice = self

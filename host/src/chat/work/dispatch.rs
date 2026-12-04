@@ -199,7 +199,7 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
 
 /// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (with Thread
 /// settings on), past a resting one its fallback.
-fn starts_on(hub: &Hub, cfg: &BotConfig) -> BotConfig {
+pub(super) fn starts_on(hub: &Hub, cfg: &BotConfig) -> BotConfig {
     fallback::starting(&hub.store, &fallback::threads(cfg), now_ms())
 }
 

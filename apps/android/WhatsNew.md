@@ -15,13 +15,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
+- Bot 接力工作不再連續 8 步就停，改在 agent 用量超過 90% 時暫停並顯示「繼續」。
 ### en-US
-- Download saves a shared file to Downloads/Codync; to send it elsewhere, press and hold the card and pick Share.
+- Download saves a file to Downloads/Codync; hold the card to Share it.
 - A skill at the start (like /ego-browser) shows as a capsule too.
-- Old threads are now deleted after 30 days by default; to keep them, pick Keep forever in Computers.
-- Approval answers read as the agent words them, saying what they cover.
+- Old threads are deleted after 30 days unless set to Keep forever in Computers.
+- Approval answers use the agent's own words.
 - Network (bots on your computers messaging each other) is out of beta.
 - A sent message rises in and brings the chat back down.
+- Bot chains no longer stop at 8 steps; past 90% usage they pause for Continue.
 
 ## 2.57.2
 ### zh-Hant

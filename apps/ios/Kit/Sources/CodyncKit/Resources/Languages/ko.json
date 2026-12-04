@@ -2234,7 +2234,7 @@
   "Pair phone": "휴대폰 페어링",
   "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.": "Mac의 메뉴 막대에서 Codync를 클릭한 다음 휴대폰 페어링을 클릭하세요. 동일한 코드가 이 전화기와 페어링됩니다.",
   "On your Mac, click Codync in the menu bar, then Pair phone.": "Mac의 메뉴 막대에서 Codync를 클릭한 다음 휴대폰 페어링을 클릭하세요.",
-  "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.": "이 작업이 사용자 없이 8단계 연속 진행되어 한도에 도달했습니다. 계속하려면 \"계속\"을 누르세요.",
+  "This work paused because its agent is near its usage limit. Continue to let it go on.": "에이전트 사용량이 한도에 가까워 이 작업을 일시 중지했습니다. 계속하려면 \"계속\"을 누르세요.",
   "Scan with the Codync app, or open on the phone:": "Codync 앱으로 스캔하거나 휴대폰에서 여세요:",
   "Scan with Codync Dev on your phone:": "휴대폰의 Codync Dev로 스캔하세요:",
   "Start a cloud computer": "클라우드 컴퓨터 시작하기",

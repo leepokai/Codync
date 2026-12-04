@@ -2234,7 +2234,7 @@
   "Pair phone": "配對手機",
   "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.": "在 Mac 上點選單欄的 Codync，然後選配對手機。同一個碼也能配這臺手機。",
   "On your Mac, click Codync in the menu bar, then Pair phone.": "在 Mac 上點選單欄的 Codync，然後選配對手機。",
-  "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.": "這項工作已在沒有你的情況下連續進行 8 步，達到上限。按「繼續」讓它接著進行。",
+  "This work paused because its agent is near its usage limit. Continue to let it go on.": "這項工作已暫停，因為它的智慧體接近用量上限。按「繼續」讓它接著進行。",
   "Scan with the Codync app, or open on the phone:": "用 Codync App 掃描，或在手機上打開：",
   "Scan with Codync Dev on your phone:": "用手機上的 Codync Dev 掃描：",
   "Start a cloud computer": "建立一臺雲端電腦",

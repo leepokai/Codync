@@ -2234,7 +2234,7 @@
   "Pair phone": "Подключить телефон",
   "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.": "На вашем Mac нажмите Codync в строке меню, затем «Подключить телефон». Тот же код подключит этот телефон.",
   "On your Mac, click Codync in the menu bar, then Pair phone.": "На вашем Mac нажмите Codync в строке меню, затем «Подключить телефон».",
-  "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.": "Эта работа прошла 8 шагов подряд без вас — это предел. Нажмите «Продолжить», чтобы продолжить.",
+  "This work paused because its agent is near its usage limit. Continue to let it go on.": "Эта работа приостановлена: агент почти исчерпал лимит использования. Нажмите «Продолжить», чтобы продолжить.",
   "Scan with the Codync app, or open on the phone:": "Отсканируйте в приложении Codync или откройте на телефоне:",
   "Scan with Codync Dev on your phone:": "Отсканируйте в Codync Dev на телефоне:",
   "Start a cloud computer": "Запустить облачный компьютер",

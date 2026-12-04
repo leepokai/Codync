@@ -579,13 +579,17 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
-/// the user a notice to continue it.
-fn reserve(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(&source.id, turn).inspect_err(|error| {
-        if hub.team.at_hop_limit(turn) {
-            limit::stopped(hub, &source.id, turn, limit::Via::Message);
-        } else if let Some(full) = error.downcast_ref::<requests::Full>() {
+/// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
+/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
+fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
+    if let Some(hops) = hub.team.chain_hops(turn)
+        && limit::braked(hub, hops, &[Some(source), target].into_iter().flatten().collect::<Vec<_>>())
+    {
+        limit::paused(hub, &source.id, turn, limit::Via::Message, hops);
+        bail!(limit::PAUSED);
+    }
+    let hops = hub.team.reserve_message_in(&source.id, turn).inspect_err(|error| {
+        if let Some(full) = error.downcast_ref::<requests::Full>() {
             let properties = Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
             analytics::capture(hub, Event::BotMessageQueueFull, properties);
         } else if hub.team.replied(turn) {
@@ -593,7 +597,10 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
             let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
             analytics::capture(hub, Event::BotMessageAfterTurn, properties);
         }
-    })
+    })?;
+    let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
+    analytics::capture(hub, Event::BotMessageSent, properties);
+    Ok(hops)
 }
 
 fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
@@ -602,7 +609,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         bail!("a bot cannot message itself");
     }
     let target = visible_bot(hub, to)?;
-    let hops = reserve(hub, source, turn)?;
+    let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.
     let back = Back::Local { sender: source.id.clone() };

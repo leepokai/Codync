@@ -167,8 +167,8 @@ enum Admission {
     Invalid,
     /// Too many tasks wait already.
     Full,
-    /// Too many in a row without the user.
-    Hops,
+    /// A chain without the user paused near the usage limit.
+    Usage,
     Failed,
 }
 
@@ -269,7 +269,7 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
     }
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let (title, brief) = checked(text("title"), text("brief"))?;
-    let hops = super::next_hop(hub, bot).map_err(|why| (Admission::Hops, anyhow!(why)))?;
+    let hops = super::next_hop(hub, &cfg).map_err(|why| (Admission::Usage, anyhow!(why)))?;
     let folder = text("folder").map(checked_folder).transpose()?;
     let asked = match &args["place"] {
         Value::Null => None,
@@ -405,7 +405,6 @@ fn status(hub: &Hub, bot: &str) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::MAX_HOPS;
     use super::*;
 
     fn waiting(after: Option<&str>) -> Task {
@@ -550,23 +549,29 @@ mod tests {
         assert!(lines.contains("Docs") && !lines.contains("Mine"), "{lines}");
     }
 
-    /// #386: work added too often in a row leaves the user one Continue notice a turn, as the handoff limit does.
+    /// #386, #617: work added from a report near the usage limit leaves the user one Continue notice a turn, as a
+    /// paused `message_bot` does; far from it, a chain adds work however long it runs.
     #[tokio::test]
-    async fn work_past_the_limit_leaves_the_user_one_continue_notice() {
+    async fn work_near_the_usage_limit_leaves_the_user_one_continue_notice() {
         let dir = std::env::temp_dir().join(format!("codync-work-limit-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
         store
-            .save_bot(&serde_json::from_value(json!({"id": "bot", "name": "B", "backend": "claude"})).unwrap())
+            .save_bot(
+                &serde_json::from_value(json!({"id": "bot", "name": "B", "backend": "claude", "cwd": dir})).unwrap(),
+            )
             .unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
         hub.set_runtime("bot", |r| r.lane = Some(crate::store::Lane::main("bot")));
-        hub.work.answering("bot", MAX_HOPS);
+        hub.work.answering("bot", 30);
+        admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).map_err(|(_, e)| e).expect("no hop limit");
+        let window = crate::usage::Window::new("five_hour", "5-hour", 95.0, None);
+        hub.update_usage(|u| u.land_for_test("claude", vec![window]));
         for _ in 0..2 {
             let (outcome, _) =
-                admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("past the limit");
-            assert_eq!(outcome, Admission::Hops);
+                admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("near the usage limit");
+            assert_eq!(outcome, Admission::Usage);
         }
         let notices = hub.store.history("bot", i64::MAX, 100).unwrap();
         let continues = notices.iter().filter(|e| e.kind == "notice" && e.data["continueChain"] == true).count();

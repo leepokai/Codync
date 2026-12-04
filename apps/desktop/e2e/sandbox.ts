@@ -50,6 +50,20 @@ export function sandbox() {
   return { name, home, port, cdp: port + 10000, headless }
 }
 
+/** Claude Code's status line on the sandbox host, for `loginProfile`'s session or the default login's: what its
+ * five-hour (and weekly) windows have used, for an hour more. */
+export async function claudeStatusline(fiveHour: number, weekly?: number, loginProfile?: string | null) {
+  const { home, port } = sandbox()
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const rate_limits = { five_hour: { used_percentage: fiveHour, resets_at }, ...(weekly === undefined ? {} : { seven_day: { used_percentage: weekly, resets_at } }) }
+  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline${loginProfile ? `?loginProfile=${loginProfile}` : ''}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
+    body: JSON.stringify({ rate_limits }),
+  })
+  expect(res.status).toBe(204)
+}
+
 /** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */
 export function d1(sql: string): unknown[] {
   const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local', '--persist-to', join(sandbox().home, 'cloud/wrangler'), '--json', '--command', sql], { cwd: join(root, 'cloud'), encoding: 'utf8' })

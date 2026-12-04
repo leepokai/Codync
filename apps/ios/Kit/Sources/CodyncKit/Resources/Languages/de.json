@@ -2234,7 +2234,7 @@
   "Pair phone": "Smartphone koppeln",
   "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.": "Klicke auf deinem Mac in der Menüleiste auf Codync und dann auf „Smartphone koppeln“. Derselbe Code koppelt dieses Telefon.",
   "On your Mac, click Codync in the menu bar, then Pair phone.": "Klicke auf deinem Mac in der Menüleiste auf Codync und dann auf „Smartphone koppeln“.",
-  "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.": "Diese Arbeit lief 8 Schritte am Stück ohne dich, so viele wie möglich. Mit „Weiter“ geht es weiter.",
+  "This work paused because its agent is near its usage limit. Continue to let it go on.": "Diese Arbeit pausiert, weil ihr Agent fast sein Nutzungslimit erreicht hat. Mit „Weiter“ geht es weiter.",
   "Scan with the Codync app, or open on the phone:": "Scanne mit der Codync-App oder öffne es auf dem Smartphone:",
   "Scan with Codync Dev on your phone:": "Scanne mit Codync Dev auf deinem Smartphone:",
   "Start a cloud computer": "Cloud-Computer starten",

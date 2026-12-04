@@ -456,7 +456,7 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
+ *  chain paused near its usage limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
  *  with Cancel ([resendCancel]), and after that whether it did. */
 @Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
     val resend = entry.resend

@@ -124,7 +124,7 @@ fn may_go_on(task: &Task) -> Result<()> {
 /// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop, and a free seat under its ceiling
 /// for `seated` work. Answers the task's hops then.
 fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u8> {
-    let hops = super::next_hop(hub, &owner.id).map_err(|why| Refused::error("hops", why.to_owned()))?;
+    let hops = super::next_hop(hub, owner).map_err(|why| Refused::error("usage", why.to_owned()))?;
     let full = seated && super::dispatch::free_seats(hub, owner, tasks) == 0;
     if let Some(most) = owner.max_threads.filter(|_| full) {
         let why = format!(
@@ -219,7 +219,6 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
 
 #[cfg(test)]
 mod tests {
-    use super::super::MAX_HOPS;
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
 
@@ -270,13 +269,15 @@ mod tests {
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("every seat taken")), Some("full"));
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Done, "it stays as it was");
 
-        hub.work.answering("b1", MAX_HOPS);
+        hub.work.answering("b1", 1);
+        let window = crate::usage::Window::new("five_hour", "5-hour", 95.0, None);
+        hub.update_usage(|u| u.land_for_test("claude", vec![window]));
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].status = Status::Done;
             Ok(())
         })
         .expect("saved");
-        assert_eq!(category(&told(&hub, "i2", "more").expect_err("past the limit")), Some("hops"));
+        assert_eq!(category(&told(&hub, "i2", "more").expect_err("near the usage limit")), Some("usage"));
     }
 
     #[tokio::test]
@@ -355,8 +356,10 @@ mod tests {
         hub.store.save_bot(&BotConfig { max_threads: Some(2), ..owner.clone() }).expect("saved");
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("every seat taken")), Some("full"));
         hub.store.save_bot(&owner).expect("saved");
-        hub.work.answering("b1", MAX_HOPS);
-        assert_eq!(category(&told(&hub, "a3", "go on").expect_err("past the limit")), Some("hops"));
+        hub.work.answering("b1", 1);
+        let window = crate::usage::Window::new("five_hour", "5-hour", 95.0, None);
+        hub.update_usage(|u| u.land_for_test("claude", vec![window]));
+        assert_eq!(category(&told(&hub, "a3", "go on").expect_err("near the usage limit")), Some("usage"));
         assert!(left_there("a3"), "a refused one is left there");
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");
 

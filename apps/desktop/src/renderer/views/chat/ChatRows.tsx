@@ -323,7 +323,7 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
   }
 }
 
-/** A chain stopped at its handoff limit, with Continue to let it go on. */
+/** A chain paused near its usage limit, with Continue to let it go on. */
 function ContinueChainNotice({ entry, text }: { entry: Entry; text: string }) {
   const tr = useTr()
   const store = useLiveStore()

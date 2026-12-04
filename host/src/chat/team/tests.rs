@@ -458,19 +458,27 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
     f.shutdown().await;
 }
 
-/// #386: a chain stopped by the handoff limit leaves the user one notice in the stopped bot's chat, whose Continue
+/// Its plan `percent` used, for every bot on Claude Code.
+fn claude_usage(hub: &Hub, percent: f64) {
+    let window = crate::usage::Window::new("five_hour", "5-hour", percent, None);
+    hub.update_usage(|u| u.land_for_test("claude", vec![window]));
+}
+
+/// #386, #617: a chain paused near the usage limit leaves the user one notice in the paused bot's chat, whose Continue
 /// sends the bot "Continue" as the user (a fresh chain), once.
 #[tokio::test]
-async fn hop_limit_refusal_leaves_the_user_a_notice() {
+async fn a_usage_pause_leaves_the_user_a_notice() {
     let f = Fixture::new();
-    // 8: the handoff limit (`requests::MAX_REQUEST_HOPS`).
-    f.hub.team.start_turn("a", Turn::Chat(8));
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { backend: "claude".into(), ..lead }).unwrap();
+    claude_usage(&f.hub, 95.0);
+    f.hub.team.start_turn("a", Turn::Chat(1));
     let continues = || {
         let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
         history.into_iter().filter(|e| e.kind == "notice" && !e.data["continueChain"].is_null()).collect::<Vec<_>>()
     };
     for _ in 0..2 {
-        assert!(f.message("one more handoff").unwrap_err().to_string().contains("hop limit"));
+        assert!(f.message("one more handoff").unwrap_err().to_string().contains("near its usage limit"));
     }
     let notices = continues();
     assert_eq!(notices.len(), 1, "one notice a turn, however often the bot tries");
@@ -481,8 +489,8 @@ async fn hop_limit_refusal_leaves_the_user_a_notice() {
         let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
         history.iter().filter(|e| e.kind == "user" && e.data["text"] == "Continue").count()
     };
-    // A second stopped turn's notice, for the bot whose actor is gone below.
-    f.hub.team.start_turn("a", Turn::Chat(8));
+    // A second paused turn's notice, for the bot whose actor is gone below.
+    f.hub.team.start_turn("a", Turn::Chat(1));
     assert!(f.message("one more handoff").is_err());
     let notices = continues();
     assert_eq!(notices.len(), 2);
@@ -817,25 +825,54 @@ async fn a_background_result_after_a_request_turn_ends_is_refused_plainly() {
     f.shutdown().await;
 }
 
-/// #725's failure event: one for a `message_bot` after a request turn's reply, with the agent; none inside a turn, at
-/// the hop limit, or after a turn of the bot's own chat.
+/// #725's failure event: one for a `message_bot` after a request turn's reply, with the agent; none inside a turn or
+/// after a turn of the bot's own chat.
 #[test]
 fn only_a_message_after_a_request_reply_reports_bot_message_after_turn() {
     let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
     let sent = analytics::tests::queued(|hub| {
-        for (turn, end) in
-            [(Turn::Request, false), (Turn::Chat(8), false), (Turn::Chat(0), true), (Turn::Request, true)]
-        {
+        for (turn, end) in [(Turn::Request, false), (Turn::Chat(0), true), (Turn::Request, true)] {
             hub.team.start_turn("b", turn);
             if end {
                 hub.team.end_turn("b");
             }
-            assert!(reserve(hub, &source, "b").is_err());
+            assert!(reserve(hub, &source, "b", None).is_err());
         }
     });
     let after: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_after_turn").collect();
     assert_eq!(after.len(), 1, "{sent:?}");
     assert_eq!(after[0]["properties"]["agent"], "opencode");
+}
+
+/// #617: a chain without the user goes on however long it runs, counting its hops (`bot_message_sent`), and pauses
+/// once the lead's agent or the recipient's is near its usage limit (`chain_paused`); the user's own turn always goes.
+#[test]
+fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
+    let bot = |id: &str, backend: &str| -> BotConfig {
+        serde_json::from_value(json!({"id": id, "name": id, "backend": backend})).unwrap()
+    };
+    let (lead, worker) = (bot("b", "claude"), bot("w", "codex"));
+    let sent = analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.store.save_bot(&worker).unwrap();
+        hub.team.start_turn("b", Turn::Chat(40));
+        assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 41, "past the old 8, nothing stops it");
+        claude_usage(hub, 95.0);
+        hub.team.start_turn("b", Turn::Chat(0));
+        assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 1, "the user's own turn goes");
+        hub.team.start_turn("b", Turn::Chat(1));
+        let refusal = reserve(hub, &worker, "b", Some(&lead)).unwrap_err().to_string();
+        assert!(refusal.contains("near its usage limit"), "the recipient's usage counts too: {refusal}");
+        assert!(reserve(hub, &lead, "b", None).is_err());
+        claude_usage(hub, 80.0);
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 2, "below the brake, the chain goes on");
+    });
+    let paused: Vec<_> = sent.iter().filter(|e| e["event"] == "chain_paused").collect();
+    assert_eq!(paused.len(), 1, "once a turn: {sent:?}");
+    assert_eq!((&paused[0]["properties"]["via"], &paused[0]["properties"]["hops"]), (&json!("message"), &json!(1)));
+    let hops: Vec<_> =
+        sent.iter().filter(|e| e["event"] == "bot_message_sent").map(|e| e["properties"]["hops"].clone()).collect();
+    assert_eq!(hops, [json!(41), json!(1), json!(2)]);
 }
 
 /// A refusal for a full queue reports `bot_message_queue_full` with the queue and the agent, and says when to send more.
@@ -845,9 +882,9 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     let sent = analytics::tests::queued(|hub| {
         hub.team.start_turn("b", Turn::Chat(0));
         for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
-            reserve(hub, &source, "b").unwrap();
+            reserve(hub, &source, "b", None).unwrap();
         }
-        let refusal = reserve(hub, &source, "b").unwrap_err().to_string();
+        let refusal = reserve(hub, &source, "b", None).unwrap_err().to_string();
         assert!(refusal.contains("send more once some start"), "{refusal}");
     });
     let full: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_queue_full").collect();

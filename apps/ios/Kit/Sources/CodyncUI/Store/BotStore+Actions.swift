@@ -373,7 +373,7 @@ extension BotStore {
         answer(entry, "handoff") { try await $0.keepConversation(entryId: entry.id) }
     }
 
-    /// Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update
+    /// Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update
     /// drops the button.
     public func continueChain(_ entry: Entry) {
         answer(entry, "continue") { try await $0.continueChain(entryId: entry.id) }

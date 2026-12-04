@@ -621,7 +621,7 @@ export class BotStore extends BotSync {
     if (runId) this.answer(entry, 'retry', (c) => c.call('retryRoutineRun', { botId: entry.botId, runId }))
   }
 
-  /** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+  /** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
   continueChain(entry: Entry) {
     this.answer(entry, 'continue', (c) => c.call('continueChain', { entryId: entry.id }))
   }

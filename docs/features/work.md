@@ -112,9 +112,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   left out, and `placeNote` says why; with `after` it says the task works where that one does. Refused
   outside the bot's own chat with the user (a room, another bot's request, a routine run: `add_task works only in
   your own chat with the user`), in a thread, past 20 waiting tasks, when `after` names
-  no task that is working or waiting, and for the ninth task added in a row with no message from the user (a task
-  added from a report's turn carries that report's hops; the user gets a Continue notice, as at the
-  [handoff limit](bot-collaboration.md#limits)). Stopping the turn that added a task drops it. Refused
+  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
+  carries that report's hops) while the bot's agent or the one its threads start on is past 90% of its plan (the
+  [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
   ([ceilings](codync-network.md#ceilings-auto-and-ask)): its work would run without it.
 - `steer_task {task, how, brief?, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `now` (it cuts in),
@@ -134,7 +134,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and the words are that turn's message; its end is the task's end and its report comes again. So a thread that ended waiting on CI is
   told to go on, in the session that holds the work, instead of a new task starting over. Unlike the user's message it
   keeps to the bot's ceiling as the dispatcher counts it (`full` while `maxThreads` of its work runs, or is still stopping) and counts as one more hop, as a task added
-  from a report does (past `MAX_HOPS`: the Continue notice). A thread that has since gone on to a task that followed
+  from a report does (near the usage limit: the usage brake's Continue notice, refused as `usage`). A thread that has since gone on to a task that followed
   it (`after`) gets the words there, in the same session (with `now`, at its next step). A task in the
   [archive](#older-threads) whose thread works on a task that followed it is told there the same way: it stays in
   the archive and takes no seat or hop check. One with no follower comes back to go on once it may and there is room;
@@ -437,7 +437,7 @@ followed by its last message, so every client shows it failed, with that reason 
 for the held turn's end. A message the user wrote to the thread that still waits comes first (`thread::unheard`) and
 doesn't use the hold up: the task goes on with the agent and session kept the same way, and that turn's end is
 checked again; a turn held for a [sign-in](#fallbacks-and-sign-in) never reaches this check; the watchdog looks at the waiting turn as
-at any long one; the hold adds no hop (no report, `MAX_HOPS`). Analytics: `work_held` when a task is held, and
+at any long one; the hold adds no hop (no report). Analytics: `work_held` when a task is held, and
 `work_finished` says `held` with how it then ended.
 
 ### Background work its agent reports

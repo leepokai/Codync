@@ -144,9 +144,10 @@ that was off learns of a removal.
   elsewhere is reached by asking a local one. The network screens list them under their computer.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
-  reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop limit counts
+  reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
   across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
-  8 handoffs per chain, a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
+  8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
+  [usage brake](bot-collaboration.md#limits)), a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
   10 minutes refused. A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
@@ -234,7 +235,7 @@ that was off learns of a removal.
   reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
-  request is checked like any other (the bot's turn, the hop limit) but holds no slot. A bot's request to a
+  request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
   session on another computer goes as a letter like any other, and the session's answer comes back the same way.
   Kept in memory: after a host restart the session's answer reaches the bot as a new request, and an answer the bot
   hadn't taken yet (it was busy) is lost, its notice already completed.

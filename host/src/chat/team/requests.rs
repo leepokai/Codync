@@ -1,4 +1,4 @@
-//! Admission, capacity and the hop limit for bot messages.
+//! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
 use crate::LockExt;
 use anyhow::{Result, bail};
@@ -6,8 +6,6 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-const MAX_REQUEST_HOPS: u8 = 8;
-const _: () = assert!(MAX_REQUEST_HOPS == 8, "limit::NOTICE and its translations say 8");
 /// Requests between this computer's bots that wait for their recipients to start them, host-wide.
 const MAX_PENDING_MESSAGES: usize = 64;
 pub(super) const MAX_PENDING_MESSAGES_PER_SENDER: usize = 16;
@@ -38,8 +36,8 @@ impl std::fmt::Display for Full {
 
 impl std::error::Error for Full {}
 
-/// Nothing waits on a message, so there is no wait graph: capacity and the chain's hop count
-/// bound what bots can start.
+/// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
+/// user pauses near the usage limit (`limit`). Hops are counted, not capped.
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 
@@ -58,7 +56,7 @@ pub(super) struct RequestState {
     pub(super) active: HashMap<String, Turn>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
-    /// Turns whose chain already stopped at the hop limit: the user gets one notice per turn.
+    /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
     stopped: HashSet<String>,
     /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
     replied: HashSet<String>,
@@ -113,12 +111,15 @@ impl Requests {
         state.replied.remove(bot);
     }
 
-    /// Whether `turn`'s running turn may make no more handoffs.
-    pub(super) fn at_hop_limit(&self, turn: &str) -> bool {
-        self.0.locked().at_hop_limit(turn)
+    /// The handoffs `turn`'s running turn is into its chain, when it runs in its own chat (0: the user's own turn).
+    pub(super) fn chain_hops(&self, turn: &str) -> Option<u8> {
+        match self.0.locked().active.get(turn) {
+            Some(&Turn::Chat(hops)) => Some(hops),
+            _ => None,
+        }
     }
 
-    /// Whether this is the first time `turn`'s running turn was stopped at a limit: the user gets one notice a turn.
+    /// Whether this is the first time `turn`'s running turn paused its chain: the user gets one notice a turn.
     pub(super) fn first_stop(&self, turn: &str) -> bool {
         self.0.locked().stopped.insert(turn.to_owned())
     }
@@ -146,16 +147,7 @@ impl Requests {
 }
 
 impl RequestState {
-    fn at_hop_limit(&self, turn: &str) -> bool {
-        matches!(self.active.get(turn), Some(&Turn::Chat(hops)) if hops >= MAX_REQUEST_HOPS)
-    }
-
     fn next_hop(&self, from: &str) -> Result<u8> {
-        if self.at_hop_limit(from) {
-            bail!(
-                "bot request hop limit ({MAX_REQUEST_HOPS}) reached: the user has a Continue button in the chat to start a new chain; tell them where things stand and end your turn"
-            )
-        }
         match self.active.get(from) {
             None if self.replied.contains(from) => bail!(
                 "message_bot works only while your turn runs, and the turn that answered another bot's request is over: its last message has already gone back as the reply, so a later result can't follow it. Next time, wait in the foreground for background work (a subagent, a command) and put its result in that reply"
@@ -166,7 +158,7 @@ impl RequestState {
                     "message_bot isn't available while answering another bot's request: say what you need in your reply"
                 )
             }
-            Some(&Turn::Chat(hops)) => Ok(hops + 1),
+            Some(&Turn::Chat(hops)) => Ok(hops.saturating_add(1)),
         }
     }
 }
@@ -176,21 +168,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exhausted_chain_rejects_messages_without_reserving_capacity() {
+    fn a_long_chain_goes_on_counting_its_hops() {
         let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(MAX_REQUEST_HOPS));
-        let message = requests.reserve_message("a");
-        assert!(message.unwrap_err().to_string().contains("hop limit"));
-        assert_eq!(requests.0.locked().messages, 0);
-        requests.start_turn("a", Turn::Chat(0));
-        assert_eq!(requests.reserve_message("a").unwrap(), 1);
-    }
-
-    #[test]
-    fn last_allowed_handoff_is_admitted() {
-        let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(MAX_REQUEST_HOPS - 1));
-        assert_eq!(requests.reserve_message("a").unwrap(), MAX_REQUEST_HOPS);
+        requests.start_turn("a", Turn::Chat(40));
+        assert_eq!(requests.chain_hops("a"), Some(40));
+        assert_eq!(requests.reserve_message("a").unwrap(), 41);
+        requests.start_turn("a", Turn::Chat(u8::MAX));
+        assert_eq!(requests.reserve_message("a").unwrap(), u8::MAX, "the count stops at its top, the chain doesn't");
+        requests.start_turn("a", Turn::Request);
+        assert_eq!(requests.chain_hops("a"), None);
     }
 
     #[test]

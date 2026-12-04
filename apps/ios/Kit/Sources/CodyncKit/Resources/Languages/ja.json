@@ -2234,7 +2234,7 @@
   "Pair phone": "スマートフォンをペアリング",
   "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.": "Mac で、メニュー バーの Codync をクリックし、スマートフォンをペアリングします。同じコードでこの電話をペアリングします。",
   "On your Mac, click Codync in the menu bar, then Pair phone.": "Mac で、メニュー バーの Codync をクリックし、スマートフォンをペアリングします。",
-  "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.": "この作業はあなたを介さずに 8 ステップ続き、上限に達しました。「続ける」で先に進めます。",
+  "This work paused because its agent is near its usage limit. Continue to let it go on.": "エージェントの使用量が上限に近いため、この作業を一時停止しました。「続ける」で先に進めます。",
   "Scan with the Codync app, or open on the phone:": "Codync アプリでスキャンするか、スマートフォンで開いてください:",
   "Scan with Codync Dev on your phone:": "スマートフォンの Codync Dev でスキャンしてください:",
   "Start a cloud computer": "クラウドコンピュータを始める",

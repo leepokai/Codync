@@ -352,7 +352,7 @@ struct NoticeRow: View {
     }
 }
 
-/// A chain stopped at its handoff limit, with Continue to let it go on.
+/// A chain paused near its usage limit, with Continue to let it go on.
 struct ContinueChainRow: View {
     let entry: Entry
     @Environment(BotStore.self) private var model

@@ -1,21 +1,27 @@
-//! The user's way past the handoff limit: a chain stopped there leaves one notice in the bot's chat whose Continue
-//! button (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain.
+//! The usage brake: a chain of bot work with no message of the user's in between (a reply turn handing on, a report
+//! adding the next task) goes on as long as it needs, but pauses once an agent it runs on is past
+//! [`usage::BRAKE_PERCENT`] of its plan. The pause leaves one notice in the bot's chat whose Continue button
+//! (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain.
 
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::chat::messages;
 use crate::hub::Hub;
-use crate::store::{EntryKind, Lane};
+use crate::store::{BotConfig, EntryKind, Lane};
+use crate::usage;
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
 
-/// The notice's text, which older clients show without the button. A translation key, so the limits it names are
-/// held to it where they are set (`requests::MAX_REQUEST_HOPS`, `work::MAX_HOPS`).
-const NOTICE: &str = "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.";
+/// The notice's text, which older clients show without the button. A translation key.
+const NOTICE: &str = "This work paused because its agent is near its usage limit. Continue to let it go on.";
 
-/// Which limit stopped the chain; the `via` of `chain_limit_reached`.
+/// What the bot is told when its chain pauses.
+pub const PAUSED: &str = "your agent (or the one this would start) is near its usage limit, so work that goes on \
+without the user pauses here: the user has a Continue button in the chat; tell them where things stand and end your turn";
+
+/// What paused the chain; the `via` of `chain_paused`.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Via {
@@ -25,17 +31,24 @@ pub enum Via {
     Work,
 }
 
-/// `turn`'s running turn, acting in `chat`, was refused at a limit: the user's notice, once a turn.
-pub fn stopped(hub: &Hub, chat: &str, turn: &str, via: Via) {
+/// Whether a turn `hops` handoffs into its chain pauses before handing on to `agents` (its own, the recipient's): the
+/// user's own turn (0) never does, and nor does a chain whose agents' usage isn't known.
+pub fn braked(hub: &Hub, hops: u8, agents: &[&BotConfig]) -> bool {
+    hops > 0 && agents.iter().any(|cfg| usage::above(hub, cfg, usage::BRAKE_PERCENT))
+}
+
+/// `turn`'s running turn, acting in `chat`, `hops` handoffs in, was paused: the user's notice, once a turn.
+pub fn paused(hub: &Hub, chat: &str, turn: &str, via: Via, hops: u8) {
     if !hub.team.first_stop(turn) {
         return;
     }
     let data = json!({"text": NOTICE, "style": "info", "continueChain": true});
     if hub.add_entry(&Lane::main(chat), EntryKind::Notice, hub.store.max_turn(chat), &data).is_none() {
-        tracing::warn!(bot = chat, "couldn't save the handoff limit notice");
+        tracing::warn!(bot = chat, "couldn't save the usage pause notice");
         return;
     }
-    analytics::capture(hub, Event::ChainLimitReached, Map::from_iter([("via".into(), json!(via))]));
+    let properties = Map::from_iter([("via".into(), json!(via)), ("hops".into(), json!(hops))]);
+    analytics::capture(hub, Event::ChainPaused, properties);
 }
 
 /// `continueChain`: the notice's button, once. The bot gets "Continue" as the user's own message.

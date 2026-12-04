@@ -136,10 +136,13 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
-    /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
-    ChainLimitReached,
-    /// The user continued a chain stopped at the handoff limit (`continueChain`).
+    /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
+    /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
+    ChainPaused,
+    /// The user continued a paused chain (`continueChain`).
     ChainContinued,
+    /// `message_bot` sent a request (`hops`: handoffs into its chain, `remote`: to another computer or a session).
+    BotMessageSent,
     /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
     /// already left behind (#725), and was refused (`agent`).
     BotMessageAfterTurn,
@@ -471,8 +474,9 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
-            Self::ChainLimitReached => "chain_limit_reached",
+            Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageSent => "bot_message_sent",
             Self::BotMessageAfterTurn => "bot_message_after_turn",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",

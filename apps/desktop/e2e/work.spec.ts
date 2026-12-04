@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -948,18 +948,6 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
   }
 })
 
-/** Claude Code's status line on the sandbox host: `percent` of its five-hour window used, for an hour more. */
-async function claudeUsage(percent: number) {
-  const { home, port } = sandbox()
-  const resets_at = Math.floor(Date.now() / 1000) + 3600
-  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
-    body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: percent, resets_at } } }),
-  })
-  expect(res.status).toBe(204)
-}
-
 test('near the usage limit a task waits saying why, starts anyway, and the gear opens the setting that lets it run', async () => {
   const { browser, page } = await attach()
   const name = `Usage guard e2e ${Date.now()}`
@@ -968,7 +956,7 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
     // A bot on Claude Code (the scripted agent standing in) that slows down near the limit, at 91% of its five-hour window.
     botId = await openBot(page, name, 3, 'claude')
     await api(page, 'updateBot', { id: botId, slowNearLimit: true })
-    await claudeUsage(91)
+    await claudeStatusline(91)
     await addWork(page, botId, 'First job', HOLD)
     await expect.poll(async () => (await statuses(page, botId!))['First job']).toBe('working')
     await addWork(page, botId, 'Second job', HOLD)
@@ -992,7 +980,7 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
     await guard.click()
     await expect.poll(async () => (await statuses(page, botId!))['Third job']).toBe('working')
   } finally {
-    await claudeUsage(5)
+    await claudeStatusline(5)
     await cleanUp(page, botId)
     await browser.close()
   }

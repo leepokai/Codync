@@ -69,3 +69,5 @@ for (const platform of ['ios', 'android']) {
   }
 }
 console.log(`-e CHAIN_IOS=${ids.ios} -e CHAIN_ANDROID=${ids.android}`)
+// Stay up until Ctrl-C, whose handler deletes the bots and clears the usage reading.
+setInterval(() => {}, 1 << 30)

@@ -57,7 +57,7 @@ pub(super) struct RequestState {
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
-    stopped: HashSet<String>,
+    paused: HashSet<String>,
     /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
     replied: HashSet<String>,
 }
@@ -107,12 +107,12 @@ impl Requests {
     pub fn start_turn(&self, bot: &str, turn: Turn) {
         let mut state = self.0.locked();
         state.active.insert(bot.to_owned(), turn);
-        state.stopped.remove(bot);
+        state.paused.remove(bot);
         state.replied.remove(bot);
     }
 
     /// The handoffs `turn`'s running turn is into its chain, when it runs in its own chat (0: the user's own turn).
-    pub(super) fn chain_hops(&self, turn: &str) -> Option<u8> {
+    pub(crate) fn chain_hops(&self, turn: &str) -> Option<u8> {
         match self.0.locked().active.get(turn) {
             Some(&Turn::Chat(hops)) => Some(hops),
             _ => None,
@@ -120,8 +120,8 @@ impl Requests {
     }
 
     /// Whether this is the first time `turn`'s running turn paused its chain: the user gets one notice a turn.
-    pub(super) fn first_stop(&self, turn: &str) -> bool {
-        self.0.locked().stopped.insert(turn.to_owned())
+    pub(super) fn first_pause(&self, turn: &str) -> bool {
+        self.0.locked().paused.insert(turn.to_owned())
     }
 
     /// Whether `bot`'s running turn answers another bot's request.
@@ -142,7 +142,7 @@ impl Requests {
         } else {
             state.replied.remove(bot);
         }
-        state.stopped.remove(bot);
+        state.paused.remove(bot);
     }
 }
 

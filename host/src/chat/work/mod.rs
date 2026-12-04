@@ -204,7 +204,7 @@ impl Work {
         self.chain.locked().insert(bot.to_owned(), hops);
     }
 
-    fn hops(&self, bot: &str) -> u8 {
+    pub(crate) fn hops(&self, bot: &str) -> u8 {
         self.chain.locked().get(bot).copied().unwrap_or(0)
     }
 }
@@ -215,11 +215,7 @@ impl Work {
 /// Continue notice and the bot [`limit::PAUSED`].
 fn next_hop(hub: &Hub, bot: &BotConfig) -> Result<u8, &'static str> {
     use crate::chat::team::limit;
-    let hops = hub.work.hops(&bot.id);
-    if limit::braked(hub, hops, &[bot, &dispatch::starts_on(hub, bot)]) {
-        limit::paused(hub, &bot.id, &bot.id, limit::Via::Work, hops);
-        return Err(limit::PAUSED);
-    }
+    let hops = limit::brake(hub, &bot.id, &bot.id, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])?;
     Ok(hops.saturating_add(1))
 }
 

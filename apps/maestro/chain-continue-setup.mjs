@@ -63,7 +63,7 @@ for (const platform of ['ios', 'android']) {
     await new Promise((r) => setTimeout(r, 500))
   }
   await claudeUsage(95)
-  while (!(await api('history', { botId: first.id })).entries.some((e) => e.data.continueChain === true)) {
+  while (!(await history()).some((e) => e.data.continueChain === true)) {
     if (Date.now() > deadline) throw new Error(`no Continue notice for ${platform}`)
     await new Promise((r) => setTimeout(r, 500))
   }

@@ -252,23 +252,9 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
         let sync = common::snapshot(&host.base, &host.token).await;
         sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).count()
     };
-    tokio::time::timeout(FLOW, async {
-        while handoffs().await < 12 * 2 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the chain went on past 8 handoffs");
+    common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
     // Claude Code's status line says `first`'s plan is 95% used: its next reply turn pauses the chain.
-    let resets_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 3600;
-    let response = reqwest::Client::new()
-        .post(format!("{}/ingest/statusline", host.base))
-        .bearer_auth(&host.token)
-        .json(&json!({"rate_limits": {"five_hour": {"used_percentage": 95, "resets_at": resets_at}}}))
-        .send()
-        .await
-        .expect("the request reaches the server");
-    assert!(response.status().is_success());
+    common::claude_statusline(&host.base, &host.token, 95.0).await;
     let paused = host
         .wait_for(&first, |e| {
             e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))

@@ -270,8 +270,7 @@ mod tests {
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Done, "it stays as it was");
 
         hub.work.answering("b1", 1);
-        let window = crate::usage::Window::new("five_hour", "5-hour", 95.0, None);
-        hub.update_usage(|u| u.land_for_test("claude", vec![window]));
+        hub.claude_usage_for_test(95.0);
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].status = Status::Done;
             Ok(())
@@ -357,8 +356,7 @@ mod tests {
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("every seat taken")), Some("full"));
         hub.store.save_bot(&owner).expect("saved");
         hub.work.answering("b1", 1);
-        let window = crate::usage::Window::new("five_hour", "5-hour", 95.0, None);
-        hub.update_usage(|u| u.land_for_test("claude", vec![window]));
+        hub.claude_usage_for_test(95.0);
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("near the usage limit")), Some("usage"));
         assert!(left_there("a3"), "a refused one is left there");
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");

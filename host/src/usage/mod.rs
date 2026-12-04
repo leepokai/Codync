@@ -290,6 +290,15 @@ impl Usage {
     }
 }
 
+#[cfg(test)]
+impl Hub {
+    /// Claude Code's default login read `percent` of its 5-hour window used.
+    pub fn claude_usage_for_test(&self, percent: f64) {
+        let window = Window::new("five_hour", "5-hour", percent, None);
+        self.update_usage(|u| u.land_for_test("claude", vec![window]));
+    }
+}
+
 /// How a reading changes the windows a login already shows.
 enum Reading {
     /// Some windows at a time, for Claude's status line and rate-limit events. The others stay.

@@ -582,22 +582,24 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
 /// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
 /// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
 fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
-    if let Some(hops) = hub.team.chain_hops(turn)
-        && limit::braked(hub, hops, &[Some(source), target].into_iter().flatten().collect::<Vec<_>>())
-    {
-        limit::paused(hub, &source.id, turn, limit::Via::Message, hops);
-        bail!(limit::PAUSED);
-    }
-    let hops = hub.team.reserve_message_in(&source.id, turn).inspect_err(|error| {
-        if let Some(full) = error.downcast_ref::<requests::Full>() {
-            let properties = Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
-            analytics::capture(hub, Event::BotMessageQueueFull, properties);
-        } else if hub.team.replied(turn) {
-            // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
-            let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
-            analytics::capture(hub, Event::BotMessageAfterTurn, properties);
-        }
-    })?;
+    let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
+        .map_err(|why| anyhow!(why))?;
+    let hops = hub
+        .team
+        .reserve_message_in(&source.id, turn)
+        .inspect_err(|error| {
+            if let Some(full) = error.downcast_ref::<requests::Full>() {
+                let properties =
+                    Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
+            }
+        })?
+        // The chain's hops so far, also when they came through work (`limit::hops`).
+        .max(hops.saturating_add(1));
     let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
     analytics::capture(hub, Event::BotMessageSent, properties);
     Ok(hops)

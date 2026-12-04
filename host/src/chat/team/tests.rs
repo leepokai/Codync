@@ -458,12 +458,6 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
     f.shutdown().await;
 }
 
-/// Its plan `percent` used, for every bot on Claude Code.
-fn claude_usage(hub: &Hub, percent: f64) {
-    let window = crate::usage::Window::new("five_hour", "5-hour", percent, None);
-    hub.update_usage(|u| u.land_for_test("claude", vec![window]));
-}
-
 /// #386, #617: a chain paused near the usage limit leaves the user one notice in the paused bot's chat, whose Continue
 /// sends the bot "Continue" as the user (a fresh chain), once.
 #[tokio::test]
@@ -471,7 +465,7 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     let f = Fixture::new();
     let lead = f.hub.store.bot("a").unwrap().unwrap().config;
     f.hub.store.save_bot(&BotConfig { backend: "claude".into(), ..lead }).unwrap();
-    claude_usage(&f.hub, 95.0);
+    f.hub.claude_usage_for_test(95.0);
     f.hub.team.start_turn("a", Turn::Chat(1));
     let continues = || {
         let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
@@ -857,14 +851,14 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
         hub.store.save_bot(&worker).unwrap();
         hub.team.start_turn("b", Turn::Chat(40));
         assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 41, "past the old 8, nothing stops it");
-        claude_usage(hub, 95.0);
+        hub.claude_usage_for_test(95.0);
         hub.team.start_turn("b", Turn::Chat(0));
         assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 1, "the user's own turn goes");
         hub.team.start_turn("b", Turn::Chat(1));
         let refusal = reserve(hub, &worker, "b", Some(&lead)).unwrap_err().to_string();
         assert!(refusal.contains("near its usage limit"), "the recipient's usage counts too: {refusal}");
         assert!(reserve(hub, &lead, "b", None).is_err());
-        claude_usage(hub, 80.0);
+        hub.claude_usage_for_test(80.0);
         assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 2, "below the brake, the chain goes on");
     });
     let paused: Vec<_> = sent.iter().filter(|e| e["event"] == "chain_paused").collect();
@@ -873,6 +867,21 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let hops: Vec<_> =
         sent.iter().filter(|e| e["event"] == "bot_message_sent").map(|e| e["properties"]["hops"].clone()).collect();
     assert_eq!(hops, [json!(41), json!(1), json!(2)]);
+}
+
+/// A report's turn (its chain counted by work) brakes `message_bot` too, and carries its hops on.
+#[test]
+fn a_reports_turn_brakes_its_messages() {
+    let lead: BotConfig = serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude"})).unwrap();
+    analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.team.start_turn("b", Turn::Chat(0));
+        hub.work.answering("b", 3);
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the report's hops go on");
+        hub.claude_usage_for_test(95.0);
+        let refusal = reserve(hub, &lead, "b", None).unwrap_err().to_string();
+        assert!(refusal.contains("near its usage limit"), "{refusal}");
+    });
 }
 
 /// A refusal for a full queue reports `bot_message_queue_full` with the queue and the agent, and says when to send more.

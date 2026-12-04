@@ -141,7 +141,7 @@ pub enum Event {
     ChainPaused,
     /// The user continued a paused chain (`continueChain`).
     ChainContinued,
-    /// `message_bot` sent a request (`hops`: handoffs into its chain, `remote`: to another computer or a session).
+    /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
     /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
     /// already left behind (#725), and was refused (`agent`).

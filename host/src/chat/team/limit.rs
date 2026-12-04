@@ -4,10 +4,11 @@
 //! (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain.
 
 use crate::LockExt;
+use crate::agent::fallback;
 use crate::analytics::{self, Event};
 use crate::chat::messages;
 use crate::hub::Hub;
-use crate::store::{BotConfig, EntryKind, Lane};
+use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use crate::usage;
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
@@ -31,15 +32,36 @@ pub enum Via {
     Work,
 }
 
-/// Whether a turn `hops` handoffs into its chain pauses before handing on to `agents` (its own, the recipient's): the
-/// user's own turn (0) never does, and nor does a chain whose agents' usage isn't known.
-pub fn braked(hub: &Hub, hops: u8, agents: &[&BotConfig]) -> bool {
-    hops > 0 && agents.iter().any(|cfg| usage::above(hub, cfg, usage::BRAKE_PERCENT))
+/// The handoffs `turn`'s running turn is into its chain, whichever way the chain reached it: a reply to a bot's
+/// message (`team`) or a report on work (`work`).
+pub fn hops(hub: &Hub, turn: &str) -> u8 {
+    hub.team.chain_hops(turn).unwrap_or(0).max(hub.work.hops(turn))
+}
+
+/// `turn`'s running turn, acting in `chat`, hands on to `agents` (its own bot, the recipient): past the user's own
+/// turn, once one of their agents (as their next turn starts, past a resting login) is near its usage limit, the chain
+/// pauses with the user's notice and the bot is told [`PAUSED`]. A chain whose agents' usage isn't known goes on.
+/// Returns the hops so far.
+pub fn brake<'a>(
+    hub: &Hub,
+    chat: &str,
+    turn: &str,
+    via: Via,
+    agents: impl IntoIterator<Item = &'a BotConfig>,
+) -> Result<u8, &'static str> {
+    let hops = hops(hub, turn);
+    let near =
+        |cfg: &BotConfig| usage::above(hub, &fallback::starting(&hub.store, cfg, now_ms()), usage::BRAKE_PERCENT);
+    if hops > 0 && agents.into_iter().any(near) {
+        paused(hub, chat, turn, via, hops);
+        return Err(PAUSED);
+    }
+    Ok(hops)
 }
 
 /// `turn`'s running turn, acting in `chat`, `hops` handoffs in, was paused: the user's notice, once a turn.
-pub fn paused(hub: &Hub, chat: &str, turn: &str, via: Via, hops: u8) {
-    if !hub.team.first_stop(turn) {
+fn paused(hub: &Hub, chat: &str, turn: &str, via: Via, hops: u8) {
+    if !hub.team.first_pause(turn) {
         return;
     }
     let data = json!({"text": NOTICE, "style": "info", "continueChain": true});

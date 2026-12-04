@@ -8,10 +8,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.57.3
 ### zh-Hant
+- 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
 - 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
 - 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後刪除（電腦啟動時和每日清理時）。之前選過「永久保留」的電腦也算沒選過；想全部留著，請到「電腦」裡把「刪除舊的 thread」再改成「永久保留」。
 - 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 ### en-US
+- Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
 - An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
 - Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted after the update (when the computer starts and in its daily cleanup). A computer set to Keep forever before this version counts as never picked: to keep them all, set Delete old threads to Keep forever again under that computer in Computers.
 - Network, which lets bots on your different computers message each other, is out of beta.

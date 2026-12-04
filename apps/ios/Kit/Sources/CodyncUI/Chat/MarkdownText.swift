@@ -23,8 +23,7 @@ public struct MarkdownText: View, Equatable {
 
     /// Underlines keep links distinct in the monochrome theme; inline code gets a soft tint.
     static func inline(_ s: String) -> AttributedString {
-        guard var text = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        else { return AttributedString(s) }
+        var text = MarkdownInline.parse(s)
         for run in text.runs where run.link != nil {
             text[run.range].underlineStyle = .single
         }

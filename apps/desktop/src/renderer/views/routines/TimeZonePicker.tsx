@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SearchField } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { AnchoredMenu } from '../../components/Overlay'
 import { Text } from '../../components/Text'
-import { AnchoredPanel } from '../bots/parts'
 import { currentZone, matchZones, timeZoneOptions, zoneLabel, zoneOffset } from './time-zones'
 import { useTr } from '../../lib/use-language'
 import './routines.css'
@@ -27,7 +27,7 @@ export function TimeZonePicker({ zone: saved, onChange }: { zone: string; onChan
         <Text tone="secondary">{zoneOffset(zone)}</Text>
         <Icon name="chevron.up.chevron.down" size={10} weight="semibold" color="var(--secondary)" />
       </button>
-      <AnchoredPanel open={open} onClose={() => setOpen(false)} anchor={anchor}>
+      <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={anchor}>
         <ZoneList
           zone={zone}
           pick={(picked) => {
@@ -35,7 +35,7 @@ export function TimeZonePicker({ zone: saved, onChange }: { zone: string; onChan
             onChange(picked)
           }}
         />
-      </AnchoredPanel>
+      </AnchoredMenu>
     </>
   )
 }

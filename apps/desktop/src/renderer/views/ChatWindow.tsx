@@ -62,7 +62,6 @@ import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
 import { OpenVoiceSettings } from './call/CallView'
-import { DesktopActionMenu } from './DesktopActionMenu'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
@@ -730,16 +729,7 @@ function ChatSplitView() {
       )}
       </div>
 
-      {context ? (
-        <div className="context-layer" onMouseDown={(e) => e.target === e.currentTarget && setContext(null)}>
-          <DesktopActionMenu
-            items={context.items}
-            onDismiss={() => setContext(null)}
-            x={context.x}
-            y={context.y}
-          />
-        </div>
-      ) : null}
+      <AnchoredMenu open={context !== null} onClose={() => setContext(null)} point={context} kind="actions" items={() => context?.items ?? []} />
 
       <SearchPalette
         open={searching}

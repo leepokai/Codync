@@ -48,11 +48,19 @@ const rendererSyntax = [
   // window.navigator.platform and globalThis.navigator.userAgent, which no-restricted-properties' `navigator` misses.
   { selector: `MemberExpression[property.name=/^(${platformNames.join('|')})$/][object.property.name='navigator']`, message: platformFork },
 ]
+// Base UI is the components' behavior layer (focus, keyboard, dismissal, positioning, ARIA); views use the components.
+const behaviorLayer = 'Use the shared components in src/renderer/components/ (Sheet, Dialog, AnchoredMenu, DropdownMenu, Switch, SegmentedChoice, TabChoice, ChipChoice, …), which build on Base UI (@base-ui/react).'
+const baseUiOutsideComponents = { group: ['@base-ui/*', '@floating-ui/*'], message: `${behaviorLayer} Only src/renderer/components/ imports Base UI; add or extend a component there instead.` }
 // Libraries docs/guides/clean-code.md#modules rules out for the desktop: they break the platform look or the store design.
 const unwantedLibraries = [
   { group: ['zustand', 'zustand/*'], message: 'State lives in the Observable models in src/renderer/store/, not Zustand.' },
   { group: ['react-resizable-panels'], message: 'Split views size with the app\'s own layout (HStack / VStack and CSS); react-resizable-panels is not wanted on desktop.' },
-  { group: ['shadcn', 'shadcn/*', '@shadcn/*', 'shadcn-ui'], message: 'Use the shared components in src/renderer/components/; shadcn/ui is not wanted on desktop.' },
+  ...[
+    ['shadcn', 'shadcn/*', '@shadcn/*', 'shadcn-ui'],
+    ['@radix-ui/*', 'radix-ui'],
+    ['tailwindcss', '@tailwindcss/*', 'tailwind-merge'],
+    ['@headlessui/*', 'react-aria', 'react-aria-components', '@ariakit/*'],
+  ].map((group) => ({ group, message: `${behaviorLayer} shadcn/ui, Radix, Tailwind and other headless kits are not wanted on desktop.` })),
 ]
 // Every disable says why after " -- ", so a silenced rule is a decision (docs/guides/clean-code.md#lint-rules).
 const local = {
@@ -115,6 +123,13 @@ export default defineConfig([
       'no-restricted-globals': ['error', ...rendererGlobals],
       'no-restricted-properties': ['error', ...rendererProperties],
       'no-restricted-syntax': ['error', ...rendererSyntax],
+    },
+  },
+  {
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/components/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' }, spinnerLibraries, ...unwantedLibraries, baseUiOutsideComponents] }],
     },
   },
   {

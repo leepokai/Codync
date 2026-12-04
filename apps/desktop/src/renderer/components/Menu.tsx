@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { Menu as BaseMenu } from '@base-ui/react/menu'
+import { Popover as BasePopover } from '@base-ui/react/popover'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { useEscape, usePresence } from './Overlay'
-import { HStack } from './Stack'
+import { closeRequest, SuspendWindowDrag } from './Overlay'
+import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
 /** What every row in a Codync menu has. */
@@ -25,6 +26,10 @@ interface MenuRow {
   keepsOpen?: boolean
   /** A line that only says something: dimmed, and can't be picked. */
   disabled?: boolean
+  /** The name of the group this row starts, shown small above it (left out while a search filters the rows). */
+  heading?: string
+  /** Its submenu opens in a panel beside the row (as every submenu of an `actions` menu does), not in its place. */
+  beside?: boolean
 }
 
 /**
@@ -66,140 +71,154 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
   )
 }
 
-/** The floating panel of menu rows. */
-export function MenuPanel({ items, reactions, dismiss, maxHeight, search, fromEnd = false }: {
+/**
+ * How a menu looks: `menu`, the compact rows whose submenu replaces them behind a back row; `actions`, the roster's
+ * right-click menu, with taller rows and its submenus opening beside it.
+ */
+export type MenuKind = 'menu' | 'actions'
+
+/** One row: Base UI's `Item` (highlighted by the arrow keys, typing and the pointer; Return or a click runs it), or the
+ * `SubmenuTrigger` of a submenu that opens beside it. */
+function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind; trigger: boolean; onClick?: () => void }) {
+  const tr = useTr()
+  const title = item.verbatim ? item.title : tr(item.title)
+  const Part = trigger ? BaseMenu.SubmenuTrigger : BaseMenu.Item
+  const shared = {
+    disabled: item.disabled,
+    label: title,
+    title,
+    'aria-haspopup': item.submenu ? 'menu' as const : undefined,
+    ...(trigger ? {} : { onClick, closeOnClick: !item.keepsOpen && !item.submenu }),
+  }
+  if (kind === 'actions') {
+    return (
+      <Part className={`panel-row${item.destructive ? ' destructive' : ''}`} {...shared}>
+        <IconSlot width={20}><Icon name={item.icon ?? 'circle'} size={14} /></IconSlot>
+        <Text size="callout" truncate grow>{title}</Text>
+        {item.detail ? <Text size="body" tone="secondary">{item.detail}</Text> : null}
+        {item.submenu ? <Icon name="chevron.right" size={11} color="var(--secondary)" /> : null}
+      </Part>
+    )
+  }
+  return (
+    <Part
+      className={`menu-row${item.destructive ? ' destructive' : ''}`}
+      role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={item.selected}
+      {...shared}
+    >
+      {item.leading || item.icon ? (
+        <span className="menu-icon">
+          {item.leading ?? (item.icon ? <Icon name={item.icon} size={12} /> : null)}
+        </span>
+      ) : null}
+      <span className={`menu-title${item.detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
+        <span>{title}</span>
+        {item.detail && <span className="menu-detail">{tr(item.detail)}</span>}
+      </span>
+      {item.submenu ? (
+        <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
+      ) : item.selected !== undefined ? (
+        <span className={`check-slot${item.selected ? ' on' : ''}`}>
+          <Icon name="checkmark" size={10} weight="semibold" />
+        </span>
+      ) : null}
+    </Part>
+  )
+}
+
+/** Rows with their dividers and headings. A submenu opens beside its row in a panel of its own (Base UI's
+ * `SubmenuRoot`: on hover, →, Return or a click; ← or Escape closes it) in an `actions` menu or when `beside` is set;
+ * otherwise `openInPlace` shows its rows in this menu's place. */
+function RowList({ items, kind, openInPlace }: { items: MenuItem[]; kind: MenuKind; openInPlace?: (item: MenuItem) => void }) {
+  const tr = useTr()
+  return items.map((item, i) => (
+    <Fragment key={`${item.title}-${i}`}>
+      {item.divider ? <BaseMenu.Separator className={kind === 'actions' ? 'panel-divider' : 'menu-divider'} /> : null}
+      {item.heading ? <div className="menu-heading"><Text size="caption" tone="secondary">{tr(item.heading)}</Text></div> : null}
+      {item.submenu && (kind === 'actions' || item.beside || !openInPlace) ? (
+        <BaseMenu.SubmenuRoot>
+          <Row item={item} kind={kind} trigger />
+          <BaseMenu.Portal>
+            <BaseMenu.Positioner className="anchored" sideOffset={4} alignOffset={kind === 'actions' ? -7 : -4} collisionPadding={8}>
+              <BaseMenu.Popup className={`anchored-panel${kind === 'actions' ? ' action-menu' : ''}`}>
+                <div className={kind === 'actions' ? 'action-menu-rows' : 'menu-panel'}><RowList items={item.submenu} kind={kind} /></div>
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          </BaseMenu.Portal>
+        </BaseMenu.SubmenuRoot>
+      ) : <Row item={item} kind={kind} trigger={false} onClick={item.submenu ? () => openInPlace?.(item) : item.action} />}
+    </Fragment>
+  ))
+}
+
+/** A `menu`'s rows. A submenu replaces the rows behind a back row (← returns too); a search field filters them. */
+function MenuRows({ items, reactions, dismiss, search, query, fromEnd }: {
   items: MenuItem[]
   reactions?: ReactionPick
   dismiss: () => void
-  maxHeight?: number
   /** A search field's prompt: the rows are filtered by what is typed in it (a long list of names). */
   search?: string
+  query: string
   /** Opened above its anchor: it starts scrolled to its last rows, the ones beside the anchor, with its search there. */
-  fromEnd?: boolean
+  fromEnd: boolean
 }) {
   const tr = useTr()
-  const [highlight, setHighlight] = useState(-1)
   const [opened, setOpened] = useState<MenuItem | null>(null)
-  const [query, setQuery] = useState('')
   const panel = useRef<HTMLDivElement>(null)
-  const show = (sub: MenuItem | null) => {
-    setOpened(sub)
-    setHighlight(-1)
-  }
   const needle = query.trim().toLowerCase()
   const listed = opened
-    ? [{ title: opened.title, verbatim: opened.verbatim, icon: 'chevron.left', keepsOpen: true, action: () => show(null) }, ...(opened.submenu ?? [])]
+    ? [{ title: opened.title, verbatim: opened.verbatim, icon: 'chevron.left', keepsOpen: true, action: () => setOpened(null) }, ...(opened.submenu ?? [])]
     : items
   const rows: MenuItem[] = needle
-    ? listed.filter((item) => [item.verbatim ? item.title : tr(item.title), item.detail ?? ''].some((t) => t.toLowerCase().includes(needle))).map((item) => ({ ...item, divider: false }))
+    ? listed.filter((item) => [item.verbatim ? item.title : tr(item.title), item.detail ?? ''].some((t) => t.toLowerCase().includes(needle))).map((item) => ({ ...item, divider: false, heading: undefined }))
     : listed
-  const pick = (item: MenuItem) => {
-    if (item.disabled) return
-    if (item.submenu) return show(item)
-    if (!item.keepsOpen) dismiss()
-    item.action()
-  }
   // A long submenu opens at its checked row; a menu above its anchor opens at its end, beside the anchor.
   useLayoutEffect(() => {
     if (opened) panel.current?.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'center' })
     else if (fromEnd && panel.current) panel.current.scrollTop = panel.current.scrollHeight
   }, [opened, fromEnd])
-  // What is typed narrows the rows from the start: the highlight goes back to none.
-  useEffect(() => setHighlight(-1), [needle])
   const field = search ? (
     <label className={`menu-search${fromEnd ? ' at-end' : ''}`}>
       <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
-      <input autoFocus value={query} placeholder={tr(search)} aria-label={tr(search)} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+      <BaseMenu.Input placeholder={tr(search)} aria-label={tr(search)} spellCheck={false} />
     </label>
   ) : null
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault()
-        setHighlight((h) => (h + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
-      } else if (e.key === 'Enter' && highlight >= 0 && rows[highlight]) {
-        e.preventDefault()
-        pick(rows[highlight])
-      } else if (e.key === 'ArrowLeft' && opened) {
-        e.preventDefault()
-        show(null)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [rows, highlight, dismiss, opened])
   return (
-    <div ref={panel} className="menu-panel" role="menu" style={{ maxHeight }}>
+    <div ref={panel} className="menu-panel" onKeyDown={(e) => {
+      if (e.key !== 'ArrowLeft' || !opened) return
+      e.preventDefault()
+      setOpened(null)
+    }}>
       {fromEnd ? null : field}
       {reactions && !opened ? (
         <div className={items.length ? 'menu-reactions' : undefined}>
           <ReactionStrip pick={reactions} dismiss={dismiss} />
         </div>
       ) : null}
-      {rows.map((item, i) => (
-        <div key={`${opened?.title ?? ''}-${item.title}-${i}`} role="none">
-          {item.divider ? <div className="menu-divider" role="separator" /> : null}
-          <button
-            className={`menu-row ${item.destructive ? 'destructive' : ''} ${highlight === i ? 'highlight' : ''}`}
-            role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
-            aria-checked={item.selected}
-            aria-haspopup={item.submenu ? 'menu' : undefined}
-            disabled={item.disabled}
-            title={item.verbatim ? item.title : tr(item.title)}
-            onMouseEnter={() => setHighlight(i)}
-            onClick={() => pick(item)}
-          >
-            {item.leading || item.icon ? (
-              <span className="menu-icon">
-                {item.leading ?? (item.icon ? <Icon name={item.icon} size={12} /> : null)}
-              </span>
-            ) : null}
-            <span className={`menu-title${item.detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
-              <span>{item.verbatim ? item.title : tr(item.title)}</span>
-              {item.detail && <span className="menu-detail">{tr(item.detail)}</span>}
-            </span>
-            {item.submenu ? (
-              <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
-            ) : item.selected !== undefined ? (
-              <span className={`check-slot${item.selected ? ' on' : ''}`}>
-                <Icon name="checkmark" size={10} weight="semibold" />
-              </span>
-            ) : null}
-          </button>
-        </div>
-      ))}
+      <BaseMenu.List render={<Fragment />}>
+        <RowList key={opened?.title ?? ''} items={rows} kind="menu" openInPlace={setOpened} />
+      </BaseMenu.List>
       {needle && rows.length === 0 ? <div className="menu-empty">{tr('No matches')}</div> : null}
       {fromEnd ? field : null}
     </div>
   )
 }
 
-/**
- * Where a panel opens beside `rect`: below it or above (whichever has more room), aligned to the
- * anchor's leading or trailing edge and kept on screen. `room` is the height available.
- */
-export function anchorPlacement(rect: DOMRect, wanted = 320, side?: 'leading' | 'trailing') {
-  const W = window.innerWidth
-  const H = window.innerHeight
-  const roomBelow = Math.max(0, H - rect.bottom - 14)
-  const roomAbove = Math.max(0, rect.top - 14)
-  const below = roomBelow >= roomAbove
-  const leading = side ? side === 'leading' : rect.left + rect.width / 2 < W * 0.6
-  const width = Math.min(wanted, W - 16)
-  const inset = Math.max(8, W - width - 8)
-  const style: React.CSSProperties = {
-    [below ? 'top' : 'bottom']: below ? rect.bottom + 6 : H - rect.top + 6,
-    ...(leading ? { left: Math.min(Math.max(8, rect.left), inset) } : { right: Math.min(Math.max(8, W - rect.right), inset) }),
-    transformOrigin: `${below ? 'top' : 'bottom'} ${leading ? 'left' : 'right'}`,
-  }
-  return { style, width, room: below ? roomBelow : roomAbove, below }
+/** Where a panel opens beside its anchor: on the side with more room (it never flips after), growing from the
+ * anchor's leading edge unless the anchor is in the window's trailing part. */
+function openingSide(rect: DOMRect, side?: 'leading' | 'trailing') {
+  const below = window.innerHeight - rect.bottom >= rect.top
+  const leading = side ? side === 'leading' : rect.left + rect.width / 2 < window.innerWidth * 0.6
+  return { below, leading }
 }
 
 /**
- * Presents `MenuPanel` next to `anchor` (or at `point`, for right-clicks), flipping to stay on
- * screen; a click anywhere else closes it (`.codyncMenu` / `.contextActions`).
+ * Presents menu rows (Base UI `Menu`) or a panel of its own (`children`, Base UI `Popover`) next to `anchor` (or at
+ * `point`, for right-clicks), kept on screen; a click anywhere else or Escape closes it (`.codyncMenu` /
+ * `.contextActions`).
  */
-export function AnchoredMenu({ open, onClose, anchor, point, side, items, reactions, children, className, width: wanted, search }: {
+export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind = 'menu', reactions, children, className, width, search }: {
   open: boolean
   onClose: () => void
   anchor?: RefObject<HTMLElement | null>
@@ -207,35 +226,72 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, reacti
   /** Which way the panel grows from the anchor's edge: leading starts there, trailing ends there (default: by where the anchor is). */
   side?: 'leading' | 'trailing'
   items?: () => MenuItem[]
+  kind?: MenuKind
   reactions?: ReactionPick
   children?: ReactNode
   className?: string
-  /** How wide a panel of `children` wants to be (a menu is 320). */
+  /** How wide the panel may be (a menu is 320; a panel of `children` sizes itself unless this is set). */
   width?: number
   /** A search field over the rows, with this prompt. */
   search?: string
 }) {
-  const { mounted, shown } = usePresence(open, 120)
-  const [rect, setRect] = useState<DOMRect | null>(null)
+  const [placed, setPlaced] = useState<{ anchor: Element | { getBoundingClientRect: () => DOMRect }; below: boolean; leading: boolean } | null>(null)
+  const [query, setQuery] = useState('')
   const frozen = useRef<MenuItem[]>([])
-  const layer = useRef<HTMLDivElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
   if (open && items) frozen.current = items()
   useLayoutEffect(() => {
     if (!open) return
-    if (point) setRect(new DOMRect(point.x, point.y, 0, 0))
-    else if (anchor?.current) setRect(anchor.current.getBoundingClientRect())
-  }, [open, point, anchor])
-  useEscape(open, onClose, layer)
-  if (!mounted || !rect) return null
-  const { style, width, room, below } = anchorPlacement(rect, wanted, side)
-  return createPortal(
-    <div ref={layer} className={`anchored ${shown ? 'shown' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}>
-      {/* `--anchored-room`: the height a panel of its own (`children`) has here, so it fits the window as a menu does. */}
-      <div className={`anchored-panel ${className ?? ''}`} style={{ ...style, maxWidth: width, ...(search ? { width } : {}), ['--anchored-room' as string]: `${room}px` }}>
-        {children ?? <MenuPanel items={frozen.current} reactions={reactions} dismiss={onClose} maxHeight={Math.min(420, room)} search={search} fromEnd={!below} />}
-      </div>
-    </div>,
-    document.body,
+    const target = point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : anchor?.current
+    if (target) setPlaced({ anchor: target, ...openingSide(target.getBoundingClientRect(), side) })
+  }, [open, point, anchor, side])
+  const onOpenChange = closeRequest(onClose)
+  if (!placed) return null
+  const actions = kind === 'actions'
+  const wide = actions ? undefined : width ?? (children ? undefined : 320)
+  // An `actions` menu opens below and after the pointer, moved back into the window where it would leave it.
+  const positioner = {
+    className: 'anchored',
+    anchor: placed.anchor,
+    side: placed.below || actions ? 'bottom' as const : 'top' as const,
+    align: placed.leading || actions ? 'start' as const : 'end' as const,
+    sideOffset: actions ? 0 : 6,
+    collisionPadding: 8,
+    collisionAvoidance: { side: actions ? 'shift' as const : 'none' as const, align: 'shift' as const },
+  }
+  const panel = {
+    className: `anchored-panel${actions ? ' action-menu' : ''}${className ? ` ${className}` : ''}`,
+    style: wide === undefined ? undefined : { maxWidth: `min(${wide}px, 100vw - 16px)`, width: search ? wide : undefined },
+  }
+  if (children) {
+    return (
+      <BasePopover.Root open={open} onOpenChange={onOpenChange} modal>
+        <BasePopover.Portal>
+          <SuspendWindowDrag />
+          <BasePopover.Positioner {...positioner}>
+            <BasePopover.Popup {...panel} ref={popup} initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-autofocus]') ?? popup.current}>
+              {children}
+            </BasePopover.Popup>
+          </BasePopover.Positioner>
+        </BasePopover.Portal>
+      </BasePopover.Root>
+    )
+  }
+  return (
+    <BaseMenu.FilterProvider filter={null} value={query} onValueChange={setQuery} autoHighlight="always">
+      <BaseMenu.Root open={open} onOpenChange={onOpenChange}>
+        <BaseMenu.Portal>
+          <SuspendWindowDrag />
+          <BaseMenu.Positioner {...positioner}>
+            <BaseMenu.Popup {...panel} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}>
+              {actions
+                ? <div className="action-menu-rows"><RowList items={frozen.current} kind="actions" /></div>
+                : <MenuRows items={frozen.current} reactions={reactions} dismiss={onClose} search={search} query={query} fromEnd={!placed.below} />}
+            </BaseMenu.Popup>
+          </BaseMenu.Positioner>
+        </BaseMenu.Portal>
+      </BaseMenu.Root>
+    </BaseMenu.FilterProvider>
   )
 }
 

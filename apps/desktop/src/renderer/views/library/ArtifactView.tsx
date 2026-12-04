@@ -32,7 +32,7 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
   return (
     <div ref={back} tabIndex={-1} className="artifact-layer fade-in" onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
-      // prevents this one (`useEscape`), and typing fields keep Escape for themselves.
+      // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return

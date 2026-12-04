@@ -76,6 +76,11 @@ impl Store {
         Ok(())
     }
 
+    /// Sets `k` to `new` only while it still holds `old`; answers whether it did.
+    pub fn kv_replace(&self, k: &str, old: &str, new: &str) -> Result<bool> {
+        Ok(self.db.locked().execute("UPDATE kv SET v = ?3 WHERE k = ?1 AND v = ?2", params![k, old, new])? == 1)
+    }
+
     /// `k`'s value read as JSON; none when it's missing or doesn't read as `T`.
     pub fn kv_get_json<T: serde::de::DeserializeOwned>(&self, k: &str) -> Option<T> {
         serde_json::from_str(&self.kv_get(k)?).ok()

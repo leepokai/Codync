@@ -9,7 +9,7 @@ use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 /// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
@@ -87,37 +87,56 @@ pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
     codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
 }
 
+/// What [`remark_saved`] changed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Remarked {
+    /// The chats whose list changed: a thread's own bot for a thread's list, each once.
+    pub bots: BTreeSet<String>,
+    /// Commands marked as skills now: a list saved unmarked, the bug this mends.
+    pub marked: usize,
+    /// Commands no longer skills: their file went since.
+    pub unmarked: usize,
+}
+
 /// Marks again which saved commands are skills Codync finds the file of, for the agent each list came from: a list
 /// keeps its marks from when it arrived, so one saved before a host knew to mark skills (or before a skill's file
-/// came or went) would otherwise wait for the bot's agent to start again. Answers the bots whose list changed.
-/// Blocking: it looks at the disk; run once as the host starts.
-pub fn remark_saved(store: &Store) -> Vec<String> {
-    let mut changed = Vec::new();
-    for key in store.kv_prefix(KEY_PREFIX) {
-        let id = &key[KEY_PREFIX.len()..];
-        let (Some(mut saved), Ok(Some(bot))) =
-            (store.kv_get(&key).and_then(|v| serde_json::from_str::<Listed>(&v).ok()), store.bot(id))
-        else {
+/// came or went) would otherwise wait for the bot's agent to start again. A list the bot's agent replaced meanwhile
+/// is left as it is. Blocking: it looks at the disk; run once as the host starts.
+pub fn remark_saved(store: &Store) -> Remarked {
+    let mut remarked = Remarked::default();
+    for saved_key in store.kv_prefix(KEY_PREFIX) {
+        let Some(id) = saved_key.strip_prefix(KEY_PREFIX) else { continue };
+        let Some(text) = store.kv_get(&saved_key) else { continue };
+        let (Ok(mut saved), Ok(Some(bot))) = (serde_json::from_str::<Listed>(&text), store.bot(id)) else {
             continue;
         };
-        let mut moved = false;
-        for c in &mut saved.commands {
-            let skill = skill_file(&bot.config, &saved.agent, &c.name).is_some();
-            moved |= c.skill != skill;
-            c.skill = skill;
-        }
-        if !moved {
+        if bot.deleted {
             continue;
         }
-        let text = serde_json::to_string(&saved).expect("a command list is plain data and always serializes");
-        match store.kv_set(&key, &text) {
-            Ok(()) => changed.push(id.to_owned()),
+        let (mut marked, mut unmarked) = (0, 0);
+        for c in &mut saved.commands {
+            let skill = skill_file(&bot.config, &saved.agent, &c.name).is_some();
+            marked += usize::from(skill && !c.skill);
+            unmarked += usize::from(!skill && c.skill);
+            c.skill = skill;
+        }
+        if marked + unmarked == 0 {
+            continue;
+        }
+        let new = serde_json::to_string(&saved).expect("a command list is plain data and always serializes");
+        match store.kv_replace(&saved_key, &text, &new) {
+            Ok(true) => {
+                remarked.bots.insert(bot.config.thread_of.unwrap_or_else(|| id.to_owned()));
+                remarked.marked += marked;
+                remarked.unmarked += unmarked;
+            }
+            Ok(false) => {}
             Err(error) => {
                 tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't mark the agent's skills again");
             }
         }
     }
-    changed
+    remarked
 }
 
 /// The agent's skills a message names as `/<name>` words ([`listed_skills`]).
@@ -285,11 +304,12 @@ mod tests {
             saved.commands.into_iter().filter(|c| c.skill).map(|c| c.name).collect::<Vec<_>>()
         };
         assert_eq!(skills(&hub.store), Vec::<String>::new());
-        assert_eq!(remark_saved(&hub.store), ["b"]);
+        let remarked = |marked, unmarked| Remarked { bots: BTreeSet::from(["b".to_owned()]), marked, unmarked };
+        assert_eq!(remark_saved(&hub.store), remarked(1, 0));
         assert_eq!(skills(&hub.store), ["tidy"], "marked for the agent that listed it");
-        assert!(remark_saved(&hub.store).is_empty(), "nothing to change the second time");
+        assert_eq!(remark_saved(&hub.store), Remarked::default(), "nothing to change the second time");
         std::fs::remove_file(&file).unwrap();
-        assert_eq!(remark_saved(&hub.store), ["b"]);
+        assert_eq!(remark_saved(&hub.store), remarked(0, 1));
         assert_eq!(skills(&hub.store), Vec::<String>::new(), "its file deleted since");
         let _ = std::fs::remove_dir_all(&project);
     }

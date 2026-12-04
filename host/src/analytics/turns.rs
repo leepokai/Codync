@@ -458,10 +458,11 @@ fn reason_of(message: &str) -> &'static str {
     REASONS.iter().find(|(_, patterns)| patterns.iter().any(|w| says(w))).map_or("unknown", |(reason, _)| reason)
 }
 
-/// `agent_skills_remarked`: as the host started, `bots` saved agent command lists had their skills marked wrong and
-/// were marked again, so a leading agent skill shows as a chip before the bot's agent starts again.
-pub fn agent_skills_remarked(hub: &Hub, bots: usize) {
-    capture(hub, Event::AgentSkillsRemarked, obj(json!({"bots": bots})));
+/// `agent_skills_remarked`: as the host started, saved agent command lists in `bots` chats had their skills marked
+/// wrong and were marked again. `marked` counts commands saved unmarked (the bug: a leading agent skill wasn't a chip
+/// until the bot's agent started again); `unmarked` those whose skill file went since, which is normal.
+pub fn agent_skills_remarked(hub: &Hub, bots: usize, marked: usize, unmarked: usize) {
+    capture(hub, Event::AgentSkillsRemarked, obj(json!({"bots": bots, "marked": marked, "unmarked": unmarked})));
 }
 
 #[cfg(test)]

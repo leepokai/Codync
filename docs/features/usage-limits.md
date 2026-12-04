@@ -43,16 +43,71 @@ first, each with its own windows. An agent on one login looks as it always did.
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.
-- **What goes by them:** work (`near_limit`, [the usage guard](work.md#the-usage-guard): a stale reading or a window
-  that reset since doesn't count), the usage brake on bot chains without the user (`usage::above` past
-  `BRAKE_PERCENT`, 90%, [bot collaboration](bot-collaboration.md#limits)) and a fallback's rest (`rest::reset_time`) go by the windows of the login the bot
-  runs on (`Usage::windows`).
+- **What goes by them:** the bot's [usage brakes](#usage-brakes) (`usage::above` past the bot's percent: a stale
+  reading or a window that reset since doesn't count), the background work that waits past 75% (`usage::near_limit`)
+  and a fallback's rest (`rest::reset_time`) go by the windows of the login the bot runs on (`Usage::windows`).
 - **One agent, one line:** the notch island, the widgets and the mascot's "nearly used up" show the login nearest a
   limit (`tightestLogin`), without its name. The Usage screens and the terminal UI's sheet show all.
 - **The menu bar, a level at a time** (`shared/tray-usage.ts`): an agent on one login lists its limits under its name,
   and one with several is a single row that opens every login's, a login with nothing read saying **No reading yet**.
   With more than one computer in the app, a **Usage limits** title leads a row per connected computer that has limits
   to show (a paused or offline one is left out rather than shown with old numbers), and each opens its own agents.
+
+## Usage brakes
+
+A **brake** is anything Codync does on its own to keep usage from running away or work from running out of control:
+slowing down, pausing, refusing. The design rule for every brake (#617):
+
+- **Off by default.** A brake the user didn't ask for reads as Codync being stuck or broken. The user who wants the
+  last headroom kept turns it on.
+- **In the bot's Settings, in its Usage limits section** (per bot, like Threads at once: two bots on the same agent may
+  want it differently). Not a computer-wide setting, and not a hidden constant.
+- **Adjustable:** a switch, and the level it acts at (for a usage brake, the percent of a plan window it starts at),
+  each with one line saying what it does.
+- **Seen and counted:** what the brake held shows where the user looks (a row, a notice) with a way past it, and the
+  brake sends a PostHog event when it acts; `bot_updated` reports the switch and the level when the user changes them.
+
+A new brake follows this in the same change (host field, every client's section, the user manual, this list). A limit
+that protects the protocol or the computer rather than the user's usage (a message size, the network's hop count, a
+queue a peer could flood) isn't a brake: it stays a constant, documented where it lives.
+
+### The Usage limits section
+
+Every client's bot Settings has a **Usage limits** card after Workspace (iOS `UsageBrakes.swift`, Android
+`UsageBrakes.kt`, desktop `views/bots/UsageBrakes.tsx`; the terminal UI's bot form has the two fields together after
+Worktree per thread, space turning one on or off and ←→ moving its percent). Each brake is a switch with its line, and
+while it's on a **Starts at** stepper (50% to 95%, steps of 5) unfolds under it. A host without a brake sends no field
+for it, and the card shows only the brakes the host has.
+
+| Brake | Wire (`updateBot`, the bot's row) | Default | What it does |
+| --- | --- | --- | --- |
+| **Slow down near usage limit** | `slowNearLimit`, `slowNearLimitPercent` | off, 75% | Past the percent of the agent a new thread starts on, the bot runs one thread at a time ([the usage guard](work.md#the-usage-guard)). |
+| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `tell_thread`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). |
+
+The host refuses a percent outside 50 to 95 or off its step of 5 (`store::BRAKE_PERCENTS`, `BRAKE_STEP`,
+`hub::validate`), so every client steps by 5 and maps its stepper exactly. A bot saved before a field
+existed reads its default. Analytics: `bot_updated` carries `slowNearLimit` / `pauseNearLimit` when a switch changes
+and `slowNearLimitPercent` / `pauseNearLimitPercent` when a percent does; the brakes acting are `usage_guard` and
+`chain_paused`.
+
+### Brakes not yet under the rule
+
+These still act on their own, as constants. Each is the user's call to move under the rule; until then they stay as
+they are.
+
+| Brake | Where | What it does | Kind |
+| --- | --- | --- | --- |
+| Background work waits past 75% | `usage::HEADROOM_PERCENT`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups skip a turn near the limit | usage brake, on, not adjustable |
+| Requests waiting per sender | `team::requests::MAX_PENDING_MESSAGES_PER_SENDER` (16), host-wide 64 | `message_bot` is refused once 16 of a bot's requests wait to start | runaway brake, on, not adjustable |
+| Tasks waiting in a box | `work::MAX_WAITING` (20) | `add_task` is refused past 20 waiting tasks | runaway brake |
+| Group rounds | `group::MAX_ROUNDS` (3), `MAX_REPLIES` (10) | Members answering each other in a room stop after 3 rounds or 10 replies a turn | runaway brake |
+| Follow-up chains | `routines::follow_up::MAX_CHAIN` (24), `MAX_PENDING` (10) | A bot's follow-ups set one from another stop after 24 without the user | runaway brake |
+| Routine queue | `routines::MAX_QUEUED` (16) | Runs of one routine waiting to start | runaway brake |
+| Bots and routines made by bots | `chat::manage::MAX_CREATED`, `MAX_ROUTINES` (20 each) | Manage the team can't multiply bots or routines without end | runaway brake |
+| Watchdog wake-ups | `work::watch::COOLDOWN` (1 hour) | A bot is woken for one thread at most hourly | runaway brake |
+| Session wake-ups by push | `network::sessions::WAKES_PER_HOUR` (12) | A Codync session is woken by pushes at most 12 times an hour | runaway brake |
+| Cloud assistant requests | `team::assistant::MAX_RUNNING` (16), `control::threads::MAX_LIVE` (8) | Requests and threads an assistant or app may have going | protocol / resource limit |
+| Handoffs across computers | `codync-network` `guard::MAX_HOPS` (8) | A request chain across computers stops at 8 | protocol limit: every peer enforces it, so a setting on one computer can't lift it |
 
 ## Readers
 

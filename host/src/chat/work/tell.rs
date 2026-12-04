@@ -229,7 +229,9 @@ mod tests {
     /// `b1`, with its threads `threads` saved and its box `tasks`.
     fn boxed(max_threads: Option<u8>, threads: &[&str], tasks: &Value) -> Arc<Hub> {
         let hub = hub();
-        hub.store.save_bot(&BotConfig { max_threads, ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        // The usage brake on, for the tests that pause near the limit.
+        let owner = BotConfig { max_threads, pause_near_limit: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).expect("saved");
         for id in threads {
             let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
             hub.store.save_bot(&thread).expect("saved");

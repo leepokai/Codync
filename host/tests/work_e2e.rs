@@ -3063,12 +3063,23 @@ async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
     assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
 }
 
-/// Slow down near usage limit is off for a new bot, and the user turns it on and off again (`slowNearLimit`). What it
-/// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
+/// The usage brakes (Usage limits) are off for a new bot, at 75% and 90%, and the user turns them on and off again and
+/// moves their percents within 50 to 95 (`slowNearLimit`, `pauseNearLimit`, `…Percent`). What they change is
+/// `chat::work::dispatch`'s and `chat::team`'s unit tests'.
 #[tokio::test]
-async fn slow_down_near_the_usage_limit_is_off_until_the_user_turns_it_on() {
+async fn the_usage_brakes_are_off_until_the_user_turns_them_on() {
     let host = Host::start().await;
     let bot = bot_with(&host, 3).await;
+    let saved = row(&host, &bot).await;
+    assert_eq!((&saved["pauseNearLimit"], &saved["pauseNearLimitPercent"]), (&json!(false), &json!(90)));
+    assert_eq!(saved["slowNearLimitPercent"], 75);
+    host.call("updateBot", json!({"id": bot, "pauseNearLimit": true, "pauseNearLimitPercent": 80})).await;
+    let saved = row(&host, &bot).await;
+    assert_eq!((&saved["pauseNearLimit"], &saved["pauseNearLimitPercent"]), (&json!(true), &json!(80)));
+    for percent in [45, 93, 100] {
+        let refused = host.refused("updateBot", json!({"id": bot, "slowNearLimitPercent": percent})).await;
+        assert_eq!(refused, "slowNearLimitPercent and pauseNearLimitPercent are 50 to 95 in steps of 5");
+    }
     assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true);

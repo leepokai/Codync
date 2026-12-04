@@ -113,9 +113,15 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
-    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
-    /// from an older host: no setting to show.
+    /// Usage limits (the bot's usage brakes, off by default). Near its agent's usage limit (past
+    /// `slowNearLimitPercent` of a window) it runs one thread at a time; off, up to `maxThreads`. Nil from an older
+    /// host: no setting to show.
     public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    /// Work bots hand each other without the user pauses for a Continue once an agent is past `pauseNearLimitPercent`
+    /// of a window. Nil from an older host: no setting to show.
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -256,6 +262,9 @@ extension Bot {
         replyThreads = (try? c.decodeIfPresent(ReplyThreadList.self, forKey: .replyThreads))?.threads ?? []
         threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
+        slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)
+        pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)
+        pauseNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .pauseNearLimitPercent)
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []

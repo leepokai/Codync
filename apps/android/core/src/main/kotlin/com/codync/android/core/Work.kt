@@ -274,6 +274,9 @@ fun mergedWork(work: List<WorkTask>, older: List<WorkTask>): List<WorkTask> {
 
 /** The most threads a bot may run at once. */
 const val MAX_THREADS = 6
+/** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
+val BRAKE_PERCENTS = 50..95
+const val BRAKE_STEP = 5
 
 /** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
 const val DEFAULT_MAX_THREADS = 3

@@ -311,6 +311,9 @@ mod tests {
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

@@ -25,7 +25,7 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 | --- | --- | --- | --- |
 | Requests per sender | 16 | `requests::MAX_PENDING_MESSAGES_PER_SENDER` | local requests, queued **and running** (before stage 1) |
 | Requests host-wide | 64 | `team::MAX_PENDING_MESSAGES` | the same, all senders |
-| Handoffs in a chain | no limit (counted) | `requests::Turn::Chat(hops)`, `work::next_hop` | rounds of the sender's reply turns (below); a round without the user pauses past 90% usage (decision 3) |
+| Handoffs in a chain | no limit (counted) | `requests::Turn::Chat(hops)`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
 | To another computer | slot during sending only | `remote::message` | the other computer enforces 8 hops, a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
 | To a coding agent's session | slot released at once | `remote::to_local_session` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
@@ -45,7 +45,7 @@ nest through `message_bot`: a bot that needs help says so in its reply, and the 
 
 | Risk | Right mechanism | Today | After this plan |
 | --- | --- | --- | --- |
-| **Runaway loop** (bots passing work around forever) | what a loop actually costs: usage | 8 hops | no hop limit; the usage brake pauses a chain without the user past 90% (decision 3) |
+| **Runaway loop** (bots passing work around forever) | what a loop actually costs: usage | 8 hops | no hop limit; the usage brake (off by default) pauses a chain without the user past 90% (decision 3) |
 | **Fan-out burst** (one turn sends hundreds of requests) | a bound on requests **waiting to start**, per sender and host-wide | 16 / 64, but running requests counted too | 16 / 64 on waiting requests only (stage 1) |
 | **Concurrent work, processes, memory** | the recipient's own capacity: `maxThreads`, or one chat turn | seats, plus slots pinned by running work | seats only, the same rule as `add_task`, routines and requests from another computer |
 | **Recipient queue depth** | the same bound on waiting requests, which all sit in some recipient's queue | 16 / 64 | unchanged |
@@ -112,13 +112,14 @@ question, and leads that work overnight (each report leading to the next task) s
   `work::MAX_HOPS` are gone.
 - **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: the larger of the reply and the work chain counts, so a turn has one chain length): a turn the user didn't start (hops ≥ 1) that would
   `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
-  recipient's (for work: the agent its threads start on) is past **90%** of any window of its plan
-  (`usage::BRAKE_PERCENT`, read as `near_limit` reads it). Later than the 75% headroom, since a weekly window can sit
-  past 75% for days. Unconditional: no setting, unlike **Slow down near usage limit**. The user's own turn (hop 0)
+  recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
+  later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that
+  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Usage limits
+  section, as every brake is ([usage brakes](../features/usage-limits.md#usage-brakes)). The user's own turn (hop 0)
   always goes.
 - **Continue** keeps its notice and button (`continueChain`), with new words ("This work paused because its agent
-  is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past 90%
-  the round after pauses again.
+  is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past the
+  percent the round after pauses again.
 - **Known ceiling**: an agent whose plan Codync doesn't read (a custom agent, a stale reading) never brakes, so a
   ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the 16 / 64 waiting requests. No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each

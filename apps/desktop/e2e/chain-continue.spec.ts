@@ -34,7 +34,11 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     // No hop limit: the chain runs past 8 handoffs each way with no usage reading to stop it.
     const handoffs = async () => (await api<{ entries: { data: { delegationId?: string } }[] }>(page, 'history', { botId: first.id, limit: 200 })).entries.filter((e) => e.data.delegationId).length
     await expect.poll(handoffs, { timeout: 90_000 }).toBeGreaterThan(10)
+    // Past 90% with the brake off (the default), the chain goes on; turned on, it pauses.
     await claudeStatusline(95)
+    const past = await handoffs()
+    await expect.poll(handoffs, { timeout: 60_000 }).toBeGreaterThan(past + 4)
+    await api(page, 'updateBot', { id: first.id, pauseNearLimit: true })
     const notice = transcript.getByText('This work paused because its agent is near its usage limit. Continue to let it go on.')
     await expect(notice).toBeVisible({ timeout: 30_000 })
     const button = transcript.getByRole('button', { name: 'Continue', exact: true })

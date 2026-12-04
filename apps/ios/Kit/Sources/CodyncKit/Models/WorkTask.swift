@@ -646,6 +646,9 @@ public extension Bot {
     /// How many threads a bot runs at once unless the user changed it.
     static let defaultMaxThreads = 3
     static let maxThreadsRange = 1...6
+    /// The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of `brakeStep`.
+    static let brakePercents = 50...95
+    static let brakeStep = 5
 
     /// What a roster row says under the bot's name, the most pressing thing first.
     enum RosterLine: Equatable, Sendable {

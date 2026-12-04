@@ -1,6 +1,6 @@
 //! The usage brake: a chain of bot work with no message of the user's in between (a reply turn handing on, a report
-//! adding the next task) goes on as long as it needs, but pauses once an agent it runs on is past
-//! [`usage::BRAKE_PERCENT`] of its plan. The pause leaves one notice in the bot's chat whose Continue button
+//! adding the next task) goes on as long as it needs, but pauses once an agent it runs on is past its bot's
+//! `pauseNearLimitPercent` of its plan, where that bot has Pause bot-to-bot work near usage limit on (off by default). The pause leaves one notice in the bot's chat whose Continue button
 //! (`continueChain`) sends the bot "Continue" as the user, which starts a fresh chain.
 
 use crate::LockExt;
@@ -39,8 +39,9 @@ pub fn hops(hub: &Hub, turn: &str) -> u8 {
 }
 
 /// `turn`'s running turn, acting in `chat`, hands on to `agents` (its own bot, the recipient): past the user's own
-/// turn, once one of their agents (as their next turn starts, past a resting login) is near its usage limit, the chain
-/// pauses with the user's notice and the bot is told [`PAUSED`]. A chain whose agents' usage isn't known goes on.
+/// turn, once one of their agents (as their next turn starts, past a resting login) whose bot has the brake on
+/// (`pause_near_limit`) is past that bot's percent, the chain pauses with the user's notice and the bot is told
+/// [`PAUSED`]. A chain whose agents' usage isn't known, or whose bots have the brake off, goes on.
 /// Returns the hops so far.
 pub fn brake<'a>(
     hub: &Hub,
@@ -50,8 +51,14 @@ pub fn brake<'a>(
     agents: impl IntoIterator<Item = &'a BotConfig>,
 ) -> Result<u8, &'static str> {
     let hops = hops(hub, turn);
-    let near =
-        |cfg: &BotConfig| usage::above(hub, &fallback::starting(&hub.store, cfg, now_ms()), usage::BRAKE_PERCENT);
+    let near = |cfg: &BotConfig| {
+        cfg.pause_near_limit
+            && usage::above(
+                hub,
+                &fallback::starting(&hub.store, cfg, now_ms()),
+                f64::from(cfg.pause_near_limit_percent),
+            )
+    };
     if hops > 0 && agents.into_iter().any(near) {
         paused(hub, chat, turn, via, hops);
         return Err(PAUSED);

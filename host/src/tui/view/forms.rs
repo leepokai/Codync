@@ -43,6 +43,16 @@ fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
 }
 
+/// A usage brake's value: the switch, then the percent it starts at while it's on.
+fn brake_value(brake: Option<super::super::app::Brake>) -> String {
+    match brake {
+        Some(super::super::app::Brake { on: true, percent: Some(p) }) => {
+            format!("{}   {} ‹ {p}% ›", switch(true), tr("Starts at"))
+        }
+        b => switch(b.is_some_and(|b| b.on)).to_owned(),
+    }
+}
+
 /// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
 /// compacts at by the user's settings, after it ("Default · 400K").
 fn compaction_label(at: Threshold, own: Option<u64>) -> String {
@@ -123,7 +133,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }
         Field::SlowNearLimit => {
-            tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
+            tr("Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
+        }
+        Field::PauseNearLimit => {
+            tr("Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.")
+                .into_owned()
         }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
         Field::ProjectSettings => [
@@ -200,6 +214,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
+            Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
             Field::Permissions => "Permissions",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
@@ -496,8 +511,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
             }
-            Field::SlowNearLimit => {
-                put(buf, vx, y, vw, switch(f.slow_near_limit == Some(true)), t.text.patch(base));
+            Field::SlowNearLimit | Field::PauseNearLimit => {
+                put(buf, vx, y, vw, &brake_value(f.brake(*field)), t.text.patch(base));
             }
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
@@ -593,6 +608,10 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::SharedFolders => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
         Field::Connectors => "←→ move · space toggle · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
+        Field::SlowNearLimit | Field::PauseNearLimit if f.brake(f.current()).is_some_and(|b| b.on) => {
+            "space on / off · ←→ starts at · tab next"
+        }
+        Field::SlowNearLimit | Field::PauseNearLimit => "space on / off · tab next",
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",
@@ -605,7 +624,6 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SelfFallbacks
         | Field::ThreadSettings
         | Field::MaxThreads
-        | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
         | Field::Color

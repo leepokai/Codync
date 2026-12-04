@@ -464,7 +464,7 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
 async fn a_usage_pause_leaves_the_user_a_notice() {
     let f = Fixture::new();
     let lead = f.hub.store.bot("a").unwrap().unwrap().config;
-    f.hub.store.save_bot(&BotConfig { backend: "claude".into(), ..lead }).unwrap();
+    f.hub.store.save_bot(&BotConfig { backend: "claude".into(), pause_near_limit: true, ..lead }).unwrap();
     f.hub.claude_usage_for_test(95.0);
     f.hub.team.start_turn("a", Turn::Chat(1));
     let continues = || {
@@ -839,13 +839,14 @@ fn only_a_message_after_a_request_reply_reports_bot_message_after_turn() {
 }
 
 /// #617: a chain without the user goes on however long it runs, counting its hops (`bot_message_sent`), and pauses
-/// once the lead's agent or the recipient's is near its usage limit (`chain_paused`); the user's own turn always goes.
+/// once the lead's agent or the recipient's is past its bot's brake percent (`chain_paused`), where that bot has the
+/// brake on; the user's own turn always goes.
 #[test]
 fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let bot = |id: &str, backend: &str| -> BotConfig {
-        serde_json::from_value(json!({"id": id, "name": id, "backend": backend})).unwrap()
+        serde_json::from_value(json!({"id": id, "name": id, "backend": backend, "pauseNearLimit": true})).unwrap()
     };
-    let (lead, worker) = (bot("b", "claude"), bot("w", "codex"));
+    let (mut lead, worker) = (bot("b", "claude"), bot("w", "codex"));
     let sent = analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.store.save_bot(&worker).unwrap();
@@ -860,6 +861,9 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
         assert!(reserve(hub, &lead, "b", None).is_err());
         hub.claude_usage_for_test(80.0);
         assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 2, "below the brake, the chain goes on");
+        lead.pause_near_limit_percent = 75;
+        hub.store.save_bot(&lead).unwrap();
+        assert!(reserve(hub, &lead, "b", None).is_err(), "the user's percent, not 90");
     });
     let paused: Vec<_> = sent.iter().filter(|e| e["event"] == "chain_paused").collect();
     assert_eq!(paused.len(), 1, "once a turn: {sent:?}");
@@ -869,10 +873,25 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     assert_eq!(hops, [json!(41), json!(1), json!(2)]);
 }
 
+/// The brake is off unless the user turns it on: past 90% (or any percent), a chain of bots that have it off goes on.
+#[test]
+fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
+    let lead: BotConfig = serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude"})).unwrap();
+    assert!(!lead.pause_near_limit, "off by default");
+    let sent = analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.claude_usage_for_test(99.0);
+        hub.team.start_turn("b", Turn::Chat(5));
+        assert_eq!(reserve(hub, &lead, "b", Some(&lead)).unwrap(), 6);
+    });
+    assert!(sent.iter().all(|e| e["event"] != "chain_paused"), "{sent:?}");
+}
+
 /// A report's turn (its chain counted by work) brakes `message_bot` too, and carries its hops on.
 #[test]
 fn a_reports_turn_brakes_its_messages() {
-    let lead: BotConfig = serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude"})).unwrap();
+    let lead: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true})).unwrap();
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.team.start_turn("b", Turn::Chat(0));

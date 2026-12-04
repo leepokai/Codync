@@ -236,6 +236,15 @@ class WorkTest {
         assertEquals(false, base.rebased(base, BotDraft.from(bot(""","slowNearLimit":false"""))).slowNearLimit)
     }
 
+    @Test fun `a bot's usage brakes and their percents are saved only to a host that has them`() {
+        val old = BotDraft.from(bot())
+        assertFalse(listOf("pauseNearLimit", "pauseNearLimitPercent", "slowNearLimitPercent").any { it in old.body() })
+        val brakes = bot(""","slowNearLimit":false,"slowNearLimitPercent":75,"pauseNearLimit":false,"pauseNearLimitPercent":90""")
+        assertEquals(listOf<Any?>(false, 90, 75), listOf(brakes.pauseNearLimit, brakes.pauseNearLimitPercent, brakes.slowNearLimitPercent))
+        val body = BotDraft.from(brakes).copy(pauseNearLimit = true, pauseNearLimitPercent = 80).body()
+        assertEquals(listOf("true", "80"), listOf(body.getValue("pauseNearLimit").toString(), body.getValue("pauseNearLimitPercent").toString()))
+    }
+
     @Test fun `the threads list puts what needs you first, groups folders and routines, and keeps the rest newest first`() {
         val home = bot(""","cwd":"/home/me/app"""").copy(work = listOf(
             WorkTask("old", "Old", WorkStatus.Done, createdAt = 1),

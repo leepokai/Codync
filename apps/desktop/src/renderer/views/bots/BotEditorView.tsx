@@ -24,6 +24,7 @@ import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
 import { AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
 import { FolderPicker } from './FolderPicker'
 import { GitStateLine } from './GitStateLine'
+import { UsageBrakes } from './UsageBrakes'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
@@ -278,15 +279,6 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               />
             </ValueRow>
           ) : null}
-          {/* Only from a host that has the usage guard (its bots say). */}
-          {saved && saved.slowNearLimit !== null ? (
-            <SwitchRow
-              title="Slow down near usage limit"
-              detail="Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once."
-              on={draft.slowNearLimit ?? saved.slowNearLimit}
-              onChange={(on) => set('slowNearLimit', on)}
-            />
-          ) : null}
           {/* Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in
               one place), from a host that has it and no projects. */}
           {!store.hasProjects && saved?.gitRepo && !saved.managedWorkspace && saved.threadWorktrees !== null ? (
@@ -298,6 +290,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             />
           ) : null}
         </CardSection>
+
+        {saved ? <UsageBrakes draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />

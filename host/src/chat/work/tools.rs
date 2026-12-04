@@ -562,7 +562,10 @@ mod tests {
         let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
         store
             .save_bot(
-                &serde_json::from_value(json!({"id": "bot", "name": "B", "backend": "claude", "cwd": dir})).unwrap(),
+                &serde_json::from_value(
+                    json!({"id": "bot", "name": "B", "backend": "claude", "cwd": dir, "pauseNearLimit": true}),
+                )
+                .unwrap(),
             )
             .unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();

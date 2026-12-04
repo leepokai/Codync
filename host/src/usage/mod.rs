@@ -28,12 +28,10 @@ use std::time::Duration;
 const POLL_EVERY: Duration = Duration::from_mins(5);
 /// How long a forced refresh holds up whoever asked. A slower reader lands through `usage` events.
 const REFRESH_WAIT: Duration = Duration::from_mins(1);
-/// Usage of a plan above which background work (dreaming, the lead's check-ins) waits, and a bot that slows down near
-/// its limit runs one thread at a time.
+/// Usage of a plan above which background work (dreaming, the lead's check-ins, waking a bot for its threads) waits.
+/// The bot's own usage brakes go by the percents the user set (`BotConfig::slow_near_limit_percent`,
+/// `pause_near_limit_percent`).
 pub(crate) const HEADROOM_PERCENT: f64 = 75.0;
-/// Usage of a plan above which a chain of bot work with no message of the user's in between pauses for them
-/// (`chat::team::limit`): later than [`HEADROOM_PERCENT`], since a weekly window can sit past that for days.
-pub(crate) const BRAKE_PERCENT: f64 = 90.0;
 /// While the agent's checks fail (offline, the API unreachable), a reading older than this says nothing about now.
 /// Checks that succeed keep their reading however old: a reader that reads seldom (Copilot's, every 30 minutes)
 /// or only on a turn (Claude's status line) still knows, and a window that reset since no longer counts.

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads, Toggle,
-    cycle, merge_toggles,
+    After, App, Brake, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads,
+    Toggle, cycle, merge_toggles,
 };
 use crate::tui::manage::Page;
 
@@ -53,6 +53,7 @@ impl App {
             // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
             slow_near_limit: b.slow_near_limit,
+            pause_near_limit: b.pause_near_limit,
             projects: self.projects.then(|| b.projects.clone()),
             worktree_mode: b.worktree_mode.unwrap_or_default(),
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
@@ -203,6 +204,7 @@ impl App {
                         | Field::ThreadAgent
                         | Field::MaxThreads
                         | Field::SlowNearLimit
+                        | Field::PauseNearLimit
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
@@ -252,7 +254,19 @@ impl App {
                     }
                     Field::ThreadAgent => self.cycle_thread_agent(&mut f, d),
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
-                    Field::SlowNearLimit => f.slow_near_limit = f.slow_near_limit.map(|on| !on),
+                    // Space turns a brake on or off, ←→ move its percent while it's on.
+                    Field::SlowNearLimit | Field::PauseNearLimit => {
+                        let brake = if field == Field::SlowNearLimit {
+                            &mut f.slow_near_limit
+                        } else {
+                            &mut f.pause_near_limit
+                        };
+                        *brake = brake.map(|b| match (space, b.on) {
+                            (true, _) => Brake { on: !b.on, ..b },
+                            (false, true) => b.stepped(d),
+                            (false, false) => b,
+                        });
+                    }
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
                     Field::MaxThreads if !space => {
@@ -368,7 +382,10 @@ impl Form {
             "cwd": self.cwd,
             "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
-            "slowNearLimit": self.slow_near_limit,
+            "slowNearLimit": self.slow_near_limit.map(|b| b.on),
+            "slowNearLimitPercent": self.slow_near_limit.and_then(|b| b.percent),
+            "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
+            "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),
@@ -445,6 +462,15 @@ impl Form {
         self.compaction = Some(choices[cycle(i, d, choices.len())]);
     }
 
+    /// The usage brake a brake field edits; `None` for other fields or a host without it.
+    pub fn brake(&self, field: Field) -> Option<Brake> {
+        match field {
+            Field::SlowNearLimit => self.slow_near_limit,
+            Field::PauseNearLimit => self.pause_near_limit,
+            _ => None,
+        }
+    }
+
     /// Whether anything changed since the form opened.
     pub fn dirty(&self) -> bool {
         self.body() != self.opened
@@ -465,6 +491,41 @@ impl Form {
 mod tests {
     use super::super::{AgentModel, Bot, FIELDS, test_app};
     use super::*;
+
+    #[tokio::test]
+    async fn a_brake_turns_on_with_space_and_steps_its_percent_within_the_hosts_range() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "pauseNearLimit": false, "pauseNearLimitPercent": 90});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::PauseNearLimit).expect("the brake field");
+        let mut press = |f, code| match app.form_key(f, KeyEvent::from(code)) {
+            Some(Overlay::Form(f)) => f,
+            _ => panic!("the editor stays"),
+        };
+        let f = press(f, KeyCode::Left);
+        assert_eq!(f.changes(), json!({}), "off, the arrows leave its percent alone");
+        let f = press(f, KeyCode::Char(' '));
+        assert_eq!(f.changes(), json!({"pauseNearLimit": true}));
+        let f = press(f, KeyCode::Left);
+        assert_eq!(f.changes()["pauseNearLimitPercent"], 85);
+        let f = (0..4).fold(f, |f, _| press(f, KeyCode::Right));
+        assert_eq!(f.changes()["pauseNearLimitPercent"], 95, "stops at the top");
+    }
+
+    #[tokio::test]
+    async fn a_host_with_only_slow_near_limit_keeps_the_switch() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "slowNearLimit": true});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert_eq!(f.brake(Field::SlowNearLimit), Some(Brake { on: true, percent: None }));
+        assert_eq!(f.brake(Field::PauseNearLimit), None);
+    }
 
     #[tokio::test]
     async fn changing_agent_clears_default_model_effort() {
@@ -638,8 +699,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 3,
-            "past the fields it doesn't have: this one, Slow down near usage limit and Worktree per thread"
+            at + 4,
+            "past the fields it doesn't have: this one, Worktree per thread and the two usage brakes"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));

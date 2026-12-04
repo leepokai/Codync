@@ -16,8 +16,9 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 核准卡片的每個選項現在一律顯示 agent 自己的文字（例如「Always allow `create_issue`」），因為只有它說得出真正的範圍；回答後收合的那一行也顯示你選的那個選項。agent 沒給文字時才用「允許一次」、「始終允許」等通用說法。
 - 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 - 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
-- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。改成在用量快用完時暫停：交辦的 bot 或被交辦的 bot 所用的 agent 用量超過方案的 90% 時，聊天會出現提示和「繼續」按鈕。
+- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「用量上限」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
 - Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
+- Bot 設定新增「用量上限」區塊，收進兩個接近用量上限時的剎車：「接近用量上限時放慢」（一次只跑一個 thread）和「接近用量上限時暫停 bot 之間的工作」。兩者預設都關閉，打開後可用「起始於」調整觸發的用量比例（50% 到 95%）。
 ### en-US
 - Send /new alone in a chat to start a new session without the earlier conversation, the same as New session in the bot's menu but with no confirm. The chat shows a New session divider: the messages above it stay, but the agent no longer reads them.
 - A working thread now says what it is waiting on: In the background (a build or CI), Needs you, Waiting for the chat's answer, Waiting to resend, or Writing its report. Work running in the background is never taken for stuck or idle, however long it runs; a thread with nothing left to do and no report yet is asked for it right away, and fails if none comes within 15 minutes.
@@ -27,9 +28,10 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Each answer on an approval card now reads as the agent words it (such as Always allow `create_issue`), since only its words say what it covers, and an answered card shows the answer you picked. Codync's own words (Allow once, Always allow…) show only when the agent gives none.
 - Network, which lets bots on your different computers message each other, is out of beta.
 - A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
-- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. Instead they pause near the usage limit: once the agent of the bot handing work on, or of the bot it asks, has used over 90% of its plan, the chat shows a note with a Continue button.
+- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Usage limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
 - A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
 
+- Bot settings have a new Usage limits section with the two brakes near the usage limit: Slow down near usage limit (one thread at a time) and Pause bot-to-bot work near usage limit. Both are off by default; turned on, Starts at sets the usage percent they act at (50% to 95%).
 ## 2.57.2
 ### zh-Hant
 - 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。

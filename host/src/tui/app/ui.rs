@@ -237,8 +237,12 @@ pub enum Field {
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
-    /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
+    /// Usage limits: one thread at a time near the usage limit, and from what percent; only on a host that sends
+    /// `slowNearLimit`.
     SlowNearLimit,
+    /// Usage limits: bot-to-bot work pauses near the usage limit, and from what percent; only on a host that sends
+    /// `pauseNearLimit`.
+    PauseNearLimit,
     /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
     Permissions,
     Compaction,
@@ -253,7 +257,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 31] = [
+pub const FIELDS: [Field; 32] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -276,8 +280,10 @@ pub const FIELDS: [Field; 31] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
-    Field::SlowNearLimit,
     Field::ThreadWorktrees,
+    // Usage limits: the bot's usage brakes, together (docs/features/usage-limits.md#usage-brakes).
+    Field::SlowNearLimit,
+    Field::PauseNearLimit,
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -321,7 +327,9 @@ pub struct Form {
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
     /// One thread at a time near the agent's usage limit; `None`: the host doesn't have the setting.
-    pub slow_near_limit: Option<bool>,
+    pub slow_near_limit: Option<super::Brake>,
+    /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
+    pub pause_near_limit: Option<super::Brake>,
     /// Its projects, the first its default; `None`: the host has no projects.
     pub projects: Option<Vec<String>>,
     pub worktree_mode: crate::store::WorktreeMode,

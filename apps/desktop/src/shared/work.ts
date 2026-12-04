@@ -19,6 +19,9 @@ const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage', 'limitRese
 
 /** The most threads a bot may run at once. */
 export const MAX_THREADS = 6
+/** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of `BRAKE_STEP`. */
+export const BRAKE_PERCENTS = { min: 50, max: 95 }
+export const BRAKE_STEP = 5
 /** How many a bot runs at once unless the user changed it: what a client counts with when the host names none. */
 export const DEFAULT_THREADS = 3
 /** A bot's `maxThreads`: 1 to 6, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
@@ -146,7 +149,7 @@ export interface WorkContext {
 
 /** How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`, iOS
  * and Android `PlanRing`). The host picks the window (`usage::ring`): the week, unless another window that holds the
- * thread back is past the usage guard's 75% and fuller, which is what stops the thread first. */
+ * thread back is past the host's fixed 75% (`HEADROOM_PERCENT`) and fuller, which is what stops the thread first. */
 export interface PlanRing {
   /** The window's id (`seven_day`, `five_hour`…) and its name as the Usage page shows it ("Weekly"). */
   id: string

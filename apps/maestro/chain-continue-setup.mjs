@@ -50,6 +50,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => cleanUp().t
 const ids = {}
 for (const platform of ['ios', 'android']) {
   const first = await bot(`Chain ${platform}`, 'claude')
+  // The usage brake is off unless the user turns it on.
+  await api('updateBot', { id: first.id, pauseNearLimit: true })
   const second = await bot(`Chain ${platform} peer`, 'custom')
   writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id }))
   writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id }))

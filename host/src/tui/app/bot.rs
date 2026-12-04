@@ -139,7 +139,9 @@ pub struct Bot {
     /// before worktrees.
     pub thread_worktrees: Option<bool>,
     /// One thread at a time near its agent's usage limit (`slowNearLimit`); `None` from a host without the setting.
-    pub slow_near_limit: Option<bool>,
+    pub slow_near_limit: Option<Brake>,
+    /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
+    pub pause_near_limit: Option<Brake>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
     pub git_repo: bool,
     /// The host can run git; true from a host that doesn't say.
@@ -383,7 +385,8 @@ impl Bot {
             max_threads: work::Threads::parse(v.get("maxThreads")),
             reply_threads: work::ReplyThread::list(&v["replyThreads"]),
             thread_worktrees: v["threadWorktrees"].as_bool(),
-            slow_near_limit: v["slowNearLimit"].as_bool(),
+            slow_near_limit: Brake::parse(v, "slowNearLimit"),
+            pause_near_limit: Brake::parse(v, "pauseNearLimit"),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
             projects: strs(&v["projects"]),
@@ -471,6 +474,31 @@ fn chat_dot(v: &Value) -> Option<Dot> {
     }
     let count = |key: &str| v[key].as_i64().unwrap_or(0);
     Dot::of_chat(Badge { unread: count("unread"), waiting: count("waiting") })
+}
+
+/// A usage brake of the bot's (Usage limits): on or off, and the usage percent it starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brake {
+    pub on: bool,
+    /// `None` from a host before the brakes' percents (2.57.2 has only `slowNearLimit`).
+    pub percent: Option<u8>,
+}
+
+impl Brake {
+    /// `key` and `<key>Percent` of bot `v`; `None` from a host without the brake.
+    fn parse(v: &Value, key: &str) -> Option<Self> {
+        let on = v[key].as_bool()?;
+        let percent = v[format!("{key}Percent")].as_u64().and_then(|p| u8::try_from(p).ok());
+        Some(Self { on, percent })
+    }
+
+    /// One step ([`crate::store::BRAKE_STEP`]) up or down, within what the host takes.
+    #[must_use]
+    pub fn stepped(self, d: isize) -> Self {
+        let (range, step) = (crate::store::BRAKE_PERCENTS, crate::store::BRAKE_STEP);
+        let step = |p: u8| if d < 0 { p.saturating_sub(step) } else { p.saturating_add(step) };
+        Self { percent: self.percent.map(|p| step(p).clamp(*range.start(), *range.end())), ..self }
+    }
 }
 
 #[cfg(test)]

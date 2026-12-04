@@ -2,18 +2,18 @@ import Foundation
 
 /// How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`).
 /// The host picks the window (`usage::ring`): the week, unless another window that holds the thread back is past the
-/// usage guard's 75% and fuller, which is what stops the thread first.
+/// host's fixed 75% (`HEADROOM_PERCENT`) and fuller, which is what stops the thread first.
 public struct PlanRing: Codable, Hashable, Sendable {
     /// How close the window is to its limit, which the ring's color follows.
     public enum Level: String, Codable, Hashable, Sendable {
         /// Room left: ink.
         case low
-        /// Past the usage guard's headroom: amber.
+        /// Past `headroom`: amber.
         case near
         /// Used up: coral.
         case exhausted
 
-        /// Where the usage guard slows a bot to one thread at a time (the host's `HEADROOM_PERCENT`).
+        /// The host's fixed `HEADROOM_PERCENT`, where background work waits.
         public static let headroom = 75.0
 
         /// A plan window's level by how much of it is used, as the host says the ring's.

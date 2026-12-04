@@ -18,7 +18,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
-- Bot 接力工作不再連續 8 步就停，改在 agent 用量超過 90% 時暫停並顯示「繼續」。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
 - Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
 ### en-US
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
@@ -30,7 +30,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Approval answers use the agent's own words.
 - Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
-- Bot chains no longer stop at 8 steps; past 90% usage they pause for Continue.
+- Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
 - Bot details list threads outside the limit in a dashed card.
 
 ## 2.57.2

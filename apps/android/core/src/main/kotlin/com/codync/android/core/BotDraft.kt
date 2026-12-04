@@ -49,6 +49,10 @@ data class BotDraft(
     val threadWorktrees: Boolean? = null,
     /** One thread at a time near the usage limit ([Bot.slowNearLimit]); null where the host has none, so it isn't sent. */
     val slowNearLimit: Boolean? = null,
+    /** The other usage brakes' settings ([Bot.slowNearLimitPercent], [Bot.pauseNearLimit]…); null where the host has none. */
+    val slowNearLimitPercent: Int? = null,
+    val pauseNearLimit: Boolean? = null,
+    val pauseNearLimitPercent: Int? = null,
     /** Its projects ([Bot.projects]), the default first; null where the host has none, so neither they nor [cwd] are sent. */
     val projects: List<String>? = null,
     /** Where its threads work ([Bot.worktreeMode]); null where the host has none, or on a new bot, so it isn't sent. */
@@ -131,7 +135,7 @@ data class BotDraft(
     companion object {
         /** A new bot starts with a random face, like iOS. */
         val AVATAR_COLORS = listOf("black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray")
-        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "threadFallbacks", "projects", "worktreeMode", "sharedFolders")
+        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "threadFallbacks", "projects", "worktreeMode", "sharedFolders")
         /** Who reaches a bot and the login profile it runs on belong to its computer, not its setup. */
         private val TEMPLATE_SKIPS =
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
@@ -143,7 +147,8 @@ data class BotDraft(
             bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.model,
             bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
-            slowNearLimit = bot.slowNearLimit,
+            slowNearLimit = bot.slowNearLimit, slowNearLimitPercent = bot.slowNearLimitPercent,
+            pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent,
             // A host with projects says where threads work: what tells its bots from an older host's.
             projects = bot.projects.takeIf { bot.worktreeMode != null }, worktreeMode = WorktreeMode.of(bot.worktreeMode),
             sharedFolders = bot.sharedFolders,

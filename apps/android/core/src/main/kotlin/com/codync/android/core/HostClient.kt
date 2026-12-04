@@ -124,9 +124,14 @@ data class Bot(
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("taskWorktrees")
     val threadWorktrees: Boolean? = null,
-    /** Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to [maxThreads]. Null from
-     *  an older host: no setting to show. */
+    /** Usage limits, the bot's usage brakes (off by default). Past [slowNearLimitPercent] of its agent's usage limit it runs
+     *  one thread at a time; off, up to [maxThreads]. Null from an older host: no setting to show. */
     val slowNearLimit: Boolean? = null,
+    val slowNearLimitPercent: Int? = null,
+    /** Past [pauseNearLimitPercent] of an agent's usage limit, work bots hand each other without the user pauses for a
+     *  Continue. Null from an older host: no setting to show. */
+    val pauseNearLimit: Boolean? = null,
+    val pauseNearLimitPercent: Int? = null,
     /** Its folder is in a git repository: where [threadWorktrees] matters. */
     val gitRepo: Boolean = false,
     /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`). */

@@ -630,7 +630,7 @@ pub(in crate::tui) mod tests {
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
             {"id": "q", "title": "Docs", "status": "waiting", "wait": {"kind": "usage", "agent": "Claude Code"}},
         ]);
-        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "slowNearLimit": true});
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "slowNearLimit": true, "slowNearLimitPercent": 75});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
         app.selected = Some("a".into());
         let waiting = app.bots["a"].work[1].clone();
@@ -660,7 +660,7 @@ pub(in crate::tui) mod tests {
         pick(&mut app, "q");
         key(&mut app, 'U');
         let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the bot's Settings are open") };
-        assert_eq!((f.current(), f.slow_near_limit), (Field::SlowNearLimit, Some(true)), "at the switch");
+        assert_eq!((f.current(), f.slow_near_limit.map(|b| b.on)), (Field::SlowNearLimit, Some(true)), "at the switch");
     }
 
     #[tokio::test]

@@ -70,7 +70,7 @@ import com.codync.android.design.*
             Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         percent?.let {
-            // The ring's colors: ink, amber past the usage guard's 75%, coral used up.
+            // The ring's colors: ink, amber past the host's fixed 75%, coral used up.
             val tint = PlanRing.Level.of(it).tint
             UsageTicks(it, tint, 10.dp, full = tint)
         }

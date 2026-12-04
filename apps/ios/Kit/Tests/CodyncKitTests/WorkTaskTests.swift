@@ -584,7 +584,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
             for word in ["Free", "Later", "{count} waiting", "Next up", "{count} ahead", "Follows what it works on",
                          "Waiting: {agent} usage near limit", "Waiting: usage near limit", "Start anyway", "Slow down near usage limit",
-                         "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                         "Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                         "Pause bot-to-bot work near usage limit", "Starts at",
+                         "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
                          "Was cut in on; starts again", "First", "Cut in", "Drop", "Threads at once", "Let \"{title}\" cut in"] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }
@@ -710,6 +712,20 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(unsent?["slowNearLimit"] == nil)
         let base = BotDraft(slow), fresh = BotDraft(try bot(#","slowNearLimit":false"#))
         #expect(base.rebased(from: base, onto: fresh).slowNearLimit == false)
+    }
+
+    @Test func aBotsUsageBrakesAndTheirPercentsAreSavedOnlyToAHostThatHasThem() throws {
+        let old = try bot("")
+        #expect(old.pauseNearLimit == nil && old.pauseNearLimitPercent == nil && old.slowNearLimitPercent == nil)
+        let brakes = try bot(#","slowNearLimit":false,"slowNearLimitPercent":75,"pauseNearLimit":false,"pauseNearLimitPercent":90"#)
+        #expect(brakes.pauseNearLimit == false && brakes.pauseNearLimitPercent == 90 && brakes.slowNearLimitPercent == 75)
+        var draft = BotDraft(brakes)
+        draft.pauseNearLimit = true
+        draft.pauseNearLimitPercent = 80
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: draft))) as? [String: Any]
+        #expect(sent?["pauseNearLimit"] as? Bool == true && sent?["pauseNearLimitPercent"] as? Int == 80)
+        let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(old)))) as? [String: Any]
+        #expect(unsent?["pauseNearLimit"] == nil && unsent?["pauseNearLimitPercent"] == nil)
     }
 
     // MARK: outside the chat

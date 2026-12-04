@@ -579,7 +579,7 @@ Near its agent's usage limit a bot that has **Slow down near usage limit** on ru
 headroom isn't spent by several threads at once. It is off unless the user turns it on. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
 one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
 
-- **Over 75%** (`HEADROOM_PERCENT`) of any plan window of the login the new thread would start on
+- **Over the bot's percent** (`slowNearLimitPercent`, 75% unless the user moved it, 50 to 95 in steps of 5) of any plan window of the login the new thread would start on
   (`fallback::starting`, its login profile or the default login). The windows come from `hub.usage`: the agent's
   usage check every five minutes, and for Claude its status line and the ACP rate-limit event
   ([usage limits](usage-limits.md)). A note (today's tokens, a balance) is no window.
@@ -593,14 +593,15 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
   and Claude's status line comes only with a turn.
 
-**Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch: off, the
+**Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch, in the
+bot's **Usage limits** section with its **Starts at** percent ([usage brakes](usage-limits.md#usage-brakes)): off, the
 bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is off by default
 because a bot that stops starting threads for no reason the user can see reads as stuck; the user who wants the last
 headroom kept turns it on. It was on by default at first (dev builds of 2.56.0): schema 15 turns it off on every bot,
 since the store had written that default into each bot's config and can't tell it from a choice. It is per bot like
-Threads at once, beside it in Settings: whether to spend the last headroom fast is a choice about that bot's work, and
+Threads at once: whether to spend the last headroom fast is a choice about that bot's work, and
 two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
-(`watch.rs`, `Skip::NearLimit`) still wait near the limit whatever it says: they are background work the user didn't
+(`watch.rs`, `Skip::NearLimit`) still wait past 75% (`HEADROOM_PERCENT`) whatever it says: they are background work the user didn't
 ask for.
 
 A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
@@ -612,7 +613,7 @@ so a request that arrives after another app took the last seat leaves it waiting
 a thread. A bot's own `steer_task now` is an ordinary cut-in: it is told why the task waits, and to tell the user. The row, the box lines and
 `usage_guard` name the same agent (`dispatch::guarded_agent`: the one a new thread starts on). The bot's box lines name the reason and both ways out, so the
 bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, kept as `usageHeld` on it, `started_anyway`), `bot_updated`'s
-`slowNearLimit`.
+`slowNearLimit` and `slowNearLimitPercent`.
 
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
 (`Needs <agent> sign-in`) and opens the chat at the card, as for an approval. When the turn left its agent signed

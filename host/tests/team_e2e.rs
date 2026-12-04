@@ -253,8 +253,12 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
         sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).count()
     };
     common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
-    // Claude Code's status line says `first`'s plan is 95% used: its next reply turn pauses the chain.
+    // With the brake off (the default) `first`'s plan at 95% stops nothing; turned on, it pauses its next reply turn.
     common::claude_statusline(&host.base, &host.token, 95.0).await;
+    let past = handoffs().await;
+    common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 4)
+        .await;
+    host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
     let paused = host
         .wait_for(&first, |e| {
             e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))

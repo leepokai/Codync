@@ -856,7 +856,7 @@ pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
     let live: Vec<_> = live.iter().map(|s| (s.status, s.task.title.as_str(), s.task.id.as_str())).collect();
     let mut text = summary(&live, cfg.max_threads, cfg.slow_near_limit, whose)?;
     if near_limit > 0 {
-        let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg)));
+        let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg), cfg));
     }
     Some(text)
 }
@@ -867,8 +867,8 @@ fn guarded_name(hub: &Hub, cfg: &BotConfig) -> String {
 }
 
 /// Why `count` tasks wait near `agent`'s usage limit, for the bot to pass on: the user can't tell otherwise.
-fn near_limit_line(count: usize, agent: &str) -> String {
-    format!("{count} of them wait because {agent} is near its usage limit: {}", dispatch::usage_guard_note())
+fn near_limit_line(count: usize, agent: &str, cfg: &BotConfig) -> String {
+    format!("{count} of them wait because {agent} is near its usage limit: {}", dispatch::usage_guard_note(cfg))
 }
 
 /// The tasks still to come whose report comes to the bot's own chat (its `add_task`'s: not a routine's run, another

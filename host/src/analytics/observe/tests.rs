@@ -446,6 +446,17 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!(p["slowNearLimit"], json!(true));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
     assert!(p.get("slowNearLimit").is_none(), "off already");
+    let (_, p) = observe_call(
+        &hub,
+        &Caller::Local,
+        "updateBot",
+        &json!({"id": "b1", "pauseNearLimit": true, "pauseNearLimitPercent": 80}),
+    )
+    .unwrap();
+    assert_eq!((&p["pauseNearLimit"], &p["pauseNearLimitPercent"]), (&json!(true), &json!(80)));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimitPercent": 75})).unwrap();
+    assert!(p.get("slowNearLimitPercent").is_none(), "75 already");
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =

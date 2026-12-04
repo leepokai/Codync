@@ -1,5 +1,5 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
@@ -77,6 +77,12 @@ export function closeRequest(onClose: () => void, allows: (reason: string) => bo
   }
 }
 
+/** Escape inside a sheet, dialog or menu is that layer's: Base UI closes it from a document listener, after React's
+ * handlers have run, so the popup marks the key handled for the layers under it (the artifact viewer, the find bar). */
+export const claimEscape = (e: KeyboardEvent<HTMLElement>) => {
+  if (e.key === 'Escape' && !capturesKeys(e.nativeEvent)) e.preventDefault()
+}
+
 /** The open modal's title id, so its `ModalHeader` names the dialog. */
 const ModalTitleContext = createContext<string | undefined>(undefined)
 
@@ -107,7 +113,7 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="modal-dim" />
         <BaseDialog.Viewport className="modal-card" onContextMenu={(e) => e.stopPropagation()}>
-          <BaseDialog.Popup ref={card} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
             <DismissContext.Provider value={onClose}>
               <ModalTitleContext.Provider value={titleId}>
                 {open ? children : last.current}
@@ -159,7 +165,7 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="dialog-dim" />
         <BaseDialog.Viewport className="dialog">
-          <BaseDialog.Popup ref={card} role="alertdialog" className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
             aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
             <div className="dialog-text">
               {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}

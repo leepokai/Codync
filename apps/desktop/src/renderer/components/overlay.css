@@ -259,6 +259,10 @@ html.overlay-open * {
   opacity: 0;
   transform: scale(0.98);
 }
+/* It leaves faster than it came: gone in a fade, as a menu closes. */
+.anchored-panel[data-ending-style] {
+  transition: opacity var(--fade), transform var(--fade);
+}
 .anchored-panel:focus {
   outline: none;
 }
@@ -417,4 +421,8 @@ html[data-platform="darwin"] .dialog {
 /* The name of a group of rows, small above its first row. */
 .menu-heading {
   padding: 8px 8px 2px;
+}
+/* The rows' `menu` element (Base UI's list) adds no box of its own. */
+.menu-list {
+  display: contents;
 }

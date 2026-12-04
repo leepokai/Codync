@@ -1,9 +1,9 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { closeRequest, SuspendWindowDrag } from './Overlay'
+import { claimEscape, closeRequest, SuspendWindowDrag } from './Overlay'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
@@ -141,8 +141,8 @@ function RowList({ items, kind, openInPlace }: { items: MenuItem[]; kind: MenuKi
           <Row item={item} kind={kind} trigger />
           <BaseMenu.Portal>
             <BaseMenu.Positioner className="anchored" sideOffset={4} alignOffset={kind === 'actions' ? -7 : -4} collisionPadding={8}>
-              <BaseMenu.Popup className={`anchored-panel${kind === 'actions' ? ' action-menu' : ''}`}>
-                <div className={kind === 'actions' ? 'action-menu-rows' : 'menu-panel'}><RowList items={item.submenu} kind={kind} /></div>
+              <BaseMenu.Popup className={`anchored-panel${kind === 'actions' ? ' action-menu' : ''}`} onKeyDown={claimEscape}>
+                <BaseMenu.List className={kind === 'actions' ? 'action-menu-rows' : 'menu-panel'}><RowList items={item.submenu} kind={kind} /></BaseMenu.List>
               </BaseMenu.Popup>
             </BaseMenu.Positioner>
           </BaseMenu.Portal>
@@ -196,7 +196,7 @@ function MenuRows({ items, reactions, dismiss, search, query, fromEnd }: {
           <ReactionStrip pick={reactions} dismiss={dismiss} />
         </div>
       ) : null}
-      <BaseMenu.List render={<Fragment />}>
+      <BaseMenu.List className="menu-list">
         <RowList key={opened?.title ?? ''} items={rows} kind="menu" openInPlace={setOpened} />
       </BaseMenu.List>
       {needle && rows.length === 0 ? <div className="menu-empty">{tr('No matches')}</div> : null}
@@ -239,13 +239,25 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
   const [query, setQuery] = useState('')
   const frozen = useRef<MenuItem[]>([])
   const popup = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  // Each opening is a menu of its own: Base UI's state from the last one (a submenu shown in place) never carries over.
+  const [openings, setOpenings] = useState(0)
   if (open && items) frozen.current = items()
   useLayoutEffect(() => {
     if (!open) return
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setOpenings((n) => n + 1)
     const target = point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : anchor?.current
     if (target) setPlaced({ anchor: target, ...openingSide(target.getBoundingClientRect(), side) })
   }, [open, point, anchor, side])
   const onOpenChange = closeRequest(onClose)
+  // The menu opens from our own buttons, not Base UI's trigger, so it takes the focus itself (its search field when it
+  // has one): the arrow keys, Return and Escape go to it; closing hands the focus back to the opener.
+  const takeFocus = useCallback((el: HTMLDivElement | null) => {
+    popup.current = el
+    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>('input') ?? el).focus({ preventScroll: true })
+  }, [])
+  const giveFocusBack = () => (opener.current?.isConnected ? opener.current : true)
   if (!placed) return null
   const actions = kind === 'actions'
   const wide = actions ? undefined : width ?? (children ? undefined : 320)
@@ -265,11 +277,11 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
   }
   if (children) {
     return (
-      <BasePopover.Root open={open} onOpenChange={onOpenChange} modal>
+      <BasePopover.Root key={openings} open={open} onOpenChange={onOpenChange} modal>
         <BasePopover.Portal>
           <SuspendWindowDrag />
           <BasePopover.Positioner {...positioner}>
-            <BasePopover.Popup {...panel} ref={popup} initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-autofocus]') ?? popup.current}>
+            <BasePopover.Popup {...panel} ref={popup} onKeyDown={claimEscape} initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-autofocus]') ?? popup.current}>
               {children}
             </BasePopover.Popup>
           </BasePopover.Positioner>
@@ -277,22 +289,22 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
       </BasePopover.Root>
     )
   }
-  return (
-    <BaseMenu.FilterProvider filter={null} value={query} onValueChange={setQuery} autoHighlight="always">
-      <BaseMenu.Root open={open} onOpenChange={onOpenChange}>
-        <BaseMenu.Portal>
-          <SuspendWindowDrag />
-          <BaseMenu.Positioner {...positioner}>
-            <BaseMenu.Popup {...panel} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}>
-              {actions
-                ? <div className="action-menu-rows"><RowList items={frozen.current} kind="actions" /></div>
-                : <MenuRows items={frozen.current} reactions={reactions} dismiss={onClose} search={search} query={query} fromEnd={!placed.below} />}
-            </BaseMenu.Popup>
-          </BaseMenu.Positioner>
-        </BaseMenu.Portal>
-      </BaseMenu.Root>
-    </BaseMenu.FilterProvider>
+  const menu = (
+    <BaseMenu.Root key={openings} open={open} onOpenChange={onOpenChange}>
+      <BaseMenu.Portal>
+        <SuspendWindowDrag />
+        <BaseMenu.Positioner {...positioner}>
+          <BaseMenu.Popup {...panel} ref={takeFocus} finalFocus={giveFocusBack} onKeyDown={claimEscape} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}>
+            {actions
+              ? <BaseMenu.List className="action-menu-rows"><RowList items={frozen.current} kind="actions" /></BaseMenu.List>
+              : <MenuRows items={frozen.current} reactions={reactions} dismiss={onClose} search={search} query={query} fromEnd={!placed.below} />}
+          </BaseMenu.Popup>
+        </BaseMenu.Positioner>
+      </BaseMenu.Portal>
+    </BaseMenu.Root>
   )
+  // A searchable menu is a dialog holding the search field and the rows: the field keeps the focus while ↑ ↓ move.
+  return search ? <BaseMenu.FilterProvider filter={null} value={query} onValueChange={setQuery} autoHighlight="always">{menu}</BaseMenu.FilterProvider> : menu
 }
 
 /** Right-click opens a Codync menu at the pointer (kit's `.contextActions`); `openAt` opens it from the keyboard. */

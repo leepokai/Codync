@@ -871,8 +871,10 @@ mod tests {
         let new = Path::new(&made.path);
         let exclude = fill::exclude_file(new).await.expect("its exclude file");
         // One file, whichever checkout asks: git names it relative in the main one, absolute in a worktree.
-        assert_eq!(exclude, repo.join(".git/info/exclude"));
-        assert_eq!(fill::exclude_file(&repo).await.expect("the main checkout's"), exclude);
+        // Compared resolved: Windows temp folders have a short and a long spelling.
+        let resolved = |path: &Path| std::fs::canonicalize(path).expect("an existing file");
+        assert_eq!(resolved(&exclude), resolved(&repo.join(".git/info/exclude")));
+        assert_eq!(resolved(&fill::exclude_file(&repo).await.expect("the main checkout's")), resolved(&exclude));
         assert!(fill::place(&repo, new, &copies, &links, &exclude).is_empty());
         assert_eq!(std::fs::read_to_string(new.join(".env")).expect("copied"), "KEY=1");
         assert!(new.join("secret/key").exists() && !new.join("notes.txt").exists());

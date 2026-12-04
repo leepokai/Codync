@@ -268,12 +268,13 @@ private class RosterBlock(private val context: Context, val key: String, private
                 if (merged) continue
                 val owner = owners[id] ?: continue
                 botLines(id, roster, { owner }, menuSections(state.bots), state.supportsSections, folded, several, byStatus, search,
-                    rosterActions(roster) { listOf(store) })
+                    portraitStyle, rosterActions(roster) { listOf(store) })
                 if (search.isEmpty()) hiddenLines(id, listOf(owner), id in openHidden, several, { toggleHidden(id) }, rosterActions(roster) { listOf(store) })
             }
             if (mergedList != null && mergedBlock != null) {
                 botLines(MERGED, mergedBlock, { bot -> mergedList.owner(bot)?.let { owners[it.computerId] } },
                     menuSections(ordered.flatMap { it.bots }), ordered.any { it.supportsSections }, folded, several, byStatus, search,
+                    portraitStyle,
                     rosterActions(mergedBlock) { name -> ordered.filter { s -> s.bots.any { it.section == name } }.mapNotNull { accounts.store(it.computer.id) } })
                 if (search.isEmpty()) hiddenLines(MERGED, ordered.mapNotNull { owners[it.computer.id] }, MERGED in openHidden, several,
                     { toggleHidden(MERGED) }, rosterActions(mergedBlock) { emptyList() })
@@ -334,10 +335,12 @@ private class RosterActions(val toggleSection: (String) -> Unit, val rename: (St
  * One block's bots (a computer's, or the merged list's under [prefix] [MERGED]): pinned ones, then each section's heading
  * with its bots (none while folded), then the bots in no section. [owner]: a row's computer; [sections]: what "Move to
  * section" offers; [several]: the list shows several computers' bots, so a row names its computer; [byStatus]: the
- * bots in no section show under a heading per status group, and drag only within theirs.
+ * bots in no section show under a heading per status group, and drag only within theirs; [portraitStyle]: the agent's
+ * picture alone, or the chosen icon with its logo in the corner.
  */
 private fun LazyListScope.botLines(prefix: String, roster: RosterBlock, owner: (Bot) -> Owner?, sections: List<String>,
-    supportsSections: Boolean, folded: Set<String>, several: Boolean, byStatus: Boolean, search: String, actions: RosterActions) {
+    supportsSections: Boolean, folded: Set<String>, several: Boolean, byStatus: Boolean, search: String,
+    portraitStyle: AgentPortrait, actions: RosterActions) {
     val sectionReorder = roster.sections
     val reorder = roster.reorder
     val lines = if (search.isEmpty()) rosterLines(reorder.shown(reorder.roster), folded, sectionReorder.shown, sectionReorder.dragged != null, byStatus)

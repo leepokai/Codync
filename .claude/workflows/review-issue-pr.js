@@ -291,7 +291,9 @@ const route = (it, sec, repro, verdict, routine) => {
 // after-change must show the fix working end to end: a missing or empty report is never a clean one.
 const afterChangeGap = (report, repro) => {
   if (!report) return 'after-change did not finish'
-  if (report.unfinished?.length) return `after-change left ${report.unfinished.join(', ')} unfinished`
+  // A Docs step that ran out (a pre-commit lock wait) leaves the docs stale, not the change unshipped: its report says so.
+  const unfinished = report.unfinished?.filter((label) => label !== 'docs') ?? []
+  if (unfinished.length) return `after-change left ${unfinished.join(', ')} unfinished`
   const checks = report.e2e?.checks ?? []
   if (!checks.length) return 'after-change ran no e2e check'
   if (checks.some((c) => c.result === 'fail')) return 'e2e failed after after-change'
@@ -321,7 +323,7 @@ const fixItem = (it, sec, repro, verdict) => {
 The problem, confirmed: ${repro.evidence}
 Its reproduction: ${repro.test ?? 'see the evidence'}
 Judged: ${verdict.summary} ${verdict.reasons} Deviations to ${pr ? 'fix' : 'avoid'}: ${JSON.stringify(verdict.deviations)}
-${prPart}Make the smallest correct fix at the root cause (grep every caller of what you change), keep the reproduction as a regression test (after-change's Docs step brings the docs, user manual and What's New in step afterwards), and carry the change to every client CLAUDE.md "Cross-platform UI changes" requires. Run the builds and tests of the parts you touched until they pass. Don't commit.`,
+${prPart}Make the smallest correct fix at the root cause (grep every caller of what you change), keep the reproduction as a regression test, and leave the docs, the user manual and What's New to after-change's Docs step, which brings them in step afterwards (a deviation about them is not yours and goes in neither applied nor skipped), and carry the change to every client CLAUDE.md "Cross-platform UI changes" requires. Run the builds and tests of the parts you touched until they pass. Don't commit.`,
     { label: `fix:${label(it)}`, phase: 'Fix', schema: FIXED })
 }
 
@@ -458,7 +460,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   // head_moved, timed_out and failed keep the worktree for the maintainer; head_moved means new commits nobody security-checked.
   if (outcome === 'unfinished') return { outcome, ...done, why: shipped?.detail ?? 'shipping did not finish' }
   // cannot_push keeps the worktree: its fixes are what the review asks the author to apply.
-  const wrap = await wrapUp(it, sec, { route: outcome, ship: shipped, judge: verdict, ourFixes: [...(fixed?.applied ?? []), ...(report.fix?.applied ?? [])] }, status === 'not_ready' ? repro : null)
+  const wrap = await wrapUp(it, sec, { route: outcome, ship: shipped, judge: verdict, ourFixes: [...(fixed?.applied ?? []), ...(report.fix?.applied ?? []), ...(report.docs?.status === 'updated' ? [`docs (${report.docs.commit}): ${report.docs.files.join(', ')}`] : [])] }, status === 'not_ready' ? repro : null)
   return { outcome, ...done, drafts: wrap?.drafts ?? [] }
 }
 

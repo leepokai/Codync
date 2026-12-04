@@ -241,9 +241,11 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     const report = await workflow('after-change', { change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
     fixed.afterChange = report
     const checks = report?.e2e?.checks ?? []
-    // As review-issue-pr's afterChangeGap: a change with nothing to walk still reports one not_run check.
+    // As review-issue-pr's afterChangeGap: a change with nothing to walk still reports one not_run check, and a Docs step
+    // that ran out leaves the docs stale, not the fixes unshipped.
+    const unfinished = report?.unfinished?.filter((label) => label !== 'docs') ?? []
     const gap = !report ? 'did not finish'
-      : report.unfinished?.length ? `left ${report.unfinished.join(', ')} unfinished`
+      : unfinished.length ? `left ${unfinished.join(', ')} unfinished`
       : !checks.length ? 'ran no e2e check'
       : checks.some((c) => c.result === 'fail') ? 'failed an e2e check'
       : report.review?.confirmed?.length && !report.fix?.applied ? 'left its confirmed findings unfixed'

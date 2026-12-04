@@ -23,7 +23,7 @@ pub struct Pick {
 }
 
 /// Puts bot `id`'s chat on `pick`: the bot's own agent, login and model. Its updated wire shape.
-pub fn set(hub: &Hub, id: &str, pick: &Pick) -> Result<Value> {
+pub fn set(hub: &std::sync::Arc<Hub>, id: &str, pick: &Pick) -> Result<Value> {
     let Some(row) = hub.store.bot(id)?.filter(|row| !row.deleted) else { bail!("unknown bot") };
     if row.config.is_group() {
         bail!("a group has no agent of its own");

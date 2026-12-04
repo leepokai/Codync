@@ -17,6 +17,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 - 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
 - Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。改成在用量快用完時暫停：交辦的 bot 或被交辦的 bot 所用的 agent 用量超過方案的 90% 時，聊天會出現提示和「繼續」按鈕。
+- Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
 ### en-US
 - Send /new alone in a chat to start a new session without the earlier conversation, the same as New session in the bot's menu but with no confirm. The chat shows a New session divider: the messages above it stay, but the agent no longer reads them.
 - A working thread now says what it is waiting on: In the background (a build or CI), Needs you, Waiting for the chat's answer, Waiting to resend, or Writing its report. Work running in the background is never taken for stuck or idle, however long it runs; a thread with nothing left to do and no report yet is asked for it right away, and fails if none comes within 15 minutes.
@@ -27,6 +28,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Network, which lets bots on your different computers message each other, is out of beta.
 - A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
 - Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. Instead they pause near the usage limit: once the agent of the bot handing work on, or of the bot it asks, has used over 90% of its plan, the chat shows a note with a Continue button.
+- A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
 
 ## 2.57.2
 ### zh-Hant

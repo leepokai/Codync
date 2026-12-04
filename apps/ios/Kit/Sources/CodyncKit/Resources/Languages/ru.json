@@ -2709,5 +2709,7 @@
   "In the background": "В фоне",
   "Waiting for the chat's answer": "Ждёт ответа чата",
   "Waiting to resend": "Ждёт повторной отправки",
-  "Writing its report": "Пишет отчёт"
+  "Writing its report": "Пишет отчёт",
+  "Outside the limit": "Вне лимита",
+  "Replying in the group": "Отвечает в группе"
 }

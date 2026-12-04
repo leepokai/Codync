@@ -2709,5 +2709,7 @@
   "In the background": "백그라운드에서 실행 중",
   "Waiting for the chat's answer": "채팅의 답변을 기다리는 중",
   "Waiting to resend": "다시 보내기 대기 중",
-  "Writing its report": "보고서 작성 중"
+  "Writing its report": "보고서 작성 중",
+  "Outside the limit": "한도 외",
+  "Replying in the group": "그룹에서 답장 중"
 }

@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::app::{App, BotWork, Confirm, ConfirmAct, Editor, Overlay};
 use super::when::{complete_zone, parse_when, when_text};
 use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, ctrl, newline, s};
 use crate::routines::local_zone;
@@ -39,10 +39,11 @@ impl App {
             Err(l) => l,
         };
         let bot = l.bot.clone();
-        let (work, max_threads) = self.box_of(&bot);
-        let work = work.to_vec();
-        let n = l.rows(&work, max_threads).len();
-        match (k.code, l.picked(&work, max_threads)) {
+        // Its own copy: the keys below change the app.
+        let of = self.bots.get(&bot).cloned();
+        let work = BotWork::of(of.as_ref());
+        let n = l.rows(work).len();
+        match (k.code, l.picked(work)) {
             (KeyCode::Esc | KeyCode::Char('q' | 'R'), _) => return None,
             // The row stays until the host answers: a cancel that failed leaves a follow-up that still happens.
             (KeyCode::Char('x'), Some(DetailRow::FollowUp(f))) => {

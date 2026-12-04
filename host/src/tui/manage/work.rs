@@ -7,11 +7,12 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Bot, Confirm, ConfirmAct, Focus, Overlay, Sections, Threads, WorkStatus, WorkTask,
-    can_cut_in, threads_at_once,
+    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, Focus, Overlay, ReplyThread, Sections, WorkStatus,
+    WorkTask, can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
+use crate::analytics::reported::{OutsideThread, Reported};
 use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
@@ -24,6 +25,8 @@ pub enum DetailRow<'a> {
     Routine(&'a Value),
     /// A task that ended in the last day.
     Recent(&'a WorkTask),
+    /// A group reply thread at work: it opens its group.
+    Reply(&'a ReplyThread),
 }
 
 impl<'a> DetailRow<'a> {
@@ -31,13 +34,14 @@ impl<'a> DetailRow<'a> {
         match self {
             Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => &task.id,
             Self::FollowUp(v) | Self::Routine(v) => v["id"].as_str().unwrap_or_default(),
+            Self::Reply(reply) => &reply.group,
         }
     }
 
     pub(super) fn task(&self) -> Option<&'a WorkTask> {
         match self {
             Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
-            Self::FollowUp(_) | Self::Routine(_) => None,
+            Self::FollowUp(_) | Self::Routine(_) | Self::Reply(_) => None,
         }
     }
 }
@@ -51,24 +55,40 @@ pub struct DetailSection<'a> {
     pub rows: Vec<DetailRow<'a>>,
     /// Threads: the bot's threads not in use, one faint row each.
     pub free: usize,
+    pub outline: Outline,
+}
+
+/// How a section is set apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outline {
+    Plain,
+    /// Dashed: what runs outside the bot's seats.
+    Dashed,
 }
 
 impl DetailsPage {
-    /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Event
-    /// box, Later, Routines (always: it says when there are none), Recent.
-    pub fn sections<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Vec<DetailSection<'a>> {
-        let Sections { threads, waiting, recent } = Sections::of(work);
-        let (running, waits, most) = (threads.len(), waiting.len(), threads_at_once(max_threads));
+    /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Outside
+    /// the limit (dashed: the threads that take no seat and the group reply threads at work), Event box, Later,
+    /// Routines (always: it says when there are none), Recent.
+    pub fn sections<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailSection<'a>> {
+        let BotWork { work, max_threads, replies } = w;
+        let Sections { threads, outside, waiting, recent } = Sections::of(work);
+        let (running, waits, most) = (threads.len() + outside.len(), waiting.len(), threads_at_once(max_threads));
         // As the host says: a thread the user started takes no seat.
         let taken = work.iter().filter(|i| i.takes_seat()).count();
-        let section = |title, count, rows| DetailSection { title, count, rows, free: 0 };
+        let section = |title, count, rows| DetailSection { title, count, rows, free: 0, outline: Outline::Plain };
         let mut out = vec![];
         if running + waits > 0 {
             let rows = threads.into_iter().map(DetailRow::Thread).collect();
             // No ceiling: no Free rows, and `2 / ∞`.
             let free = most.map_or(0, |most| most.saturating_sub(taken));
             let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
-            out.push(DetailSection { title: "Threads", count: format!("{taken} / {of}"), rows, free });
+            out.push(DetailSection { free, ..section("Threads", format!("{taken} / {of}"), rows) });
+        }
+        if outside.len() + replies.len() > 0 {
+            let count = (outside.len() + replies.len()).to_string();
+            let rows = outside.into_iter().map(DetailRow::Thread).chain(replies.iter().map(DetailRow::Reply)).collect();
+            out.push(DetailSection { outline: Outline::Dashed, ..section("Outside the limit", count, rows) });
         }
         if waits > 0 {
             let rows = waiting.into_iter().enumerate().map(|(i, task)| DetailRow::Waiting(i + 1, task)).collect();
@@ -88,24 +108,19 @@ impl DetailsPage {
     }
 
     /// Every row the cursor moves over, top to bottom.
-    pub fn rows<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Vec<DetailRow<'a>> {
-        self.sections(work, max_threads).into_iter().flat_map(|s| s.rows).collect()
+    pub fn rows<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailRow<'a>> {
+        self.sections(w).into_iter().flat_map(|s| s.rows).collect()
     }
 
     /// The row the cursor is on.
-    pub fn picked<'a>(&'a self, work: &'a [WorkTask], max_threads: Option<Threads>) -> Option<DetailRow<'a>> {
-        self.rows(work, max_threads).into_iter().nth(self.cursor)
+    pub fn picked<'a>(&'a self, w: BotWork<'a>) -> Option<DetailRow<'a>> {
+        self.rows(w).into_iter().nth(self.cursor)
     }
 
     /// Rows come and go with no key pressed: the cursor stays on the row `picked` (an id) while it is there, else
     /// where it was, on a row that exists.
-    pub(in crate::tui) fn keep_cursor(
-        &mut self,
-        picked: Option<&str>,
-        work: &[WorkTask],
-        max_threads: Option<Threads>,
-    ) {
-        let rows = self.rows(work, max_threads);
+    pub(in crate::tui) fn keep_cursor(&mut self, picked: Option<&str>, w: BotWork<'_>) {
+        let rows = self.rows(w);
         let kept = picked.and_then(|id| rows.iter().position(|row| row.id() == id));
         self.cursor = kept.unwrap_or(self.cursor).min(rows.len().saturating_sub(1));
     }
@@ -166,7 +181,9 @@ impl WorkAct {
             (Self::Open, DetailRow::Thread(task) | DetailRow::Recent(task)) => {
                 task.thread.is_some() || task.status == WorkStatus::NeedsYou
             }
-            (Self::Stop, DetailRow::Thread(_)) | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
+            (Self::Open, DetailRow::Reply(_))
+            | (Self::Stop, DetailRow::Thread(_))
+            | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
             (Self::CutIn, DetailRow::Waiting(1, _)) => offers.cut_in,
             (Self::StartAnyway | Self::UsageSetting, DetailRow::Waiting(_, task)) => {
@@ -225,19 +242,19 @@ fn cut_in_body(bot: &str, task: &str, instead_of: Option<&str>) -> Value {
 
 impl App {
     /// `bot`'s box and the most agents it runs at once.
-    pub(in crate::tui) fn box_of(&self, bot: &str) -> (&[WorkTask], Option<Threads>) {
-        self.bots.get(bot).map_or((&[], None), |b| (&b.work, b.max_threads))
+    pub(in crate::tui) fn box_of(&self, bot: &str) -> BotWork<'_> {
+        BotWork::of(self.bots.get(bot))
     }
 
     /// A bot's box changed: the cursor of its open Details page stays on its row.
-    pub(in crate::tui) fn keep_details_cursor(&mut self, bot: &str, before: (&[WorkTask], Option<Threads>)) {
+    pub(in crate::tui) fn keep_details_cursor(&mut self, bot: &str, before: BotWork<'_>) {
         let Some(b) = self.bots.get(bot) else { return };
         for o in &mut self.overlays {
             if let Overlay::Details(l) = o
                 && l.bot == bot
             {
-                let picked = l.picked(before.0, before.1).map(|row| row.id().to_owned());
-                l.keep_cursor(picked.as_deref(), &b.work, b.max_threads);
+                let picked = l.picked(before).map(|row| row.id().to_owned());
+                l.keep_cursor(picked.as_deref(), BotWork::of(Some(b)));
             }
         }
     }
@@ -245,13 +262,30 @@ impl App {
     /// A key on the Details page's picked row, when it is a task's and the key is one of its own: what became of the
     /// page. `Err` hands the page back for the page's other keys.
     pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, DetailsPage> {
-        let (work, max_threads) = self.box_of(&l.bot);
-        let picked = l.picked(work, max_threads);
+        let picked = l.picked(self.box_of(&l.bot));
         let offers = Offers::of(self.bots.get(&l.bot));
         let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
+        if let (Some(WorkAct::Open), Some(DetailRow::Reply(reply))) = (act, &picked) {
+            let group = reply.group.clone();
+            self.open_reply(&group);
+            return Ok(None);
+        }
         let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
+        // A thread outside the bot's seats, opened from its section.
+        if act == WorkAct::Open && task.status.live() && !task.takes_seat() {
+            self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Thread });
+        }
         let bot = l.bot.clone();
         Ok(self.work_act(&bot, act, &task, Overlay::Details(l)))
+    }
+
+    /// A group reply thread's row: its group's chat, where its words and cards are.
+    fn open_reply(&mut self, group: &str) {
+        self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Reply });
+        self.select(group);
+        self.chat_page = true;
+        self.focus = Focus::Chat;
+        self.chat_scroll = 0;
     }
 
     /// Does `act` to `task` of `bot` from `page` (the bot's Details, or the page of every bot's work): what became
@@ -318,7 +352,7 @@ impl App {
     }
 
     pub(in crate::tui) fn cut_in_key(&mut self, mut c: CutIn, k: KeyEvent) -> Option<Overlay> {
-        let threads = giving_way(self.box_of(&c.bot).0);
+        let threads = giving_way(self.box_of(&c.bot).work);
         let last = threads.len().saturating_sub(1);
         c.cursor = c.cursor.min(last);
         match k.code {
@@ -338,7 +372,7 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui) mod tests {
-    use super::super::super::app::{Msg, test_app};
+    use super::super::super::app::{Msg, Threads, test_app};
     use super::*;
     use crossterm::event::KeyModifiers;
 
@@ -386,13 +420,12 @@ pub(in crate::tui) mod tests {
 
     /// The id of the row the cursor is on.
     fn on_row(app: &App) -> String {
-        let (work, max_threads) = app.box_of("a");
-        page(app).picked(work, max_threads).map(|row| row.id().to_owned()).unwrap_or_default()
+        page(app).picked(app.box_of("a")).map(|row| row.id().to_owned()).unwrap_or_default()
     }
 
     /// Moves the cursor to row `id`.
     fn pick(app: &mut App, id: &str) {
-        let at = page(app).rows(app.box_of("a").0, None).iter().position(|row| row.id() == id).expect("a row");
+        let at = page(app).rows(app.box_of("a")).iter().position(|row| row.id() == id).expect("a row");
         let Some(Overlay::Details(l)) = app.overlays.last_mut() else { panic!("the Details page is open") };
         l.cursor = at;
     }
@@ -412,9 +445,9 @@ pub(in crate::tui) mod tests {
         let mut app = test_app();
         bot_with(&mut app, &BOX);
         details(&mut app);
-        let (work, max_threads) = app.box_of("a");
+        let work = app.box_of("a");
         let listed = |max_threads| {
-            let sections = page(&app).sections(work, max_threads);
+            let sections = page(&app).sections(BotWork { max_threads, ..work });
             sections
                 .iter()
                 .map(|s| {
@@ -431,7 +464,7 @@ pub(in crate::tui) mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            listed(max_threads),
+            listed(work.max_threads),
             [
                 "Threads [3 / 3] n w1 w2 +0",
                 "Event box [2] 1:q1 2:q2 +0",
@@ -455,15 +488,40 @@ pub(in crate::tui) mod tests {
 
         // An idle bot has no row of free threads, and nothing of the box.
         bot_with(&mut app, &[("ok", "done")]);
-        let (work, max_threads) = app.box_of("a");
-        let titles: Vec<&str> = page(&app).sections(work, max_threads).iter().map(|s| s.title).collect();
+        let titles: Vec<&str> = page(&app).sections(app.box_of("a")).iter().map(|s| s.title).collect();
         assert_eq!(titles, ["Later", "Routines", "Recent"]);
         // Only waiting: the threads show their free rows over the box.
         bot_with(&mut app, &[("q1", "waiting")]);
-        let (work, max_threads) = app.box_of("a");
-        let sections = page(&app).sections(work, max_threads);
+        let sections = page(&app).sections(app.box_of("a"));
         assert_eq!((sections[0].title, sections[0].count.as_str(), sections[0].free), ("Threads", "0 / 3", 3));
         assert_eq!(sections[1].title, "Event box");
+    }
+
+    #[tokio::test]
+    async fn threads_that_take_no_seat_and_reply_threads_are_listed_outside_the_limit() {
+        let mut app = test_app();
+        let group = json!({"type": "bot", "bot": {"id": "g", "name": "Crew", "kind": "group", "members": ["a"]}});
+        app.on_msg(Msg::Event(group));
+        let work = json!([
+            {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
+            {"id": "u", "title": "Mine", "status": "working", "thread": "thread-u", "seat": false},
+        ]);
+        let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "replyThreads": replies});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        app.selected = Some("a".into());
+        details(&mut app);
+        let sections = page(&app).sections(app.box_of("a"));
+        let listed: Vec<(&str, String, Vec<&str>, Outline)> = sections
+            .iter()
+            .map(|s| (s.title, s.count.clone(), s.rows.iter().map(DetailRow::id).collect(), s.outline))
+            .collect();
+        assert_eq!(listed[0], ("Threads", "1 / 3".into(), vec!["b"], Outline::Plain), "only the seated thread");
+        assert_eq!(listed[1], ("Outside the limit", "2".into(), vec!["u", "g"], Outline::Dashed));
+        pick(&mut app, "g");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.selected.as_deref(), Some("g"), "a reply thread's row opens its group");
+        assert!(app.overlays.is_empty());
     }
 
     #[test]
@@ -478,7 +536,7 @@ pub(in crate::tui) mod tests {
             ]))
         };
         let threads = |work: &[WorkTask]| {
-            let sections = page.sections(work, Some(Threads::AtMost(2)));
+            let sections = page.sections(BotWork { work, max_threads: Some(Threads::AtMost(2)), replies: &[] });
             (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(Threads::AtMost(2))))
         };
         assert_eq!(threads(&box_of(true)), ("2 / 2".into(), 0, true), "the asking thread keeps its seat");

@@ -212,8 +212,16 @@ test('the timeline groups tasks into Threads, the Event box and Recent, each in 
   assert.deepEqual(ids(sections.recent), ['s', 'd', 'f'])
   const lowered = workSections(work, 1)
   assert.deepEqual([lowered.threads.length, lowered.atOnce, lowered.free], [3, 1, 0], '3 / 1 right after the ceiling was lowered, and none free')
-  assert.deepEqual(workSections([], 2), { threads: [], inUse: 0, atOnce: 2, free: 2, box: [], recent: [] })
-  assert.deepEqual(workSections([], null), { threads: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
+  assert.deepEqual(workSections([], 2), { threads: [], outside: [], inUse: 0, atOnce: 2, free: 2, box: [], recent: [] })
+  assert.deepEqual(workSections([], null), { threads: [], outside: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
+})
+
+test('threads that take no seat are listed outside the limit, the seated ones in Threads', () => {
+  const work = [task('b', 'working', { seat: true }), task('u', 'working', { seat: false }), task('m', 'needsYou', { seat: false }), task('q', 'waiting', { seat: false }), task('d', 'done', { seat: false })]
+  const sections = workSections(work, 3)
+  assert.deepEqual(ids(sections.threads), ['b'])
+  assert.deepEqual(ids(sections.outside), ['m', 'u'], 'live ones only, what needs the user first')
+  assert.deepEqual([sections.inUse, sections.free], [1, 2], 'they leave the seats free')
 })
 
 test('the seats in use are what the host says', () => {
@@ -225,7 +233,8 @@ test('the seats in use are what the host says', () => {
   // An older host that lent the asking thread's seat says so, and is believed.
   const work = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: false }), task('q1', 'waiting', { seat: false })]
   const sections = workSections(work, 2)
-  assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [2, 1, 1], '1 / 2: the one asking the user holds no seat')
+  assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [1, 1, 1], '1 / 2: the one asking the user holds no seat')
+  assert.deepEqual(ids(sections.outside), ['n1'], 'so it is listed outside the seats')
   assert.equal(canCutIn(work, 2), false, 'a seat is free, so nothing has to give way')
   assert.equal(canCutIn(work, 1), true)
   const old = [task('w1', 'working'), task('n1', 'needsYou'), task('q1', 'waiting')]

@@ -140,7 +140,8 @@ the card's press (`respondDecision`) and `/start`, both the user's.
 ### Seats, dispatch and status
 
 - A plan task never takes a seat and never waits for one, whoever opened it: `dispatch::standings` skips `kind: plan`
-  as it skips a thread the user started (`seat: false` on the wire). Near the usage limit it waits one at a time, as
+  as it skips a thread the user started (`seat: false` on the wire, which lists it under **Outside the limit** on the
+  bot's Details in every app, [work](../features/work.md#in-the-apps)). Near the usage limit it waits one at a time, as
   a user's thread does.
 - At most **3 plan threads working at once per bot** (`PLAN_LIMIT`), so a bot can't open many: a fourth waits
   (`wait: next`), and `open_plan` past it is refused. Ended plans don't count.

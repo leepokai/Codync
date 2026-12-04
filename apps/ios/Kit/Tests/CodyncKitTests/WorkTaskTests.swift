@@ -316,6 +316,41 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(wire.work.first?.seat == false)
     }
 
+    @Test func liveTasksSplitIntoTheSeatsAndOutsideTheLimitNeedsYouFirst() {
+        var mine = task("u"), asking = task("q", .needsYou), seated = task("s")
+        mine.seat = false
+        asking.seat = false
+        seated.seat = true
+        let work = sections(mine, seated, asking, task("o"), task("w", .waiting), task("d", .done))
+        #expect(work.seated.map(\.id) == ["s", "o"], "an older host's live task (no word) takes a seat")
+        #expect(work.outside.map(\.id) == ["q", "u"], "needs you, then working; nothing waiting or ended")
+        #expect(work.threadsCount(maxThreads: 3) == "2 / 3")
+        #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
+    }
+
+    @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
+        let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
+        #expect(replies == [
+            ReplyThread(group: "g1", status: .working, activity: "Reading", startedAt: 5),
+            ReplyThread(group: "g2", status: .needsYou),
+        ], "a status it doesn't know and one without a group are left out")
+        #expect(replies.map(\.id) == ["g1", "g2"])
+        #expect(replies[0].line(english) == "Reading")
+        #expect(replies[1].line(english) == "Needs you")
+        #expect(replies[1].status.mark == .needsYou)
+        #expect(ReplyThread(group: "g", status: .working).line(english) == "Replying in the group")
+        #expect(try bot("").replyThreads.isEmpty)
+        #expect(try bot(#","replyThreads":"nonsense""#).replyThreads.isEmpty, "one that doesn't read leaves the bot usable")
+    }
+
+    @Test func theOutsideWordsAreInEveryLanguage() {
+        for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
+            for word in ["Outside the limit", "Group chat", "Replying in the group"] {
+                #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
+            }
+        }
+    }
+
     @Test func everyThreadIsBusyOnlyWhenAsManyAreLiveAsMayBe() {
         #expect(!sections(task("a", .waiting)).isFull(maxThreads: 1))
         #expect(sections(task("a"), task("b", .needsYou)).isFull(maxThreads: 2))

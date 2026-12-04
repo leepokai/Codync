@@ -28,7 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenExtensions, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -611,6 +611,7 @@ function ChatSplitView() {
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>
+    <OpenBot.Provider value={openBot}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -784,6 +785,7 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenBot.Provider>
     </OpenExtensions.Provider>
   )
 }

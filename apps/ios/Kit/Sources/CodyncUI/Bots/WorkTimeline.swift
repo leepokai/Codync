@@ -1,9 +1,10 @@
 import CodyncKit
 import SwiftUI
 
-/// What a bot does, on its details: Threads (the ones that run now, and the ones not in use) and the event
-/// box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its
-/// task's thread (`openThread`); one that needs the user goes to its card in the chat.
+/// What a bot does, on its details: Threads (the ones that run now in its seats, and the seats not in use), Outside
+/// the limit (dashed: the threads that take no seat, and its group reply threads) and the event box (what waits for
+/// one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
+/// (`openThread`); one that needs the user goes to its card in the chat; a reply thread's opens its group's chat.
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
     /// Shows the bot's chat at the card a task waits on; nil where the details aren't over that chat.
@@ -15,6 +16,7 @@ struct WorkTimeline<Between: View>: View {
     @ViewBuilder let between: Between
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismissModal) private var dismiss
     /// What Stop or Cut in asks about.
     @State private var question: WorkQuestion?
 
@@ -23,11 +25,21 @@ struct WorkTimeline<Between: View>: View {
         VStack(alignment: .leading, spacing: 28) {
             if !work.isIdle {
                 CardSection("Threads") {
-                    rows(work.live, in: work)
+                    rows(work.seated, in: work)
                     ForEach(0..<work.free(maxThreads: bot.maxThreads), id: \.self) { _ in FreeRow() }
                 } accessory: {
                     count(work.threadsCount(maxThreads: bot.maxThreads))
                 }
+                .transition(.opacity)
+            }
+            if !work.outside.isEmpty || !bot.replyThreads.isEmpty {
+                CardSection("Outside the limit") {
+                    rows(work.outside, in: work, counted: true)
+                    ForEach(bot.replyThreads) { reply in ReplyRow(reply: reply) { openGroup(reply) } }
+                } accessory: {
+                    count("\(work.outside.count + bot.replyThreads.count)")
+                }
+                .environment(\.cardStyle, .dashed)
                 .transition(.opacity)
             }
             if !work.waiting.isEmpty {
@@ -41,16 +53,18 @@ struct WorkTimeline<Between: View>: View {
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.id))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.replyThreads.map(\.group))
         .workQuestion($question)
     }
 
-    /// `numbered`: the order the box is taken in, in the mark's place.
-    private func rows(_ tasks: [WorkTask], in work: WorkSections, numbered: Bool = false) -> some View {
+    /// `numbered`: the order the box is taken in, in the mark's place. `counted`: rows outside the seats, whose
+    /// opening is counted.
+    private func rows(_ tasks: [WorkTask], in work: WorkSections, numbered: Bool = false, counted: Bool = false) -> some View {
         ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
             let card = task.status == .needsYou ? model.chat(bot.id).card(for: task) : nil
             WorkRow(task: task, number: numbered ? index + 1 : nil, subtitle: card?.ask ?? task.line(),
                     actions: work.actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit),
-                    open: opener(task, card: card)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
+                    open: opener(task, counted: counted)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
         }
     }
 
@@ -59,9 +73,57 @@ struct WorkTimeline<Between: View>: View {
         Text(verbatim: text).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary).padding(.trailing, 2)
     }
 
-    private func opener(_ task: WorkTask, card: Entry?) -> (() -> Void)? {
+    /// `counted`: a row outside the seats, whose opening is counted.
+    private func opener(_ task: WorkTask, counted: Bool) -> (() -> Void)? {
+        guard let open = opener(task) else { return nil }
+        return counted ? { Self.track(.thread); open() } : open
+    }
+
+    private func opener(_ task: WorkTask) -> (() -> Void)? {
         if task.status == .needsYou, let openCard { return { openCard(task) } }
         return task.thread == nil ? nil : { openThread(task) }
+    }
+
+    /// The group's chat, where the reply thread's words and cards are: the details close and the chat opens as the
+    /// bot list opens any bot (`BotStore.selection`).
+    private func openGroup(_ reply: ReplyThread) {
+        Self.track(.reply)
+        dismiss()
+        model.selection = reply.group
+    }
+
+    private static func track(_ kind: AnalyticsEvent.OutsideThread) {
+        Analytics.shared.capture(.outsideThreadOpened(kind))
+    }
+}
+
+/// A group reply thread at work: the group's name and what it does, its time; it opens the group's chat.
+private struct ReplyRow: View {
+    let reply: ReplyThread
+    let open: () -> Void
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                WorkMark(status: reply.status.mark)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
+                            .accessibilityLabel(L10n.tr("Group chat"))
+                        Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
+                    }
+                    Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let started = reply.startedAt {
+                    Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
     }
 }
 

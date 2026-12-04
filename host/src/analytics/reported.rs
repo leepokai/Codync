@@ -126,6 +126,10 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
+    OutsideThreadOpened {
+        kind: OutsideThread,
+    },
     VoiceCallStarted {
         engine: Engine,
     },
@@ -718,6 +722,18 @@ pub enum SetupFailure {
     Other,
 }
 
+/// Which kind of thread outside a bot's seats a row opened (`outside_thread_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutsideThread {
+    /// A task's thread that takes no seat: one the user or an outside app started.
+    Thread,
+    /// A group reply thread: the row opens its group.
+    Reply,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -886,6 +902,7 @@ mod tests {
                 Event::ConversationFindSearched,
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
+            (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,

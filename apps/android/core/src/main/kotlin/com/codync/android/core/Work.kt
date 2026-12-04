@@ -510,8 +510,11 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 data class WorkSections(
-    /** The threads that run now: tasks that need the user, then the working ones. */
+    /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
     val threads: List<WorkTask>,
+    /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
+     *  started), in the same order: the dashed Outside the limit card, with the bot's [ReplyThread]s. */
+    val outside: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
     /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered); null with
@@ -527,8 +530,8 @@ data class WorkSections(
 }
 
 fun workSections(work: List<WorkTask>, maxThreads: Int?): WorkSections {
-    val threads = work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }
-    return WorkSections(threads, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
+    val (threads, outside) = (work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }).partition { it.takesSeat }
+    return WorkSections(threads, outside, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
         box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended })
 }
 

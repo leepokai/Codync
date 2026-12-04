@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import type { Bot } from '@shared/models'
+import { useContext, useState, type ReactNode } from 'react'
+import type { Bot, ReplyThread } from '@shared/models'
 import { canCutIn, heldForUsage, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
@@ -7,7 +7,9 @@ import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
+import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
+import { OpenBot } from '../NavRail'
 import { threadMark } from '../../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './WorkDialogs'
 import { WorkDot } from './WorkMark'
@@ -23,33 +25,42 @@ import './work.css'
  * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`); one that needs the user
  * calls `openCard`.
  *
- * On the bot's Details they are two titled cards, **Threads** (`2 / 3`, with a faint row per thread not in use) and
- * **Event box** (how many wait). `plain` is the view of all bots: one card of the same rows, no titles, no free rows.
+ * On the bot's Details they are titled cards: **Threads** (`2 / 3`, the threads in its seats, with a faint row per
+ * seat not in use), **Outside the limit** (dashed: the threads that take no seat, as the host says, and its group
+ * reply threads, a row each opening its group) and **Event box** (how many wait). `plain` is the view of all bots: one
+ * card of the task rows, no titles, no free rows.
  */
 export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
   const tr = useTr()
   const store = useStore()
-  const { threads, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
+  const { threads, outside, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
   const asks = pendingAsks(store.allEntries(bot.id), tr)
   const cutIn = canCutIn(bot.work, bot.maxThreads)
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
   const [cuttingIn, setCuttingIn] = useState<WorkTask | null>(null)
   const stop = (task: WorkTask) => <IconButton title="Stop" icon="stop.fill" size={24} disabled={offline} onClick={() => setStopping(task.id)} />
-  const threadRows = threads.map((task) =>
-    task.status === 'needsYou' ? (
-      <WorkRow key={task.id} task={task} line={asks.get(task.id) || taskLine(task, tr)} open={() => openCard(task.id)} onHover={stop(task)} />
+  // `counted`: a row outside the seats, whose opening is counted.
+  const liveRow = (task: WorkTask, counted = false) => {
+    const opened = (open: () => void) => () => {
+      if (counted) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
+      open()
+    }
+    return task.status === 'needsYou' ? (
+      <WorkRow key={task.id} task={task} line={asks.get(task.id) || taskLine(task, tr)} open={opened(() => openCard(task.id))} onHover={stop(task)} />
     ) : (
       <WorkRow
         key={task.id}
         task={task}
         line={taskLine(task, tr)}
-        open={task.thread ? () => openThread(task.id) : undefined}
+        open={task.thread ? opened(() => openThread(task.id)) : undefined}
         time={task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
         onHover={stop(task)}
       />
-    ),
-  )
+    )
+  }
+  const threadRows = threads.map((task) => liveRow(task))
+  const outsideRows = outside.map((task) => liveRow(task, true))
   const boxRows = box.map((task, at) => (
     <WorkRow
       key={task.id}
@@ -74,12 +85,16 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   return (
     <>
       {plain ? (
-        <VStack className="outlined-card">{threadRows}{boxRows}</VStack>
+        <VStack className="outlined-card">{threadRows}{outsideRows}{boxRows}</VStack>
       ) : (
         <>
-          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + box.length > 0}>
+          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + outside.length + box.length > 0}>
             {threadRows}
             {Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}
+          </WorkSection>
+          <WorkSection title="Outside the limit" count={String(outside.length + bot.replyThreads.length)} shown={outside.length + bot.replyThreads.length > 0} dashed>
+            {outsideRows}
+            {bot.replyThreads.map((reply) => <ReplyRow key={reply.group} reply={reply} />)}
           </WorkSection>
           <WorkSection title="Event box" count={String(box.length)} shown={box.length > 0}>{boxRows}</WorkSection>
         </>
@@ -90,8 +105,9 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   )
 }
 
-/** A titled card of rows, with `count` in quiet text after the title; nothing unless `shown`. */
-export function WorkSection({ title, count, shown, children }: { title: string; count?: string; shown: boolean; children: ReactNode }) {
+/** A titled card of rows, with `count` in quiet text after the title; nothing unless `shown`. `dashed`: its outline
+ * is dashed, for what runs outside the bot's seats. */
+export function WorkSection({ title, count, shown, dashed = false, children }: { title: string; count?: string; shown: boolean; dashed?: boolean; children: ReactNode }) {
   const tr = useTr()
   if (!shown) return null
   return (
@@ -100,7 +116,7 @@ export function WorkSection({ title, count, shown, children }: { title: string; 
         <Text className="details-section-title">{tr(title)}</Text>
         {count ? <Text size="callout" tone="secondary" tabular className="work-section-count">{count}</Text> : null}
       </HStack>
-      <VStack className="outlined-card">{children}</VStack>
+      <VStack className={dashed ? 'outlined-card dashed' : 'outlined-card'}>{children}</VStack>
     </section>
   )
 }
@@ -112,6 +128,36 @@ function FreeRow() {
     <HStack gap={10} className="work-row free">
       <WorkDot mark="waiting" />
       <Text tone="tertiary">{tr('Free')}</Text>
+    </HStack>
+  )
+}
+
+/** A group reply thread at work: the group's name and what it does, its time; it opens the group's chat, where its
+ * words and cards are. */
+function ReplyRow({ reply }: { reply: ReplyThread }) {
+  const tr = useTr()
+  const store = useStore()
+  const openBot = useContext(OpenBot)
+  const group = store.bots.get(reply.group)
+  const open = () => {
+    analytics.track({ event: 'outside_thread_opened', kind: 'reply' })
+    openBot?.({ computerId: store.computer.id, botId: reply.group })
+  }
+  return (
+    <HStack gap={4} className="work-row" data-work-status={reply.status}>
+      <button className="work-row-open" onClick={open}>
+        <WorkDot mark={reply.status === 'needsYou' ? 'attention' : 'live'} />
+        <HStack as="span" gap={8} grow shrink className="work-row-title">
+          <HStack as="span" gap={5} className="work-row-name">
+            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr('Group chat')} className="work-row-source" />
+            <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
+          </HStack>
+          <Text size="caption" tone={reply.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
+            {reply.status === 'needsYou' ? tr('Needs you') : reply.activity || tr('Replying in the group')}
+          </Text>
+        </HStack>
+        {reply.startedAt !== null ? <Timer since={reply.startedAt} /> : null}
+      </button>
     </HStack>
   )
 }

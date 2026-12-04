@@ -2709,5 +2709,7 @@
   "In the background": "在后台运行",
   "Waiting for the chat's answer": "等待对话回复",
   "Waiting to resend": "等待重新发送",
-  "Writing its report": "正在写报告"
+  "Writing its report": "正在写报告",
+  "Outside the limit": "不占名额",
+  "Replying in the group": "在群组中回复"
 }

@@ -1024,6 +1024,10 @@ only recalled, never listed.
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
 - Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
+- Bot: `replyThreads`: its [group reply threads](groups-and-replies.md) that work now or wait on the user (a card in
+  their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
+  `chat::group::thread::working`, read from the runtimes, so a reply thread's turn starting or ending re-sends the
+  member, as any thread's does). Absent on an older host: none.
 - Bot: `threadAgent` and `threadFallbacks` ([Thread settings](#thread-settings)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
@@ -1186,6 +1190,20 @@ aliases: the host sends and takes only the new names. What it had stored is read
 The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers, Recent), `Threads at once` in its
 Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
+
+**Outside the limit.** The Details' **Threads** card lists only the live tasks that take a seat (`work[].seat`, the
+host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
+`seat` counts every live task). Right under it, a card with a **dashed outline instead of a fill** (the one bordered
+card without a fill: what runs there isn't counted), titled **Outside the limit** with how many rows it has, lists
+what works beside the seats: the live tasks with `seat: false`, needs-you first, as the Threads rows (same actions,
+the row opens its thread or its card), then the bot's `replyThreads`, each the group's name, what it does (else
+*Replying in the group*; *Needs you* while a card waits) and its time, opening the group's chat. It is hidden when
+empty; the Threads card shows as before (while any task is live or waits), so a bot with only reply threads at work
+shows the dashed card alone. The split is each client's work sections (`workSections` on the desktop, `WorkSections`
+in CodyncKit and Android's core, `Sections` in the terminal); the terminal draws the card as its heading with a
+dashed rule, and Return on a reply row opens the group. Plan threads ([plan threads](../plans/plan-threads.md)) take
+no seat (`seat: false`), so they land here with no change in the apps. Opening a row of the card counts
+`outside_thread_opened` (`kind`: `thread` or `reply`; [analytics events](../reference/analytics-events.md)).
 
 ## Restart and cleanup
 

@@ -2709,5 +2709,7 @@
   "In the background": "在背景執行",
   "Waiting for the chat's answer": "等待對話回覆",
   "Waiting to resend": "等待重新傳送",
-  "Writing its report": "正在寫報告"
+  "Writing its report": "正在寫報告",
+  "Outside the limit": "不佔名額",
+  "Replying in the group": "在群組中回覆"
 }

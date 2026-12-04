@@ -107,6 +107,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var work: [WorkTask] = []
     /// The most threads it runs at once. Nil from an older host: no setting to show.
     public var maxThreads: ThreadLimit?
+    /// Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+    /// box and its seats. Empty from an older host.
+    public var replyThreads: [ReplyThread] = []
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
@@ -250,6 +253,7 @@ extension Bot {
             : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
+        replyThreads = (try? c.decodeIfPresent(ReplyThreadList.self, forKey: .replyThreads))?.threads ?? []
         threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false

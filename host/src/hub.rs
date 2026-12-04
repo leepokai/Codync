@@ -505,6 +505,12 @@ impl Hub {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
     }
 
+    /// The runtimes of the bots whose id `keep` picks, with their ids.
+    pub fn runtimes(&self, keep: impl Fn(&str) -> bool) -> Vec<(String, Runtime)> {
+        let map = self.runtime.locked();
+        map.iter().filter(|(id, _)| keep(id)).map(|(id, rt)| (id.clone(), rt.clone())).collect()
+    }
+
     /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
     pub fn running_agent(&self, cfg: &BotConfig) -> String {
         self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()

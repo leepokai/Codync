@@ -499,3 +499,33 @@ fn a_routine_that_ends_in_a_pass_says_nothing() {
         assert!(!ends_in_pass(t), "{t:?}");
     }
 }
+
+#[test]
+fn a_bot_lists_only_its_own_reply_threads_that_work() {
+    let dir = std::env::temp_dir().join(format!("codync-replies-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir.join("test.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+    let at = |group: &str, member: &str, status: BotStatus, started: i64| {
+        hub.set_runtime(&thread::id(group, member), |rt| {
+            rt.status = status;
+            rt.started_at = Some(started);
+            rt.activity = "Reading".into();
+        });
+    };
+    at("g2", "a", BotStatus::Working, 2);
+    at("g1", "a", BotStatus::NeedsYou, 1);
+    at("g3", "a", BotStatus::Idle, 3);
+    at("g4", "ba", BotStatus::Working, 4);
+    let rows = thread::working(&hub, "a");
+    assert_eq!(
+        rows,
+        json!([
+            {"group": "g1", "status": "needsYou", "activity": "Reading", "startedAt": 1},
+            {"group": "g2", "status": "working", "activity": "Reading", "startedAt": 2},
+        ]),
+        "a's live ones, oldest first; not its idle one, nor another member's whose id ends the same"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

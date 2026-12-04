@@ -516,8 +516,11 @@ export function worksOutside(bot: { status: string; outside: OutsideStatus | nul
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 export interface WorkSections {
-  /** The threads that run now: tasks that need the user, then the working ones. */
+  /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
   threads: WorkTask[]
+  /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
+   * started), in the same order: the dashed **Outside the limit** card, with the bot's group reply threads. */
+  outside: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
   /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered); null with
@@ -533,11 +536,12 @@ export interface WorkSections {
 
 export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSections {
   const of = (status: WorkStatus) => work.filter((t) => t.status === status)
-  const threads = [...of('needsYou'), ...of('working')]
+  const live = [...of('needsYou'), ...of('working')]
   const atOnce = maxThreads === 'unlimited' ? null : (maxThreads ?? DEFAULT_THREADS)
   const inUse = work.filter(takesSeat).length
   return {
-    threads,
+    threads: live.filter(takesSeat),
+    outside: live.filter((t) => !takesSeat(t)),
     inUse,
     atOnce,
     free: atOnce === null ? 0 : Math.max(0, atOnce - inUse),

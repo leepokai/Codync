@@ -14,6 +14,14 @@ export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
 export const botStatus = (raw: unknown): string =>
   raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
+/** A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes no seat and has no task. */
+export interface ReplyThread {
+  group: string
+  status: 'working' | 'needsYou'
+  activity: string
+  startedAt: number | null
+}
+
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
   id: string
@@ -108,6 +116,9 @@ export interface Bot {
   work: WorkTask[]
   /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
   maxThreads: MaxThreads
+  /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+   * box and its seats. None from a host before them. */
+  replyThreads: ReplyThread[]
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
@@ -209,6 +220,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
+    replyThreads: raw.replyThreads ?? [],
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
     gitRepo: raw.gitRepo ?? false,

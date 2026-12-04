@@ -6,6 +6,7 @@ import { NotificationDot } from '../components/NotificationDot'
 import type { Dot } from '@shared/dot'
 import { AnchoredMenu, type MenuItem } from '../components/Menu'
 import { useModel } from '../lib/observable'
+import type { BotRef } from '../lib/bot-ref'
 import { useTr } from '../lib/use-language'
 import { useAccount } from '../store/account'
 import { useApp } from '../store/context'
@@ -18,6 +19,9 @@ import './nav-rail.css'
 /** Opens Extensions on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
  * optionally on one tab and agent. */
 export const OpenExtensions = createContext<((computerId: string, focus?: ExtensionFocus) => void) | null>(null)
+
+/** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group reply thread's row). */
+export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
 
 export type AppPage = 'bots' | 'threads' | 'workflows' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'
 

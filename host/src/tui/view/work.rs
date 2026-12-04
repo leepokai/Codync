@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use super::super::app::{App, Background, Bot, Origin, Source, WorkStatus, WorkTask, word};
+use super::super::app::{App, Background, Bot, Origin, ReplyThread, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
@@ -127,6 +127,37 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
     }
 }
 
+/// A group reply thread's row on the Details page, on `base`: its mark, the group's name, what it does, its time.
+pub(in crate::tui) fn reply_row(
+    buf: &mut Buffer,
+    inner: Rect,
+    y: u16,
+    (selected, base): (bool, Style),
+    app: &App,
+    reply: &ReplyThread,
+) {
+    let t = theme();
+    let needs_you = reply.status == WorkStatus::NeedsYou;
+    let (glyph, glyph_style) = if needs_you { ("◆", t.amber) } else { (spin(app), t.secondary) };
+    let x = put(buf, inner.x, y, 3, glyph, glyph_style.patch(base)) + 1;
+    let end = rput(buf, inner.right(), y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
+    let name = app.bots.get(&reply.group).map_or("", |g| g.name.as_str());
+    let title = if selected { t.bold } else { t.text };
+    let x =
+        put(buf, x, y, end.saturating_sub(x), &truncate(name, usize::from(end.saturating_sub(x))), title.patch(base));
+    let line = match (needs_you, reply.activity.as_str()) {
+        (true, _) => tr("Needs you"),
+        (false, "") => tr("Replying in the group"),
+        (false, activity) => activity.into(),
+    };
+    let room = usize::from(end.saturating_sub(x + 3));
+    if room > 3 {
+        let style = if needs_you { t.amber } else { t.secondary };
+        put(buf, x, y, 3, " · ", t.dim.patch(base));
+        put(buf, x + 3, y, u(room), &truncate(line.lines().next().unwrap_or_default(), room), style.patch(base));
+    }
+}
+
 /// A task's row on the Details page, on `base` (its background): its mark or place in line, its title, what it
 /// does or why it waits, its pull request's number and its time.
 pub(in crate::tui) fn work_row(
@@ -177,7 +208,7 @@ pub(in crate::tui) fn work_row(
 /// bot's own work), the picked one does.
 pub(super) fn cut_in(buf: &mut Buffer, area: Rect, app: &App, c: &CutIn) {
     let t = theme();
-    let work = app.box_of(&c.bot).0;
+    let work = app.box_of(&c.bot).work;
     let threads = giving_way(work);
     let r = centered(area, 76, u(threads.len()) + 8);
     let cutting = work.iter().find(|i| i.id == c.task).map_or("", |i| i.title.as_str());

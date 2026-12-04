@@ -19,6 +19,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停，改在 agent 用量超過 90% 時暫停並顯示「繼續」。
+- Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
 ### en-US
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
 - A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
@@ -30,6 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
 - Bot chains no longer stop at 8 steps; past 90% usage they pause for Continue.
+- Bot details list threads outside the limit in a dashed card.
 
 ## 2.57.2
 ### zh-Hant

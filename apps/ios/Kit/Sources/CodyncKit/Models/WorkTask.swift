@@ -543,8 +543,8 @@ public enum WorkAction: String, Sendable {
     public var destructive: Bool { self == .stop || self == .drop }
 }
 
-/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on), the event box
-/// (what waits), Recent.
+/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on, in its seats),
+/// Outside the limit (the same, taking no seat), the event box (what waits), Recent.
 public struct WorkSections: Equatable, Sendable {
     public var needsYou: [WorkTask]
     public var working: [WorkTask]
@@ -561,6 +561,11 @@ public struct WorkSections: Equatable, Sendable {
 
     /// The tasks a thread has now: each has one of the bot's threads.
     public var live: [WorkTask] { needsYou + working }
+    /// The live tasks in the bot's seats, in `live`'s order: the Threads card.
+    public var seated: [WorkTask] { live.filter(\.takesSeat) }
+    /// The live tasks that take no seat, as the host says (one the user or an outside app started), in `live`'s
+    /// order: the dashed Outside the limit card, with the bot's group reply threads.
+    public var outside: [WorkTask] { live.filter { !$0.takesSeat } }
     /// Nothing live or waiting: no capsule.
     public var isIdle: Bool { live.isEmpty && waiting.isEmpty }
     /// The one working task with nothing else going on: the capsule says what it does, and since when.
@@ -575,7 +580,7 @@ public struct WorkSections: Equatable, Sendable {
     }
 
     /// The seats taken, as the host says: a thread the user started takes none.
-    public var inUse: Int { live.filter(\.takesSeat).count }
+    public var inUse: Int { seated.count }
 
     /// Every thread is busy: a task starts now only when a live one gives way.
     public func isFull(maxThreads: ThreadLimit?) -> Bool {

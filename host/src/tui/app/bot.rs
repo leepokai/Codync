@@ -131,6 +131,8 @@ pub struct Bot {
     pub work: Vec<WorkTask>,
     /// The most threads it runs at once; `None` from a host before the box.
     pub max_threads: Option<work::Threads>,
+    /// Its group reply threads at work, oldest first: threads outside its box and seats.
+    pub reply_threads: Vec<work::ReplyThread>,
     /// How it stands outside its chat (`bot.outside.status`); `None` from a host before it.
     pub outside: Option<Status>,
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
@@ -379,6 +381,7 @@ impl Bot {
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
+            reply_threads: work::ReplyThread::list(&v["replyThreads"]),
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: v["slowNearLimit"].as_bool(),
             git_repo: v["gitRepo"] == true,

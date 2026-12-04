@@ -64,8 +64,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, Folder, MAX_THREADS, Origin, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts,
-    is_shared, threads_at_once, word,
+    Background, BotWork, Folder, MAX_THREADS, Origin, ReplyThread, Sections, Source, Threads, WorkStatus, WorkTask,
+    can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;

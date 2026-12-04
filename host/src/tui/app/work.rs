@@ -366,10 +366,53 @@ pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
+/// A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, outside the bot's box and seats.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyThread {
+    pub group: String,
+    /// Working, or waiting on the user (a card in its group).
+    pub status: WorkStatus,
+    #[serde(default)]
+    pub activity: String,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+}
+
+impl ReplyThread {
+    /// A bot's `replyThreads`; none from a host before them.
+    pub fn list(v: &Value) -> Vec<Self> {
+        Vec::deserialize(v).unwrap_or_default()
+    }
+}
+
+/// What a bot's Details page lists of its work: its box, its ceiling and its group reply threads at work.
+#[derive(Clone, Copy, Default)]
+pub struct BotWork<'a> {
+    pub work: &'a [WorkTask],
+    /// The most threads it runs at once; `None` from a host before the box.
+    pub max_threads: Option<Threads>,
+    pub replies: &'a [ReplyThread],
+}
+
+impl<'a> BotWork<'a> {
+    /// `bot`'s; nothing for a bot this terminal doesn't have.
+    pub fn of(bot: Option<&'a super::Bot>) -> Self {
+        bot.map_or_else(Self::default, |b| Self {
+            work: &b.work,
+            max_threads: b.max_threads,
+            replies: &b.reply_threads,
+        })
+    }
+}
+
 /// The Details page's sections of tasks, each in the order its rows show.
 pub struct Sections<'a> {
-    /// The threads that run now: tasks that need the user, then the working ones.
+    /// The threads that run now in the bot's seats: tasks that need the user, then the working ones.
     pub threads: Vec<&'a WorkTask>,
+    /// The threads that run now outside its seats (`seat: false`: one the user or an outside app started), in the
+    /// same order: the Outside the limit section, with the bot's group reply threads.
+    pub outside: Vec<&'a WorkTask>,
     /// What waits for a thread, in the order it will be taken.
     pub waiting: Vec<&'a WorkTask>,
     /// Tasks that ended in the last day, newest first.
@@ -379,8 +422,10 @@ pub struct Sections<'a> {
 impl<'a> Sections<'a> {
     pub fn of(work: &'a [WorkTask]) -> Self {
         let of = |status| work.iter().filter(move |i| i.status == status);
+        let (threads, outside) = of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
         Self {
-            threads: of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).collect(),
+            threads,
+            outside,
             waiting: of(WorkStatus::Waiting).collect(),
             recent: work.iter().filter(|i| i.status.ended()).collect(),
         }

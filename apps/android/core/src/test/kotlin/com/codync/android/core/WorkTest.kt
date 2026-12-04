@@ -132,7 +132,7 @@ class WorkTest {
         // More running than the ceiling (it was just lowered): none free, and the heading says what is true, `3 / 2`.
         assertEquals(0 to 2, workSections(work, 2).let { it.free to it.atOnce })
         // A host that sends no ceiling counts as three.
-        assertEquals(WorkSections(emptyList(), 0, 3, emptyList(), emptyList()), workSections(emptyList(), null))
+        assertEquals(WorkSections(emptyList(), emptyList(), 0, 3, emptyList(), emptyList()), workSections(emptyList(), null))
         assertEquals(0 to 3, workSections(work, null).let { it.free to it.atOnce })
     }
 
@@ -145,13 +145,33 @@ class WorkTest {
         // An older host that lent the asking thread's seat says so, and is believed.
         val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":false},{"id":"c","status":"waiting","seat":false}]""")
         val sections = workSections(work, 2)
-        assertEquals(Triple(2, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))
+        assertEquals(Triple(1, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))
+        assertEquals(listOf("b"), sections.outside.map { it.id })
         // A seat is free: nothing has to give way.
         assertFalse(canCutIn(work, 2))
         // An older host says nothing: every live task takes one.
         val old = listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou), task("c", WorkStatus.Waiting))
         assertEquals(2, workSections(old, 2).inUse)
         assertTrue(canCutIn(old, 2))
+    }
+
+    @Test fun `threads in a seat and outside the limit split, each needs-you first`() {
+        val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"working","seat":false},{"id":"c","status":"needsYou","seat":false},
+            {"id":"d","status":"needsYou","seat":true},{"id":"e","status":"waiting","seat":false},{"id":"f","status":"done","seat":false}]""")
+        val sections = workSections(work, 3)
+        assertEquals(listOf("d", "a"), sections.threads.map { it.id })
+        assertEquals(listOf("c", "b"), sections.outside.map { it.id })
+        assertEquals(2 to 1, sections.inUse to sections.free)
+        // An older host says nothing: every live task takes a seat, none is outside.
+        assertTrue(workSections(listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou)), 3).outside.isEmpty())
+    }
+
+    @Test fun `a bot's group reply threads decode, leniently, and none from an older host`() {
+        val bot = bot(""","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},
+            {"group":"g2","status":"needsYou","activity":""},{"group":"","status":"working"},{"group":"g3","status":"done"},{"status":"working"},"x",null]""")
+        assertEquals(listOf(ReplyThread("g1", WorkStatus.Working, "Reading", 5), ReplyThread("g2", WorkStatus.NeedsYou)), bot.replyThreads)
+        assertTrue(bot().replyThreads.isEmpty())
+        for (malformed in listOf("null", "{}", "\"x\"")) assertTrue(malformed, bot(""","replyThreads":$malformed""").replyThreads.isEmpty())
     }
 
     @Test fun `only the tasks a thread has are live`() {

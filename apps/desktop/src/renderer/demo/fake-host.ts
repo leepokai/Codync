@@ -24,7 +24,7 @@ export class FakeHost {
   private nextReply = new Map<string, number>()
   /** Already chosen, so the demo never asks for consent. */
   private analytics = true
-  private threadKeepDays = 0
+  private threadKeepDays = 30
   private botThreadStatus = false
   private autoResend = true
 

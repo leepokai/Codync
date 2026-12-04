@@ -9,8 +9,10 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.57.3
 ### zh-Hant
 - 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
+- 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後的下一次每日清理時刪除。想全部留著，到「電腦」裡把「刪除舊的 thread」改成「永久保留」。
 ### en-US
 - An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
+- Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted in the next daily cleanup after the update. To keep them all, set Delete old threads to Keep forever under that computer in Computers.
 
 ## 2.57.2
 ### zh-Hant

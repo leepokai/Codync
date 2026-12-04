@@ -945,9 +945,11 @@ host from before kept tasks for `recall_task` in kv `work-past.<bot>`; they move
 a thread a task in the box still names staying where it is. Most of their threads were already gone: those tasks are
 only recalled, never listed.
 
-- **Kept for good by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to 3650,
-  `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days after it
-  last ended: the archived task, its parked thread bot with its transcript (`Hub::delete_bot`), its own folder (a
+- **Deleted after 30 days by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to
+  3650, `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days
+  after it last ended (`DEFAULT_DAYS`, 30, while the kv has no choice; every choice is stored, 0 "keep forever" and 30
+  included, so a later default never overrides it; hosts before 2.57.3 stored "keep forever" as no key, so those got
+  the default too): the archived task, its parked thread bot with its transcript (`Hub::delete_bot`), its own folder (a
   thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
   start, once a day and as the choice changes. The `threadKeepDays` event goes out after the deletion, as the choice
   changes and whenever the daily look deleted some, and apps list their older threads again on every one, the same
@@ -964,7 +966,7 @@ only recalled, never listed.
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
-- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`),
+- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
   `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
 
 ## Wire
@@ -1012,7 +1014,7 @@ only recalled, never listed.
 - Bot: `sharedFolders` (`{<project path>: [<folder>]}`, `updateBot`; [filling a new worktree](#filling-a-new-worktree)).
   `hello.worktreeFill: true` on a host that fills new worktrees.
 - `hello.threadFolders: true`: a thread without a bot that names no `cwd` gets [a folder of its own](#threads-without-a-bot).
-- `hello.threadKeepDays` (0: never), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
+- `hello.threadKeepDays` (0: never, 30 until the user chooses), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
   `olderThreads {botId?, before?}` → `{threads: [task + botId], more}`: [older threads](#older-threads).
 - `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {mode}}}` →
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
@@ -1148,7 +1150,7 @@ aliases: the host sends and takes only the new names. What it had stored is read
   conversation again.
 - **Thread ids**: a new thread is `thread-<uuid>`. A thread started before the update keeps its id `task-<uuid>`
   (`store::is_thread_id` knows both), since its transcript, session and cards are keyed by it; it goes when its task
-  is deleted ([older threads](#older-threads): only as the user's `threadKeepDays` says, never by default).
+  is deleted ([older threads](#older-threads): as the computer's `threadKeepDays` says, 30 days after it last ended by default).
 
 ## In the apps
 

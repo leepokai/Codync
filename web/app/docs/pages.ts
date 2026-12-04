@@ -36,7 +36,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "conversations",
         title: "Conversations",
         description:
-          "Chatting with a bot: messages and files, approval cards, tasks and threads, stopping, replies, reactions, commands, fresh conversations and notifications.",
+          "Chatting with a bot: messages and files, approval cards, tasks, threads and plan threads, stopping, replies, reactions, commands, fresh conversations and notifications.",
       },
       {
         slug: "groups",

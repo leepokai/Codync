@@ -874,7 +874,8 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     await page.keyboard.press('Escape')
     const section = list.getByRole('group', { name, exact: true })
     const item = (title: string) => section.locator('.thread-item', { has: page.locator(`[data-thread-row="${title}"]`) })
-    const menu = page.getByRole('menu')
+    // The open menu: one just closed fades out beside it for a moment.
+    const menu = page.locator('.anchored-panel[data-open]').getByRole('menu')
     const titles = () => menu.getByRole('menuitem').allTextContents()
 
     // The … shows on hover, in the mark's place, and opens the menu: the last in line can go first.

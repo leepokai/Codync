@@ -16,7 +16,7 @@ const threadPrompts = (botId: string, title: string) =>
 //     unique. Any message that is no command is answered `reply: <its last line>`.
 //   - The brief decides what the task's thread does. `HOLD:<name>`: it works until it is stopped (or a file
 //     `release-<name>` appears in the bot's workspace). `PERMISSION`: it asks for approval (a card titled
-//     `Run the tests`, one option, shown as `Allow once`) and goes on once answered. Neither: it finishes at once.
+//     `Run the tests`, one option, shown as the agent names it, `Allow`) and goes on once answered. Neither: it finishes at once.
 //   - `SIGNIN`: the thread's turn fails once asking to sign in, and goes through when its message comes again.
 //   - `WORKFLOW:<name>` (on an agent started with `tasks`): its turn ends while a workflow it reports runs in the
 //     background, which ends once `release-<name>` appears; then the agent reports by itself.
@@ -511,7 +511,7 @@ test("a task's approval card in the chat says it comes from the bot's work, and 
     await expect(card).toBeInViewport()
 
     // Answered like any card; the task then finishes, and its report comes back as the bot's message.
-    await card.getByRole('button', { name: 'Allow once' }).click()
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(capsule(page)).toHaveCount(0)
     await expect(page.locator('.transcript')).toContainText('Relayed:')
     const done = row(details, 'Recent', 'Run the suite')
@@ -1021,7 +1021,7 @@ test('a thread waiting on the user keeps its seat: the next task waits, and star
     expect((await statuses(page, botId))['Goes next']).toBe('waiting')
 
     // Answered, it reports, and the next takes its seat.
-    await card.getByRole('button', { name: 'Allow once' }).click()
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(page.locator('.transcript')).toContainText('Report Asks first')
     await expect(row(details, 'Recent', 'Asks first')).toHaveAttribute('data-work-status', 'done')
     await expect(row(details, 'Threads', 'Goes next')).toHaveAttribute('data-work-status', 'working')

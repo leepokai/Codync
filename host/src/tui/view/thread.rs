@@ -494,7 +494,7 @@ mod tests {
         // Each as the chat draws it: the file and the artifact messages under their author, the cards whole, with their
         // keys.
         let (file, card, art) = (at(" A "), at("╭─ ◆ A wants to: Run tests"), at("▤ Artifact: Report"));
-        assert!(file == Some(0) && at("y Allow once") > card, "{lines:?}");
+        assert!(file == Some(0) && at("y Allow ") > card, "{lines:?}");
         assert!(card < at("Squash?") && at("F2 Merge") < art, "{lines:?}");
         let art = art.map(|at| at - 2);
         assert!(!lines.iter().any(|line| line.contains("The chat's own reply")), "only what this thread put there");

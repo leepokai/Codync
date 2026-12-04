@@ -12,11 +12,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
 - 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
+- 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 ### en-US
-- Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
+- Download saves a shared file to Downloads/Codync; to send it elsewhere, press and hold the card and pick Share.
 - An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
 - Delete old threads defaults to After 30 days. To keep all threads, pick Keep forever in Computers (again, if set before).
+- Approval answers read as the agent words them, saying what they cover.
 - Network (bots on your computers messaging each other) is out of beta.
 
 ## 2.57.2

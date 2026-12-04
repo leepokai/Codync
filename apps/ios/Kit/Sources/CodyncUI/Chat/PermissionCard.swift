@@ -35,7 +35,7 @@ struct PermissionCard: View {
             let n = Request.name(d.title ?? "")
             VStack(alignment: .leading, spacing: 0) {
                 RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), name: n.name, source: n.source, literal: n.literal,
-                            ending: showsEnding ? Self.outcome(d) : nil, expanded: open) {
+                            ending: showsEnding ? Request.outcome(d) : nil, expanded: open) {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
                 }
                 if open {
@@ -128,16 +128,6 @@ struct PermissionCard: View {
         return (d.options ?? []).sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 
-    private func label(_ o: PermissionOption) -> String {
-        switch o.kind {
-        case "allow_once": L10n.tr("Allow once")
-        case "allow_always": L10n.tr("Always allow")
-        case "reject_once": L10n.tr("Deny")
-        case "reject_always": L10n.tr("Never")
-        default: o.name
-        }
-    }
-
     private var buttons: some View {
         let options = ordered
         return VStack(spacing: 2) {
@@ -147,7 +137,7 @@ struct PermissionCard: View {
                         RowNumber {
                             if answering == o.optionId { Spinner(size: 12) } else { Text(verbatim: "\(i + 1)") }
                         }
-                        Text(label(o)).font(.body).foregroundStyle(Palette.text)
+                        Text(Request.optionLabel(o)).font(.body).foregroundStyle(Palette.text)
                         Spacer(minLength: 0)
                     }
                     .decisionRow()
@@ -158,22 +148,6 @@ struct PermissionCard: View {
             }
         }
         .padding(.horizontal, -8)
-    }
-
-    static func outcome(_ d: EntryData) -> String {
-        switch d.status {
-        case "answered":
-            let chosen = d.options?.first { $0.optionId == d.selected }
-            return switch chosen?.kind {
-            case "allow_once": L10n.tr("Allowed once")
-            case "allow_always": L10n.tr("Always allowed")
-            case "reject_once": L10n.tr("Denied")
-            case "reject_always": L10n.tr("Never allowed")
-            default: chosen?.name ?? L10n.tr("Answered")
-            }
-        case "cancelled": return L10n.tr("Cancelled")
-        default: return L10n.tr("Expired — the agent moved on")
-        }
     }
 }
 

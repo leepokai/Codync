@@ -90,14 +90,16 @@ A report or a tracker you'll come back to can come as an [artifact](/docs/artifa
 
 When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and **Details** with the command or the diff. In the desktop app an answered card folds to one line; click it to read it again.
 
-The answers come from the agent, usually:
+Each answer reads as the agent words it, since only its words say what it covers (for example **Always allow `create_issue`** or **Yes, allow all edits during this session**). Codync's own words show only when the agent gives an answer no name. Whatever their words, the answers come in this order:
 
-| Answer | Meaning |
+| Kind | Meaning |
 | --- | --- |
-| **Allow once** | Allow this request. |
-| **Always allow** | Allow it and requests like it, as the agent defines that. |
-| **Deny** | Refuse this request. |
-| **Never** | Refuse it and requests like it, as the agent defines that. |
+| Allow once | Allow this request. |
+| Always allow | Allow it and requests like it, as the agent's words say. |
+| Deny | Refuse this request. |
+| Never | Refuse it and requests like it, as the agent's words say. |
+
+An answered card shows the answer you picked, in the agent's words.
 
 In the terminal UI, press `y` to allow once, `a` to always allow, `n` to reject, `N` to reject and say why, or `1`…`9` to pick an option.
 

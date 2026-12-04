@@ -233,13 +233,7 @@ impl Actor {
         if self.turn.is_none() {
             return; // dropping `reply` refuses: no turn waits on it
         }
-        let data = json!({
-            "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
-            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                        {"optionId": "deny", "name": "Deny", "kind": "reject_once"}],
-            "status": "pending", "selected": Value::Null,
-        });
-        self.show_card(title, data, Answer::Codync(reply));
+        self.show_card(title, approval_card(title, detail), Answer::Codync(reply));
     }
 
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
@@ -472,3 +466,27 @@ impl Actor {
 const AGENT_TEXT_KEPT: usize = 1024;
 
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";
+
+/// The card of a Codync action that asks first (`Cmd::Approve`). Its options have no names, so every client labels
+/// them with its standard words for their kinds, in the app's language (an agent's card keeps the agent's words).
+fn approval_card(title: &str, detail: &str) -> Value {
+    json!({
+        "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
+        "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "", "kind": "reject_once"}],
+        "status": "pending", "selected": Value::Null,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::approval_card;
+
+    #[test]
+    fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
+        let card = approval_card("Start a dev server", "npm run dev");
+        let options: Vec<_> =
+            card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
+        assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
+    }
+}

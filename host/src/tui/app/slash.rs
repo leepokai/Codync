@@ -570,6 +570,15 @@ mod tests {
         );
         assert_eq!(app.skill_pieces("/eli5", crate::market::Words::User), [(true, "/eli5")], "typed in full");
         assert_eq!(app.skill_pieces("/compact /pdf", crate::market::Words::User), [(false, "/compact /pdf")]);
+        let plugin = json!([{"name": "eli5:eli5", "description": "(eli5) Explain simply", "skill": true}]);
+        let with_plugin = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": [], "fastModeSupport": "unsupported", "agentCommands": plugin}),
+        );
+        assert_eq!(
+            with_plugin.skill_pieces("/eli5:eli5 this", crate::market::Words::User),
+            [(true, "/eli5:eli5"), (false, " this")],
+            "a plugin's skill leads as one chip, name and all"
+        );
         assert_eq!(app.draft_chip("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip");
         app.drafts.insert("b".into(), super::Editor { text: "/eli5".into(), cursor: 5 });
         assert!(app.chip_key(key(KeyCode::Backspace)), "typed in full, Backspace takes it whole");

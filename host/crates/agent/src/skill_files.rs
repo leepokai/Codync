@@ -3,8 +3,8 @@
 //! agent itself picks between two of the same name. Claude Code reads only its own `.claude/skills`, the user's
 //! before the project's; other agents also read the Agent Skills convention's `.agents/skills`, the project's first.
 //! An app can hand an agent the file of one it lists, so the skill applies where the agent wouldn't run it as a
-//! command (later in a prompt). Skills a plugin or the agent itself brings aren't found: their files are the agent's
-//! own business.
+//! command (later in a prompt). A plugin's skill, listed as `<plugin>:<skill>`, is found in the plugin's own folder
+//! ([`plugin_entry`]); skills the agent itself brings aren't found: their files are the agent's own business.
 
 use crate::project_config::{Category, ITEMS};
 use std::path::{Path, PathBuf};
@@ -23,10 +23,13 @@ const USER_FIRST_OWN_ONLY: &[&str] = &["claude"];
 /// itself would take it from; `None` when there's no such file, or `name` isn't a plain folder name. Blocking: it
 /// looks at the disk.
 pub fn find(agent: &str, project: &Path, home: &Path, name: &str) -> Option<PathBuf> {
-    let plain = !name.is_empty()
-        && !name.starts_with('.')
-        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if !plain {
+    if name.contains(':') {
+        return match plugin_entry(agent, home, name) {
+            Some(PluginEntry::Skill(file)) => Some(file),
+            _ => None,
+        };
+    }
+    if !plain(name) {
         return None;
     }
     let own_only = USER_FIRST_OWN_ONLY.contains(&agent);
@@ -45,6 +48,105 @@ pub fn find(agent: &str, project: &Path, home: &Path, name: &str) -> Option<Path
     let dirs: Vec<PathBuf> =
         if own_only { user_dirs.chain(project_dirs).collect() } else { project_dirs.chain(user_dirs).collect() };
     dirs.into_iter().map(|dir| dir.join(name).join("SKILL.md")).find(|f| f.is_file())
+}
+
+/// A plain folder name: nothing that could climb out of the folder it is looked up in.
+fn plain(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// What a `<plugin>:<name>` an agent lists is in that plugin's folder.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PluginEntry {
+    /// One of its skills, with its `SKILL.md`.
+    Skill(PathBuf),
+    /// One of its commands (`commands/<name>.md`): Claude Code lists that one when a skill has the same name.
+    Command,
+    /// Neither, where the plugin is installed: a layout Codync doesn't know.
+    Unknown,
+}
+
+/// What `agent`'s `<plugin>:<name>` is, from where the agent installs its plugins under the user's `home`: Claude
+/// Code's `installed_plugins.json` (each install's `installPath`, shared by every login's config folder), Codex's
+/// `plugins/cache/<marketplace>/<plugin>/<version>`. `None` for a name that isn't a plugin's, or an agent without
+/// plugins Codync knows. Blocking: it looks at the disk.
+pub fn plugin_entry(agent: &str, home: &Path, name: &str) -> Option<PluginEntry> {
+    let (plugin, item) = name.split_once(':')?;
+    if !plain(plugin) || !plain(item) {
+        return None;
+    }
+    let installs = match agent {
+        "claude" => claude_installs(home, plugin),
+        "codex" => codex_installs(home, plugin),
+        _ => return None,
+    };
+    if installs.is_empty() {
+        return None;
+    }
+    let mut entry = PluginEntry::Unknown;
+    for dir in installs {
+        if dir.join("commands").join(format!("{item}.md")).is_file() {
+            return Some(PluginEntry::Command);
+        }
+        let file = dir.join("skills").join(item).join("SKILL.md");
+        if entry == PluginEntry::Unknown && file.is_file() {
+            entry = PluginEntry::Skill(file);
+        }
+    }
+    Some(entry)
+}
+
+/// The folders Claude Code installed `plugin` in (any marketplace, any scope), each followed by the other versions
+/// beside it in the cache, newest name first: the index can still name a version the cache has replaced.
+fn claude_installs(home: &Path, plugin: &str) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for install in claude_indexed(home, plugin) {
+        let versions = install.parent().map(subdirs).unwrap_or_default();
+        for dir in std::iter::once(install).chain(versions) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
+}
+
+/// The `installPath`s `installed_plugins.json` gives `plugin`.
+fn claude_indexed(home: &Path, plugin: &str) -> Vec<PathBuf> {
+    let index = home.join(".claude/plugins/installed_plugins.json");
+    let Some(value) =
+        std::fs::read_to_string(index).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
+    let Some(plugins) = value.get("plugins").and_then(serde_json::Value::as_object) else { return Vec::new() };
+    plugins
+        .iter()
+        .filter(|(key, _)| key.split('@').next() == Some(plugin))
+        .flat_map(|(_, rows)| match rows {
+            serde_json::Value::Array(rows) => rows.iter().collect(),
+            row => vec![row],
+        })
+        .filter_map(|row| row.get("installPath").and_then(serde_json::Value::as_str))
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// The versions of `plugin` in Codex's plugin cache (any marketplace), newest name first.
+fn codex_installs(home: &Path, plugin: &str) -> Vec<PathBuf> {
+    subdirs(&home.join(".codex/plugins/cache")).into_iter().flat_map(|market| subdirs(&market.join(plugin))).collect()
+}
+
+/// The folders in `dir`, newest name first (versions).
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.reverse();
+    dirs
 }
 
 #[cfg(test)]
@@ -92,6 +194,46 @@ mod tests {
         assert_eq!(find("codex", &project, &home, "tidy"), Some(shared.join("SKILL.md")));
         assert_eq!(find("claude", &project, &home, "tidy"), None, "Claude Code doesn't read the shared folder");
         assert_eq!(find("claude", &project, &home, "../home/.claude/skills/eli5"), None, "only a plain name");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_plugins_skill_is_found_in_the_plugins_folder_and_its_commands_are_not() {
+        let root = std::env::temp_dir().join(format!("codync-plugin-skills-{}", std::process::id()));
+        let (project, home) = (root.join("project"), root.join("home"));
+        let eli5 = root.join("cache/community/eli5/1.0.0");
+        let vercel = root.join("cache/official/vercel/0.56.0");
+        skill(&eli5.join("skills/eli5"));
+        skill(&vercel.join("skills/bootstrap"));
+        std::fs::create_dir_all(vercel.join("commands")).unwrap();
+        for command in ["bootstrap", "deploy"] {
+            std::fs::write(vercel.join("commands").join(format!("{command}.md")), "# Command").unwrap();
+        }
+        std::fs::create_dir_all(home.join(".claude/plugins")).unwrap();
+        let index = serde_json::json!({"version": 2, "plugins": {
+            "eli5@community": [{"scope": "user", "installPath": eli5}],
+            "vercel@official": [{"scope": "project", "installPath": vercel}],
+        }});
+        std::fs::write(home.join(".claude/plugins/installed_plugins.json"), index.to_string()).unwrap();
+        let codex = home.join(".codex/plugins/cache/market/tools/2.0.0/skills/lint");
+        skill(&codex);
+
+        assert_eq!(find("claude", &project, &home, "eli5:eli5"), Some(eli5.join("skills/eli5/SKILL.md")));
+        assert_eq!(plugin_entry("claude", &home, "vercel:deploy"), Some(PluginEntry::Command));
+        assert_eq!(find("claude", &project, &home, "vercel:bootstrap"), None, "the command takes the name");
+        assert_eq!(plugin_entry("claude", &home, "eli5:other"), Some(PluginEntry::Unknown));
+        assert_eq!(find("claude", &project, &home, "eli5:../eli5"), None, "only plain names");
+        assert_eq!(plugin_entry("claude", &home, "eli5"), None, "not a plugin's name");
+        assert_eq!(plugin_entry("claude", &home, "other:eli5"), None, "a plugin Claude Code didn't install");
+        let newer = root.join("cache/community/eli5/1.2.0/skills/explain");
+        skill(&newer);
+        assert_eq!(
+            find("claude", &project, &home, "eli5:explain"),
+            Some(newer.join("SKILL.md")),
+            "a version the index doesn't name yet"
+        );
+        assert_eq!(find("codex", &project, &home, "tools:lint"), Some(codex.join("SKILL.md")));
+        assert_eq!(find("custom", &project, &home, "eli5:eli5"), None, "an agent without plugins Codync knows");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

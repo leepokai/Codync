@@ -465,6 +465,12 @@ pub fn agent_skills_remarked(hub: &Hub, bots: usize, marked: usize, unmarked: us
     capture(hub, Event::AgentSkillsRemarked, obj(json!({"bots": bots, "marked": marked, "unmarked": unmarked})));
 }
 
+/// `plugin_skills_checked`: as the host started, how many plugins' `<plugin>:<name>` commands in saved lists are
+/// skills (chips), commands, or `unknown`: found neither where the plugin is installed, the failure.
+pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown: usize) {
+    capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

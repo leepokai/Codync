@@ -8,8 +8,9 @@ use super::Actor;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
+use codync_agent::skill_files::PluginEntry;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 /// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
@@ -96,6 +97,17 @@ pub struct Remarked {
     pub marked: usize,
     /// Commands no longer skills: their file went since.
     pub unmarked: usize,
+    /// The plugins' `<plugin>:<name>` the saved lists hold, each once per agent, by what they are.
+    pub plugin: PluginNames,
+}
+
+/// How many `<plugin>:<name>` commands are which [`PluginEntry`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PluginNames {
+    pub skills: usize,
+    pub commands: usize,
+    /// Neither where the plugin is installed: a plugin layout Codync doesn't know, so its skills stay plain text.
+    pub unknown: usize,
 }
 
 /// Marks again which saved commands are skills Codync finds the file of, for the agent each list came from: a list
@@ -104,6 +116,10 @@ pub struct Remarked {
 /// is left as it is. Blocking: it looks at the disk; run once as the host starts.
 pub fn remark_saved(store: &Store) -> Remarked {
     let mut remarked = Remarked::default();
+    // Lists repeat the same names, and a plugin's are looked up in its index file: each name once per agent and folder.
+    let mut found: HashMap<(String, String, String), bool> = HashMap::new();
+    let mut plugins = HashSet::new();
+    let home = dirs::home_dir();
     for saved_key in store.kv_prefix(KEY_PREFIX) {
         let Some(id) = saved_key.strip_prefix(KEY_PREFIX) else { continue };
         let Some(text) = store.kv_get(&saved_key) else { continue };
@@ -115,7 +131,18 @@ pub fn remark_saved(store: &Store) -> Remarked {
         }
         let (mut marked, mut unmarked) = (0, 0);
         for c in &mut saved.commands {
-            let skill = skill_file(&bot.config, &saved.agent, &c.name).is_some();
+            let at = (saved.agent.clone(), bot.config.cwd.clone(), c.name.clone());
+            let skill = *found.entry(at).or_insert_with(|| skill_file(&bot.config, &saved.agent, &c.name).is_some());
+            if let Some(home) = &home
+                && plugins.insert((saved.agent.clone(), c.name.clone()))
+            {
+                match codync_agent::skill_files::plugin_entry(&saved.agent, home, &c.name) {
+                    Some(PluginEntry::Skill(_)) => remarked.plugin.skills += 1,
+                    Some(PluginEntry::Command) => remarked.plugin.commands += 1,
+                    Some(PluginEntry::Unknown) => remarked.plugin.unknown += 1,
+                    None => {}
+                }
+            }
             marked += usize::from(skill && !c.skill);
             unmarked += usize::from(!skill && c.skill);
             c.skill = skill;
@@ -304,7 +331,12 @@ mod tests {
             saved.commands.into_iter().filter(|c| c.skill).map(|c| c.name).collect::<Vec<_>>()
         };
         assert_eq!(skills(&hub.store), Vec::<String>::new());
-        let remarked = |marked, unmarked| Remarked { bots: BTreeSet::from(["b".to_owned()]), marked, unmarked };
+        let remarked = |marked, unmarked| Remarked {
+            bots: BTreeSet::from(["b".to_owned()]),
+            marked,
+            unmarked,
+            ..Remarked::default()
+        };
         assert_eq!(remark_saved(&hub.store), remarked(1, 0));
         assert_eq!(skills(&hub.store), ["tidy"], "marked for the agent that listed it");
         assert_eq!(remark_saved(&hub.store), Remarked::default(), "nothing to change the second time");

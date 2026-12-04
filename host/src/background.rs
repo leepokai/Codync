@@ -69,6 +69,10 @@ async fn remark_agent_skills(hub: Arc<Hub>) {
                 return;
             }
         };
+    let plugin = &remarked.plugin;
+    if plugin.skills + plugin.commands + plugin.unknown > 0 {
+        crate::analytics::plugin_skills_checked(&hub, plugin.skills, plugin.commands, plugin.unknown);
+    }
     if remarked.bots.is_empty() {
         return;
     }

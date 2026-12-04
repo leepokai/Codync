@@ -53,9 +53,6 @@ import com.kyant.shapes.Capsule
             Symbol("codync.network", size = 24.dp, tint = Palette.text)
             Spacer(Modifier.width(8.dp))
             Text(tr("Network"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(8.dp))
-            // The network is a beta feature.
-            BetaTag()
         })
         CardForm {
             // One section per network; who may message the bots here only where it has rules.

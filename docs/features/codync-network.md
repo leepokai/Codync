@@ -2,7 +2,7 @@
 
 The user's computers join private networks, and a bot on one messages a bot on another the way bots on one
 computer already do ([bot collaboration](bot-collaboration.md)). A computer can be in several networks (`home`,
-`work`), each kept apart ([several networks](#several-networks)). The apps mark it **Beta**. The network is the `codync-network` crate
+`work`), each kept apart ([several networks](#several-networks)). The network is the `codync-network` crate
 (`host/crates/network`, its own [README](../../host/crates/network/README.md)): peer to peer over QUIC
 ([iroh](https://iroh.computer)), with no Codync server involved. It is off until the user creates or joins a network.
 Why it is built this way, the options weighed and what comes next: [design](../design/codync-network.md).

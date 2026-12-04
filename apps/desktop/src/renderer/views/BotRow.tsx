@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { runningAgent } from '@shared/fallbacks'
 import { folderName, isGroup, type Bot } from '@shared/models'
 import { rosterLine } from '@shared/work'
 import { AvatarWithStatus } from '../components/Avatar'
@@ -14,13 +15,14 @@ import type { BotStore } from '../store/bot-store'
 
 /** A roster row: avatar with status, name, the live activity or last message (Grok Bot's desktop sidebar), and its
  * chat's notification dot at the end.
- * `agent` is the one whose logo marks the avatar, if any. */
-export const BotRow = memo(function BotRow({ bot, store, usingComputer, members, agent }: { bot: Bot; store: BotStore; usingComputer: boolean; members: Bot[]; agent: string | null }) {
+ * `agent` is the one whose logo marks the avatar, if any. `portrait` shows only that agent's picture. */
+export const BotRow = memo(function BotRow({ bot, store, usingComputer, members, agent, portrait = false }: { bot: Bot; store: BotStore; usingComputer: boolean; members: Bot[]; agent: string | null; portrait?: boolean }) {
   // The cached roster paints before hello names the agents. Follow the store so that arrival replaces "Custom agent".
   useModel(store)
   return (
     <HStack gap={10} className="bot-row">
-      <AvatarWithStatus bot={bot} members={members} size={30} agent={agent ? store.agentRegistry(agent) : null} />
+      <AvatarWithStatus bot={bot} members={members} size={30} agent={agent ? store.agentRegistry(agent) : null} portrait={portrait}
+        memberRegistries={portrait && isGroup(bot) ? members.map((member) => store.agentRegistry(runningAgent(member))) : null} />
       <VStack gap={2} className="bot-row-text">
         <HStack align="baseline" gap={4} shrink>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}

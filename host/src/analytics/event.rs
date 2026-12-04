@@ -143,6 +143,9 @@ pub enum Event {
     /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
     /// already left behind (#725), and was refused (`agent`).
     BotMessageAfterTurn,
+    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `chat::team::requests::Full`, `agent`).
+    BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -471,6 +474,7 @@ impl Event {
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",

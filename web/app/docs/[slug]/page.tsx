@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { docPages } from "../pages";
+import { canonical } from "../../site";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -21,7 +22,7 @@ export const dynamicParams = false;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { page } = await find(params);
-  return { title: page.title, description: page.description, alternates: { canonical: `/docs/${page.slug}` } };
+  return { title: page.title, description: page.description, ...canonical(`/docs/${page.slug}`) };
 }
 
 export default async function DocPage({ params }: Props) {

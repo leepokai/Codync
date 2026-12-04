@@ -137,8 +137,10 @@ check(x.prompts['ship:pr#21:1'].includes('status failed'), 'ship checks skipped 
 // Ship: a moved head keeps the worktree, unpushable branches ask for changes.
 x = await run('pr 22', { ...pr, 'ship:': { status: 'head_moved', detail: 'new commit' } })
 check(x.outcome === 'unfinished' && !x.ran('drafts:'), `head moved while shipping: ${x.outcome}`)
-x = await run('pr 23', { ...pr, 'ship:': { status: 'cannot_push', detail: '' } })
-check(x.outcome === 'changes', `cannot push: ${x.outcome}`)
+x = await run('pr 23', { ...pr, 'ship:': { status: 'cannot_push', detail: '' }, afterChange: { ...ac, docs: { status: 'updated', files: ['web/content/docs/a.md'], commit: 'd0c5' } } })
+check(x.outcome === 'changes' && x.prompts['drafts:pr#23'].includes('web/content/docs/a.md'), `cannot push names our docs commit too: ${x.outcome}`)
+x = await run('pr 24', { ...pr, afterChange: { ...ac, unfinished: ['docs'] } })
+check(x.outcome === 'merged', `a docs step that ran out doesn't hold the merge: ${x.outcome}`)
 
 // Issues: landed, or a reply when not reproduced; a fix that didn't finish never reaches after-change.
 const issue = { ...pr, 'confirm:': { ...real, pr_fixes_it: 'not_applicable', branch: 'fix/issue-5-x' }, 'fix:': { applied: ['a'], skipped: [], tests: 'ok' }, 'land:': { status: 'landed', commit: 'c', detail: '' } }

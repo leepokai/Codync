@@ -192,7 +192,9 @@ a warm one as a write the size of the new message.
 2. **Built** for bots' own agents ([built](#built)): `cache_life + 5 minutes` from the last turn's end (options 1 + 2),
    and 10 minutes for Claude, whose resume keeps the prefix (option 3). Left: turning `resume_reads_cache` on for
    Codex once more and larger sessions show the same.
-3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done.
+3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done. Now part of
+   [thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md#idle-stop-detach-and-kill), which also limits the
+   30-minute idle stop for working threads to those waiting on an answer (`awaiting`).
 4. **Built** as "don't stop an agent with an idle compaction coming inside the cache life" ([built](#built)), so
    compaction never relaunches an agent.
 5. **No keep-warm pings.** A per-bot override (option 4) only if users ask for it.

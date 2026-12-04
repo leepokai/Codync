@@ -1,6 +1,6 @@
 # Codync documentation
 
-Current documentation describes the checked-out implementation. Index last checked against the tree: **2026-12-03**.
+Current documentation describes the checked-out implementation. Index last checked against the tree: **2026-12-04**.
 Source review, a passing build, local integration tests and production acceptance are different checks; a feature documented here is not a claim that its deployed service has been verified.
 
 ## Start here
@@ -91,6 +91,8 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
+- [Thread lifecycle and mailbox](plans/thread-lifecycle-and-mailbox.md) (a thread's phases from queued to archive, and a durable inbox/outbox between a thread and its chat; proposed)
+- [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
@@ -105,6 +107,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Voice calls owned by the host](plans/voice-architecture.md) (shipped), with the [voice call transcripts](plans/voice-call-transcripts.md) it superseded and [CallKit](plans/callkit.md) (built, then taken out)
 - [Threads, kept for the team plan](plans/threads-for-teams.md) (reply threads removed in 2.20.1; what they were)
 - [UI and device access follow-up, 2026-10-22](plans/2026-10-22-ui-and-device-access.md) (a dated task ledger)
+- [Cloud agent infra](plans/cloud-agent-infra.md) (the roadmap's cloud track: coding agents in the cloud as dependable as on the user's computer; proposed)
 - [Codync Cloud](plans/codync-cloud.md) (a cloud computer Codync runs on the user's own cloud provider account, Boat or InstaBox, bring your own cloud; phase 1 built), its [provider survey](plans/codync-cloud-providers.md), [Boat trial log](plans/codync-cloud-boat-trial.md) and a not-adopted alternative for [updates](plans/codync-cloud-updates.md)
 
 ## Investigations

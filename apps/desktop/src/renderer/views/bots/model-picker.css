@@ -305,7 +305,7 @@
 .model-picker-compaction + .model-picker-permissions {
   margin-left: 0;
 }
-.model-picker-footer-menu:hover,
+.model-picker-footer-menu:not(.static):hover,
 .model-picker-footer-menu[aria-expanded='true'] {
   background: var(--field);
 }

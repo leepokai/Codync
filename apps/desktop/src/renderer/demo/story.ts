@@ -175,6 +175,8 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: { kind: 'user' | 'agent'; text: string }[]
+  /** A plan thread's saved plan: it lists under Plans and its plan opens beside it. */
+  plan?: { title: string; text: string }
 }
 
 const threads: SeedThread[] = [
@@ -188,6 +190,17 @@ const threads: SeedThread[] = [
   {
     id: 'thread-nightly', botId: 'scout', title: 'Nightly test run', status: 'failed', at: 300, ran: 7, origin: 'bot', routine: 'nightly', result: '1 test failed: sync › uploads a run recorded offline',
     said: [{ kind: 'agent', text: '212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.' }],
+  },
+  {
+    id: 'thread-plan-sync', botId: 'scout', title: 'Offline sync', status: 'done', at: 18, ran: 4, origin: 'user',
+    said: [
+      { kind: 'user', text: 'Plan how runs recorded offline should sync once the phone is back online.' },
+      { kind: 'agent', text: 'I read `sync/queue.js` and the upload tests and saved a first plan beside this thread. One question: should a run edited on two devices keep the newer edit, or ask?' },
+    ],
+    plan: {
+      title: 'Offline sync',
+      text: '# Offline sync\n\n## Goal\nRuns recorded offline upload once the phone is back online, in order, without duplicates.\n\n## Steps\n1. Keep unsent runs in `sync/queue.js` with a stable id.\n2. Retry with backoff when the network returns.\n3. Skip a run the server already has (match on id).\n\n## Tests\n- `sync › uploads a run recorded offline` passes reliably.\n- A run queued twice uploads once.\n\n## Out of scope\nConflicts between devices (waiting on your answer).',
+    },
   },
   {
     id: 'thread-readme', botId: 'relay', title: 'Update the README for weekly totals', status: 'done', at: 120, ran: 3, origin: 'user',

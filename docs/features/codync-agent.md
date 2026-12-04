@@ -349,7 +349,14 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   rank as the most permissive, so they never stand in for another. `asks_nothing(mode)` is rank 4: the host lets
   Codync's own actions run without a card only then. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
-  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
+  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`) or a plan thread (`ReadOnly`: only a
+  read-only or plan mode, `read_only(mode)`), never freer than the bot is set.
+- **Read only** (`readonly.rs`): `hold(backend)` says what keeps an agent from changing files while it only reads
+  and plans (`Hold::Mode` its own read-only mode: Claude Code, Codex, Copilot; `Hold::Gate` its asking mode, every
+  request answered by the app: OpenCode, Antigravity; `Hold::Copy` a throwaway copy of the folder: every agent no
+  check has placed), and `claude_settings`, `codex_config` and `opencode_config` the config such a session starts
+  with. Used by [plan threads](../plans/plan-threads.md#what-each-agent-gets); each agent's check is its page's
+  "Read only" section in [upstream agents](../upstream-agents/README.md).
 - `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).

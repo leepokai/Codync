@@ -6,6 +6,13 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.57.3
+### zh-Hant
+- 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
+
+### en-US
+- Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
+
 ## 2.57.2
 ### zh-Hant
 - 「壓縮對話」移到選擇模型畫面底部的正中間（快速模式和權限之間），bot 設定裡原本的那一列拿掉了，只剩這一個地方：可直接為這個 bot 設定對話在多大時壓縮（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如 400K）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。

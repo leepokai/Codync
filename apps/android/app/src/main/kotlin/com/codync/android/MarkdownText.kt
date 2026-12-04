@@ -49,6 +49,7 @@ import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
+import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
 val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing image loader") }
@@ -107,12 +108,15 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     }
 }
 
-private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExtension.create())).build()
+private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExtension.create()))
+    .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 
 /** Inline Markdown: links underlined (the theme is monochrome), inline code on a soft tint. */
 internal fun inline(source: String, codeTint: Color): AnnotatedString {
     // Inline only: indentation would otherwise read as a code block.
-    val document = inlineParser.parse(source.lines().joinToString("\n") { it.trimStart() })
+    val inlineSource = source.lines().joinToString("\n") { it.trimStart() }
+    val document = inlineParser.parse(inlineSource)
+    MarkdownStrong.recover(document, inlineSource)
     return buildAnnotatedString {
         fun visit(node: Node) {
             val style = when (node) {

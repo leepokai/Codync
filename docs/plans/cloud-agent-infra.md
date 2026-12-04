@@ -25,7 +25,7 @@ among the user's computers), and the product stages keep their order.
 |---|---|---|
 | Provisioning | Bring your own cloud: the user pastes a key for their Boat or InstaBox account, the Worker keeps it sealed and creates one machine per cloud computer (up to 3 per account, one size, `small`), behind one provider `Driver` (`cloud/machines/src/`); first-boot claim, then `Approval::Auto` for the account's devices; started from the phone's first setup or Computers → Codync Cloud | [Codync Cloud](codync-cloud.md#bring-your-own-cloud), `cloud/src/cloud-machines.ts`, `cloud/src/cloud-credentials.ts`, `cloud/machines/` |
 | Image and setup | The provider's stock image plus `cloud/src/cloud-setup.ts`: the host and its agents run as `codync-agent` (no sudo), the secrets in the keeper | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets) |
-| Lifecycle | The host decides it is idle (`host/src/remote/managed.rs`: 10 minutes without a device, turn or run) and asks to sleep (Boat stops, InstaBox pauses); measured wakes on Boat about 4 s warm and 7.7 s cold to the relay; the relay wakes it on a device connection, mailbox message, routine webhook, access request or the routine time it asked for; day-10 backup, restore from it on a cold wake | [Boat build order](codync-cloud.md#build-order-on-boat), [snapshots](codync-cloud.md#snapshots-backups-and-deleting-them), `cloud/src/relay-wake.ts` |
+| Lifecycle | The host decides it is idle (`host/src/remote/managed.rs`: 10 minutes without a device, turn, run or setup terminal, awake at least 2 minutes after a start, no routine due within 5 minutes) and asks to sleep (Boat stops, InstaBox pauses); measured wakes on Boat about 4 s warm and 7.7 s cold to the relay; the relay wakes it on a device connection, mailbox message, routine webhook, access request or the routine time it asked for; day-10 backup, restore from it on a cold wake | [Boat build order](codync-cloud.md#build-order-on-boat), [snapshots](codync-cloud.md#snapshots-backups-and-deleting-them), `cloud/src/relay-wake.ts` |
 | Cost | Boat bills only while awake; disk free for 14 days of sleep; measured usage and price tables | [costs](codync-cloud.md#costs) |
 | Agents | Whatever the image ships plus installs into the agent user's home; sign-in from any device through the agent's setup terminal; login profiles | [sign-in](codync-cloud.md#sign-in), [login profiles](../features/login-profiles.md) |
 | Secrets | The keeper (`codync-host keeper`) holds the vault, its key fetched from the Worker at each start; API keys proxied so agents use them without reading them | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets), `host/src/keeper/` |
@@ -47,11 +47,17 @@ among the user's computers), and the product stages keep their order.
 4. **Agents in the cloud.** Installing and updating agents in the agent user's home, signing in headless (device codes,
    pasted codes), sign-ins that survive sleep, snapshot and restore, and agent updates the image doesn't bring.
 5. **Secrets and the vault.** Close the keeper's open follow-ups: a host compromised by its own agents, a disk copy that
-   can still fetch the vault key; MFA for accounts with a cloud computer; encryption at rest where the provider has
-   none.
+   can still fetch the vault key; the provider's desktop as a path to root (InstaBox's Xvnc `:1` and VNC on
+   `127.0.0.1:5901` without auth, run by a passwordless-sudo user: deny `codync-agent` that display and port, or stop
+   the provider's desktop; check Boat's Xorg `:0`; [follow-up 4](codync-cloud.md#follow-ups-found-while-testing)); MFA
+   for accounts with a cloud computer; encryption at rest where the provider has none.
 6. **Network and reachability.** Wake on every path that should reach it (devices, mailbox, webhooks, cloud
-   assistants, codync-network peers), reconnect quickly after a wake, and say plainly when a computer is asleep,
-   waking or unreachable.
+   assistants, codync-network peers), reconnect quickly after a wake (not yet after a pause Codync didn't ask for,
+   [102 s on InstaBox](codync-cloud.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240):
+   `host/src/remote/relay.rs` still waits `SILENT`, 90 s on the monotonic clock, and the wall-clock-jump reconnect
+   from [Codync Cloud's Changes](codync-cloud.md#changes) (Host, 1) is unbuilt; a sleep Codync asked for reconnects
+   through `wait_for_wake` in `host/src/remote/managed.rs`), and say plainly when a computer is asleep, waking or
+   unreachable.
 7. **Observability.** Per-operation outcomes and durations (provision, claim, wake, sleep, update, restore), failure
    categories, provider errors, a fleet view of versions; never content.
 8. **Update channel.** The staged rollout with a health check (not built: every cloud computer takes its target at its
@@ -60,7 +66,6 @@ among the user's computers), and the product stages keep their order.
    (rollback), and a user's way to get back a computer that won't wake.
 10. **Providers.** Another adapter only once the above works on Boat and a concrete need asks for it (region, wake
     speed); the seam stays the Worker's provider files, and the apps show the offers the Worker lists.
-
 11. **Docs in step with the code.** [Codync Cloud](codync-cloud.md)'s Architecture, Flows and Changes sections
     predate BYOC and the provider `Driver`; rewrite them from the code as this track changes those parts.
 
@@ -82,9 +87,6 @@ between computers.
 - **State machine ownership**: what the Worker records per machine and operation (D1), and how a stuck operation is
   detected, retried and shown.
 - **Rollout**: batches, the health signal that stops one, and rollback.
-- **Reconnect after an unrequested pause**: the 102 s reconnect measured on InstaBox ([verified table](codync-cloud.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240))
-  may still apply when the provider pauses a machine Codync didn't ask to sleep; to be checked against
-  `host/src/remote/relay.rs`.
 - **Fleet health**: whether the Worker polls hosts (MausBot does every 5 minutes) or the hosts report, and what the
   operator dashboard shows without content.
 - **Second provider**: which need decides it (Asia region, sub-second wake), and the adapter seam it requires.

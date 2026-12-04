@@ -70,6 +70,7 @@ impl Local {
     }
 
     /// How it ended within `limit`, the agent still there; stopped and none when it didn't.
+    #[cfg(unix)]
     fn ended_within(&mut self, limit: Duration) -> Option<ExitStatus> {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {

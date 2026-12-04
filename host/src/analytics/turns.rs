@@ -494,6 +494,22 @@ mod tests {
     }
 
     #[test]
+    fn a_fall_back_says_whether_it_changed_model_or_login() {
+        use crate::LockExt as _;
+        use crate::agent::fallback::Reason;
+        use crate::chat::calls::context::tests::hub;
+        let hub = hub();
+        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model);
+        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login);
+        let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
+        let mut steps = Vec::new();
+        while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
+            steps.push(event["properties"]["step"].clone());
+        }
+        assert_eq!(steps, [json!("model"), json!("login")]);
+    }
+
+    #[test]
     fn a_threads_turn_says_where_its_task_came_from() {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};

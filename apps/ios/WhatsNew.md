@@ -8,7 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.57.3
 ### zh-Hant
-- 備援現在可以選同一個 agent、同一個帳號的另一個模型（例如 Claude Code 的 Opus 用完後改用同帳號的 Sonnet），適合按模型分開計算用量的方案：在備援的「+」選 bot 自己的 agent，再挑模型。換模型時對話接在同一個 session 裡繼續；帳號本身登出或用量用完時，會直接跳到下一個帳號或 agent。
+- 備援現在可以選同一個 agent、同一個帳號的另一個模型（例如 Claude Code 的 Opus 用完後改用同帳號的 Sonnet），適合按模型分開計算用量的方案：在備援列的 agent 選單選 bot 自己的 agent，再挑另一個模型。換模型時對話接在同一個 session 裡繼續；帳號本身登出或用量用完時，會直接跳到下一個帳號或 agent。
 - 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
 - 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後刪除（電腦啟動時和每日清理時）。之前選過「永久保留」的電腦也算沒選過；想全部留著，請到「電腦」裡把「刪除舊的 thread」再改成「永久保留」。
 - 核准卡片的每個選項現在一律顯示 agent 自己的文字（例如「Always allow `create_issue`」），因為只有它說得出真正的範圍；回答後收合的那一行也顯示你選的那個選項。agent 沒給文字時才用「允許一次」、「始終允許」等通用說法。
@@ -16,7 +16,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
 - Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。改成在用量快用完時暫停：交辦的 bot 或被交辦的 bot 所用的 agent 用量超過方案的 90% 時，聊天會出現提示和「繼續」按鈕。
 ### en-US
-- A fallback can now be the same agent and account on another model (Claude Code on Sonnet after Opus runs out, on the same account), for plans that count each model's usage apart: in Fallbacks, tap + and pick the bot's own agent, then its model. The conversation carries on in the same session on the new model; when the account itself is signed out or out of usage, the bot goes straight to the next account or agent.
+- A fallback can now be the same agent and account on another model (Claude Code on Sonnet after Opus runs out, on the same account), for plans that count each model's usage apart: in a fallback row, pick the bot's own agent, then another model. The conversation carries on in the same session on the new model; when the account itself is signed out or out of usage, the bot goes straight to the next account or agent.
 - An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
 - Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted after the update (when the computer starts and in its daily cleanup). A computer set to Keep forever before this version counts as never picked: to keep them all, set Delete old threads to Keep forever again under that computer in Computers.
 - Each answer on an approval card now reads as the agent words it (such as Always allow `create_issue`), since only its words say what it covers, and an answered card shows the answer you picked. Codync's own words (Allow once, Always allow…) show only when the agent gives none.

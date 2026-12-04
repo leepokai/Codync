@@ -583,7 +583,14 @@ impl Actor {
     /// ran); every bot on it shows that. Its rest, unless the reason doesn't rest it.
     fn rest_failed(&self, reason: Reason, login: &Login, now: i64) -> Option<rest::Rest> {
         let key = fallback::login::of(&self.cfg);
-        let family = Family::of(&self.cfg.backend, self.cfg.model.as_deref());
+        // With another model of the chain on this login, the login rests until its own windows reset, and the model's
+        // own used-up window (Opus's weekly one) rests that model alone: the next model there comes back first.
+        let shared = self.step().is_some_and(|s| fallback::shares_login(&self.base, s));
+        let model_reset = if shared { self.model_window_reset() } else { None };
+        if let Some(until) = model_reset {
+            self.record_model_rest(reason, now, Some(until));
+        }
+        let family = if shared { None } else { Family::of(&self.cfg.backend, self.cfg.model.as_deref()) };
         let usage = self.hub.usage.locked();
         let resets = rest::reset_time(&usage, &self.cfg.backend, login.profile.as_deref(), family, now);
         drop(usage);

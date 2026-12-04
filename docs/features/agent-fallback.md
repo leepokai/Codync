@@ -180,7 +180,7 @@ A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, th
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
 while its login or the model it runs does (`fallback::step_rest`): `first_step`, the earliest-back step, the failure
 note, the resend and the thread rows all read it. A turn passes over a model-scoped failure by its step key
-(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free.
+(`relay.tried` holds `login` or `login\nmodel`), so the next step on the same login is still free. When a limit rests the whole login while the chain has another step on it (the login's own window and the model's both used up), the login rests until its own windows reset and the model's own used-up window rests that model apart (`Actor::rest_failed`), so the next model there comes back as soon as the login does.
 
 Moving between two steps on the same login is a change of model, not of agent: the session stays. The agent is
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with

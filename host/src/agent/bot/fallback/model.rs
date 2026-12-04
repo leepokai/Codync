@@ -135,14 +135,23 @@ impl Actor {
     /// The model the turn just failed on rests on its login for `reason` (a usage limit until that model's own window
     /// resets, when the agent reports one); every bot on that login shows it. Its rest, unless the reason doesn't rest it.
     pub(super) fn rest_model(&self, reason: Reason, now: i64) -> Option<rest::Rest> {
-        let login = fallback::login::of(&self.cfg);
+        self.record_model_rest(reason, now, self.model_window_reset())
+    }
+
+    /// When the window of the model the bot runs (Claude Code's weekly Opus one) is used up: when it resets.
+    pub(super) fn model_window_reset(&self) -> Option<i64> {
         let family = Family::of(&self.cfg.backend, self.cfg.model.as_deref());
         let profile = Login::of(&self.hub.store, &self.cfg).profile;
-        let resets = family.and_then(Family::scoped_window).and_then(|own| {
+        family.and_then(Family::scoped_window).and_then(|own| {
             let usage = self.hub.usage.locked();
             let windows = usage.windows(&self.cfg.backend, profile.as_deref())?;
             windows.iter().find(|w| w.id == own && w.percent >= USED_UP).and_then(|w| w.resets_at)
-        });
+        })
+    }
+
+    /// The model the bot runs rests on its login for `reason`, until `resets` when known; every bot on it shows it.
+    pub(super) fn record_model_rest(&self, reason: Reason, now: i64, resets: Option<i64>) -> Option<rest::Rest> {
+        let login = fallback::login::of(&self.cfg);
         let model = rest::model_key(&self.cfg.backend, self.cfg.model.as_deref());
         let rest = rest::record_model(&self.hub.store, &login, &model, reason, now, resets)?;
         fallback::tell_bots(&self.hub, &login);

@@ -55,7 +55,7 @@ On a minimal Linux system or container the host needs the system's certificates:
 ## Remote screen or computer use doesn't work
 
 - **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).
-- **A bot says "Waiting: … is using this computer"**: someone is viewing or controlling the screen, or another bot is using it. The bot waits up to 2 minutes, then gives up. See [Let a bot use the computer](/docs/computer-use#let-a-bot-use-the-computer).
+- **A bot says "Waiting: … is using this computer"**: another bot's turn (or another thread's) is using the screen. The bot waits up to 2 minutes; if the computer is still taken, it does other work first or tells you. See [Let a bot use the computer](/docs/computer-use#let-a-bot-use-the-computer).
 - **Linux**: the screen needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server).
 
 ## A bot seems stuck

@@ -6,6 +6,7 @@ use common::host::Host;
 use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 async fn connector(host: &Host, name: &str, command: &str, args: &[&str]) -> String {
@@ -70,6 +71,7 @@ impl Local {
     }
 
     /// How it ended within `limit`, the agent still there; stopped and none when it didn't.
+    #[cfg(unix)]
     fn ended_within(&mut self, limit: Duration) -> Option<ExitStatus> {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {

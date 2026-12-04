@@ -151,11 +151,7 @@ fn open(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let folder = args["folder"].as_str().map(str::trim).filter(|f| !f.is_empty());
     ensure!(folder.is_none_or(|f| std::path::Path::new(f).is_dir()), "the folder must be a full path that exists");
     if super::live_plans(&tasks::load(&hub.store, &cfg.id)) >= super::PLAN_LIMIT {
-        return Err(refuse(
-            hub,
-            Refused::Limit,
-            &format!("{} plan threads already work: wait for one to end", super::PLAN_LIMIT),
-        ));
+        return Err(refuse(hub, Refused::Limit, &super::limit_message()));
     }
     start::ask_open(hub, cfg, title, brief, folder)?;
     Ok(

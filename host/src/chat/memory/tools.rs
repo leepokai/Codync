@@ -60,6 +60,9 @@ pub fn tools() -> Value {
     tools
 }
 
+/// The memory tools that only read: all a plan thread may call.
+pub const READS: [&str; 3] = ["read_memory", "search_memory", "search_history"];
+
 /// A memory tool call of `bot_id`: a bot, or one of its threads, which reads and writes its bot's memory.
 pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Result<Value> {
     let actor = hub.store.bot(bot_id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;

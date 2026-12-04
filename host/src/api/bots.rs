@@ -6,7 +6,7 @@ use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -210,6 +210,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (hub, owner) = (hub.clone(), bot.clone());
             // Plan first: a plan thread, which reads and plans with the user (`chat::work::plan`).
             let plan = b["plan"] == true;
+            // A plan's first message is its topic alone: files go to it once it opens.
+            ensure!(!plan || uploads.is_empty(), "a plan thread starts with words only: attach files once it opens");
             let id = tokio::task::spawn_blocking(move || {
                 if plan {
                     let opening = work::plan::Opening {

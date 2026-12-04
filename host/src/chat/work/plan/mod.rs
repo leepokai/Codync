@@ -23,7 +23,7 @@ use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
-use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use codync_agent::readonly::{self, Hold};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -151,23 +151,21 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         task.setup.cwd = Some(copied);
     }
     let id = task.id.clone();
+    let mut over_limit = false;
     let put = tasks::change(hub, bot, |tasks| {
-        if opening.via == Via::Bot && live_plans(tasks) >= PLAN_LIMIT {
-            bail!("{PLAN_LIMIT} plan threads already work: wait for one to end, or ask the user to open it");
+        over_limit = opening.via == Via::Bot && live_plans(tasks) >= PLAN_LIMIT;
+        if !over_limit {
+            task.order = tasks::last(tasks);
+            tasks.push(task.clone());
         }
-        task.order = tasks::last(tasks);
-        tasks.push(task.clone());
         Ok(())
     });
-    if let Err(error) = put {
+    if put.is_err() || over_limit {
         if let Some(cwd) = task.copy_of.as_ref().and(task.setup.cwd.as_deref()) {
             copy::remove(cwd);
         }
-        return Err(if error.to_string().contains("plan threads already work") {
-            refuse(hub, Refused::Limit, &error.to_string())
-        } else {
-            error
-        });
+        put?;
+        return Err(refuse(hub, Refused::Limit, &limit_message()));
     }
     let properties = json!({"via": opening.via, "agent": agent, "hold": hold, "snapshot": snapshot});
     analytics::capture(hub, Event::PlanOpened, properties.as_object().cloned().unwrap_or_default());
@@ -175,6 +173,11 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
     analytics::capture(hub, Event::WorkAdded, added.as_object().cloned().unwrap_or_default());
     dispatch(hub, bot);
     Ok(id)
+}
+
+/// Why the bot's plan thread doesn't open past [`PLAN_LIMIT`].
+pub(super) fn limit_message() -> String {
+    format!("{PLAN_LIMIT} plan threads already work: wait for one to end, or ask the user to open it")
 }
 
 /// How many of `tasks` are plans whose thread works now.
@@ -212,8 +215,7 @@ pub fn handle_command(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
 pub fn opened(hub: &Hub, cfg: &BotConfig, opened: Result<String>) {
     match opened {
         Ok(task) => {
-            let title = tasks::load(&hub.store, &cfg.id).into_iter().find(|t| t.id == task).map(|t| t.title);
-            let title = title.unwrap_or_default();
+            let title = plan_task(&hub.store, &cfg.id, &task).map(|t| t.title).unwrap_or_default();
             let link = json!({"id": task, "title": title});
             notice(hub, cfg, &format!("Planning · {title}"), NoticeStyle::Info, Some(link));
         }
@@ -299,17 +301,21 @@ pub(super) fn put_row(store: &Store, task: &Task, row: &mut Value) {
 /// A message the user writes to plan `task_id` of `bot` (`thread::message`): `/start` starts work from the latest plan
 /// without reaching the agent (answered here); anything else ends the open start card (`changes`, or the option it
 /// names), then goes to the agent as usual (`None`).
-pub fn on_message(hub: &Arc<Hub>, bot: &str, task_id: &str, text: &str) -> Result<Option<Value>> {
-    let Some(task) = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task_id && t.kind == Kind::Plan) else {
+/// `nonce`: the client's, so a `/start` sent twice starts work once.
+pub fn on_message(hub: &Arc<Hub>, bot: &str, task_id: &str, text: &str, nonce: &str) -> Result<Option<Value>> {
+    let Some(task) = plan_task(&hub.store, bot, task_id) else {
         return Ok(None);
     };
     if parse_start(text) {
         let thread = task.thread.clone().context("the plan thread hasn't started yet")?;
-        let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start"});
+        if let Some(sent) = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread, n)) {
+            return Ok(Some(json!({"entry": sent, "reopened": null, "queued": null})));
+        }
+        let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start", "clientNonce": nonce});
         let entry = hub
             .add_entry(&Lane::main(&thread), EntryKind::User, hub.store.live_turn(&thread), &data)
             .ok_or_else(|| anyhow!("couldn't save the message"))?;
-        start::by_command(hub, bot, task_id);
+        start::by_command(hub, bot, &task);
         return Ok(Some(json!({"entry": entry, "reopened": false, "queued": false})));
     }
     if let Some(card) = task.start_card.as_deref() {
@@ -320,11 +326,8 @@ pub fn on_message(hub: &Arc<Hub>, bot: &str, task_id: &str, text: &str) -> Resul
 
 /// The latest plan of plan task `task` of `bot`, or the version asked (`readPlan`): its text with every version listed.
 pub fn read(store: &Store, bot: &str, task: &str, version: Option<i64>) -> Result<Value> {
-    let task = tasks::load(store, bot)
-        .into_iter()
-        .find(|t| t.id == task)
-        .or_else(|| super::archive::task(store, bot, task))
-        .filter(|t| t.kind == Kind::Plan)
+    let task = plan_task(store, bot, task)
+        .or_else(|| super::archive::task(store, bot, task).filter(|t| t.kind == Kind::Plan))
         .ok_or_else(|| anyhow!("no such plan"))?;
     let thread = task.thread.context("no plan saved yet")?;
     let plan = store.plan(&thread, version)?.context("no plan saved yet")?;
@@ -346,6 +349,11 @@ pub(super) fn forget(tasks: &[Task]) {
             copy::remove(cwd);
         }
     }
+}
+
+/// Plan task `id` of `bot`, in its box.
+pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    tasks::load(store, bot).into_iter().find(|t| t.id == id && t.kind == Kind::Plan)
 }
 
 /// The plan task of plan thread `cfg`, working or not: a plan thread has one task for good.

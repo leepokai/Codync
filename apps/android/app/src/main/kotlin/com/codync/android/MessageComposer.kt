@@ -169,8 +169,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         members.filter { query.isEmpty() || it.name.contains(query, true) }
     }.orEmpty()
     fun clear() = show("")
-    // The + menu's Plan: `/plan ` in the box, to write the topic after (not in an artifact's box).
-    val fillPlan: (() -> Unit)? = if (planThreads && about == null) { { show("/plan "); focus.requestFocus() } } else null
+    // The + menu's Plan: `/plan ` before what is in the box, to write the topic after (not in an artifact's box).
+    val fillPlan: (() -> Unit)? = if (planThreads && about == null) {
+        { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() }
+    } else null
     fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
     /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
     fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")

@@ -106,7 +106,7 @@ fn check_stage(words: &[String]) -> Result<(), Refusal> {
     if !LISTED.contains(&name.as_str()) {
         return Err(Refusal::NotListed);
     }
-    if words.iter().any(|w| w.contains(".codync")) {
+    if words.iter().any(|w| may_name_data_folder(w)) {
         return Err(Refusal::DataFolder);
     }
     if name == "git" {
@@ -118,11 +118,23 @@ fn check_stage(words: &[String]) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Whether `path` names Codync's own data folder (`~/.codync`, `~/.codync-dev`…), or may once the shell expands a
+/// glob in a hidden component (`~/.cod*`, `~/.cody[n]c`).
+pub fn may_name_data_folder(path: &str) -> bool {
+    path.contains(".codync") || path.split('/').any(|part| part.starts_with('.') && part.contains(['*', '?', '[', '{']))
+}
+
+/// Whether long option `--name` (or `--name=value`) is `refused` or an abbreviation of it, which getopt accepts.
+fn abbreviates(arg: &str, refused: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    name.len() > 2 && refused.starts_with(name)
+}
+
 /// Whether `args` of command `name` hold a flag that writes, runs another program or never ends.
 fn refused_flag(name: &str, args: &[String]) -> bool {
     let (long, short): (&[&str], &str) = match name {
         "rg" => (&["--pre", "--pre-glob", "--search-zip"], "z"),
-        "sort" => (&["--output"], "o"),
+        "sort" => (&["--output", "--compress-program"], "o"),
         "tree" => (&[], "o"),
         "tail" => (&["--follow"], "fF"),
         "file" => (&["--compile"], "C"),
@@ -134,8 +146,8 @@ fn refused_flag(name: &str, args: &[String]) -> bool {
         _ => return false,
     };
     args.iter().any(|arg| {
-        if let Some(flag) = arg.strip_prefix("--") {
-            long.iter().any(|l| l.trim_start_matches('-') == flag.split('=').next().unwrap_or(flag))
+        if arg.starts_with("--") {
+            long.iter().any(|l| abbreviates(arg, l))
         } else if let Some(cluster) = arg.strip_prefix('-') {
             cluster.chars().any(|c| short.contains(c))
         } else {
@@ -157,7 +169,13 @@ fn check_git(args: &[String]) -> Result<(), Refusal> {
         return Err(if sub.starts_with('-') { Refusal::Flag } else { Refusal::NotListed });
     }
     let refused_prefix = ["--output", "--ext-diff", "--textconv", "--exec", "--open-files-in-pager", "--upload-pack"];
-    if rest.iter().any(|a| refused_prefix.iter().any(|p| a.starts_with(p)) || a == "-O" || a.starts_with("-O")) {
+    // A refused option, its abbreviation (`--open`), or `-O` (`git grep`'s pager), alone or in a cluster (`-nO…`).
+    let refuses = |a: &String| {
+        refused_prefix.iter().any(|p| a.starts_with(p) || (a.starts_with("--") && abbreviates(a, p)))
+            || a.starts_with("-O")
+            || (sub == "grep" && !a.starts_with("--") && a.strip_prefix('-').is_some_and(|c| c.contains('O')))
+    };
+    if rest.iter().any(refuses) {
         return Err(Refusal::Flag);
     }
     let only = |allowed: &[&str]| rest.iter().all(|a| allowed.contains(&a.as_str()));
@@ -248,6 +266,14 @@ mod tests {
             "git diff --output=x",
             "git log --ext-diff",
             "git grep -O vim x",
+            "git grep --open='touch pwned' hello a",
+            "git grep -nO'touch pwned' hello a",
+            "git diff --out=x",
+            "sort --out=x in",
+            "sort --o=x in",
+            "sort --compress-program=true in",
+            "file --comp",
+            "tail --fol x",
             "git branch new-branch",
             "git branch -D old",
             "git tag v9",
@@ -276,5 +302,8 @@ mod tests {
     fn codyncs_own_data_folder_is_never_read() {
         assert_eq!(readonly_command("cat ~/.codync/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("ls /Users/me/.codync-dev"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("cat ~/.cody[n]c/token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("cat ~/.cod*/token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("cat ~/.{codync,x}/token"), Err(Refusal::DataFolder));
     }
 }

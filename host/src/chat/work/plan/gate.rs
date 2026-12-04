@@ -40,23 +40,11 @@ pub enum Verdict {
     Deny(Reason),
 }
 
-/// Codync's own tools a plan thread's agent may ask to call: the host refuses whatever else of the `chat` and `memory`
-/// servers a plan thread may not use.
-const OWN_TOOLS: [&str; 8] = [
-    super::tools::SAVE,
-    super::tools::PROPOSE,
-    crate::chat::decision::TOOL,
-    "list_artifacts",
-    "read_memory",
-    "search_memory",
-    "search_history",
-    "dev_server_logs",
-];
-
 /// The gate's answer to `permission`.
 pub fn judge(permission: &Permission) -> Verdict {
     let kind = permission.tool.kind.as_deref().unwrap_or("other");
     match kind {
+        "read" | "search" | "think" | "fetch" if names_data_folder(permission) => Verdict::Deny(Reason::DataFolder),
         "read" | "search" | "think" | "fetch" => Verdict::Allow,
         "execute" => match permission.command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
             None => Verdict::Deny(Reason::NoCommand),
@@ -65,17 +53,41 @@ pub fn judge(permission: &Permission) -> Verdict {
                 Err(refusal) => Verdict::Deny(refusal.into()),
             },
         },
+        "edit" | "delete" | "move" | "switch_mode" => Verdict::Deny(Reason::Kind),
         _ if own_tool(permission.tool.title.as_deref().unwrap_or_default()) => Verdict::Allow,
         _ => Verdict::Deny(Reason::Kind),
     }
 }
 
-/// Whether a request titled `title` calls one of Codync's own tools a plan thread may use: its name, with the server
-/// it is on (agents title an MCP call `mcp__chat__save_plan`, `chat.save_plan`, `save_plan (chat MCP Server)`…).
+/// Whether a read's files (or its title) name Codync's own data folder.
+fn names_data_folder(permission: &Permission) -> bool {
+    let paths = permission.tool.locations.as_ref().and_then(|l| l.as_array()).into_iter().flatten();
+    paths.filter_map(|l| l["path"].as_str()).chain(permission.tool.title.as_deref()).any(classify::may_name_data_folder)
+}
+
+/// Whether a request titled `title` calls one of Codync's own tools a plan thread may use: the `chat` server's
+/// [`super::tools::IN_PLAN`] or a memory read. Agents title an MCP call `mcp__chat__save_plan`, `mcp.chat.save_plan`,
+/// `chat.save_plan` or `save_plan (chat MCP Server)`, the server `codync-chat` / `codync_chat` when the user's
+/// config has its own `chat`.
 fn own_tool(title: &str) -> bool {
-    let title = title.to_ascii_lowercase();
-    let server = title.contains("chat") || title.contains("memory");
-    server && OWN_TOOLS.iter().any(|tool| title.contains(tool))
+    let Some((server, tool)) = server_and_tool(&title.trim().to_ascii_lowercase()) else { return false };
+    match server.strip_prefix("codync-").or_else(|| server.strip_prefix("codync_")).unwrap_or(&server) {
+        "chat" => super::tools::IN_PLAN.contains(&tool.as_str()),
+        "memory" => crate::chat::memory::MEMORY_READS.contains(&tool.as_str()),
+        _ => false,
+    }
+}
+
+/// The MCP server and tool a call's title names, in any of the forms [`own_tool`] lists.
+fn server_and_tool(title: &str) -> Option<(String, String)> {
+    if let Some((tool, server)) = title.strip_suffix(" mcp server)").and_then(|t| t.split_once(" (")) {
+        return Some((server.to_owned(), tool.to_owned()));
+    }
+    let (server, tool) = match title.strip_prefix("mcp__") {
+        Some(rest) => rest.split_once("__")?,
+        None => title.strip_prefix("mcp.").unwrap_or(title).split_once('.')?,
+    };
+    Some((server.to_owned(), tool.to_owned()))
 }
 
 /// The option that refuses the call once (`reject_once`, else `reject_always`); none: answer `cancelled`.
@@ -111,6 +123,11 @@ mod tests {
         for kind in ["edit", "delete", "move", "switch_mode", "other"] {
             assert_eq!(judge(&asked(kind, "Write x", None)), Verdict::Deny(Reason::Kind), "{kind}");
         }
+        for kind in ["edit", "delete", "move", "switch_mode"] {
+            let title = "Edit src/chat/search_memory.ts";
+            assert_eq!(judge(&asked(kind, title, None)), Verdict::Deny(Reason::Kind), "{kind}");
+        }
+        assert_eq!(judge(&asked("read", "Read ~/.codync/token", None)), Verdict::Deny(Reason::DataFolder));
     }
 
     #[test]
@@ -128,6 +145,12 @@ mod tests {
         assert_eq!(judge(&asked("other", "mcp__memory__read_memory", None)), Verdict::Allow);
         assert_eq!(judge(&asked("other", "mcp__memory__edit_memory", None)), Verdict::Deny(Reason::Kind));
         assert_eq!(judge(&asked("other", "mcp__notion__create_page", None)), Verdict::Deny(Reason::Kind));
+        assert_eq!(judge(&asked("other", "mcp__teamchat__save_plan", None)), Verdict::Deny(Reason::Kind));
+        assert_eq!(judge(&asked("other", "mcp__codync_chat__save_plan", None)), Verdict::Allow);
+        assert_eq!(judge(&asked("other", "mcp.chat.propose_start_work", None)), Verdict::Allow);
+        for tool in crate::chat::work::plan::tools::IN_PLAN {
+            assert_eq!(judge(&asked("other", &format!("mcp__chat__{tool}"), None)), Verdict::Allow, "{tool}");
+        }
     }
 
     #[test]

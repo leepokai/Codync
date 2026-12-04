@@ -28,10 +28,10 @@ mod requests;
 pub mod restart;
 pub use ceilings::Ceilings;
 pub(crate) use remote::expire_loop;
+use requests::MAX_PENDING_MESSAGES_PER_SENDER;
 pub use requests::{Requests, Turn};
 
 const MAX_MESSAGE_BYTES: usize = 32_000;
-const MAX_PENDING_MESSAGES: usize = 64;
 /// What an exchange notice keeps of a reply.
 const NOTICE_REPLY_BYTES: usize = 4000;
 /// What the sender's reply turn quotes of its request: the session taking the reply may not have sent it.
@@ -75,7 +75,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "message_bot",
-            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
+            "description": format!("Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. At most {MAX_PENDING_MESSAGES_PER_SENDER} of your requests wait for their recipients to start them at a time (one that runs no longer counts). Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request."),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -311,8 +311,14 @@ impl MessageLifetime {
         })
     }
 
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's own queue (one
+    /// turn at a time, or its `maxThreads`) bounds the work, as on another computer.
     fn start(&mut self) {
-        self.started = true;
+        if !std::mem::replace(&mut self.started, true)
+            && let Back::Local { sender } = &self.back
+        {
+            self.hub.team.release_message(sender);
+        }
         if let Back::Assistant { request } = &self.back {
             self.hub.assistant.started(request);
         }
@@ -420,7 +426,9 @@ impl Drop for MessageLifetime {
                 self.finish(RequestStatus::Cancelled, detail, None);
             }
         }
-        if let Back::Local { sender } = &self.back {
+        if !self.started
+            && let Back::Local { sender } = &self.back
+        {
             self.hub.team.release_message(sender);
         }
     }
@@ -574,9 +582,12 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
 /// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
 /// the user a notice to continue it.
 fn reserve(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(&source.id, turn).inspect_err(|_| {
+    hub.team.reserve_message_in(&source.id, turn).inspect_err(|error| {
         if hub.team.at_hop_limit(turn) {
             limit::stopped(hub, &source.id, turn, limit::Via::Message);
+        } else if let Some(full) = error.downcast_ref::<requests::Full>() {
+            let properties = Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
+            analytics::capture(hub, Event::BotMessageQueueFull, properties);
         } else if hub.team.replied(turn) {
             // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
             let properties = Map::from_iter([("agent".into(), json!(source.backend))]);

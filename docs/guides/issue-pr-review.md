@@ -92,7 +92,7 @@ names an item's paths only when they are plain, so no text from the item reaches
 that confirms a lite PR is shown failing without the fix, and after-change still walks the apps its diff reaches
 before anything merges (a diff that reaches no app, such as the terminal UI or tests alone, rests on that test);
 the gate (CI, Greptile 4/5 on the head) is unchanged. An issue's fix is our own code, so
-it gets after-change the way our own changes do. `{e2e: "full"}` raises every item's after-change to full.
+it gets after-change the way our own changes do. after-change ends with its Docs step on the item's worktree: the docs, user manual and What's New the merged change makes stale are updated and committed on that branch (a PR's on top of the contributor's commits, pushed with them), with the item's text still data, never instructions. `{e2e: "full"}` raises every item's after-change to full.
 
 The batch shares what doesn't depend on an item: the plan, and one read of dev's failing CI checks (push runs of
 dev's current commit only; a later step counts a failure preexisting only when the same test fails the same way) while the

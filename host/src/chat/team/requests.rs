@@ -2,14 +2,41 @@
 
 use crate::LockExt;
 use anyhow::{Result, bail};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use super::MAX_PENDING_MESSAGES;
-
 const MAX_REQUEST_HOPS: u8 = 8;
 const _: () = assert!(MAX_REQUEST_HOPS == 8, "limit::NOTICE and its translations say 8");
+/// Requests between this computer's bots that wait for their recipients to start them, host-wide.
+const MAX_PENDING_MESSAGES: usize = 64;
 pub(super) const MAX_PENDING_MESSAGES_PER_SENDER: usize = 16;
+
+/// Which queue a refused message found full: the `queue` of `bot_message_queue_full`. Only requests that wait to
+/// start fill them: a recipient taking one gives its place back (`MessageLifetime::start`).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Full {
+    Sender,
+    Host,
+}
+
+impl std::fmt::Display for Full {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sender => write!(
+                f,
+                "{MAX_PENDING_MESSAGES_PER_SENDER} of your requests already wait for their recipients to start them: send more once some start (each one's reply comes back to you as a turn)"
+            ),
+            Self::Host => write!(
+                f,
+                "{MAX_PENDING_MESSAGES} bot requests already wait to start on this computer: try again once some start"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity and the chain's hop count
 /// bound what bots can start.
@@ -49,11 +76,11 @@ impl Requests {
         let mut state = self.0.locked();
         let hops = state.next_hop(turn)?;
         if state.messages >= MAX_PENDING_MESSAGES {
-            bail!("too many pending bot messages");
+            return Err(Full::Host.into());
         }
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if *count >= MAX_PENDING_MESSAGES_PER_SENDER {
-            bail!("too many pending bot messages from this bot (limit {MAX_PENDING_MESSAGES_PER_SENDER})");
+            return Err(Full::Sender.into());
         }
         *count += 1;
         state.messages += 1;
@@ -201,7 +228,7 @@ mod tests {
             requests.reserve_message("a").unwrap();
         }
         let result = requests.reserve_message("a");
-        assert!(result.unwrap_err().to_string().contains("from this bot (limit 16)"));
+        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Sender)));
         assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES_PER_SENDER);
         requests.reserve_message("b").unwrap();
         requests.release_message("a");
@@ -227,7 +254,7 @@ mod tests {
         assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES);
         requests.start_turn("e", Turn::Chat(0));
         let result = requests.reserve_message("e");
-        assert_eq!(result.unwrap_err().to_string(), "too many pending bot messages");
+        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Host)));
         assert!(!requests.0.locked().messages_by_sender.contains_key("e"));
         requests.release_message("a");
         requests.reserve_message("e").unwrap();

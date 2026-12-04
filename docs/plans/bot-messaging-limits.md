@@ -110,7 +110,7 @@ question, and leads that work overnight (each report leading to the next task) s
 - **Hops are counted, not capped**: `Turn::Chat(hops)` and the work chain's hops still travel with replies and
   reports (saturating at 255), for analytics (`bot_message_sent.hops`, `chain_paused.hops`). `MAX_REQUEST_HOPS` and
   `work::MAX_HOPS` are gone.
-- **The usage brake** (`chat::team::limit::braked`): a turn the user didn't start (hops ≥ 1) that would
+- **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: the larger of the reply and the work chain counts, so a turn has one chain length): a turn the user didn't start (hops ≥ 1) that would
   `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
   recipient's (for work: the agent its threads start on) is past **90%** of any window of its plan
   (`usage::BRAKE_PERCENT`, read as `near_limit` reads it). Later than the 75% headroom, since a weekly window can sit
@@ -124,7 +124,8 @@ question, and leads that work overnight (each report leading to the next task) s
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
 - **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
-  a chain to one checks only the sender's usage.
+  a chain to one checks only the sender's usage, and one already 8 handoffs in is refused before sending
+  (`remote::message`: no request opened, the bot told to ask its user), so it has no Continue.
 
 ### 4. Not a user setting now
 

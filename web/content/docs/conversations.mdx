@@ -311,9 +311,18 @@ To turn notifications off on the iPhone, tap the filter button at the top right 
 
 The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Turn them on in Settings → General → System → **Notifications**. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear.
 
+### Notch island (desktop, experimental)
+
+The desktop app can show your working bots in a black shape at the top center of the screen: on a MacBook it grows out of the notch, elsewhere it hangs from the top edge. It's off by default while it's experimental. Turn it on in **Settings → General → System** with **Show in Notch** on macOS or **Show at top of screen** on Windows and Linux, or from the menu bar or tray menu's settings.
+
+- It stays hidden while no bot works or waits, and widens when one does. Point at it or click it to see what the bots are doing; each one opens its conversation.
+- When a bot asks for permission, the island opens with the request. Answer it there, or press ⌥Y (Alt+Y) to allow once and ⌥N (Alt+N) to deny, from any app. Choice cards are answered in the chat window.
+- When a bot finishes or stops on an error, it says so, with the last message or the error.
+- Its tabs let you message a bot and see your usage limits.
+
 ### Live Activities
 
-When you send a message from the iPhone, a Live Activity for that bot appears on the Lock Screen and in the Dynamic Island. It shows whether the bot is working, needs you, is done or failed, without the message text. On the Lock Screen, a progress line of four segments in the state's color fills as the turn moves: one while your message is sent or queued, two while the bot works, three when it needs you, four once it ends. While the bot has [work](#work) going or waiting, the Live Activity stays on working after the bot's reply, shows that it needs you when a thread waits on a card, and ends when that work is finished and reported. A [voice call](/docs/voice#start-a-call) with the bot shows on its Live Activity too, with what the bot is doing while you talk. Turn it off in the **State** tab under **Live Activity**; that also keeps calls off it. The **Live Activity** and **Dynamic Island** settings control the same switch: the Lock Screen and Dynamic Island turn on and off together.
+When you send a message from the iPhone, a Live Activity for that bot appears on the Lock Screen and in the Dynamic Island. It shows whether the bot is working, needs you, is done or failed, without the message text. On the Lock Screen, a progress line of four segments in the state's color fills as the turn moves: one while your message is sent or queued, two while the bot works, three when it needs you, four once it ends. While the bot has [work](#work) going or waiting, the Live Activity stays on working after the bot's reply, shows that it needs you when a thread waits on a card, and ends when that work is finished and reported. A [voice call](/docs/voice#start-a-call) with the bot shows on its Live Activity too, with what the bot is doing while you talk. Turn it off in **Settings → Show status**, under **Live Activity**; that also keeps calls off it. The **Live Activity** and **Dynamic Island** settings control the same switch: the Lock Screen and Dynamic Island turn on and off together.
 
 ### Dots
 

@@ -30,7 +30,9 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 | `groups` | Group chats | [groups and replies](../features/groups-and-replies.md) |
 | `teamwork` | Bots messaging bots, bots on your other computers, Manage the team | [bot collaboration](../features/bot-collaboration.md), [codync-network](../features/codync-network.md) |
 | `cloud-assistants` | The MCP connector for ChatGPT, Claude and other assistants: turning it on, adding it, what it can do, privacy | [cloud assistants](../features/cloud-assistants.md) |
+| `mcp-access` | Letting coding agents and other apps start threads and run routines over MCP: levels, keys, limits | [MCP access](../features/mcp-access.md), [cloud assistants](../features/cloud-assistants.md) |
 | `routines` | Schedules, webhooks, runs | [routines](../features/routines.md) |
+| `workflows` | The canvas and step list, building by talking, runs, approvals, webhooks and schedules, versions, pins | [workflows](../features/workflows.md), [workflows design](../design/workflows.md) |
 | `dev-servers` | Programs a bot keeps running: starting, ports, stopping | [dev servers](../features/dev-servers.md) |
 | `artifacts` | Artifacts, the Library | [artifacts](../features/artifacts.md) |
 | `memory` | Layers, dreaming, the agent's own memory | [context and memory](../features/context-and-memory.md), [bot memory](../design/bot-memory.md) |
@@ -43,6 +45,7 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, uninstall | [updates](updates.md), [compatibility](../reference/compatibility.md) |
+| `troubleshooting` | What a user sees when something's wrong (host not running, computer status, pairing, version mismatch, agent start, Git, keychain, TLS, remote screen, a stuck bot) and the fix, linking to the page that covers each | The messages it quotes in `host/src` and the apps, and the pages it links |
 | `privacy` | What stays on the computer, what Codync's services see, analytics | [analytics](../features/analytics.md), [remote protocol](../reference/remote-relay.md); keep it consistent with the policy page `web/app/privacy/page.tsx` |
 
 ## Writing rules
@@ -50,8 +53,8 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 - English only. Plain, short sentences in the second person. Name things the way the apps show them (the bot's
   settings, **Manage the team**), with the real English UI labels in bold; no source paths, type or method names
   unless the reader types them (a CLI command, an environment variable).
-- Where the apps differ, say how in each, briefly: **iPhone**, **Desktop**, **Terminal UI**.
-- Describe the current release only. Leave out the Android app until it's public, Codync 1.x, products the UI
+- Where the apps differ, say how in each, briefly: **iPhone**, **Android** (or **iPhone and Android** when they match), **Desktop**, **Terminal UI**.
+- Describe the current release only. Leave out Codync 1.x, products the UI
   was modeled on, roadmap and internal investigations.
 - Every claim is checkable against the code or a doc above. Numbers and limits are written as the code has them.
   Security guidance (what the relay sees, loopback-only API, reverse-proxy rules) is exact.

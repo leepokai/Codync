@@ -33,8 +33,8 @@ When you send a message, the group runs a round of answers:
 1. **Who's asked.** The members you @-mentioned, or whose message you replied to, since your last message. If you mention nobody, or write `@all` or `@everyone`, every member is asked.
 2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
 3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
-4. **More rounds.** If anyone spoke, another round follows, so members can answer each other. A member that @-mentions another brings it into the next round.
-5. **The end.** The exchange stops after three rounds, ten replies in all, or a round where every member passes.
+4. **More rounds.** A member brings another into the conversation by @-mentioning it: the next round asks only the members mentioned in this exchange that haven't spoken or been asked yet (a member's `@all` or `@everyone` names all the others).
+5. **The end.** The exchange stops after a round in which nobody mentions another member, after three rounds, or after ten replies in all.
 
 Each member's reply is the one message the room sees. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. In a group a member has the tools a bot's thread has, computer use and Manage the team included when the bot has them; it can't message other bots or set follow-ups there, so it @-mentions other members instead. Open **Full conversation** to see its steps.
 

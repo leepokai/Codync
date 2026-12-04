@@ -32,7 +32,7 @@ The fix is to model both axes and to make what a thread says a durable item with
 
 - **Task status**: the box's, saved, on the wire (`waiting` / `working` / `needsYou` / `done` / `failed` /
   `stopped`). Unchanged by this plan except where named.
-- **Phase**: what the thread's agent is doing for a working or ended task (below). Saved on the task, so a host
+- **Phase**: what the thread's worker is doing for a working or ended task (below). Saved on the task, so a host
   restart and the sweep read it instead of guessing.
 - **Mailbox**: the thread's **inbox** (what the chat, the user and the host send it) and **outbox** (what it sends
   the chat). One row per item in a new `mail` table, pointing at the transcript entry it is (no second copy of the
@@ -251,7 +251,7 @@ and writes it back with one `kv_set`, with no transaction across tables; stage 1
 
 ### Outbox: what a thread says
 
-Two tools on a thread's `chat` server, the mirror of the coordinator's:
+Two tools on a worker's `chat` server, the mirror of the coordinator's:
 
 - **`tell_chat {text, replyTo?}`**: progress, or the answer to an `ask_thread` (`replyTo`). Doesn't end anything.
 - **`report_task {text, outcome: done | failed}`**: the final report, **self-contained**: the tool's description says

@@ -38,8 +38,8 @@ from the sender's **reply turn**, which starts at the highest hop count of the r
 (`Turn::Chat(reply_hops)`), and each `message_bot` from it adds one. So "hops" counts **rounds of the lead**, not
 depth. A lead that sends 10 requests in one turn uses one hop. A lead that works in steps (dispatch, read the
 replies, dispatch again) uses one hop per round. Until 2026-12 a chain stopped after **8 rounds** without the user; it now goes on and
-pauses only near the usage limit (decision 3). "Sub-workers" don't
-exist through `message_bot`: a worker that needs help says so in its reply, and the lead asks.
+pauses only near the usage limit (decision 3). Requests don't
+nest through `message_bot`: a bot that needs help says so in its reply, and the lead asks.
 
 ## What each limit protects against
 
@@ -103,7 +103,7 @@ added to the user's chat. The user sees the lead's own account of it.
 
 ### 3. No hop limit: a usage brake pauses a chain without the user (built, #617)
 
-*Decided 2026-12-04, replacing "keep 8 rounds".* Watching real chains, a lead and its workers go one answer per
+*Decided 2026-12-04, replacing "keep 8 rounds".* Watching real chains, a lead and the bots it asks go one answer per
 question, and leads that work overnight (each report leading to the next task) stalled at 8 until the user woke up
 (#617, a Discord user). The 8 stopped legitimate work and bounded nothing a loop really costs. So:
 
@@ -120,7 +120,7 @@ question, and leads that work overnight (each report leading to the next task) s
   is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past 90%
   the round after pauses again.
 - **Known ceiling**: an agent whose plan Codync doesn't read (a custom agent, a stale reading) never brakes, so a
-  lead ↔ worker ping-pong on one runs until someone stops it, bounded only by the 16 / 64 waiting requests. No loop
+  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the 16 / 64 waiting requests. No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
 - **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
@@ -140,13 +140,13 @@ Android, desktop and the terminal UI together ([cross-platform rule](../../CLAUD
 Codync already reads each agent's plan windows (`usage::near_limit`, 75% headroom, per login and model) and has a
 per-bot **Slow down near usage limit** guard that holds box work to one thread. Requests in a box are tasks, so a
 recipient with the guard on already slows down. What was missing is the **sender's** view: a lead keeps dispatching
-while the workers' accounts run dry. The usage brake (decision 3) now pauses that past 90%; stage 3 still proposes a
+while the accounts of the bots it asks run dry. The usage brake (decision 3) now pauses that past 90%; stage 3 still proposes a
 softer warning below it ([Q3](#open-questions)):
 
 - `message_bot`'s result for a recipient whose agent is near its limit adds `"usage": "near"` and a note ("b's agent
   is near its usage limit: it may run slowly or stop"). The request is still queued; this is a warning, not a
   refusal.
-- `list_bots` shows the same flag, so a lead can pick a worker on another agent or login.
+- `list_bots` shows the same flag, so a lead can pick a bot on another agent or login.
 - No usage "budget" per chain: Codync doesn't see per-turn token counts for every agent, and the plan windows are
   shared by every bot on that login. The near-limit flag uses data we already trust.
 

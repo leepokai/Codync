@@ -9,11 +9,12 @@ tasks too ([other sources](#other-sources)).
 
 | | The chat | A thread |
 |---|---|---|
+| The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
 | Session | The bot's main one | Its own, new, told its task and nothing of the chat ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
-| Its result | A message | Its task's report, which the bot turns into a message |
+| Its result | A message | Its task's report, which the coordinator turns into a message |
 
 How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Design: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
@@ -39,7 +40,7 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 | `needsYou` | Its thread waits on an approval, a choice, its agent's [sign-in](#fallbacks-and-sign-in) or a usage limit to reset (never saved: a working task reads so while its thread's card is open) |
 | `done` | Finished; `result` is what its thread reported |
 | `failed` | It could not be finished; `result` says why |
-| `stopped` | The user or the bot stopped it |
+| `stopped` | The user or the coordinator stopped it |
 
 ## A thread is a bot of its own inside the host
 

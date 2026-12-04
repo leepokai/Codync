@@ -12,11 +12,12 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 
 ## Words
 
-- **Coordinator**: the bot's main conversation. It talks to the user, decides what is worth a task, and tells the
-  user what came of it.
+- **Chat** and **coordinator**: the bot's main conversation, and the agent working in it. The coordinator talks to
+  the user, decides what is worth a task, and tells the user what came of it.
 - **Task**: one piece of work in the box: a title, a brief, the user's own words, a status.
-- **Thread**: where the bot works tasks away from the chat, one at a time, with a session of its own: a thread bot
-  ([work](../features/work.md)). A task names the thread that has it.
+- **Thread** and **worker**: the conversation where a task is worked away from the chat, one at a time, and the agent
+  working in it, with a session of its own: a thread bot ([work](../features/work.md)). A task names the thread that
+  has it.
 - **Box**: the bot's tasks. It is the source of truth: a thread that dies leaves its task there.
 
 ## A task
@@ -26,9 +27,9 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 | `waiting` | In the box; no thread works on it |
 | `working` | A thread works on it |
 | `needsYou` | Its thread waits on an approval |
-| `done` | Finished; `result` is what its thread reported |
+| `done` | Finished; `result` is what its worker reported |
 | `failed` | It could not be finished; `result` says why |
-| `stopped` | The user or the bot stopped it |
+| `stopped` | The user or the coordinator stopped it |
 
 These six are the only words for work anywhere: the wire, every client, the bot's tools.
 
@@ -50,7 +51,7 @@ coordinator.
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
-moved, dropped or retried; a thread's turn over; the coordinator's turn over; the setting changed; host start). For
+moved, dropped or retried; a worker's turn over; the coordinator's turn over; the setting changed; host start). For
 each waiting task, lowest `order` first:
 
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
@@ -177,7 +178,7 @@ apply are reused; `{count} tasks running` goes.
 
 - At host start: a working task whose thread resumes stays working; one whose thread can't goes back to waiting once
   (as a task that was cut in on, from its brief), then fails.
-- A thread that fails fails its task with the reason; the coordinator hears it in a report.
+- A worker that fails fails its task with the reason; the coordinator hears it in a report.
 - Every hour while a box holds waiting or working tasks, the host looks it over again (`work/sweep.rs`): the
   dispatcher takes a pass, and a working task whose thread runs no turn waits again once, then fails. A turn that
   runs, however long and quiet, is left alone. The hour counts from the box's last change; an empty box sets no

@@ -141,12 +141,36 @@ Codync/
 - Each `BotStore` (Swift, and its TypeScript port in the desktop app) talks to one computer. `AccountStore` aggregates stores and routes by `BotReference`; bare bot IDs are not globally unique.
 - The host owns routing, reply quotes, permissions and group turn scheduling. Clients render these results; they do not reimplement host policy.
 - Android: `core` is plain JVM (no Android or Compose imports) and `design` holds no I/O; `app` uses both. Like the other clients it renders host state and sends intents, never product logic.
-- `cloud/` transports encrypted chat traffic and manages account metadata. `relay/` delivers APNs pushes. The two Workers have separate configuration and tests. `private-relay/` is a single-process subset of the cloud relay protocol for a person's own computers. It is not the APNs worker.
+- `cloud/` transports encrypted chat traffic and manages account metadata. `relay/` delivers APNs pushes. The two Workers have separate configuration and tests. `private-relay/` is a single-process subset of the cloud relay protocol for a person's own computers. It is not the APNs Worker.
 
 ## Names
 
 One thing has one word: on screen, in the user manual, in what a bot is told, in code and on the wire. The
 "Never" column lists the words that word replaces; a new name for something here is a change to this table first.
+
+**Chat, thread, coordinator, worker.** Two of these are conversations, two are the agents working in them:
+
+| | The conversation | The agent working in it |
+|---|---|---|
+| Main | **chat** | **coordinator** |
+| Away from the chat | **thread** | **worker** |
+
+- A bot owns one chat and the threads started for its tasks. The chat has one coordinator; each thread has one
+  worker. The coordinator hands work out (tasks in the event box), the workers do it and report back to it.
+- The conversation is what stays: its transcript, cards and library. The agent is what works in it right now: its
+  process and its **session**, what it remembers. A coordinator or worker can change session (a full context, a
+  reset) while its chat or thread goes on.
+- Coordinator and worker are roles, not a process or a session: a worker whose thread moves to a fallback agent or
+  login, gets a new session or is started again is still that thread's worker.
+- The apps and the user manual speak to the user of the chat and threads; coordinator and worker are the words of
+  `docs/`, designs and what agents are told. The manual may use them where it explains how the work runs.
+- Capitalized *Worker* is a Cloudflare Worker (`cloud/`, `relay/`, `discord/`) and the role always a lowercase
+  *worker*; write *Cloudflare Worker* out only where a sentence could be read either way. *Worker tools* are the
+  thread, routine and workflow tools of MCP access (`worker_capabilities`), not the role.
+- Say *the chat* or *the thread* for where something is said or shown, *the coordinator* or *the worker* for who
+  decides, acts, asks or reports. *The bot* stays right for the whole of it (its name, settings, memory).
+- In code a thread and its worker are one thread bot (`BotConfig::thread_of`, id `thread-<uuid>`, an actor of its
+  own); the chat and its coordinator are the bot's own row and actor (`thread_of` empty).
 
 | Term | Meaning | Never |
 |---|---|---|
@@ -154,15 +178,17 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | lead bot | The bot the user reaches first: calls, Siri and shortcuts without a bot go to it, and it manages the others | lead agent |
 | agent | A coding tool Codync composes into bots (Claude Code, Codex, …) and its ACP adapter. Code that picks and starts one says `backend` | harness |
 | `agent@computer` | A codync-network address: whoever can take a letter there, whether a bot, a bare agent session (Claude Code, Codex) or a person at a terminal | |
-| chat | Main, persistent conversation with a bot or group | conversation, main chat, coordinator; `Thread*` in code |
-| turn | One message to a chat or a thread, up to the end of the bot's answer to it | task |
+| chat | Main, persistent conversation with a bot or group. A bot's chat has its coordinator working in it; a group's has its members | conversation, main chat; `Thread*` in code |
+| coordinator | The agent working in a bot's chat: it talks with the user, answers short things itself, puts the rest in the event box as tasks, reads the workers' reports and tells the user what came of them. One per bot; in code the bot's own actor and agent (`agent/bot/`, `thread_of` empty) | main agent, the chat (for the agent) |
+| turn | One message to a chat or a thread, up to the end of its coordinator's or worker's answer to it | task |
 | work | Everything a bot does away from its chat: its tasks and the threads that do them. Uncountable; the Work page and the capsule above the composer show it | background (as a noun), "a work" |
 | task | One piece of work, handled on its own: `title`, `brief`, where it came from, a status (`waiting`, `working`, `needsYou`, `done`, `failed`, `stopped`) and, once done, its report. It exists from the moment it is put in the event box | item, job; task for a turn of the chat |
-| thread | Where the bot does tasks away from the chat, started for them. Like the chat, it has its own agent process, session and transcript. It does one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet | task (the old code name), agent, session |
+| thread | The conversation where a bot's task is done away from the chat, started for it. Like the chat, it has its own transcript, and a worker working in it. It holds one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet. In code a thread bot (`BotConfig::thread_of`, id `thread-<uuid>`) | task (the old code name), agent, worker (for the conversation), session |
+| worker | The agent working in a thread: it does the task from its brief, asks through the thread's cards and hands back the report. One per thread, with its own agent process; it can change session while the thread and its transcript stay. In code the thread bot's actor and agent | thread (for the agent), subagent |
 | event box | Where a bot's tasks wait until a thread takes them | box alone on screen, queue |
 | threads at once | How many threads one bot runs at the same time (`maxThreads`, 1 to 6 or Unlimited) | place, slot, agents at once |
-| brief | What a task's thread is told to do; written by the bot, a routine or another bot | prompt |
-| report | What a thread hands back when its task ends; the bot turns it into a message in the chat | result (the field inside a report keeps the name) |
+| brief | What a task's worker is told to do; written by the coordinator, a routine or another bot | prompt |
+| report | What a worker hands back when its task ends; the coordinator turns it into a message in the chat | result (the field inside a report keeps the name) |
 | reply | A user message answering an earlier message of its chat, with that message's quote | |
 | group | Chat with several bots and the user; no agent process of its own | group chat as a different thing, team |
 | section | A named part of the bot list | folder |

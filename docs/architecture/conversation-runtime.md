@@ -16,8 +16,8 @@
 ## Bots, threads and work
 
 The one map of how a bot's chat, its threads and the rest of what runs for it fit together. Each rule, the wire and
-the tests are in [work](../features/work.md); the words (bot, chat, task, brief, thread, report, event box) are the
-[Names](file-structure.md#names) table's.
+the tests are in [work](../features/work.md); the words (bot, chat, coordinator, task, brief, thread, worker, report,
+event box) are the [Names](file-structure.md#names) table's.
 
 ```text
                          bot (BotConfig)
@@ -33,9 +33,9 @@ the tests are in [work](../features/work.md); the words (bot, chat, task, brief,
 **What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
 sessions, so a turn anywhere is keyed by a bot id:
 
-- **The chat**: the user's conversation with the bot, in its main session. It plans, hands work on and tells the user
-  what came of it.
-- **A thread** (`BotConfig::thread_of`, id `thread-<uuid>`): started for a task, its config copied from the bot
+- **The chat**: the user's conversation with the bot. Its agent, the **coordinator**, works in the main session: it
+  plans, hands work on and tells the user what came of it.
+- **A thread** (`BotConfig::thread_of`, id `thread-<uuid>`) and its agent, the **worker**: started for a task, its config copied from the bot
   (agent, approvals, computer use, Manage the team) and kept in step with it (`work::bot_changed`); in
   [Thread settings](../features/work.md#thread-settings) it runs the bot's threads' agent instead. Its session is new and
   told its task, never a fork of the chat's ([how it begins](../features/work.md#how-a-threads-session-begins)). It

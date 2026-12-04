@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EMAIL } from "../links";
+import { canonical } from "../site";
 
-export const metadata: Metadata = { title: "Delete your account", alternates: { canonical: "/delete-account" } };
+export const metadata: Metadata = { title: "Delete your account", description: "How to delete your Codync account from the iPhone, Android or desktop app, or by email, and what deleting it removes.", ...canonical("/delete-account") };
 
 export default function DeleteAccount() {
   return (

@@ -150,7 +150,8 @@ pub struct RpcError {
     pub code: i64,
     pub message: String,
     /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …; `CodeBuddy`'s
-    /// `data.category`: `auth`, `custom_model_auth`, …; codex-acp's `data.codexErrorInfo` as `usage_limit_exceeded`),
+    /// `data.category`: `auth`, `custom_model_auth`, …; codex-acp's `data.codexErrorInfo` as `usage_limit_exceeded`;
+    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, as the same),
     /// kept only when it's an identifier, as it can go to usage analytics.
     pub kind: Option<String>,
 }
@@ -159,6 +160,9 @@ pub struct RpcError {
 pub const AUTH_REQUIRED: i64 = -32000;
 /// JSON-RPC's "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
+/// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
+/// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
+const VIBE_RATE_LIMITED: i64 = -31001;
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -281,8 +285,17 @@ fn rpc_error(e: &Value) -> RpcError {
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
         .or_else(|| codex_kind(&e["data"]["codexErrorInfo"]))
-        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .or_else(|| vibe_kind(e));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
+}
+
+/// Mistral Vibe names no category for an exhausted allowance, only its words or its code with `data.reason`
+/// (docs/upstream-agents/mistral-vibe.md): `usage_limit_exceeded`, as codex-acp's.
+fn vibe_kind(e: &Value) -> Option<String> {
+    let exhausted = e["message"] == "Vibe budget exhausted."
+        || (e["code"].as_i64() == Some(VIBE_RATE_LIMITED) && e["data"]["reason"] == "usage_limit");
+    exhausted.then(|| "usage_limit_exceeded".to_owned())
 }
 
 /// codex-acp's category (`data.codexErrorInfo`: `"usageLimitExceeded"`, or `{"httpConnectionFailed": {…}}`) in the

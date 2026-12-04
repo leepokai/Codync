@@ -138,6 +138,12 @@ pub enum Event {
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
     ChainContinued,
+    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
+    /// already left behind (#725), and was refused (`agent`).
+    BotMessageAfterTurn,
+    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `chat::team::requests::Full`, `agent`).
+    BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -219,6 +225,9 @@ pub enum Event {
     ChatAsked,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
+    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
+    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    WorktreeRemoveFailed,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -461,6 +470,8 @@ impl Event {
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",
@@ -495,6 +506,7 @@ impl Event {
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",
             Self::WorktreeFillFailed => "worktree_fill_failed",
+            Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",

@@ -1097,7 +1097,7 @@ test('a held thread that ends its turn again while its background work runs stop
     botId = await openBot(page, name)
     await addWork(page, botId, 'Watch the CI', 'DETACH:again AGAIN')
 
-    const details = await openDetailsFromCapsule(page)
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'failed')
     await expect(page.locator('.transcript').first()).toContainText('still ran')
   } finally {

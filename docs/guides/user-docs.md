@@ -10,8 +10,15 @@ contributor's reference; the manual says the same things for users.
 A change a user can see or do differently updates the manual page that covers it, in the same change, like any
 other doc it makes stale: a new or renamed setting, button, command or flow, a new agent, a changed limit or
 number, a new privacy-relevant data flow. Add a page (file plus its `pages.ts` entry) when a feature fits none.
+The [after-change](clean-code.md#after-every-change-review-e2e-cleanup) workflow's last step, Docs, does this
+for every change it runs on, other people's PRs included.
 The site deploys `main` to codync.dev and `dev` to a preview, so the manual goes live with the release that ships
 the change.
+
+For AI answer engines the site also serves `/llms.txt` and `/llms-full.txt` (`web/app/llms.ts`): the hand-written
+facts in `web/app/llms-intro.md`, then every page listed from `pages.ts`, `agents.ts` and `rivals.ts`, and in the
+full file every manual page's MDX. A new page shows up there by itself; a changed key fact (price, platforms,
+clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` come from `canonical()` in `web/app/site.ts`.
 
 ## Pages and their sources
 
@@ -21,11 +28,13 @@ the change.
 | `bots` | Creating, settings, workspaces, hiding, permissions, new session, importing from Grok Bot | [bot workspaces](../features/bot-workspaces.md), [conversation runtime](../architecture/conversation-runtime.md), [bot import](../features/bot-import.md) |
 | `working-folders` | A bot's folder, where threads work, the worktrees Codync makes and leaves, bringing a branch in, working without a git repository or without git, installing git | [work](../features/work.md#worktrees), `host/src/chat/work/worktree.rs`, `host/src/git.rs` |
 | `agents` | Known agents, registry, custom command, Extensions, sign-in, models | [extensions](../features/marketplace.md), `host/crates/agent/src/backends.rs` |
-| `conversations` | Messages, files, approval cards, threads, stop, replies, reactions, commands, fresh conversations, notifications, sending from a script (`codync-host send`) | `README.md` (`codync-host send`), [chat messages](../features/chat-messages.md), [work](../features/work.md), [file attachments](../features/file-attachments.md), [context and memory](../features/context-and-memory.md), [notifications](../design/push-and-live-activity.md) |
+| `conversations` | Messages, files, approval cards, threads, stop, replies, reactions, commands, fresh conversations, notifications, sending from a script (`codync-host send`), the desktop notch island | `README.md` (`codync-host send`), [chat messages](../features/chat-messages.md), [work](../features/work.md), [file attachments](../features/file-attachments.md), [context and memory](../features/context-and-memory.md), [notifications](../design/push-and-live-activity.md), [notch island](../features/notch-island.md) |
 | `groups` | Group chats | [groups and replies](../features/groups-and-replies.md) |
 | `teamwork` | Bots messaging bots, bots on your other computers, Manage the team | [bot collaboration](../features/bot-collaboration.md), [codync-network](../features/codync-network.md) |
 | `cloud-assistants` | The MCP connector for ChatGPT, Claude and other assistants: turning it on, adding it, what it can do, privacy | [cloud assistants](../features/cloud-assistants.md) |
+| `mcp-access` | Letting coding agents and other apps start threads and run routines over MCP: levels, keys, limits | [MCP access](../features/mcp-access.md), [cloud assistants](../features/cloud-assistants.md) |
 | `routines` | Schedules, webhooks, runs | [routines](../features/routines.md) |
+| `workflows` | The canvas and step list, building by talking, runs, approvals, webhooks and schedules, versions, pins | [workflows](../features/workflows.md), [workflows design](../design/workflows.md) |
 | `dev-servers` | Programs a bot keeps running: starting, ports, stopping | [dev servers](../features/dev-servers.md) |
 | `artifacts` | Artifacts, the Library | [artifacts](../features/artifacts.md) |
 | `memory` | Layers, dreaming, the agent's own memory | [context and memory](../features/context-and-memory.md), [bot memory](../design/bot-memory.md) |
@@ -38,6 +47,7 @@ the change.
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, uninstall | [updates](updates.md), [compatibility](../reference/compatibility.md) |
+| `troubleshooting` | What a user sees when something's wrong (host not running, computer status, pairing, version mismatch, agent start, Git, keychain, TLS, remote screen, a stuck bot) and the fix, linking to the page that covers each | The messages it quotes in `host/src` and the apps, and the pages it links |
 | `privacy` | What stays on the computer, what Codync's services see, analytics | [analytics](../features/analytics.md), [remote protocol](../reference/remote-relay.md); keep it consistent with the policy page `web/app/privacy/page.tsx` |
 
 ## Writing rules
@@ -45,8 +55,8 @@ the change.
 - English only. Plain, short sentences in the second person. Name things the way the apps show them (the bot's
   settings, **Manage the team**), with the real English UI labels in bold; no source paths, type or method names
   unless the reader types them (a CLI command, an environment variable).
-- Where the apps differ, say how in each, briefly: **iPhone**, **Desktop**, **Terminal UI**.
-- Describe the current release only. Leave out the Android app until it's public, Codync 1.x, products the UI
+- Where the apps differ, say how in each, briefly: **iPhone**, **Android** (or **iPhone and Android** when they match), **Desktop**, **Terminal UI**.
+- Describe the current release only. Leave out Codync 1.x, products the UI
   was modeled on, roadmap and internal investigations.
 - Every claim is checkable against the code or a doc above. Numbers and limits are written as the code has them.
   Security guidance (what the relay sees, loopback-only API, reverse-proxy rules) is exact.

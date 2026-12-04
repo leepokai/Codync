@@ -69,6 +69,10 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], rerun: ['run 1'] }] })
   check(r.outcome === 'released' && gates(calls) === 2, 'a rerun alone takes another round')
 }
+{
+  const { r } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-change': { e2e: { checks: [{ result: 'pass' }] }, unfinished: ['docs'] } })
+  check(r.outcome !== 'stopped', `gate fixes whose docs step ran out go on: ${r.outcome}`)
+}
 for (const [report, why] of [[null, 'did not finish'], [{ e2e: { checks: [{ result: 'pass' }] }, unfinished: ['fix'] }, 'left fix unfinished'], [{ e2e: { checks: [] } }, 'ran no e2e check'], [{ e2e: { checks: [{ result: 'fail' }] } }, 'failed an e2e check']]) {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-change': report })
   check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose after-change ' + why + ' stop before the next round')

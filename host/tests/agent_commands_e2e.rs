@@ -70,7 +70,7 @@ async fn the_agents_own_skill_later_in_a_message_is_read_from_its_file() {
 
     // Later in the text the agent is told to read it first; the words stay as written.
     host.reply(&bot, "fix this /tidy please").await;
-    let file = host.workspace(&bot).join(".agents/skills/tidy/SKILL.md");
+    let file = host.workspace(&bot).join(".agents/skills").join("tidy").join("SKILL.md");
     let asked = host.prompts(&bot).last().unwrap().clone();
     let line = format!("[Codync: the user picked the \"tidy\" skill for this message. Read {} first", file.display());
     assert!(asked.contains(&line), "{asked}");

@@ -13,6 +13,11 @@ number, a new privacy-relevant data flow. Add a page (file plus its `pages.ts` e
 The site deploys `main` to codync.dev and `dev` to a preview, so the manual goes live with the release that ships
 the change.
 
+For AI answer engines the site also serves `/llms.txt` and `/llms-full.txt` (`web/app/llms.ts`): the hand-written
+facts in `web/app/llms-intro.md`, then every page listed from `pages.ts`, `agents.ts` and `rivals.ts`, and in the
+full file every manual page's MDX. A new page shows up there by itself; a changed key fact (price, platforms,
+clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` come from `canonical()` in `web/app/site.ts`.
+
 ## Pages and their sources
 
 | Page | Covers | Sources |

@@ -7,6 +7,7 @@ import CompareCards from "../../components/compare-cards";
 import Halftone from "../../components/halftone";
 import { rivals } from "../rivals";
 import { DMG } from "../../links";
+import { canonical } from "../../site";
 
 export const dynamicParams = false;
 
@@ -18,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const r = rivals.find((x) => x.slug === slug);
   if (!r) return {};
-  return { title: `Codync vs ${r.name}`, description: r.summary, alternates: { canonical: `/compare/${r.slug}` } };
+  return { title: `Codync vs ${r.name}`, description: r.summary, ...canonical(`/compare/${r.slug}`) };
 }
 
 export default async function ComparePage({ params }: { params: Promise<{ slug: string }> }) {

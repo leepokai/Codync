@@ -14,6 +14,8 @@ export const LINUX_ARM = "/download/linux-arm64";
 export const APP_STORE = "https://apps.apple.com/app/codync/id6760984418";
 export const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=com.pokai.Codync.android";
 export const GITHUB = "https://github.com/leepokai/Codync";
+export const X_HANDLE = "@trycodync";
+export const X = "https://x.com/trycodync";
 export const DISCORD = "https://discord.gg/KBAX3Qznxh";
 // Telegram, for anyone who can't reach Discord.
 export const TELEGRAM = "https://t.me/+e5egWrp5z4BlOWNl";

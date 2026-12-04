@@ -17,7 +17,7 @@ instead (no `app_version`, `$os` or `$session_id`).
 | `codync-ios` | The iPhone app | `apps/ios/Kit/Sources/CodyncKit/Analytics/` (`AnalyticsEvent.swift`), `CodyncUI/AnalyticsTracking.swift` |
 | `codync-android` | The Android app | `apps/android/.../Analytics.kt`, `AnalyticsEvent.kt` |
 | `codync-desktop` | The desktop app's main process, only for host setup failures (no host to report through) | `apps/desktop/src/main/analytics.ts` |
-| `codync-cloud` | The Codync cloud (Worker), only for waking a Codync Cloud computer, and only while that computer's own host last said analytics are on | `cloud/src/analytics.ts`, `cloud/src/relay-wake.ts` |
+| `codync-cloud` | The Codync cloud (`cloud/` Cloudflare Worker), only for waking a Codync Cloud computer, and only while that computer's own host last said analytics are on | `cloud/src/analytics.ts`, `cloud/src/relay-wake.ts` |
 | `web` | codync.dev, cookieless | `web/app/analytics.tsx` |
 
 Host events also carry `computer` (the computer's key) and `arch`. Host events from API calls

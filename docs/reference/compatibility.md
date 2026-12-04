@@ -128,7 +128,7 @@ follows the App Store and Google Play:
 
 - **Release gate** (`tools/release-gate.py`, run by `.github/workflows/release-gate.yml` after
   each release, and every 5 minutes while a newer release waits or the Homebrew tap trails the
-  latest one, dispatched by the cloud Worker's cron: `cloud/src/release-gate.ts`, token
+  latest one, dispatched by the `cloud/` Cloudflare Worker's cron: `cloud/src/release-gate.ts`, token
   `RELEASE_GATE_TOKEN`): releases are published without GitHub's *latest* mark. The gate marks
   the newest fully uploaded release whose `MIN_APP` both stores' versions meet: the App Store's
   iPhone version (`itunes.apple.com/lookup?id=6760984418`, with a query string of its own each time:
@@ -145,10 +145,10 @@ follows the App Store and Google Play:
   both reviews pass; within 5 minutes the gate then offers the newest. One store's phones can
   run the new app while the release still waits for the other store, which is why a client's
   `minHost` never rises to a held release (above). The gate itself reads the App Store from
-  GitHub's runners (Apple answers Workers with 403). The cron replaced the workflow's hourly GitHub
+  GitHub's runners (Apple answers Cloudflare Workers with 403). The cron replaced the workflow's hourly GitHub
   schedule, which GitHub ran late or not at all: on 2026-10-20 iPhone 2.20.1 reached the App Store
   at 09:49 UTC while the next scheduled run came at 11:43, so for two hours every phone that
-  updated said to update the computer to a host no updater could see. If the Worker can't dispatch
+  updated said to update the computer to a host no updater could see. If the Cloudflare Worker can't dispatch
   (its cron logs show `GitHub graphql: 401` or `release gate dispatch: 403`), releases wait for the
   next release's own run or a run by hand. The mark only moves forward on its own (a lookup can
   briefly answer with an older version); to move it back, run the *Release gate* workflow by hand
@@ -203,7 +203,7 @@ Update this table in the release that changes a floor, with the reason.
 
 | Release | Host `minApp` | Client `minHost` | Why |
 |---|---|---|---|
-| 2.57.0 | 2.57.0 | 2.26.0 (unchanged) | A bot's `status` (and `outside.status`) names what it shares with a task's `status` and a dot the same way: `needsInput` → `needsYou`, `error` → `failed`. Older apps would read `needsYou` as idle, so a bot waiting on an approval would show neither its amber mark nor a stop. Newer clients still read the old words from older hosts. A Live Activity's `contentState.status` keeps the old words: the relay Worker serves every host version. The bot's `permission` field (Codync's own Approvals) is removed too: the agent's `mode` alone says how a bot is approved, with `ask` / `approveAll` for an agent without modes. Older apps' Approvals row would show the wrong thing. Until `minHost` reaches 2.57.0, each app's old-host seam (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) adds the `permission` an older host requires to a thread setup's `approval` (`auto` for `approveAll`, else `ask`), which a newer host ignores; on such a host a bot still set to approve automatically shows by its mode alone. |
+| 2.57.0 | 2.57.0 | 2.26.0 (unchanged) | A bot's `status` (and `outside.status`) names what it shares with a task's `status` and a dot the same way: `needsInput` → `needsYou`, `error` → `failed`. Older apps would read `needsYou` as idle, so a bot waiting on an approval would show neither its amber mark nor a stop. Newer clients still read the old words from older hosts. A Live Activity's `contentState.status` keeps the old words: the relay Cloudflare Worker serves every host version. The bot's `permission` field (Codync's own Approvals) is removed too: the agent's `mode` alone says how a bot is approved, with `ask` / `approveAll` for an agent without modes. Older apps' Approvals row would show the wrong thing. Until `minHost` reaches 2.57.0, each app's old-host seam (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) adds the `permission` an older host requires to a thread setup's `approval` (`auto` for `approveAll`, else `ask`), which a newer host ignores; on such a host a bot still set to approve automatically shows by its mode alone. |
 | 2.51.0 | 2.51.0 | 2.26.0 (unchanged) | A piece of work is a `task` and what does it a `thread` on the wire: `itemId` → `taskId`, the old `taskId` → `threadId`, `taskEntries`/`taskEntry` → `threadEntries`/`threadEntry`, `maxAgents`/`taskWorktrees` → `maxThreads`/`threadWorktrees`, and a card's `data.task` (an object) → `data.thread` with `data.item` → `data.task`. An older app would send `itemId`, which the host no longer reads: a message to a thread would land in the chat. Until `minHost` reaches 2.51.0 each client has one seam for hosts before 2.51.0 (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`, `tui/net/old_host.rs`): a call that names a task or a bot's thread settings carries both names (`taskId` and `itemId`, `maxThreads` and `maxAgents`, `threadWorktrees` and `taskWorktrees`) whatever the host's version, so one sent before `hello` or under the last connection's version still reaches the thread on either host; only `threadEntries`/`taskEntries` is chosen by the host's version, and what comes in is read in either shape. |
 | 2.49.0 | 2.49.0 | 2.26.0 (unchanged) | Routine runs and other bots' requests work as items in the bot's box, away from its chat: the chat's `status` no longer says they run and its Stop no longer stops them, and a task's choice card in the chat isn't answered by a typed message. Older apps show a running routine as an idle bot with nothing to stop, and their **Something else** answer to a task's card becomes an unrelated message. |
 | 2.45.1 | 2.45.1 | 2.26.0 (unchanged) | A bot's voice note is one message: the player and, in `text`, what the bot wrote. Older apps show a message with `files` as the file card only and never its `text`, so they would drop the message. |

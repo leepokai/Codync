@@ -114,7 +114,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
   it leaves its `share_sent` in the App Group (`Analytics.queueShare`) and the app sends it on its
   next trip to the foreground.
-- **The Codync cloud** (Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
+- **The Codync cloud** (Cloudflare Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
   the provider to wake a sleeping Codync Cloud computer and how long until its host was back. It
   follows that computer's own switch: the host tells the cloud as soon as it turns
   (`POST /v1/host/analytics`, `remote::managed::share_analytics`) and again with every sleep

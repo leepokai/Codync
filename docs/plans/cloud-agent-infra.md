@@ -23,16 +23,16 @@ among the user's computers), and the product stages keep their order.
 
 | Area | Today | Where |
 |---|---|---|
-| Provisioning | Bring your own cloud: the user pastes a key for their Boat or InstaBox account, the Worker keeps it sealed and creates one machine per cloud computer (up to 3 per account, one size, `small`), behind one provider `Driver` (`cloud/machines/src/`); first-boot claim, then `Approval::Auto` for the account's devices; started from the phone's first setup or Computers → Codync Cloud | [Codync Cloud](codync-cloud.md#bring-your-own-cloud), `cloud/src/cloud-machines.ts`, `cloud/src/cloud-credentials.ts`, `cloud/machines/` |
+| Provisioning | Bring your own cloud: the user pastes a key for their Boat or InstaBox account, the Cloudflare Worker keeps it sealed and creates one machine per cloud computer (up to 3 per account, one size, `small`), behind one provider `Driver` (`cloud/machines/src/`); first-boot claim, then `Approval::Auto` for the account's devices; started from the phone's first setup or Computers → Codync Cloud | [Codync Cloud](codync-cloud.md#bring-your-own-cloud), `cloud/src/cloud-machines.ts`, `cloud/src/cloud-credentials.ts`, `cloud/machines/` |
 | Image and setup | The provider's stock image plus `cloud/src/cloud-setup.ts`: the host and its agents run as `codync-agent` (no sudo), the secrets in the keeper | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets) |
 | Lifecycle | The host decides it is idle (`host/src/remote/managed.rs`: 10 minutes without a device, turn, run or setup terminal, awake at least 2 minutes after a start, no routine due within 5 minutes) and asks to sleep (Boat stops, InstaBox pauses); measured wakes on Boat about 4 s warm and 7.7 s cold to the relay; the relay wakes it on a device connection, mailbox message, routine webhook, access request or the routine time it asked for; day-10 backup, restore from it on a cold wake | [Boat build order](codync-cloud.md#build-order-on-boat), [snapshots](codync-cloud.md#snapshots-backups-and-deleting-them), `cloud/src/relay-wake.ts` |
 | Cost | Boat bills only while awake; disk free for 14 days of sleep; measured usage and price tables | [costs](codync-cloud.md#costs) |
 | Agents | Whatever the image ships plus installs into the agent user's home; sign-in from any device through the agent's setup terminal; login profiles | [sign-in](codync-cloud.md#sign-in), [login profiles](../features/login-profiles.md) |
-| Secrets | The keeper (`codync-host keeper`) holds the vault, its key fetched from the Worker at each start; API keys proxied so agents use them without reading them | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets), `host/src/keeper/` |
+| Secrets | The keeper (`codync-host keeper`) holds the vault, its key fetched from the Cloudflare Worker at each start; API keys proxied so agents use them without reading them | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets), `host/src/keeper/` |
 | Reachability | Outbound relay socket only, no public port; codync-network and cloud assistants reach it like any computer | [remote relay](../reference/remote-relay.md), [codync-network](../features/codync-network.md) |
 | Updates | The cloud owns the host's version: soft update before sleep to what every recent device can talk to, an app that needs a newer host updates it first, hard update floor for emergencies; dev computers follow the [dev release channel](../guides/development.md#dev-release-channel) | [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default) |
-| Observability | `cloud_*` events: key saved, computer created/deleted, sleep asked, keeper checked; the Worker's woken (with cause) and awake (seconds, attempts) only when the owner shares analytics; otherwise Worker `console.error` logs, no health poll and no fleet dashboard | [analytics events](../reference/analytics-events.md) |
-| Testing | Isolated per-worktree runs on a local Worker and throwaway machines; a persistent Dev computer | [cloud computer testing](../guides/cloud-computer-testing.md) |
+| Observability | `cloud_*` events: key saved, computer created/deleted, sleep asked, keeper checked; the Cloudflare Worker's woken (with cause) and awake (seconds, attempts) only when the owner shares analytics; otherwise Cloudflare Worker `console.error` logs, no health poll and no fleet dashboard | [analytics events](../reference/analytics-events.md) |
+| Testing | Isolated per-worktree runs on a local Cloudflare Worker and throwaway machines; a persistent Dev computer | [cloud computer testing](../guides/cloud-computer-testing.md) |
 
 ## Scope
 
@@ -65,7 +65,7 @@ among the user's computers), and the product stages keep their order.
 9. **Reliability and recovery.** Durable work across sleep, provider outages, an expired snapshot, a failed update
    (rollback), and a user's way to get back a computer that won't wake.
 10. **Providers.** Another adapter only once the above works on Boat and a concrete need asks for it (region, wake
-    speed); the seam stays the Worker's provider files, and the apps show the offers the Worker lists.
+    speed); the seam stays the Cloudflare Worker's provider files, and the apps show the offers the Cloudflare Worker lists.
 11. **Docs in step with the code.** [Codync Cloud](codync-cloud.md)'s Architecture, Flows and Changes sections
     predate BYOC and the provider `Driver`; rewrite them from the code as this track changes those parts.
 
@@ -84,10 +84,10 @@ between computers.
   apps do for the rest.
 - **Host isolation from agents**: run the host under a user of its own, or seal new secrets to the keeper's key so the
   host only relays ciphertext.
-- **State machine ownership**: what the Worker records per machine and operation (D1), and how a stuck operation is
+- **State machine ownership**: what the Cloudflare Worker records per machine and operation (D1), and how a stuck operation is
   detected, retried and shown.
 - **Rollout**: batches, the health signal that stops one, and rollback.
-- **Fleet health**: whether the Worker polls hosts (MausBot does every 5 minutes) or the hosts report, and what the
+- **Fleet health**: whether the Cloudflare Worker polls hosts (MausBot does every 5 minutes) or the hosts report, and what the
   operator dashboard shows without content.
 - **Second provider**: which need decides it (Asia region, sub-second wake), and the adapter seam it requires.
 

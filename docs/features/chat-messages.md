@@ -55,18 +55,18 @@ it has no pointer tooltip or link-opening action.
   and told to send again once it ends.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
-  that bot's main chat, and that turn's reply is an ordinary message to the user.
+  that bot's chat, and that turn's reply is an ordinary message to the user.
 - The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
   `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
   own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
-  settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the main chat. A name set this
+  settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
 - A bot-to-bot exchange (`message_bot`) is one compact notice row, "Messaged Owen" /
   "Message from Egan". Its text lives only in the bot conversation sheet it opens; follow-ups
-  are normal bubbles. Consecutive exchanges with the same peer in the main chat (either
+  are normal bubbles. Consecutive exchanges with the same peer in the chat (either
   direction, trace entries ignored) collapse into one "3 messages with Owen" row ([bot collaboration](bot-collaboration.md#notice-data)).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
   permission cards and notices (`isChat`). Nothing pops in and out while a turn runs.

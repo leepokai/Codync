@@ -160,7 +160,7 @@ and states.
   [avatar] Egan"; same verbs for asks; the TUI draws one ` · ` line), never a bubble. Only a
   failure is marked: danger color, a warning mark (triangle icon; the TUI uses a
   glyph), "failed" in the accessibility label. The row
-  opens a read-only "A ⇄ B" sheet. In the main chat consecutive exchanges with the same peer
+  opens a read-only "A ⇄ B" sheet. In the chat consecutive exchanges with the same peer
   (either direction; trace entries don't break the run, any other visible entry does) are one
   row, "{N} messages with [avatar] Owen", failed if any failed, keyed by the first exchange
   (TUI: one pick, `c` on it says it is read-only). The sheet matches "Full conversation" (same size;

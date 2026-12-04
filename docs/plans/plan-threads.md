@@ -1,7 +1,7 @@
 # Plan threads
 
 **Status: proposed** (2026-12-05), nothing built. The owner asked for a place to plan work before doing it, away from
-the main chat and from other threads, that keeps the plan and the thinking, and turns into work when the plan is ready
+the chat and from other threads, that keeps the plan and the thinking, and turns into work when the plan is ready
 ("plan thread 會開啟一個真實的 thread ui", "唯讀的指令可以放行", "唯一只能寫計劃"). Decisions still waiting for the owner
 are under [open questions](#open-questions).
 

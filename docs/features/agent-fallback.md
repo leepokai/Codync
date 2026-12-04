@@ -221,7 +221,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   ("Context handed off", with `carried`); after `newSession`, or with nothing to tell, `switched` ("Switched"). A
   turn that fails before that keeps it owed, and an agent's `/command` first leaves it for the next message. What is owed is kept in `kv`
   `fallback.handoff.<bot>`, so a host restart in between still carries it.
-  A move to another folder (the main chat only, not a thread) or a switch of model on the same login, a bot's or a
+  A move to another folder (the chat only, not a thread) or a switch of model on the same login, a bot's or a
   thread's, whose actor holds a session (`changed_in_place`), its agent process running or not, owes the same recap
   with no line: the agent starts again in a new session (`restart_agent`). It is told as the same agent moved to the
   folder or model it's on now (`Recap.change`: `Folder`, `Model`) when the login it left takes it; a handoff already

@@ -144,7 +144,7 @@ Codync on the computer) and counts Android event streams as connected phones, so
 pushes are held while one is open. The cloud accepts Android device records through
 the `0004_android_devices.sql` migration, applied by hand to dev and, right after the 2.34.0 merge, to main on 2026-11-01
 (the merge and `deploy:main` run no migrations, [migration log](../guides/environments-and-deployment.md#migration-log)).
-The push Worker needs the matching Firebase
+The push Cloudflare Worker needs the matching Firebase
 service account as an external secret; the client configuration contains no private key.
 
 ![Android roster](../screenshots/android-roster.png)

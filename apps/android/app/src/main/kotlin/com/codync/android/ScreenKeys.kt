@@ -21,7 +21,7 @@ import android.widget.EditText
  * Pinyin) and hardware keys into events for the computer (CodyncUI `KeyProxyField`). It keeps
  * focus with the soft keyboard hidden, so a hardware keyboard just works.
  */
-@SuppressLint("AppCompatCustomView", "ViewConstructor")
+@SuppressLint("AppCompatCustomView", "ViewConstructor") // A plain EditText on purpose (no AppCompat styling on an invisible field); only built in code.
 internal class KeyProxyField(context: Context) : EditText(context) {
     var onText: (String) -> Unit = {}
     var onKey: (String, List<String>) -> Unit = { _, _ -> }

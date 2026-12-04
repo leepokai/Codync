@@ -183,4 +183,14 @@ mod tests {
         assert_eq!(of(&rpc(-32602, "Invalid params", None)), None);
         assert_eq!(of(&anyhow::anyhow!("no session")), None);
     }
+
+    #[test]
+    fn a_quota_in_a_streamed_refusal_rests_the_agent_like_any_usage_limit() {
+        let text = "Usage Limit Reached\nYou have reached your current quota for this period.";
+        let refusal = serde_json::json!({"stopReason": "refusal"});
+        let error = codync_agent::acp::refusal::prompt_result(refusal.clone(), text).expect_err("an RpcError");
+        assert_eq!(of(&error), Some(Reason::UsageLimit), "it goes through the same cooldown as Claude's limit");
+        let error = codync_agent::acp::refusal::prompt_result(refusal, "Too many requests").expect_err("an RpcError");
+        assert_eq!(of(&error), Some(Reason::RateLimited), "a rate limit rests it only briefly");
+    }
 }

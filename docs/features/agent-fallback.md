@@ -99,7 +99,11 @@ on, and neither does any failure while the computer is offline ([the network](#t
 
 CodeBuddy's CLI (CodeBuddy Code, WorkBuddy) answers a failed prompt as a refusal with the error in
 `_meta["codebuddy.ai/errorMessage"]`: that one counts as the error it holds (`acp::codebuddy::prompt_result`), so a
-signed-out WorkBuddy moves on. codex-acp still sends its 429s and overloads as reply text ([codex-acp#647](https://github.com/agentclientprotocol/codex-acp/issues/647)),
+signed-out WorkBuddy moves on. A refusal whose streamed text opens with a quota notice (Antigravity's
+`Usage Limit Reached`, or another phrase in `acp::refusal`) counts as `usageLimit` in a bot's turn, and one that
+opens with a rate-limit notice (`Too many requests`) as `rateLimited`: the agent rests and the next one carries on. A
+background job (`chat::oneshot`: naming, dreaming, side questions) has no chain: it fails with that error instead of
+returning the notice as its reply. A refusal that only mentions a limit later stays a refusal. codex-acp still sends its 429s and overloads as reply text ([codex-acp#647](https://github.com/agentclientprotocol/codex-acp/issues/647)),
 so only its usage limit moves a Codex bot on today.
 
 ### The network

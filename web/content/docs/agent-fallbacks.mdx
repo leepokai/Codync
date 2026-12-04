@@ -54,7 +54,7 @@ Before going back to an agent whose rest is over, Codync reads its usage again: 
 
 Claude Code's plans have a weekly limit per model as well as the account's. When a turn hits the limit of its model only (Fable's, say, while the account's other limits aren't used up), the same login carries on with the next model: Fable, then Opus, then Sonnet. The chat says "Fable reached its weekly limit; Opus carries on", and the model chip shows Opus. Fable comes back by itself on the first turn after its limit resets, or right away with **Switch back**.
 
-These don't move a bot on: you stopping it, the agent refusing, output or step limits, a routine's time limit, or the agent compacting a full context.
+These don't move a bot on: you stopping it, the agent refusing, output or step limits, a routine's time limit, or the agent compacting a full context. An agent that stops by saying it reached its usage limit, as Antigravity does ("Usage Limit Reached"), counts as reaching its usage limit, not as refusing.
 
 Codex currently reports its rate limits and overloads as ordinary reply text, so for Codex only a usage limit moves the bot on. For Pi, a model request its provider turned down as busy (HTTP 5xx) or rate limited (HTTP 429) moves the bot on; any other error Pi ends a turn in shows as a notice in the chat.
 

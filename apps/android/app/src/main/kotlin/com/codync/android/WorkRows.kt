@@ -195,7 +195,6 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * cards are.
  */
 @Composable internal fun ReplyRow(reply: ReplyThread, bots: List<Bot>) {
-    val needsYou = reply.status == WorkStatus.NeedsYou
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WorkMark(reply.status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -204,8 +203,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
                 Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (needsYou) tr("Needs you") else reply.activity.ifEmpty { tr("Replying in the group") }, style = Type.footnote,
-                color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(replyLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         reply.startedAt?.let { Elapsed(it) }
     }

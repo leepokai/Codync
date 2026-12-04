@@ -2,6 +2,7 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.SourceKind
+import com.codync.android.core.ReplyThread
 import com.codync.android.core.ThreadAwaiting
 import com.codync.android.core.ThreadPhase
 import com.codync.android.core.WorkTask
@@ -144,4 +145,10 @@ internal fun taskLine(task: WorkTask, tr: (String) -> String): String = when (ta
     WorkStatus.Working -> tr(phaseWords(task) ?: task.activity.ifEmpty { task.status.title })
     WorkStatus.Failed, WorkStatus.Stopped -> task.result.ifEmpty { tr(task.status.title) }
     WorkStatus.NeedsYou, WorkStatus.Done -> tr(task.status.title)
+}
+
+/** A group reply thread's line beside its group (desktop `replyLine`): it needs the user, else what it does. */
+internal fun replyLine(reply: ReplyThread, tr: (String) -> String): String = when {
+    reply.status == WorkStatus.NeedsYou -> tr("Needs you")
+    else -> tr(reply.activity.ifEmpty { "Replying in the group" })
 }

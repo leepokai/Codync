@@ -436,7 +436,7 @@ test("a routine's next runs wait for the one under way without keeping a free th
   }
 })
 
-test("a thread the user started never gives way: the cut-in ask lists only the bot's own working tasks", async () => {
+test("a thread the user started runs outside the limit and never gives way: the cut-in ask lists only the bot's own working tasks", async () => {
   const { browser, page } = await attach()
   const name = `Work cut-in seat e2e ${Date.now()}`
   let botId: string | undefined
@@ -448,6 +448,11 @@ test("a thread the user started never gives way: the cut-in ask lists only the b
     await expect.poll(() => statuses(page, botId!)).toEqual({ [`Mine ${HOLD}`]: 'working', 'Long job': 'working', 'Urgent job': 'waiting' })
 
     const details = await openDetailsFromCapsule(page)
+    // The user's thread runs outside the limit: in the dashed card, not in Threads, and it holds no seat.
+    await expect(row(details, 'Outside the limit', 'Mine')).toBeVisible()
+    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
+    await expect(row(details, 'Threads', 'Mine')).toHaveCount(0)
+    await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('1 / 1')
     await row(details, 'Event box', 'Urgent job').getByRole('button', { name: 'Cut in' }).click()
     const ask = page.getByRole('alertdialog')
     await expect(ask.locator('.cut-in-pick')).toHaveText([/Long job/])
@@ -1212,6 +1217,41 @@ test("a thread the user starts runs at once past the bot's ceiling, stays out of
     await expect.poll(async () => (await statuses(page, botId!))[`Mine ${HOLD}`]).toBe('stopped')
     expect((await statuses(page, botId!))['Busy job']).toBe('working')
   } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a bot replying in a group lists that reply outside the limit, and its row opens the group's chat", async () => {
+  const { browser, page } = await attach()
+  const name = `Work reply e2e ${Date.now()}`
+  const groupName = `Reply group e2e ${Date.now()}`
+  let botId: string | undefined
+  let groupId: string | undefined
+  const release = () => writeFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'release-e2e'), '')
+  try {
+    botId = await openBot(page, name, 1)
+    groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
+    // The member's reply holds on `PAUSE:e2e` until released, so its reply thread is at work meanwhile.
+    await api(page, 'send', { botId: groupId, text: 'PAUSE:e2e hello' })
+    await expect.poll(async () => ((await api<{ bot: { replyThreads?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).map((r) => r.group), { timeout: 20_000 })
+      .toEqual([groupId])
+
+    const details = await openDetails(page, 'Details')
+    const reply = row(details, 'Outside the limit', groupName)
+    await expect(reply).toBeVisible()
+    await expect(reply).toHaveAttribute('data-work-status', 'working')
+    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
+    // It takes no seat: Threads has none of it.
+    await expect(row(details, 'Threads', groupName)).toHaveCount(0)
+
+    await reply.locator('.work-row-open').click()
+    await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)
+    release()
+    await expect.poll(async () => ((await api<{ bot: { replyThreads?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).length, { timeout: 20_000 }).toBe(0)
+  } finally {
+    if (botId) { try { release() } catch { /* the folder may be gone */ } }
+    if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
   }

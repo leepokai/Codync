@@ -529,3 +529,29 @@ fn a_bot_lists_only_its_own_reply_threads_that_work() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn a_bot_goes_out_without_a_reply_thread_that_is_removed_mid_turn() {
+    let dir = std::env::temp_dir().join(format!("codync-replies-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir.join("test.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+    let member = bot("a", "Alice");
+    hub.store.save_bot(&member).unwrap();
+    let id = thread::id("g", "a");
+    let room = crate::chat::work::as_thread(&member, member.clone(), id.clone(), 0);
+    hub.store.save_bot(&room).unwrap();
+    hub.set_runtime(&id, |rt| rt.status = BotStatus::Working);
+    let mut events = hub.events.subscribe();
+    thread::forget(&hub, "g", "a");
+    let mut last = None;
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" && event["bot"]["id"] == "a" {
+            last = Some(event);
+        }
+    }
+    let last = last.expect("the member went out");
+    assert_eq!(last["bot"]["replyThreads"], json!([]), "its removed reply thread is gone from it");
+    std::fs::remove_dir_all(dir).ok();
+}

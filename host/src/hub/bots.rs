@@ -214,6 +214,8 @@ impl Hub {
                 crate::chat::group::thread::forget(self, id, member);
             }
         }
+        // A reply thread's member lists it in `replyThreads` while it works: the member goes out without it.
+        let member = row.as_ref().filter(|row| row.config.is_room()).and_then(|row| row.config.thread_of.clone());
         // What its project's agent settings made outside its data: its links, and Codex's trust in its folder.
         let project_settings = row.map(|row| crate::agent::project_settings::forget(self, &row.config));
         if let Err(e) = self.routines.disable_bot(&self.store, id) {
@@ -226,6 +228,9 @@ impl Hub {
                 false
             });
         self.runtime.locked().remove(id);
+        if let Some(member) = member.filter(|m| self.store.bot(m).ok().flatten().is_some_and(|row| !row.deleted)) {
+            self.emit_bot(&member);
+        }
         self.dev_servers.forget_bot(&self.store, id);
         crate::chat::work::forget(self, id);
         if had_rows {

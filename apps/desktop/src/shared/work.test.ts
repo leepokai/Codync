@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, planLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { contextLine, contextPercent, normalizeReplyThreads, planLine, replyLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
@@ -222,6 +222,15 @@ test('threads that take no seat are listed outside the limit, the seated ones in
   assert.deepEqual(ids(sections.threads), ['b'])
   assert.deepEqual(ids(sections.outside), ['m', 'u'], 'live ones only, what needs the user first')
   assert.deepEqual([sections.inUse, sections.free], [1, 2], 'they leave the seats free')
+})
+
+test('reply threads keep the rows this app can read, and say what they do', () => {
+  const rows = normalizeReplyThreads([{ group: 'g1', status: 'working', activity: 'Reading', startedAt: 5 }, { group: 'g2', status: 'needsYou' }, { group: 'g3', status: 'paused' }, { status: 'working' }, null])
+  assert.deepEqual(rows, [{ group: 'g1', status: 'working', activity: 'Reading', startedAt: 5 }, { group: 'g2', status: 'needsYou', activity: '', startedAt: null }], 'a newer status and a row without its group are left out')
+  assert.deepEqual(normalizeReplyThreads(undefined), [], 'none from an older host')
+  const tr = (text: string) => `«${text}»`
+  assert.deepEqual(rows.map((r) => replyLine(r, tr)), ['«Reading»', '«Needs you»'])
+  assert.equal(replyLine({ ...rows[0], activity: '' }, tr), '«Replying in the group»')
 })
 
 test('the seats in use are what the host says', () => {

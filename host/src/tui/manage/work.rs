@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, Focus, Overlay, ReplyThread, Sections, WorkStatus,
-    WorkTask, can_cut_in, threads_at_once,
+    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, Overlay, ReplyThread, Sections, WorkStatus, WorkTask,
+    can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
@@ -78,10 +78,11 @@ impl DetailsPage {
         let taken = work.iter().filter(|i| i.takes_seat()).count();
         let section = |title, count, rows| DetailSection { title, count, rows, free: 0, outline: Outline::Plain };
         let mut out = vec![];
-        if running + waits > 0 {
+        // No ceiling: no Free rows, and `2 / ∞`.
+        let free = most.map_or(0, |most| most.saturating_sub(taken));
+        // Only with a row to show: threads that take no seat alone leave an unlimited bot none.
+        if running + waits > 0 && (!threads.is_empty() || free > 0) {
             let rows = threads.into_iter().map(DetailRow::Thread).collect();
-            // No ceiling: no Free rows, and `2 / ∞`.
-            let free = most.map_or(0, |most| most.saturating_sub(taken));
             let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
             out.push(DetailSection { free, ..section("Threads", format!("{taken} / {of}"), rows) });
         }
@@ -282,10 +283,7 @@ impl App {
     /// A group reply thread's row: its group's chat, where its words and cards are.
     fn open_reply(&mut self, group: &str) {
         self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Reply });
-        self.select(group);
-        self.chat_page = true;
-        self.focus = Focus::Chat;
-        self.chat_scroll = 0;
+        self.show_chat(group, None);
     }
 
     /// Does `act` to `task` of `bot` from `page` (the bot's Details, or the page of every bot's work): what became
@@ -297,11 +295,8 @@ impl App {
         }
         if act == WorkAct::Open && task.status == WorkStatus::NeedsYou {
             // Its card in the bot's chat, picked: on screen, and the chat's keys answer it.
-            self.select(bot);
-            self.chat_page = true;
-            self.focus = Focus::Chat;
-            self.chat_scroll = 0;
-            self.pick = self.card_of(bot, task).map(|e| e.id.clone());
+            let card = self.card_of(bot, task).map(|e| e.id.clone());
+            self.show_chat(bot, card);
             return None;
         }
         self.overlays.push(page);
@@ -372,7 +367,7 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui) mod tests {
-    use super::super::super::app::{Msg, Threads, test_app};
+    use super::super::super::app::{Focus, Msg, Threads, test_app};
     use super::*;
     use crossterm::event::KeyModifiers;
 
@@ -522,6 +517,22 @@ pub(in crate::tui) mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!(app.selected.as_deref(), Some("g"), "a reply thread's row opens its group");
         assert!(app.overlays.is_empty());
+
+        // Only a thread that takes no seat, with no ceiling: no Threads card without a row.
+        let mine = [WorkTask::list(&work)[1].clone()];
+        let empty = DetailsPage::default();
+        let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), replies: &[] });
+        assert_eq!(sections[0].title, "Outside the limit");
+    }
+
+    #[test]
+    fn a_reply_thread_says_what_it_does() {
+        let reply = |status: &str, activity: &str| {
+            ReplyThread::list(&json!([{"group": "g", "status": status, "activity": activity}])).remove(0)
+        };
+        assert_eq!(reply("working", "Reading").line(), "Reading");
+        assert_eq!(reply("working", "").line(), "Replying in the group");
+        assert_eq!(reply("needsYou", "Reading").line(), "Needs you");
     }
 
     #[test]

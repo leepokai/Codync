@@ -1,6 +1,6 @@
 import { useContext, useState, type ReactNode } from 'react'
-import type { Bot, ReplyThread } from '@shared/models'
-import { canCutIn, heldForUsage, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type WorkTask } from '@shared/work'
+import type { Bot } from '@shared/models'
+import { canCutIn, heldForUsage, replyLine, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -88,7 +88,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         <VStack className="outlined-card">{threadRows}{outsideRows}{boxRows}</VStack>
       ) : (
         <>
-          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + outside.length + box.length > 0}>
+          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + outside.length + box.length > 0 && threads.length + free > 0}>
             {threadRows}
             {Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}
           </WorkSection>
@@ -153,7 +153,7 @@ function ReplyRow({ reply }: { reply: ReplyThread }) {
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
           <Text size="caption" tone={reply.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
-            {reply.status === 'needsYou' ? tr('Needs you') : reply.activity || tr('Replying in the group')}
+            {replyLine(reply, tr)}
           </Text>
         </HStack>
         {reply.startedAt !== null ? <Timer since={reply.startedAt} /> : null}

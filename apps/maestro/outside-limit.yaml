@@ -1,0 +1,60 @@
+# Threads outside the limit, on the phones: a thread the user started and the bot's reply in a group take no seat, so
+# with one thread at once and "Audit the repo" working, Threads still reads `1 / 1` and both are listed in the dashed
+# Outside the limit card; the reply's row opens the group's chat. Run it as `tasks.yaml` says (signed in and paired
+# with the worktree's sandbox, HOST_PORT, HOST_TOKEN and TASK_AGENT passed with `-e`).
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: tasks.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tasks.js
+- runScript:
+    file: tasks.js
+    env:
+      MAX: "1"
+- runScript:
+    file: tasks.js
+    env:
+      THREAD: "Mine HOLD:mine"
+- runScript:
+    file: tasks.js
+    env:
+      REPLY: "Reply group check"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · ?(\\d+ working.*)?"
+    timeout: 20000
+- tapOn: "Work · ?(\\d+ working.*)?"
+- extendedWaitUntil:
+    visible: "1 / 1"
+    timeout: 10000
+- assertVisible: ".*Audit the repo.*"
+- scrollUntilVisible:
+    element: "Outside the limit"
+- assertVisible: ".*Mine.*"
+- scrollUntilVisible:
+    element: ".*Reply group check.*"
+- takeScreenshot: outside-limit
+- tapOn: ".*Reply group check.*"
+- extendedWaitUntil:
+    visible: ".*PAUSE:reply hello.*"
+    timeout: 10000
+- takeScreenshot: outside-limit-group

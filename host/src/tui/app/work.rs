@@ -384,6 +384,15 @@ impl ReplyThread {
     pub fn list(v: &Value) -> Vec<Self> {
         Vec::deserialize(v).unwrap_or_default()
     }
+
+    /// Its line beside its group: it needs the user, else what it does.
+    pub fn line(&self) -> String {
+        match (self.status, self.activity.as_str()) {
+            (WorkStatus::NeedsYou, _) => tr("Needs you").into_owned(),
+            (_, "") => tr("Replying in the group").into_owned(),
+            (_, activity) => tr(activity).into_owned(),
+        }
+    }
 }
 
 /// What a bot's Details page lists of its work: its box, its ceiling and its group reply threads at work.

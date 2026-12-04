@@ -328,6 +328,24 @@ export function normalizeWork(raw: unknown): WorkTask[] {
   )
 }
 
+/** A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes no seat and has no task. */
+export interface ReplyThread {
+  group: string
+  status: 'working' | 'needsYou'
+  activity: string
+  startedAt: number | null
+}
+
+/** A bot's `replyThreads` as the host sends them; a row this app can't read (a newer status) is left out. */
+export function normalizeReplyThreads(raw: unknown): ReplyThread[] {
+  if (!Array.isArray(raw)) return []
+  return (raw as (Partial<ReplyThread> | null)[]).flatMap((r) =>
+    r && typeof r.group === 'string' && (r.status === 'working' || r.status === 'needsYou')
+      ? [{ group: r.group, status: r.status, activity: r.activity ?? '', startedAt: typeof r.startedAt === 'number' ? r.startedAt : null }]
+      : [],
+  )
+}
+
 /** A work row's `model`, a setting that isn't text left out. */
 function normalizeModel(raw: object): ThreadModel {
   const { id, options } = raw as { id?: unknown; options?: unknown }
@@ -663,6 +681,12 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
 }
 
 /** How a task stands, beside its title: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
+/** What a group reply thread's row says beside its group: it needs the user, else what it does. */
+export function replyLine(reply: ReplyThread, tr: Translate): string {
+  if (reply.status === 'needsYou') return tr('Needs you')
+  return reply.activity ? tr(reply.activity) : tr('Replying in the group')
+}
+
 export function taskLine(task: WorkTask, tr: Translate): string {
   switch (task.status) {
     case 'waiting':

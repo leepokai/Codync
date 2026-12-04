@@ -3,7 +3,7 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -13,14 +13,6 @@ export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
 /** A bot's status in today's words: a host before 2.57.0 says `needsInput` and `error`. */
 export const botStatus = (raw: unknown): string =>
   raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
-
-/** A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes no seat and has no task. */
-export interface ReplyThread {
-  group: string
-  status: 'working' | 'needsYou'
-  activity: string
-  startedAt: number | null
-}
 
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
@@ -220,7 +212,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
-    replyThreads: raw.replyThreads ?? [],
+    replyThreads: normalizeReplyThreads(raw.replyThreads),
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
     gitRepo: raw.gitRepo ?? false,

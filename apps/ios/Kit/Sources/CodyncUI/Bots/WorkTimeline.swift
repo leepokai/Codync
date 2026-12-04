@@ -23,7 +23,8 @@ struct WorkTimeline<Between: View>: View {
     var body: some View {
         let work = WorkSections(bot.work)
         VStack(alignment: .leading, spacing: 28) {
-            if !work.isIdle {
+            // Only with a row to show: threads that take no seat alone leave an unlimited bot none.
+            if !work.isIdle, !work.seated.isEmpty || work.free(maxThreads: bot.maxThreads) > 0 {
                 CardSection("Threads") {
                     rows(work.seated, in: work)
                     ForEach(0..<work.free(maxThreads: bot.maxThreads), id: \.self) { _ in FreeRow() }

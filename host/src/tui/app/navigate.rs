@@ -7,6 +7,15 @@ use super::{After, App, Entry, Focus, Item, Msg, TraceMode, Width, copy, group};
 use crate::analytics::reported::Reported;
 
 impl App {
+    /// `bot`'s chat on screen with the keys, at its newest message, `pick` picked (an entry's id).
+    pub(in crate::tui) fn show_chat(&mut self, bot: &str, pick: Option<String>) {
+        self.select(bot);
+        self.chat_page = true;
+        self.focus = Focus::Chat;
+        self.chat_scroll = 0;
+        self.pick = pick;
+    }
+
     /// `codync-host install` with this same binary, for when nothing is listening yet.
     pub(super) fn install_host(&mut self) {
         let Ok(exe) = std::env::current_exe() else { return };

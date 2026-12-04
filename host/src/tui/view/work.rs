@@ -141,15 +141,12 @@ pub(in crate::tui) fn reply_row(
     let (glyph, glyph_style) = if needs_you { ("◆", t.amber) } else { (spin(app), t.secondary) };
     let x = put(buf, inner.x, y, 3, glyph, glyph_style.patch(base)) + 1;
     let end = rput(buf, inner.right(), y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
-    let name = app.bots.get(&reply.group).map_or("", |g| g.name.as_str());
+    // One not in this terminal's roster (yet) reads as a group chat, as on the apps.
+    let name = app.bots.get(&reply.group).map_or_else(|| tr("Group chat").into_owned(), |g| g.name.clone());
     let title = if selected { t.bold } else { t.text };
     let x =
-        put(buf, x, y, end.saturating_sub(x), &truncate(name, usize::from(end.saturating_sub(x))), title.patch(base));
-    let line = match (needs_you, reply.activity.as_str()) {
-        (true, _) => tr("Needs you"),
-        (false, "") => tr("Replying in the group"),
-        (false, activity) => activity.into(),
-    };
+        put(buf, x, y, end.saturating_sub(x), &truncate(&name, usize::from(end.saturating_sub(x))), title.patch(base));
+    let line = reply.line();
     let room = usize::from(end.saturating_sub(x + 3));
     if room > 3 {
         let style = if needs_you { t.amber } else { t.secondary };

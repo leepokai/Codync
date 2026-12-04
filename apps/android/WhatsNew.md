@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.57.3
 ### zh-Hant
+- 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
 - 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
@@ -17,11 +18,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停，改在 agent 用量超過 90% 時暫停並顯示「繼續」。
 ### en-US
+- Fallbacks can use another model on one account.
 - Download saves a file to Downloads/Codync; hold the card to Share it.
 - A skill at the start (like /ego-browser) shows as a capsule too.
-- Old threads are deleted after 30 days unless set to Keep forever in Computers.
+- Old threads are deleted after 30 days unless kept in Computers.
 - Approval answers use the agent's own words.
-- Network (bots on your computers messaging each other) is out of beta.
+- Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
 - Bot chains no longer stop at 8 steps; past 90% usage they pause for Continue.
 

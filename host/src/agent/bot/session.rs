@@ -322,15 +322,24 @@ impl Actor {
             match res {
                 Ok(res) => {
                     // A resumed session can come back on the agent's last-used model (Cursor
-                    // keeps one for all its sessions), so the bot's own is set again.
-                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() {
+                    // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
+                    // another model, that one, even when the answer lists none.
+                    let moved = std::mem::take(&mut self.model_moved);
+                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) => {
                                 // The agent now holds a session the host doesn't track, and `session/resume` refuses
                                 // one it holds. Stopped, it takes the session again on the next message.
-                                if reopen == acp::Reopen::Resume {
+                                if reopen == acp::Reopen::Resume || moved {
                                     self.kill_agent().await;
+                                }
+                                if moved {
+                                    // It can't switch this session's model: a new one on it, told the conversation so
+                                    // far (the handoff `change_model` owes).
+                                    tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
+                                    self.set_session(slot, None);
+                                    return Box::pin(self.ensure_session(slot)).await;
                                 }
                                 return Err(error);
                             }

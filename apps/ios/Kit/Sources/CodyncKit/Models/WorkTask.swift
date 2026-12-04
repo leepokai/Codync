@@ -69,10 +69,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         public struct Head: Codable, Hashable, Sendable {
             public var agent: String
             public var loginProfile: String?
+            /// Its model; nil from an older host.
+            public var model: String?
 
-            public init(agent: String, loginProfile: String? = nil) {
+            public init(agent: String, loginProfile: String? = nil, model: String? = nil) {
                 self.agent = agent
                 self.loginProfile = loginProfile
+                self.model = model
             }
         }
 
@@ -279,7 +282,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         guard let fallback else { return nil }
         return FallbackRun(on: AgentLogin(backend: fallback.agent, loginProfile: fallback.loginProfile),
                            head: AgentLogin(backend: fallback.head.agent, loginProfile: fallback.head.loginProfile),
-                           headRest: fallback.headRest, headBack: fallback.headBack)
+                           headRest: fallback.headRest, headBack: fallback.headBack, models: (fallback.model, fallback.head.model))
     }
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box

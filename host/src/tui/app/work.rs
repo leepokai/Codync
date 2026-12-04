@@ -98,6 +98,9 @@ pub struct ThreadFallback {
     pub login_profile: Option<String>,
     pub head_agent: String,
     pub head_login_profile: Option<String>,
+    /// The step's model and the head's: what tells two steps on one login apart.
+    pub model: Option<String>,
+    pub head_model: Option<String>,
     /// How long the head rests, and why; none once it doesn't.
     pub head_rest: Option<(i64, crate::agent::fallback::Reason)>,
     /// The head rests no more: the thread's next message goes back to it.
@@ -113,6 +116,8 @@ impl ThreadFallback {
             login_profile: login(v),
             head_agent: v["head"]["agent"].as_str()?.to_owned(),
             head_login_profile: login(&v["head"]),
+            model: v["model"].as_str().map(str::to_owned),
+            head_model: v["head"]["model"].as_str().map(str::to_owned),
             head_rest: rest["until"].as_i64().zip(crate::agent::fallback::Reason::deserialize(&rest["reason"]).ok()),
             head_back: v["headBack"] == true,
         })
@@ -512,6 +517,8 @@ mod tests {
                 login_profile: None,
                 head_agent: "claude".into(),
                 head_login_profile: Some("a1".into()),
+                model: None,
+                head_model: None,
                 head_rest: Some((at, crate::agent::fallback::Reason::UsageLimit)),
                 head_back: false,
             })

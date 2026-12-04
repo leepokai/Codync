@@ -559,7 +559,7 @@ test('a task waiting for a limit to reset says when it resends', () => {
 })
 
 test("a thread on a fallback reads its step, head and the head's rest; a pick of its own reads as pinned", () => {
-  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
+  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w', model: 'opus' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
   const [onStep, pinned, plain, broken] = normalizeWork([
     { id: 'f', status: 'working', fallback },
     { id: 'p', status: 'working', pinned: true },
@@ -567,7 +567,7 @@ test("a thread on a fallback reads its step, head and the head's rest; a pick of
     { id: 'b', status: 'working', fallback: { agent: 'codex' } },
   ])
   assert.deepEqual(onStep?.fallback, fallback)
-  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null }, head: { backend: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
+  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null, model: 'gpt' }, head: { backend: 'claude', loginProfile: 'w', model: 'opus' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
   assert.equal(pinned?.pinned, true)
   assert.equal('pinned' in plain!, false)
   assert.equal(threadFallback(plain!), null)

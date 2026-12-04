@@ -751,13 +751,13 @@ pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
 /// that rests, and whether it is back (`headBack`: its next turn goes back to it).
 fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -> Value {
-    let head_rest = crate::agent::fallback::rest::get(store, &crate::agent::fallback::login(thread, 0), now_ms());
+    let head_rest = crate::agent::fallback::head_rest(store, thread, now_ms());
     json!({
         "step": step,
         "agent": on.backend,
         "loginProfile": on.login_profile,
         "model": on.model,
-        "head": {"agent": thread.backend, "loginProfile": thread.login_profile},
+        "head": {"agent": thread.backend, "loginProfile": thread.login_profile, "model": thread.model},
         "headRest": head_rest.map(|r| json!({"until": r.until, "reason": r.reason})),
         "headBack": head_rest.is_none(),
     })
@@ -1291,7 +1291,7 @@ mod tests {
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(wire(&hub, &cfg)[0]["loginProfile"], "work", "the login its model panel lists the models of");
         // On its fallback, as the actor keeps it: still so once the thread's actor and its runtime are gone.
-        hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::login(&thread, 1)).expect("saved");
+        hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::key(&thread, 1)).expect("saved");
         assert_eq!(runs_on(), "codex", "the fallback it switched to");
         let row = wire(&hub, &cfg)[0].clone();
         assert_eq!(

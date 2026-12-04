@@ -55,7 +55,8 @@ data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? =
 @Serializable
 data class ThreadFallback(val step: Int = 0, val agent: String = "", val loginProfile: String? = null, val model: String? = null,
     val head: Head = Head(), val headRest: Rest? = null, val headBack: Boolean = false) {
-    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null) {
+    /** The login it fell back from, and its model (null from an older host). */
+    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null, val model: String? = null) {
         val login: Login get() = Login(agent, loginProfile)
     }
     @Serializable data class Rest(val until: Long = 0, val reason: String = "")

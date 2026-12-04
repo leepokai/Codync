@@ -1,7 +1,7 @@
 //! Where each agent's conversation waits while another one answers. Moving to another agent parks the main session
 //! under the old agent (`kv` `fallback.session.<bot>.<agent>`) and resumes the new agent's own, so going back picks
-//! up where it was. `bots.session_id` is always the session of the agent the bot is on; `fallback.on.<bot>` names
-//! that agent for a host restart.
+//! up where it was. Two steps on one login, on two models, share its session. `bots.session_id` is always the session
+//! of the agent the bot is on; `fallback.on.<bot>` names that step (`fallback::step_key`) for a host restart.
 
 use super::super::Actor;
 use crate::agent::fallback;
@@ -102,7 +102,7 @@ impl Actor {
         let stored = if step == 0 {
             self.hub.store.kv_delete(&on_key(&bot))
         } else {
-            self.hub.store.kv_set(&on_key(&bot), &fallback::login::of(&self.cfg))
+            self.hub.store.kv_set(&on_key(&bot), &fallback::key_of(&self.cfg))
         };
         logged(&bot, "record the bot's agent", stored);
         // Still on the same agent and model (a settings change elsewhere): it's been on it since it moved.
@@ -121,7 +121,7 @@ impl Actor {
     pub(super) fn forget_changed(&self, old: &BotConfig) {
         for step in 0..fallback::steps(old) {
             let login = fallback::login(old, step);
-            let same = fallback::step_of(&self.base, &login).is_some_and(|s| {
+            let same = fallback::step_of(&self.base, &fallback::key(old, step)).is_some_and(|s| {
                 let (a, b) = (fallback::effective(old, step), fallback::effective(&self.base, s));
                 (a.command, a.model, a.model_options) == (b.command, b.model, b.model_options)
             });

@@ -3,7 +3,6 @@
 use super::{Event, capture};
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -115,15 +114,32 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
 }
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
-/// `login_profile`: the step it left or the one taking over runs on a login profile (never which).
-pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crate::agent::fallback::Reason) {
-    let p = on_login_profile(json!({"agent": agent, "reason": reason}), login_profile);
+/// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
+/// the next step is another model on the same login or another login.
+pub fn agent_fell_back(
+    hub: &Hub,
+    agent: &str,
+    login_profile: bool,
+    reason: crate::agent::fallback::Reason,
+    step: StepKind,
+) {
+    let p = on_login_profile(json!({"agent": agent, "reason": reason, "step": step}), login_profile);
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
 pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
     capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+}
+
+/// What the step a turn fell back to changes (`agent_fell_back`'s `step`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepKind {
+    /// Another model on the same login, in the same session.
+    Model,
+    /// Another login: another agent, or another login profile of it.
+    Login,
 }
 
 /// How a conversation went back to the agent heading its chain.
@@ -149,8 +165,9 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
-/// `model_fell_back`: model family `from`'s own limit moved a turn to `to` on the same login of `agent`.
-pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
+/// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
+/// Code's model family, or the model's id (`fallback::rest::model_key`).
+pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
     capture(hub, Event::ModelFellBack, obj(json!({"agent": agent, "from": from, "to": to})));
 }
 

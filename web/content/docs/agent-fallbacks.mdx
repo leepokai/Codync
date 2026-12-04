@@ -1,6 +1,6 @@
 A bot runs on one agent, such as Claude Code. When that agent can't answer, because its usage ran out, it's rate limited or overloaded, it's signed out, or it won't start, the bot can carry on with the next agent in its list. The new agent continues the same turn in the same chat, with the bot's memory, working folder and tools. The bot goes back to its own agent once that one recovers.
 
-Each fallback is another **agent** (for example Claude Code, then Codex, then Gemini CLI). Within one Claude Code login, a model whose own weekly limit is used up gives way to the next model by itself: Fable, then Opus, then Sonnet. See [A model's own limit](#a-models-own-limit).
+Each fallback is another **agent** (for example Claude Code, then Codex, then Gemini CLI), or the same agent on another model (Claude Code on Opus, then Claude Code on Sonnet on the same account), for a plan that counts each model's usage apart. See [One account, several models](#one-account-several-models). Within one Claude Code login, a model whose own weekly limit is used up gives way to the next model by itself: Fable, then Opus, then Sonnet. See [A model's own limit](#a-models-own-limit).
 
 A bot has no fallbacks until you add them.
 
@@ -20,9 +20,9 @@ In the desktop, iPhone and Android apps:
 
 When the bot's own agent has other signed-in login profiles, **+** offers them first, marked **Suggested**. Its ⓘ button says why: another login of the same agent picks up the same session, so nothing of the conversation is lost.
 
-Each agent can appear once on each of its [login profiles](/docs/agents#login-profiles): an agent with more than one login profile can be a fallback again on another of them, the bot's own agent included, listed once for each login profile the rest of the list doesn't use. An agent with one login appears once, and the bot's own isn't offered. The info button next to Fallbacks explains the feature.
+An agent can appear again on another of its [login profiles](/docs/agents#login-profiles), or on the same one with another model: the bot's own agent included. On the desktop and iPhone, **+** also lists the bot's own agent; pick it and choose another model in the row that opens. On Android, add a row and pick the bot's own agent in it. Each agent, login profile and model appears once: a row that repeats another's agent, login profile and model is dropped when you save. The info button next to Fallbacks explains the feature.
 
-In the terminal UI, ←/→ picks a fallback, space adds the next free agent or changes a fallback's model, `a` changes its agent, `c` changes its login profile, `[` and `]` move it, and `x` removes it.
+In the terminal UI, ←/→ picks a fallback, space adds the next fallback or changes a fallback's model, `a` changes its agent, `c` changes its login profile (the bot's own too, then space picks another model on it), `[` and `]` move it, and `x` removes it.
 
 Everything else stays the bot's own whichever agent is answering: its folder, connectors, skills, computer use and memory, and Fast mode where the fallback's agent has it. With **Auto** under Permissions, each agent works in its own Auto mode. An agent without the bot's mode (Claude Code's Plan, say), a fallback or the bot's own after you change it, works in its own closest mode that is no freer, such as Codex's Read-only, and the chat says which. **Bypass permissions** carries over at the same level, such as Codex's Full access. A fallback with no mode that careful, or one that won't switch to it, doesn't take the turn: the next one does.
 
@@ -30,7 +30,7 @@ Everything else stays the bot's own whichever agent is answering: its folder, co
 
 ## When a bot moves on
 
-Codync moves on only when the agent returns an error that says it can't answer. The agents retry on their own first, so Codync doesn't ask the same agent again. Each agent is tried at most once per turn.
+Codync moves on only when the agent returns an error that says it can't answer. The agents retry on their own first, so Codync doesn't ask the same agent again. Each agent (each model of it) is tried at most once per turn.
 
 **When your computer is offline, the bot doesn't move on.** Without a network every agent fails the same way, so trying the next one would only end somewhere less useful (a fallback you never signed in to, say). Instead the chat says "This computer is offline, so no other agent was tried. Your messages go out again once it's back online." Codync checks every few seconds, and once the network is back your messages go out again on the first agent of the list, the bot's own. Rests that the outage caused (an overload or a failed start from about the time it began) end then too; a signed-out agent stays resting until it's signed in. A [thread's](/docs/conversations#work) task waits the same way ("Waiting for the network to come back") and carries on by itself; stop the task if you don't want it to.
 
@@ -53,6 +53,10 @@ Before going back to an agent whose rest is over, Codync reads its usage again: 
 ### A model's own limit
 
 Claude Code's plans have a weekly limit per model as well as the account's. When a turn hits the limit of its model only (Fable's, say, while the account's other limits aren't used up), the same login carries on with the next model: Fable, then Opus, then Sonnet. The chat says "Fable reached its weekly limit; Opus carries on", and the model chip shows Opus. Fable comes back by itself on the first turn after its limit resets, or right away with **Switch back**.
+
+### One account, several models
+
+Some plans count each model's usage apart, so when Opus runs out Sonnet on the same account still answers. Add the bot's own agent again with another model (Claude Code on Opus, then Claude Code on Sonnet). When a turn hits a limit, the next model on the same account takes over in the same session: the conversation goes on where it was, only the model changes, and the chat says "Opus reached its usage limit; Sonnet carries on". When the account itself is the problem (signed out, out of credits, or Claude Code's usage reading shows the account's limit used up, not only the model's), the bot skips the account's other models and goes to the next account or agent. For an agent that doesn't say whether a limit is the model's or the account's, the next model on the same account gets one try; if it fails the same way, the whole account rests. The bot goes back to the first model once its limit resets.
 
 These don't move a bot on: you stopping it, the agent refusing, output or step limits, a routine's time limit, or the agent compacting a full context. An agent that stops by saying it reached its usage limit, as Antigravity does ("Usage Limit Reached"), counts as reaching its usage limit, not as refusing.
 

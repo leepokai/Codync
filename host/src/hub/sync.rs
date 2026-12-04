@@ -71,11 +71,14 @@ impl Hub {
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
             if let Some(step) = &rt.agent_step {
-                // The step's model settings, for the message box's model panel; and whether the agent heading the
-                // chain stopped resting (`headBack`): its next turn goes back to it.
+                // The step's model settings, for the message box's model panel; how the agent heading the chain rests
+                // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
+                // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
-                v["agentStep"]["headBack"] = crate::agent::fallback::head_back(&self.store, cfg).into();
+                let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
+                v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
+                v["agentStep"]["headBack"] = head_rest.is_none().into();
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }

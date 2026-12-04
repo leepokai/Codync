@@ -228,12 +228,12 @@ impl App {
                         if !ids.is_empty() {
                             let i = ids.iter().position(|x| *x == f.backend).unwrap_or(0);
                             f.backend.clone_from(&ids[cycle(i, d, ids.len())]);
-                            // Another agent's model ids mean nothing here, and a login is in the chain once.
+                            // Another agent's model ids mean nothing here, and a step is in the chain once.
                             f.model.clear();
                             f.model_options = Default::default();
                             f.login_profile = None;
-                            let own = f.backend.clone();
-                            f.fallbacks.retain(|x| x.backend != own || x.login_profile.is_some());
+                            let own = crate::store::Fallback { backend: f.backend.clone(), ..Default::default() };
+                            f.fallbacks.retain(|x| !super::fallbacks::same_step(x, &own));
                             self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }

@@ -63,14 +63,15 @@ data class BotDraft(
     /** A saved bot keeps a name; only a new one goes without (the host names it after its first conversations). */
     val isValid: Boolean get() = name.isNotBlank()
     fun toggleNotifications(): BotDraft = copy(notify = !(notify ?: true))
-    /** On [login] (an agent on one of its logins): a fallback on that login goes (each login is in the chain once), and
-     *  another agent's model starts over; the picked mode stays, which an agent that lacks it runs in its freest mode no
-     *  freer than that (the host's stand-in). */
+    /** On [login] (an agent on one of its logins): a fallback on that login goes ([behind]; a login and model are in the chain
+     *  once), and another agent's model starts over; the picked mode stays, which an agent that lacks it runs in its freest
+     *  mode no freer than that (the host's stand-in). */
     fun withAgent(login: Login): BotDraft = when {
         login == this.login -> this
-        login.backend == backend -> copy(loginProfile = login.loginProfile, fallbacks = fallbacks?.filter { it.login != login })
+        login.backend == backend -> copy(loginProfile = login.loginProfile,
+            fallbacks = fallbacks?.behind(Fallback(login.backend, model = model, loginProfile = login.loginProfile)))
         else -> copy(backend = login.backend, loginProfile = login.loginProfile, model = null, modelOptions = emptyMap(),
-            fallbacks = fallbacks?.filter { it.login != login })
+            fallbacks = fallbacks?.behind(Fallback(login.backend, loginProfile = login.loginProfile)))
     }
     /** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
      *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]); off: none. */
@@ -81,10 +82,12 @@ data class BotDraft(
         else -> (backends.firstOrNull { it.available } ?: backends.firstOrNull())?.let { copy(threadAgent = it.stepOn(emptyList()), threadFallbacks = emptyList()) }
             ?: this
     }
-    /** Its threads on [login], as [withAgent] puts the bot on one: a threads' fallback on that login goes. */
-    fun withThreadAgent(login: Login): BotDraft = if (threadAgent?.login == login) this
-        else copy(threadAgent = threadAgent?.takeIf { it.backend == login.backend }?.copy(loginProfile = login.loginProfile)
-            ?: Fallback(login.backend, loginProfile = login.loginProfile), threadFallbacks = threadFallbacks?.filter { it.login != login })
+    /** Its threads on [login], as [withAgent] puts the bot on one: a threads' fallback on that login goes ([behind]). */
+    fun withThreadAgent(login: Login): BotDraft = if (threadAgent?.login == login) this else {
+        val head = threadAgent?.takeIf { it.backend == login.backend }?.copy(loginProfile = login.loginProfile)
+            ?: Fallback(login.backend, loginProfile = login.loginProfile)
+        copy(threadAgent = head, threadFallbacks = threadFallbacks?.behind(head))
+    }
     /** [path] added as its last project (one it has stays where it is). */
     fun withProject(path: String): BotDraft = if (path in projects.orEmpty()) this else copy(projects = projects.orEmpty() + path)
     fun withoutProject(path: String): BotDraft = copy(projects = projects.orEmpty() - path, sharedFolders = sharedFolders?.minus(path))

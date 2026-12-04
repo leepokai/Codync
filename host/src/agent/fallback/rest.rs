@@ -3,20 +3,21 @@
 //! limit rests until the reset time the agent reported (`usage`); other failures rest longer each time in a row.
 //! Kept in `kv` (`rest.<login>`, see `login`), so a host restart remembers them.
 //!
-//! One model's own limit (Claude Code's weekly Opus limit) rests only that model on the login (`model`): its other
-//! models still answer. A login that fails again right after its rest ended rests at least twice as long as before,
+//! One model's own limit (Claude Code's weekly Opus limit, or a limit of a model the chain has another step on the
+//! login for) rests only that model on the login (`model`): its other models still answer. A login that fails again right after its rest ended rests at least twice as long as before,
 //! so it doesn't flap (`flap`).
 
 mod flap;
 mod model;
 
 pub use flap::{note_return, returning};
-pub use model::{clear_model, model_resting, model_rests, record_model};
+pub use model::{clear_model, model_key, model_resting, model_rests, record_model};
 
 use super::{Reason, login};
 use crate::store::Store;
 use crate::usage::Usage;
 use codync_agent::models_chain::{self, Family};
+
 use serde::{Deserialize, Serialize};
 
 const MINUTE: i64 = 60_000;
@@ -78,7 +79,16 @@ pub fn get(store: &Store, login: &str, now: i64) -> Option<Rest> {
 /// Records that `login` couldn't answer for `reason` at `now`. `resets_at`: when its usage limit resets, if it
 /// said. A model the agent lacks is the bot's setup, not the agent's, so it doesn't rest the agent.
 pub fn record(store: &Store, login: &str, reason: Reason, now: i64, resets_at: Option<i64>) -> Option<Rest> {
-    let before = saved(store, login);
+    let (wait, failures) = wait(saved(store, login), login, reason, now, resets_at)?;
+    let (wait, flapped) = flap::lengthen(store, login, now, wait);
+    let rest = Rest { until: now + wait, reason, failures, since: now, flapped };
+    save(store, &key(login), &rest);
+    Some(rest)
+}
+
+/// How long `login` (or one of its models) rests for `reason` at `now`, after `before`, its last rest; and its
+/// failures in a row. `None` for a reason that doesn't rest it.
+fn wait(before: Option<Rest>, login: &str, reason: Reason, now: i64, resets_at: Option<i64>) -> Option<(i64, u32)> {
     // An hour after its last rest ended, a failure starts the backoff over.
     let failures = before.filter(|r| now - r.until < BACKOFF[3]).map_or(0, |r| r.failures) + 1;
     let wait = match reason {
@@ -90,10 +100,7 @@ pub fn record(store: &Store, login: &str, reason: Reason, now: i64, resets_at: O
         Reason::NotStarting => NOT_STARTING,
         Reason::RateLimited | Reason::Overloaded => BACKOFF[(failures as usize - 1).min(BACKOFF.len() - 1)],
     };
-    let (wait, flapped) = flap::lengthen(store, login, now, wait);
-    let rest = Rest { until: now + wait, reason, failures, since: now, flapped };
-    save(store, &key(login), &rest);
-    Some(rest)
+    Some((wait, failures))
 }
 
 fn save(store: &Store, key: &str, value: &impl Serialize) {
@@ -278,21 +285,24 @@ mod tests {
     #[test]
     fn a_models_own_limit_rests_only_that_model() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        let rest = record_model(&store, "claude", Family::Opus, 1_000, Some(5_000_000));
+        let usage = |store: &Store, login: &str, model: &str, resets| {
+            record_model(store, login, model, Reason::UsageLimit, 1_000, resets).expect("rests")
+        };
+        let rest = usage(&store, "claude", "opus", Some(5_000_000));
         assert_eq!((rest.until, rest.reason), (5_000_000, Reason::UsageLimit));
-        assert_eq!(record_model(&store, "claude", Family::Fable, 1_000, None).until, 1_000 + UNKNOWN_RESET);
-        assert_eq!(model_resting(&store, "claude", Family::Opus, 4_999_999).map(|r| r.until), Some(5_000_000));
-        assert_eq!(model_resting(&store, "claude", Family::Opus, 5_000_000), None, "over at the reset");
-        assert_eq!(model_resting(&store, "claude", Family::Sonnet, 1_000), None);
+        assert_eq!(usage(&store, "claude", "fable", None).until, 1_000 + UNKNOWN_RESET);
+        assert_eq!(model_resting(&store, "claude", "opus", 4_999_999).map(|r| r.until), Some(5_000_000));
+        assert_eq!(model_resting(&store, "claude", "opus", 5_000_000), None, "over at the reset");
+        assert_eq!(model_resting(&store, "claude", "sonnet", 1_000), None);
         assert_eq!(get(&store, "claude", 1_000), None, "the login itself isn't resting");
         assert!(!returning(&store, "claude", 6_000_000), "a model's rest isn't the login's");
-        let mut families: Vec<_> = model_rests(&store, "claude", 2_000).into_iter().map(|(f, _)| f).collect();
-        families.sort_by_key(|f| f.as_str());
-        assert_eq!(families, [Family::Fable, Family::Opus]);
+        let mut models: Vec<_> = model_rests(&store, "claude", 2_000).into_iter().map(|(m, _)| m).collect();
+        models.sort();
+        assert_eq!(models, ["fable", "opus"]);
         let profile = login::key("claude", None, Some("a1"));
         assert!(model_rests(&store, &profile, 2_000).is_empty(), "another login's models still answer");
 
-        record_model(&store, &profile, Family::Opus, 0, None);
+        record_model(&store, &profile, "opus", Reason::UsageLimit, 0, None);
         record(&store, &profile, Reason::SignedOut, 0, None);
         assert_eq!(
             signed_out(&store, "claude", Some("a1")),
@@ -301,7 +311,29 @@ mod tests {
         );
         assert!(signed_out(&store, "claude", None).is_empty(), "nor another login's");
         assert!(clear(&store, &profile));
-        assert!(model_resting(&store, &profile, Family::Opus, 1).is_some(), "answering on another model keeps it");
+        assert!(model_resting(&store, &profile, "opus", 1).is_some(), "answering on another model keeps it");
+
+        // Any agent's model, by its id (dots and all), backs off like a login.
+        let rests: Vec<i64> = (0..2)
+            .filter_map(|_| record_model(&store, "codex", "gpt-5.5", Reason::RateLimited, 0, None))
+            .map(|r| r.until)
+            .collect();
+        assert_eq!(rests, [MINUTE, 5 * MINUTE]);
+        assert_eq!(model_rests(&store, "codex", 0).into_iter().map(|(m, _)| m).collect::<Vec<_>>(), ["gpt-5.5"]);
+        assert_eq!(ended_between(&store, 0, 5 * MINUTE), ["codex"], "a model id's dots aren't its login's");
+        assert_eq!(
+            record_model(&store, "codex", "o3", Reason::ModelMissing, 0, None),
+            None,
+            "a missing model doesn't rest"
+        );
+        assert_eq!(
+            (model_key("claude", None), model_key("claude", Some("claude-sonnet-4-5"))),
+            ("opus".into(), "sonnet".into())
+        );
+        assert_eq!(
+            (model_key("codex", Some("default")), model_key("codex", Some("o3"))),
+            ("default".into(), "o3".into())
+        );
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn with_own_behind(cfg: &BotConfig, pick: &Pick) -> Vec<Fallback> {
     let head = BotConfig {
         backend: pick.backend.clone(),
         login_profile: pick.login_profile.clone(),
+        model: pick.model.clone(),
         command: if pick.backend == cfg.backend { cfg.command.clone() } else { None },
         ..cfg.clone()
     };
@@ -95,5 +96,12 @@ mod tests {
         // A login the chain doesn't have: the old own first, at most three behind it.
         let full = with_own_behind(&bot(), &pick("gemini", None, "g"));
         assert_eq!(logins(full), ["claude", "codex", "claude#profile-work"]);
+        // A chain from one model to another on its own login: a pick of one of them keeps the others behind it.
+        let mut models = bot();
+        models.fallbacks[1] =
+            Fallback { backend: "claude".into(), model: Some("sonnet".into()), ..Fallback::default() };
+        let steps = with_own_behind(&models, &pick("claude", None, "sonnet"));
+        let models_of = steps.iter().map(|f| (f.backend.as_str(), f.model.as_deref())).collect::<Vec<_>>();
+        assert_eq!(models_of, [("claude", Some("opus")), ("codex", Some("gpt"))]);
     }
 }

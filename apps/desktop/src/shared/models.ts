@@ -266,6 +266,8 @@ export interface AgentStep {
   modelOptions?: Record<string, string>
   /** The bot's own login rests no more: its next message goes back to it. Absent from an older host. */
   headBack?: boolean
+  /** How the bot's own agent rests: its login, or its own model on it; null once it doesn't. Absent from an older host. */
+  headRest?: { until: number; reason: FallbackReason } | null
   since: number
   reason: FallbackReason | null
 }

@@ -48,7 +48,8 @@ export interface WorkFallback {
   agent: string
   loginProfile: string | null
   model: string | null
-  head: { agent: string; loginProfile: string | null }
+  /** The head's model: an older host leaves it out. */
+  head: { agent: string; loginProfile: string | null; model?: string | null }
   headRest: { until: number; reason: FallbackReason } | null
   headBack: boolean
 }
@@ -178,7 +179,7 @@ export function contextLine(context: WorkContext, tr: Translate): string {
 function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
   if (!raw || typeof raw !== 'object') return {}
   const f = raw as Record<string, unknown>
-  const head = f.head as { agent?: unknown; loginProfile?: unknown } | null | undefined
+  const head = f.head as { agent?: unknown; loginProfile?: unknown; model?: unknown } | null | undefined
   if (typeof f.agent !== 'string' || typeof head?.agent !== 'string') return {}
   const rest = f.headRest as { until?: unknown; reason?: unknown } | null | undefined
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
@@ -188,7 +189,7 @@ function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
       agent: f.agent,
       loginProfile: text(f.loginProfile),
       model: text(f.model),
-      head: { agent: head.agent, loginProfile: text(head.loginProfile) },
+      head: { agent: head.agent, loginProfile: text(head.loginProfile), model: text(head.model) },
       headRest: typeof rest?.until === 'number' ? { until: rest.until, reason: typeof rest.reason === 'string' ? rest.reason : '' } : null,
       headBack: f.headBack === true,
     },
@@ -198,7 +199,7 @@ function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
 /** A thread on a fallback, as a `FallbackState`; null on its own. */
 export function threadFallback(task: WorkTask): FallbackState | null {
   const f = task.fallback
-  return f ? { step: { backend: f.agent, loginProfile: f.loginProfile }, head: { backend: f.head.agent, loginProfile: f.head.loginProfile }, headRest: f.headRest, headBack: f.headBack } : null
+  return f ? { step: { backend: f.agent, loginProfile: f.loginProfile, model: f.model }, head: { backend: f.head.agent, loginProfile: f.head.loginProfile, model: f.head.model }, headRest: f.headRest, headBack: f.headBack } : null
 }
 
 /** A work row's `context`, spread into the task: left out when it doesn't read or has no window. */

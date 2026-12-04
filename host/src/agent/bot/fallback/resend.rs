@@ -36,7 +36,7 @@ impl Actor {
             return None;
         }
         let rests: Vec<rest::Rest> = (0..fallback::steps(&self.base))
-            .filter_map(|s| rest::get(&self.hub.store, &fallback::login(&self.base, s), now))
+            .filter_map(|s| fallback::step_rest(&self.hub.store, &self.base, s, now))
             .filter(|r| r.reason != Reason::SignedOut)
             .collect();
         rests.iter().all(time_ends).then(|| rests.iter().map(|r| r.until).min()).flatten()
@@ -46,7 +46,7 @@ impl Actor {
     pub(super) fn earlier_back_at(&self, now: i64) -> Option<i64> {
         let step = self.step().filter(|s| *s > 0)?;
         (0..step)
-            .filter_map(|s| rest::get(&self.hub.store, &fallback::login(&self.base, s), now))
+            .filter_map(|s| fallback::step_rest(&self.hub.store, &self.base, s, now))
             .filter(time_ends)
             .map(|r| r.until)
             .min()

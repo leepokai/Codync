@@ -95,6 +95,12 @@ pub struct Bot {
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
     pub step_login_profile: Option<String>,
+    /// Which step of its chain that is (1: its first fallback): what tells two steps on one login apart.
+    pub step: Option<usize>,
+    /// The model that step runs.
+    pub step_model: Option<String>,
+    /// How its own agent rests while it is on that step: its login, or its own model on it (`agentStep.headRest`).
+    pub head_rest: Option<(i64, Reason)>,
     /// On a fallback, its own login rests no more: the next message goes back to it (`agentStep.headBack`).
     pub head_back: bool,
     /// Agents of its chain resting now.
@@ -334,6 +340,12 @@ impl Bot {
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
+            step: v["agentStep"]["step"].as_u64().and_then(|s| usize::try_from(s).ok()),
+            step_model: v["agentStep"]["model"].as_str().map(str::to_owned),
+            head_rest: {
+                let rest = &v["agentStep"]["headRest"];
+                rest["until"].as_i64().zip(Reason::deserialize(&rest["reason"]).ok())
+            },
             head_back: v["agentStep"]["headBack"] == true,
             resting: serde_json::from_value(v["resting"].clone()).unwrap_or_default(),
             dev_servers: serde_json::from_value(v["devServers"].clone()).unwrap_or_default(),

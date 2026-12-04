@@ -591,7 +591,7 @@
   "Add fallback": "添加备用",
   "In use": "使用中",
   "Add": "添加",
-  "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent itself (Claude Code's fallbackModel).": "这个 Bot 的 agent 用量用完、被限速、退出登录或无法启动时，下一个 agent 会在同一个对话里接着做，记忆和工作区都不变。原来的 agent 恢复后，Bot 会回到它。用 API 密钥的备用会花钱。如果只是同一个 agent 的不同模型互相备用，请在 agent 自己里面设置（Claude Code 的 fallbackModel）。",
+  "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. An agent can come again on another model, for a plan that counts each model's usage apart (Claude Code on Opus, then on Sonnet).": "这个 Bot 的 agent 用量用完、被限速、退出登录或无法启动时，下一个 agent 会在同一个对话里接着做，记忆和工作区都不变。原来的 agent 恢复后，Bot 会回到它。用 API 密钥的备用会花钱。同一个 agent 可以换个模型再加一次，适合按模型分开计算用量的方案（Claude Code 先用 Opus，再用 Sonnet）。",
   "Create template": "创建模板",
   "Close details": "关闭详情",
   "Using the computer": "正在使用电脑",

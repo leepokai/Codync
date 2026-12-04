@@ -497,7 +497,7 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         """).work
         #expect(work[0].pinned)
         #expect(work[0].fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"),
-                                                   headRest: HeadRest(until: 5, reason: "usageLimit")))
+                                                   headRest: HeadRest(until: 5, reason: "usageLimit"), models: ("gpt-5.5", nil)))
         // One it can't read (no head) is no fallback, and the row still reads; an older host's says neither.
         #expect(work[1].fallback == nil)
         #expect(!work[2].pinned && work[2].fallback == nil)

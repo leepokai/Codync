@@ -22,7 +22,9 @@ import com.codync.android.core.HeadRest
 import com.codync.android.core.Login
 import com.codync.android.core.Resting
 import com.codync.android.core.ThreadFallback
+import com.codync.android.core.fallbackNames
 import com.codync.android.core.fallbackStatusPhrase
+import com.codync.android.core.headRest
 import com.codync.android.core.fill
 import com.codync.android.core.login
 import com.codync.android.core.modelFamilyName
@@ -71,11 +73,8 @@ internal class StatusAction(val title: String, val run: () -> Unit)
 /** A bot chat's status row while it runs on a fallback: which one and why, or that its own is back, and Switch back to it. */
 @Composable internal fun ChatFallbackStatus(bot: Bot, state: AppState, store: AppStore, close: () -> Unit) {
     val step = bot.agentStep ?: return
-    val name = loginNamer(state)
-    val same = step.agent == bot.backend
-    val own = name(bot.login, same)
-    val rest = bot.restOf(bot.login)?.let { HeadRest(it.until, it.reason) }
-    val phrase = fallbackStatusPhrase(name(step.login, same), own, rest, step.headBack, RelativeTime::clock)
+    val (to, own) = fallbackNames(step.login, step.model, bot.login, bot.model, tr("Default"), loginNamer(state))
+    val phrase = fallbackStatusPhrase(to, own, bot.headRest(), step.headBack, RelativeTime::clock)
     ModelStatusRow(fill(tr(phrase.key), phrase.values),
         listOf(StatusAction(fill(tr("Switch back to {agent}"), "agent" to own)) { close(); store.switchBack(bot.id) }),
         busy = switchBackKey(bot.id) in state.busy)
@@ -89,14 +88,13 @@ internal class StatusAction(val title: String, val run: () -> Unit)
     close: () -> Unit) {
     val follows = pinned && state.followsBot
     if (fallback == null && !follows) return
-    val name = loginNamer(state)
+    val names = fallback?.let { fallbackNames(it.login, it.model, it.head.login, it.head.model, tr("Default"), loginNamer(state)) }
     val text = fallback?.let {
-        val same = it.agent == it.head.agent
-        val phrase = fallbackStatusPhrase(name(it.login, same), name(it.head.login, same), it.rest, it.headBack, RelativeTime::clock)
+        val phrase = fallbackStatusPhrase(names!!.first, names.second, it.rest, it.headBack, RelativeTime::clock)
         fill(tr(phrase.key), phrase.values)
     }
     val actions = listOfNotNull(
-        fallback?.let { StatusAction(fill(tr("Switch back to {agent}"), "agent" to name(it.head.login, it.agent == it.head.agent))) {
+        fallback?.let { StatusAction(fill(tr("Switch back to {agent}"), "agent" to names!!.second)) {
             close(); store.switchBack(botId, taskId)
         } },
         StatusAction(tr("Follow the bot")) { close(); store.followBot(botId, taskId) }.takeIf { follows },

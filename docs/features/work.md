@@ -609,7 +609,7 @@ Turning it on in the apps starts the threads on the bot's own agent, model and f
   picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
   starts there. The user can still move one thread to another agent or login from its model chip
   ([a thread's model](#a-threads-model)).
-- **Both chains count**: the host validates the threads' chain as a bot's own (each login once, at most three
+- **Both chains count**: the host validates the threads' chain as a bot's own (each login and model once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
 - `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
 

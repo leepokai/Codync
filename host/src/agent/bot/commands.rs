@@ -38,8 +38,11 @@ struct Listed {
     commands: Vec<AgentCommand>,
 }
 
+/// Where a bot's list is saved: this, then the bot's id.
+const KEY_PREFIX: &str = "agent.commands.";
+
 fn key(bot: &str) -> String {
-    format!("agent.commands.{bot}")
+    format!("{KEY_PREFIX}{bot}")
 }
 
 /// The commands the agent listed, each name once; a name with a space can't be typed, so it's left out. `is_skill`
@@ -82,6 +85,39 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
 pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
+}
+
+/// Marks again which saved commands are skills Codync finds the file of, for the agent each list came from: a list
+/// keeps its marks from when it arrived, so one saved before a host knew to mark skills (or before a skill's file
+/// came or went) would otherwise wait for the bot's agent to start again. Answers the bots whose list changed.
+/// Blocking: it looks at the disk; run once as the host starts.
+pub fn remark_saved(store: &Store) -> Vec<String> {
+    let mut changed = Vec::new();
+    for key in store.kv_prefix(KEY_PREFIX) {
+        let id = &key[KEY_PREFIX.len()..];
+        let (Some(mut saved), Ok(Some(bot))) =
+            (store.kv_get(&key).and_then(|v| serde_json::from_str::<Listed>(&v).ok()), store.bot(id))
+        else {
+            continue;
+        };
+        let mut moved = false;
+        for c in &mut saved.commands {
+            let skill = skill_file(&bot.config, &saved.agent, &c.name).is_some();
+            moved |= c.skill != skill;
+            c.skill = skill;
+        }
+        if !moved {
+            continue;
+        }
+        let text = serde_json::to_string(&saved).expect("a command list is plain data and always serializes");
+        match store.kv_set(&key, &text) {
+            Ok(()) => changed.push(id.to_owned()),
+            Err(error) => {
+                tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't mark the agent's skills again");
+            }
+        }
+    }
+    changed
 }
 
 /// The agent's skills a message names as `/<name>` words ([`listed_skills`]).
@@ -229,6 +265,32 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         let gone = listed_skills(&hub, &cfg, "fix /tidy now");
         assert_eq!((gone.found.len(), gone.gone), (0, vec!["tidy".to_owned()]), "its file deleted since");
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    #[test]
+    fn a_list_saved_before_skills_were_marked_is_marked_as_the_host_starts() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let project = std::env::temp_dir().join(format!("codync-agent-remark-{}", uuid::Uuid::new_v4()));
+        let file = project.join(".agents/skills/tidy/SKILL.md");
+        std::fs::create_dir_all(file.parent().expect("a skill's folder")).unwrap();
+        std::fs::write(&file, "---\nname: tidy\n---\n").unwrap();
+        let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());
+        hub.store.save_bot(&cfg).unwrap();
+        // As an older host saved it: no `skill` field at all.
+        let old = json!({"agent": "codex", "commands": [{"name": "tidy"}, {"name": "compact"}]});
+        hub.store.kv_set(&key("b"), &old.to_string()).unwrap();
+        let skills = |store: &Store| {
+            let saved: Listed = serde_json::from_str(&store.kv_get(&key("b")).unwrap()).unwrap();
+            saved.commands.into_iter().filter(|c| c.skill).map(|c| c.name).collect::<Vec<_>>()
+        };
+        assert_eq!(skills(&hub.store), Vec::<String>::new());
+        assert_eq!(remark_saved(&hub.store), ["b"]);
+        assert_eq!(skills(&hub.store), ["tidy"], "marked for the agent that listed it");
+        assert!(remark_saved(&hub.store).is_empty(), "nothing to change the second time");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(remark_saved(&hub.store), ["b"]);
+        assert_eq!(skills(&hub.store), Vec::<String>::new(), "its file deleted since");
         let _ = std::fs::remove_dir_all(&project);
     }
 }

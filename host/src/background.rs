@@ -17,6 +17,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
             }
         }
     });
+    tokio::spawn(remark_agent_skills(hub.clone()));
     tokio::spawn(registry::refresh_loop());
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());
@@ -52,4 +53,21 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
 pub async fn stop_agent_checks(mut tasks: JoinSet<()>) {
     // A slow shutdown must not hold up the exit.
     let _ = tokio::time::timeout(Duration::from_secs(1), tasks.shutdown()).await;
+}
+
+/// Marks the agent skills in saved command lists again, and tells the apps about the bots whose list changed.
+async fn remark_agent_skills(hub: Arc<Hub>) {
+    let store = hub.clone();
+    let Ok(changed) = tokio::task::spawn_blocking(move || crate::agent::bot::remark_agent_skills(&store.store)).await
+    else {
+        return;
+    };
+    if changed.is_empty() {
+        return;
+    }
+    tracing::info!(bots = changed.len(), "marked the agent skills in saved command lists again");
+    crate::analytics::agent_skills_remarked(&hub, changed.len());
+    for id in &changed {
+        hub.emit_bot(id);
+    }
 }

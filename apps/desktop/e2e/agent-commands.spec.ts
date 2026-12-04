@@ -89,6 +89,11 @@ test('later in the text the / list offers the agent\'s own skills, which show as
     await field.press('Escape')
     await field.press('Backspace')
     await expect(field).toHaveAttribute('data-value', '')
+    // Picked from the / list at the start, it's a chip as well.
+    await field.fill('/tid')
+    await rows.filter({ hasText: 'Tidy up the text' }).click()
+    await expect(field).toHaveAttribute('data-value', '/tidy ')
+    await expect(chip).toHaveCount(1)
     await field.fill('/tidy please')
     await expect(chip).toHaveCount(1)
     await field.press('End')

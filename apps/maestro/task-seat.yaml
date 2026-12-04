@@ -1,8 +1,8 @@
-# A thread waiting on the user gives its seat up, on the phones: with two threads at once, a task whose approval card is
-# up takes none, so the next task starts beside the one already working and Threads reads `2 / 2` over three rows, none
-# Free and no Event box. The bot passes words on to a working task (`tell_task`): in that task's thread they read as
-# what it was told, never as the user's message waiting with Send now. The card answered, the first task reports. The
-# phone must already be signed in and paired with the host (a worktree's sandbox,
+# A thread waiting on the user keeps its seat, on the phones: with two threads at once, "Audit the repo" working and a
+# task whose approval card is up take both, so the next task waits in the Event box and Threads reads `2 / 2`, none
+# Free. The bot passes words on to a working task (`tell_thread`): in that task's thread they read as what it was told,
+# never as the user's message waiting with Send now. The card answered, the first task reports and the next takes its
+# seat. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
 # makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
@@ -49,7 +49,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Work · Asks first"
     timeout: 20000
-# The capsule opens the bot's details: the asking thread takes no seat, so both others work in the two.
+# The capsule opens the bot's details: the asking thread keeps its seat, so the next task waits.
 # The capsule reads as one element on iPhone; on Android its lead is a text of its own. Not the card's line.
 - tapOn: "Work · (Needs you.*)?"
 - extendedWaitUntil:
@@ -57,21 +57,21 @@ onFlowComplete:
     timeout: 10000
 - assertVisible: ".*Asks first.*"
 - assertVisible: ".*Audit the repo.*"
-- assertVisible: ".*Goes next.*"
 - assertNotVisible: "Free"
-- assertNotVisible: "Event box"
+- assertVisible: "Event box"
+- assertVisible: ".*Goes next.*"
 - takeScreenshot: task-seat-threads
 - tapOn: "Close details"
 # The bot passes words on to the task under way.
 - runScript:
     file: tasks.js
     env:
-      SAY: "TELL Goes next|and the tests"
+      SAY: "TELL Audit the repo|and the tests"
 - extendedWaitUntil:
     visible: "Told:.*"
     timeout: 20000
 - tapOn: "Work · (Needs you.*)?"
-- tapOn: ".*Goes next.*"
+- tapOn: ".*Audit the repo.*"
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
@@ -80,8 +80,17 @@ onFlowComplete:
 - takeScreenshot: task-seat-told
 - runFlow: subflows/thread-back.yaml
 - tapOn: "Close details"
-# Answered, the asking task goes on and reports.
+# Answered, the asking task goes on and reports, and the next task takes its seat.
 - tapOn: "Allow once"
 - extendedWaitUntil:
     visible: "Relayed: Report Asks first.*"
     timeout: 20000
+# Two working now, nothing needs the user: the capsule counts them. Not the card's line.
+- tapOn: "Work · ?(\\d+ working.*)?"
+- extendedWaitUntil:
+    notVisible: "Event box"
+    timeout: 20000
+- assertVisible: "2 / 2"
+- assertVisible: ".*Goes next.*"
+- takeScreenshot: task-seat-next
+- tapOn: "Close details"

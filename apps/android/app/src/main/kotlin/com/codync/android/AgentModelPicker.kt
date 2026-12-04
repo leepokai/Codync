@@ -30,6 +30,7 @@ import com.codync.android.core.readyLogins
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
 import com.codync.android.core.Login
+import com.codync.android.core.ModeChoice
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.listValue
 import com.codync.android.core.loginSeats
@@ -40,25 +41,33 @@ import com.codync.android.design.*
 
 private enum class PickerStage { Closed, Agents, Models, Settings }
 
-/** A row of the agent or model list (iOS `AgentModelPicker.Choice`). */
-private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
+/** A row of the agent or model list (iOS `AgentModelPicker.Choice`); [suggested] labels it Suggested. */
+private class Choice(val name: String, val on: Boolean, val suggested: Boolean = false, val pick: () -> Unit)
+
+/** Why a fallback editor suggests another login of the bot's own agent (its ⓘ). */
+internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up the same session, so nothing of the conversation is lost."
 
 /**
  * Models come from the selected computer's agent, never a bundled list (iOS `AgentModelPicker`).
- * The selected model's settings follow it; Fast mode is its own row while the agent offers it. Without [setFast] (a
- * fallback's model), the bot's own session and Fast mode don't apply, so neither shows. The agent is picked as one of its
- * logins ([agents]); with [store], the list ends on "Add login profile…" for an agent that has login profiles.
+ * The selected model's settings follow it; Fast mode is its own row while the agent offers it, and the permission control
+ * ([ModeMenu], the bot's [mode]) sits at the bottom right where [setMode] is given, with when the chat is summarized
+ * ([compaction]) in the middle of that row ([PanelMenus]). Without [setFast] (a fallback's model),
+ * the bot's own session and Fast mode don't apply, so neither shows. The agent is picked as one of its
+ * logins ([agents]); with [store], the list ends on "Add login profile…" for an agent that has login profiles. The
+ * [suggested] logins (a fallback's: the bot's own agent's other ones) come first, labelled Suggested, with an ⓘ saying why.
  */
 @Composable internal fun AgentModelPicker(state: AppState, load: ModelLoad, backend: String, selection: String?,
     options: Map<String, String>, fastMode: Boolean, bot: Bot?, choose: (String?, Map<String, String>) -> Unit, setFast: ((Boolean) -> Unit)?,
     agents: List<LoginSeat> = emptyList(), chooseAgent: ((Login) -> Unit)? = null,
-    onReload: () -> Unit = {}, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, agentDetails: @Composable () -> Unit = {}) {
+    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
+    agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile)
     val catalog = models.catalog
     // expanded: a fallback just added starts open on its choices.
     var stage by remember { mutableStateOf(if (expanded) PickerStage.Settings else PickerStage.Closed) }
     var query by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
+    var aboutSuggested by remember { mutableStateOf(false) }
     val current = Login(backend, loginProfile)
     val addsLogin = store?.let { agentBackends(state).firstOrNull { it.id == backend }?.takeIf { it.loginProfiles != null } }
     fun open(next: PickerStage) { query = ""; stage = next }
@@ -69,8 +78,13 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
     val modelChoices = catalog?.options(selection)?.map { it.id.orEmpty() to it.name } ?: listOf("" to "Default")
     val agentName = agents.firstOrNull { it.login == current }?.name ?: backend
     val modelName = if (value.isEmpty()) "Default" else modelChoices.firstOrNull { it.first == value }?.second ?: value
-    val levels = modelOptions.mapNotNull { option -> option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name }
-    val summary = (listOf(agentName, modelName) + levels + if (fastMode) listOf("Fast") else emptyList()).joinToString(" · ")
+    // The effort names the level in use, as its row does.
+    val levels = modelOptions.mapNotNull { option ->
+        if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
+        else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
+    }
+    val permissions = setMode?.let { ModeChoice.choices(mode, catalog).second.shownLabel() }
+    val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
@@ -91,10 +105,13 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (stage == PickerStage.Models && chooseAgent != null) IconButton("Back", "chevron.left") { open(PickerStage.Agents) }
                     Box(Modifier.weight(1f)) { PlainTextField(query, { query = it }, prompt = if (stage == PickerStage.Agents) "Search agents" else "Search models", singleLine = true) }
-                    if (models.loading) Spinner(12.dp) else IconButton(if (models.failure == null) "Refresh model list" else "Retry model list", "arrow.clockwise") { models.retry++; onReload() }
+                    if (stage == PickerStage.Agents && agents.any { it.login in suggested }) IconButton("Why another login?", "info.circle") { aboutSuggested = true }
+                    if (models.loading) Spinner(12.dp) else IconButton(if (models.failure == null) "Refresh model list" else "Retry model list", "arrow.clockwise") { models.retry++ }
                 }
-                val rows = if (stage == PickerStage.Agents) agents.map { seat ->
-                    Choice(seat.name, seat.login == current) { if (seat.login != current) chooseAgent?.invoke(seat.login); open(PickerStage.Models) }
+                val rows = if (stage == PickerStage.Agents) agents.sortedByDescending { it.login in suggested }.map { seat ->
+                    Choice(seat.name, seat.login == current, suggested = seat.login in suggested) {
+                        if (seat.login != current) chooseAgent?.invoke(seat.login); open(PickerStage.Models)
+                    }
                 } else modelChoices.map { (id, name) ->
                     Choice(name, id == value) { if (id != value) choose(id.ifEmpty { null }, emptyMap()); open(PickerStage.Settings) }
                 }
@@ -106,6 +123,7 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
                     for (choice in choices) Row(Modifier.fillMaxWidth().clickable(onClick = choice.pick)
                         .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(choice.name, Modifier.weight(1f), style = Type.body, color = Palette.text)
+                        if (choice.suggested) Text(tr("Suggested"), Modifier.padding(end = 6.dp), style = Type.caption, color = Palette.secondary)
                         if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
                     }
                     if (choices.isEmpty()) Text("No results", style = Type.caption, color = Palette.secondary)
@@ -138,13 +156,13 @@ private class Choice(val name: String, val on: Boolean, val pick: () -> Unit)
             }
             selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
             models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            if (setFast != null) {
-                if (catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
-                Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
-            }
+            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
+            PanelMenus(compaction, mode, catalog, setMode)
+            if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }
-    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store) }
+    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }
+    CodyncDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED, cancel = "OK") { emptyList() }
 }
 
 /** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't), in the app's language. */

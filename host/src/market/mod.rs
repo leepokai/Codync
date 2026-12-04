@@ -25,9 +25,12 @@ pub mod logins;
 pub mod oauth;
 pub mod passwords;
 pub mod requests;
+pub mod runtime;
+pub mod unavailable;
 pub mod vault;
 pub mod verify;
 
+mod asked;
 mod command_line;
 mod connector_keeper;
 mod custom;
@@ -37,13 +40,15 @@ mod remote_update;
 mod skills;
 mod updates;
 
+pub(crate) use asked::slash_words;
+pub use asked::{Askable, SkillsAsked, Words, asked_skills, expand_command, slash_command};
 pub use connector_update::update_connector;
 pub use custom::add_custom_connector;
-pub use install::{import_connectors, install_connector, list_connectors, remove_connector};
+pub use install::{InstallRefused, import_connectors, install_connector, list_connectors, remove_connector};
 pub use registry::{browse_connectors, connector_info, refresh_first_page};
 pub use skills::{
-    add_custom_skill, browse_skills, expand_command, install_skill, list_skills, remove_skill, skill_details,
-    skills_brief, slash_command, turn_on_installed_once, update_custom_skill,
+    add_custom_skill, browse_skills, install_skill, list_skills, remove_skill, skill_details, skills_brief,
+    turn_on_installed_once, update_custom_skill,
 };
 pub(crate) use skills::{body as skill_body, front_matter};
 
@@ -109,17 +114,21 @@ impl Connector {
     /// ACP `McpServer`. Remote servers run through this host's `remote` proxy (`codync-host mcp remote`),
     /// which keeps sign-in tokens fresh and works with agents that only speak stdio.
     /// A remote server still waiting for sign-in is left out.
-    pub fn acp(&self, exe: &std::path::Path, port: u16) -> Option<Value> {
-        let kind = if self.command.is_some() {
-            "local"
-        } else {
-            self.url.as_ref()?;
-            if self.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
-                return None;
-            }
-            "remote"
-        };
-        Some(crate::mcp::acp_server(&self.id, exe, &[kind, "--connector", &self.id], port))
+    /// A local one names `bot`, whose chat hears when it can't start.
+    pub fn acp(&self, exe: &std::path::Path, port: u16, bot: &str) -> Option<Value> {
+        if self.command.is_some() {
+            return Some(crate::mcp::acp_server(
+                &self.id,
+                exe,
+                &["local", "--connector", &self.id, "--bot", bot],
+                port,
+            ));
+        }
+        self.url.as_ref()?;
+        if self.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
+            return None;
+        }
+        Some(crate::mcp::acp_server(&self.id, exe, &["remote", "--connector", &self.id], port))
     }
 
     /// What clients see: everything but the secret values.
@@ -346,7 +355,7 @@ fn ensure_name_available(name: &str, all: &[Connector], except_id: Option<&str>)
     Ok(())
 }
 
-fn unique_id(base: &str, taken: &[String]) -> String {
+pub(crate) fn unique_id(base: &str, taken: &[String]) -> String {
     let base = slug(base);
     let mut id = base.clone();
     let mut n = 2;
@@ -396,20 +405,21 @@ mod tests {
             auth_revision: String::new(),
         };
         let exe = std::path::Path::new("/bin/codync-host");
-        let config = c.acp(exe, 1).unwrap();
+        let config = c.acp(exe, 1, "b").unwrap();
         assert_eq!(config["args"][1], "local");
+        assert_eq!(config["args"][5], "b", "names the bot whose chat hears when it can't start");
         let only_data_dir = json!([{"name": "CODYNC_HOME", "value": crate::service::data_dir()}]);
         assert_eq!(config["env"], only_data_dir, "never the connector's secrets");
         assert!(!config.to_string().contains("secret"));
         assert!(c.public().get("env").is_none(), "secrets never leave the host");
         c.command = None;
         c.url = Some("https://example.com/mcp".into());
-        let remote = c.acp(exe, 1).unwrap();
+        let remote = c.acp(exe, 1, "b").unwrap();
         assert_eq!(remote["args"][1], "remote", "remote servers go through the proxy");
         assert_eq!(remote["env"], only_data_dir);
         assert_eq!(c.public()["canSignIn"], false, "only servers Codync has its own app for");
         c.oauth = Some(oauth::OAuth::default());
-        assert!(c.acp(exe, 1).is_none(), "not signed in yet");
+        assert!(c.acp(exe, 1, "b").is_none(), "not signed in yet");
         assert_eq!(c.public()["auth"], "signedOut");
         assert_eq!(c.public()["canSignIn"], false, "already signs in");
         c.url = Some("https://api.githubcopilot.com/mcp/".into());

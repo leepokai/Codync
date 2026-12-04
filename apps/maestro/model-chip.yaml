@@ -30,14 +30,23 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
 - tapOn: ${output.bot.name}
 - tapOn: "Model"
-# The panel opens straight on the agent's models, its search behind a button; the agent's default model is one every
-# agent lists.
-- assertVisible: "Search models"
-# A bot's chat sets its approvals here too.
-- assertVisible: "Approvals"
+# The panel opens straight on the agent's models under a navigation bar (Close, the agent as the title's menu, the
+# system Search button on iOS; Android's search button); the agent's default model is one every agent lists.
+- runFlow: subflows/model-panel-shown.yaml
+# A bot's chat sets its permissions (its mode) here too, at the panel's bottom right.
+- assertVisible: "Permissions"
 # A model ID the agent doesn't list: typed in the search field the button opens, picked from the row offered for it,
 # and saved.
-- tapOn: "Search models"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
 - inputText: "e2e-typed"
 # Case-sensitive (Maestro matches text ignoring case): the field's own label, "Search or enter a model ID", would match.
 - tapOn: "(?-i).*Model ID"
@@ -51,19 +60,7 @@ onFlowComplete:
 - tapOn: "Default(?! login profile).*"
 - takeScreenshot: model-chip-sheet
 # Closed before the save goes out: the chip keeps it.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      # From the panel's top row (search is still open), not its list, whose pull reads the models again.
-      - swipe:
-          from: "Close search"
-          direction: DOWN
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - back
+- runFlow: subflows/model-panel-close.yaml
 - runScript:
     file: model-chip.js
     env:

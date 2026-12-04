@@ -30,6 +30,8 @@ pub enum Msg {
 #[derive(Clone)]
 pub enum After {
     Nothing,
+    /// `markRead` for this chat or thread (its id): failed, it is sent again after a pause.
+    Read(String),
     /// A permission card's answer arrived (or couldn't).
     Answered(String),
     Sent(String),
@@ -37,8 +39,17 @@ pub enum After {
     Hello,
     /// `track`: fire and forget; analytics never surfaces an error.
     Tracked,
+    /// `refreshThreadPr` answered for thread `thread`, asked while its task's `pr` was `asked`. An error says
+    /// nothing.
+    ThreadPr {
+        thread: String,
+        asked: Option<crate::chat::work::pull::Pull>,
+    },
     Analytics,
+    /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
+    Rewound(String),
     AutoOrder,
+    AutoResend,
     ThreadKeep,
     CredentialsReset,
     History(String),
@@ -60,16 +71,24 @@ pub enum After {
     Sheet(Reply),
     /// The network sheet's calls.
     Network(super::super::manage::NetReply),
+    /// The MCP access sheet's calls.
+    Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
+    /// shown so again (its offer open again).
+    ProjectSettings {
+        bot: String,
+        before: super::project_settings::Answer,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 /// What a bot's row shows, highest priority first.

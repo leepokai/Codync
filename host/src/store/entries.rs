@@ -28,6 +28,8 @@ const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, up
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
 /// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
 pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
+/// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
+const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting on the user.
 const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
@@ -147,6 +149,32 @@ impl Store {
         Ok(updated)
     }
 
+    /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
+    /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let mut c = self.db.locked();
+        let tx = c.transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare(&format!(
+                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut updated = Vec::with_capacity(ids.len());
+        for id in ids {
+            let rev = next_rev(&tx)?;
+            tx.execute(
+                "UPDATE entries SET rev = ?2, updated_at = ?3,
+                   data = json_set(data, '$.removed', json('true'), '$.rewound', json('true')) WHERE id = ?1",
+                params![id, rev, now_ms()],
+            )?;
+            updated.push(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?);
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
     /// Moves an entry back in time, for tests of what happens to old entries.
     #[cfg(test)]
     pub fn backdate_entry(&self, id: &str, created_at: i64) {
@@ -164,7 +192,7 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
             ),
             params![bot_id, nonce],
             row_entry,
@@ -191,6 +219,21 @@ impl Store {
         let c = self.db.locked();
         let n = c.query_row("SELECT COALESCE(MAX(turn), 0) FROM entries WHERE bot_id = ?1", [bot_id], |r| r.get(0));
         logged("max turn", n).unwrap_or(0)
+    }
+
+    /// The turn the chat is on: [`Self::max_turn`] without the queued messages, which already hold the turns after
+    /// it. What every client takes as the running turn, so an aside (`chat::side`) stamped with it moves nothing.
+    pub fn live_turn(&self, bot_id: &str) -> i64 {
+        let c = self.db.locked();
+        let n = c.query_row(
+            &format!(
+                "SELECT COALESCE(MAX(turn), 0) FROM entries
+                 WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued' AND {NOT_REMOVED}"
+            ),
+            [bot_id],
+            |r| r.get(0),
+        );
+        logged("live turn", n).unwrap_or(0)
     }
 
     /// Whether the agent used a tool in `turn` of `bot_id`'s chat that may have changed something:
@@ -233,6 +276,20 @@ impl Store {
         ))?;
         let mut rows: Vec<Entry> =
             st.query_map(params![bot_id, before_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// The chat's last `limit` messages with text, the user's and the bot's (narration too), oldest first: what a
+    /// `/side` question is answered from (`chat::side`), without steps or earlier asides.
+    pub fn recent_talk(&self, bot_id: &str, limit: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent') AND {NOT_REMOVED}
+               AND {NOT_SIDE} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
+             ORDER BY seq DESC LIMIT ?2"
+        ))?;
+        let mut rows: Vec<Entry> = st.query_map(params![bot_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
     }
@@ -296,7 +353,7 @@ impl Store {
     // An FTS5 trigram table once a bot's search passes a second.
     pub fn search_messages(&self, bot_id: &str, terms: &[String], from: Option<i64>, limit: i64) -> Result<Vec<Entry>> {
         let mut sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
         );
         for i in 0..terms.len() {
@@ -327,16 +384,27 @@ impl Store {
     }
 
     /// Messages in `bot_id`'s chat after `after_seq`, oldest first: the
-    /// user's, final replies and voice calls' transcripts. Dreaming reads these.
-    pub fn conversation_since(&self, bot_id: &str, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
+    /// user's, final replies and voice calls' transcripts; and in the `groups` it is in, the user's messages, calls'
+    /// transcripts and its own replies (every chat shares one `seq`). Dreaming reads these.
+    pub fn conversation_since(
+        &self,
+        bot_id: &str,
+        groups: &[String],
+        after_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
-                OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL))
+            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+               ((bot_id = ?1 AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
+                  OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)))
+                OR (bot_id IN (SELECT value FROM json_each(?4)) AND (kind = 'user'
+                  OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)
+                  OR (kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?1))))
              ORDER BY seq LIMIT ?3"
         ))?;
-        Ok(st.query_map(params![bot_id, after_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        let groups = serde_json::to_string(groups)?;
+        Ok(st.query_map(params![bot_id, after_seq, limit, groups], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The newest entry of a bot's chat.
@@ -353,7 +421,7 @@ impl Store {
     pub fn messages_after(&self, lane: &Lane, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
@@ -381,7 +449,8 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 ORDER BY seq DESC LIMIT 1"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 AND {NOT_REMOVED}
+                 ORDER BY seq DESC LIMIT 1"
             ),
             params![lane.chat, kind.as_str(), after_seq],
             row_entry,
@@ -399,6 +468,20 @@ impl Store {
             |r| r.get(0),
         );
         logged("last spoke", n).unwrap_or(0)
+    }
+
+    /// `bot_id`'s newest finished agent reply, however many steps came after it.
+    pub fn last_reply(&self, bot_id: &str) -> Option<Entry> {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'agent'
+                   AND json_extract(data, '$.final') = 1 AND {NOT_REMOVED} ORDER BY seq DESC LIMIT 1"
+            ),
+            [bot_id],
+            row_entry,
+        );
+        logged("last reply", row.optional()).flatten()
     }
 
     /// Every exchange notice of requests between this computer's bots that one of them shows still open (`queued`,
@@ -515,6 +598,23 @@ mod tests {
         assert_eq!(texts(&[], None), ["note 4", "note 3"]);
     }
 
+    /// Dreaming reads the groups a bot is in as the user's words and its own replies, not its teammates'.
+    #[test]
+    fn dreaming_reads_the_users_words_and_its_own_replies_in_its_groups() {
+        let s = temp_store();
+        let (main, room, other) = (Lane::main("b1"), Lane::main("g"), Lane::main("g2"));
+        let said = |lane: &Lane, kind, data: Value| s.insert_entry(lane, kind, 1, &data).unwrap().id;
+        let own = said(&main, EntryKind::User, json!({"text": "hi"}));
+        let asked = said(&room, EntryKind::User, json!({"text": "plan the launch"}));
+        let answered = said(&room, EntryKind::Agent, json!({"text": "on it", "final": true, "author": "b1"}));
+        said(&room, EntryKind::Agent, json!({"text": "me too", "final": true, "author": "b2"}));
+        said(&room, EntryKind::Agent, json!({"text": "thinking", "author": "b1"}));
+        said(&other, EntryKind::User, json!({"text": "not its room"}));
+        let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids(s.conversation_since("b1", &["g".to_owned()], 0, 10).unwrap()), [own.clone(), asked, answered]);
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), [own]);
+    }
+
     #[test]
     fn a_message_taken_back_reaches_no_reader() {
         let s = temp_store();
@@ -526,11 +626,26 @@ mod tests {
         let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
         let kept = [kept.id];
         assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "recaps, calls and rooms");
-        assert_eq!(ids(s.conversation_since("b1", 0, 10).unwrap()), kept, "dreaming");
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
         assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
         assert_eq!(ids(s.file_messages("b1", 10).unwrap()), kept, "the Library");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "a side question's snapshot");
         assert_eq!(ids(s.history("b1", i64::MAX, 10).unwrap()), kept, "paging, handoffs and calls");
         assert_eq!(s.last_message("b1").unwrap().text, "ship it", "the roster");
+    }
+
+    #[test]
+    fn a_side_question_reaches_no_reader_of_the_conversation() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let kept = s.insert_entry(&main, EntryKind::User, 1, &json!({"text": "ship it"})).unwrap();
+        s.insert_entry(&main, EntryKind::User, 2, &json!({"text": "/side ship what?", "side": true})).unwrap();
+        let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let kept = [kept.id];
+        assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), kept, "sessions, calls and rooms");
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), kept, "dreaming");
+        assert_eq!(ids(s.search_messages("b1", &["ship".to_owned()], None, 10).unwrap()), kept, "memory search");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "the next side question's snapshot");
     }
 
     #[test]

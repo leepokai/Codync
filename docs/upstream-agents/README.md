@@ -30,6 +30,7 @@ qwen-code 0.26.5.
 | Grok Build | [grok-build.md](grok-build.md) |
 | Hermes | [hermes.md](hermes.md) |
 | Kilo | [kilo.md](kilo.md) |
+| Mistral Vibe | [mistral-vibe.md](mistral-vibe.md) |
 | oh-my-pi | [oh-my-pi.md](oh-my-pi.md) |
 | OpenCode | [opencode.md](opencode.md) |
 | Qwen Code | [qwen-code.md](qwen-code.md) |

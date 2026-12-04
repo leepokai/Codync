@@ -1,4 +1,4 @@
-import type { SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -130,7 +130,7 @@ export interface TraySummary {
 export type WindowCommand =
   | { kind: 'openBot'; ref: string }
   /** A system notification was clicked: opens its workflow, or else its bot (`desktop_notification_opened`). */
-  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string }
+  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string; threadId?: string }
   | { kind: 'stopBot'; ref: string }
   | { kind: 'reviewApprovals' }
   | { kind: 'confirmReset' }
@@ -287,6 +287,8 @@ export interface CodyncBridge {
     openBot(ref: string): void
     newBot(): void
     openApp(): void
+    /** An analytics event from the island window, sent on through the host. */
+    track(event: AnalyticsEvent): void
   }
   /** The Codync cloud's `/v1` API with the signed-in session (and the device key for `signed`). */
   cloud: {
@@ -329,6 +331,8 @@ export interface CodyncBridge {
     pickFiles(): Promise<PickedFile[]>
     /** A bot export (.zip) picked in the system dialog: its path on this computer, or null. */
     pickExport(): Promise<string | null>
+    /** Where to write a bot export (.zip), chosen in the system save dialog: a path on this computer, or null. */
+    saveExport(): Promise<string | null>
     readClipboardFiles(): Promise<PickedFile[]>
     setTraySummary(summary: TraySummary): void
     /** Brings the chat window forward (a phone waits for this computer to let it in). */

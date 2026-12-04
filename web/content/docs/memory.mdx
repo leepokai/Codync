@@ -9,7 +9,7 @@ Memory is plain Markdown files on your computer. The bot keeps them up to date i
 | **About you** | Facts every bot should know: your name, time zone, people. | Every bot that uses what your bots share. |
 | **This bot** | What this bot learned about you. | Only this bot. |
 
-A new bot uses **About you** by default. A bot that worked in a project folder before it [moved to its own folder](/docs/bots#bots-that-worked-in-a-project) keeps it off, as it was. Change it with **Use what your bots share** on the bot's **About you** tab (`s` in the terminal UI).
+Every bot uses **About you** unless you turn it off for that bot; its threads do as it does. Change it with **Use what your bots share** on the bot's **About you** tab (`s` in the terminal UI).
 
 Each layer has two kinds of file:
 
@@ -63,7 +63,7 @@ Between chats, the bot tidies its memory from your own words. This is called dre
 
 - **When:** after five quiet minutes or eight of your messages (each thing you say on a call counts as one), sooner after a new session and before Codync compacts a conversation, and once a day to update lines whose date has passed (putting them in the past tense).
 - **What:** it reads what you said since its last run, then adds lines to MEMORY.md, takes out lines that went out of date, and adds lines to notes.
-- **Only your words:** every change has to quote something you typed yourself, or said on a call (from the call's transcript). Pasted text, code blocks, quoted or forwarded messages, the voice's wording of what it passed on, the bot's replies and other bots don't count. Group chats and bot requests never feed it.
+- **Only your words:** every change has to quote something you typed yourself, or said on a call (from the call's transcript). Pasted text, code blocks, quoted or forwarded messages, the voice's wording of what it passed on, the bot's replies and other bots don't count. What you write in a group chat counts as your words to each bot in it, but dreaming there only adds to memory, and teammates' replies don't count. Bot requests never feed it.
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
 - **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
 
@@ -108,7 +108,7 @@ The terminal UI says the same in the memory sheet's note.
 The bot's chat, its memory and the agent's session are separate things.
 
 - **New session** gives the agent a fresh context. The chat stays in the app, and memory carries over: every new session starts with MEMORY.md in full and the list of notes.
-- **During a session,** when memory changes (by this bot, another bot sharing About you, dreaming, or your own edit), the bot gets the new memory with its next message.
+- **During a session,** when memory changes (by another bot sharing About you, dreaming, or your own edit), the bot is told with its next message which memory files changed, and reads them when they matter. The session that made a change isn't told of it. After a compaction or in a new session it has the whole memory again.
 - **Compaction:** on Auto, the default, the agent summarizes a full conversation itself, and the bot then gets its instructions and memory again. With another [Summarize long chats](/docs/bots#summarize-long-chats) choice, Codync has the agent summarize sooner: dreaming runs first, so what you said reaches memory before it's summarized, and afterwards the bot's instructions and memory are applied again. Sometimes Codync starts a fresh conversation with a summary card instead. See [Fresh conversations](/docs/conversations#fresh-conversations).
 - If the agent has deleted an old session, the bot starts fresh, and its memory is still there.
 

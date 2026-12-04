@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -34,6 +36,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.highestDot
+import com.codync.android.core.threadsDot
 import com.codync.android.design.*
 
 internal enum class AppTab { Bots, Threads, Workflows, Settings }
@@ -44,7 +49,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
     newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
-    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, chat: @Composable (AppState) -> Unit) {
+    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
@@ -63,7 +68,22 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
-    val threads = threadRoster(states.filter { it.computer.id in shownIds }) { sectionOrders[SectionOrders.key(app.contextId, it.computer.id)].orEmpty() }
+    // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
+    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
+    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
+    val threads = threadRoster(states.filter { it.computer.id in shownIds }, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
+    // A notification's thread, opened over the Threads tab once its computer has it (a cold launch syncs first): from
+    // the list (its older threads too), else straight from that computer, which the tab's filter may hide.
+    val linked = app.threadLink?.let { link ->
+        val work = threads.firstOrNull { it.state.computer.id == link.computerId && it.bot.id == link.botId }?.bot?.work
+            ?: states.firstOrNull { it.computer.id == link.computerId }?.bots?.firstOrNull { it.id == link.botId }?.work
+        work?.firstOrNull { it.thread == link.threadId }?.let { ThreadRef(link.computerId, link.botId, it.id) }
+    }
+    LaunchedEffect(linked) {
+        if (linked == null) return@LaunchedEffect
+        thread = linked
+        accounts.threadLinkOpened()
+    }
     val filter = ComputerFilter(states, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
         { for (state in states) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage)
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(when (tab) {
@@ -93,13 +113,16 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it / 2 }) {
             Box(contentAlignment = Alignment.BottomCenter) {
                 ScrollEdge(Edge.Bottom, barSpace)
-                GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot"), TabItem(AppTab.Threads, "Threads", "checklist", badge = workingCount(threads)),
+                // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
+                val botsDot = states.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
+                val threadDot = threadsDot(threads) { it.bot }
+                GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Settings, "Settings", "gearshape")),
                     onTab, Modifier.padding(bottom = maxOf(bottom - 4.dp, 12.dp)))
             }
         }
     }) {
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Bots)) {
+        TabLayer(tab == AppTab.Bots) {
             // A chat's entry names its computer and bot; it keeps its state while sliding away.
             var shown by remember { mutableStateOf<AppState?>(null) }
             if (open != null) shown = open
@@ -111,14 +134,15 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             }) { entry ->
                 when {
                     entry == "roster" -> BotListView(app, states, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
-                        hidden, filter.setHidden, sectionOrders)
+                        hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
+                        mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
                     else -> (states.firstOrNull { "${it.computer.id}/${it.selectedBot}" == entry } ?: shown)?.let { chat(it) }
                 }
             }
         }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Threads)) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread, active = tab == AppTab.Threads) { thread = it } }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Workflows)) {
+        TabLayer(tab == AppTab.Threads) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
+        TabLayer(tab == AppTab.Workflows) {
             val shown = states.firstOrNull { it.workflow != null }
                 ?: states.firstOrNull { it.computer.id == app.currentComputerId }
                 ?: states.firstOrNull()
@@ -126,7 +150,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, states, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        Box(Modifier.fillMaxSize().tabLayer(tab == AppTab.Settings)) { SettingsView(app, states, accounts, barSpace, status) }
+        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status, usage) }
     }
 }
 
@@ -140,9 +164,20 @@ private const val REMOVED_CHAT = "removed"
     }
 }
 
+/** Whether the tab a view is in shows: every tab stays composed, the hidden ones see-through ([TabLayer]). */
+internal val LocalTabShown = compositionLocalOf { true }
+
+/** One tab's content, which knows whether it shows ([LocalTabShown]). */
+@Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().tabLayer(selected)) { CompositionLocalProvider(LocalTabShown provides selected, content) }
+}
+
 /** One tab's content: visible and interactive only while selected; the other sits under it, deaf to touches. */
 private fun Modifier.tabLayer(selected: Boolean): Modifier = zIndex(if (selected) 1f else 0f)
     .graphicsLayer { alpha = if (selected) 1f else 0f }
     .then(if (selected) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
     })
+
+/** A tab's [dot] as the tab bar draws it, said in the user's language; none when all is seen. */
+@Composable private fun tabDot(dot: NotificationDot?): TabDot? = dot?.let { TabDot(it.color, tr(it.label), it.accessibilityId) }

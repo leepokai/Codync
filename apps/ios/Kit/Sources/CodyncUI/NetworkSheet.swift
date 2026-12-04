@@ -63,9 +63,20 @@ public struct NetworkSheet: View {
                         }
                     }
                 }
+                if let assistants = store.network?.cloudAssistants, !assistants.isEmpty {
+                    CloudAssistantsCard(assistants: assistants)
+                }
                 if store.network?.assistantsAvailable == true {
                     CardSection(footer: "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                         ValueRow("Cloud assistants", value: store.network?.assistants == true ? "On" : "Off")
+                    }
+                }
+                // The access table's cloud, session and app rows; each network's computers are in its rules card above.
+                if let rows = store.network?.accessRules?.ownRows, !rows.isEmpty {
+                    CardSection("Who may do what here", footer: "Change these on the computer.") {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            ValueRow(row.text, value: row.levelTitle)
+                        }
                     }
                 }
             }

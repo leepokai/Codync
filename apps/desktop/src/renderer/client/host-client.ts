@@ -1,4 +1,5 @@
 import type { CallError, RelayAbsence, RelayPresence } from '@shared/ipc'
+import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
   normalizeBot,
   normalizeScreen,
@@ -19,7 +20,7 @@ import { parseCallCue, type CallCue } from '@shared/calls'
 import type { NetworkView } from '@shared/network'
 import { fromOldAnswer, fromOldEvent, toHost } from '@shared/old-host'
 import { parseThreadEntry } from '@shared/threads'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 /** How a client reaches a host API: loopback (the computer's own host or an SSH tunnel) or the relay (a cloud computer). */
 export type HostRoute = 'loopback' | 'direct' | 'relay'
@@ -109,8 +110,8 @@ const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e
 
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
-  /** `network` is null from hosts before the network view. `catchUp` events follow before the live ones (null from hosts before 2.32.0). `workflows` is absent on older hosts. */
-  | { type: 'hello'; hostId: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
+  /** `network` is null from hosts before the network view, `agentSetups` from hosts before background installs. `catchUp` events follow before the live ones (null from hosts before 2.32.0). `workflows` is absent on older hosts. */
+  | { type: 'hello'; hostId: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
   | { type: 'bot'; bot: Bot }
   /** Live only: a bot is done, needs you or failed (never replayed in a catch-up). */
   | { type: 'alert'; alert: HostAlert }
@@ -131,10 +132,16 @@ export type HostEvent =
   | { type: 'name'; name: string }
   /** The computer's automatic bot order was switched (from any device): its `hello` says it from now on. */
   | { type: 'autoOrder'; enabled: boolean }
+  /** *Show bot threads' status* was switched (from any device): its `hello` says it from now on. */
+  | { type: 'botThreadStatus'; enabled: boolean }
+  /** *Resend when the limit resets* was switched (from any device): its `hello` says it from now on. */
+  | { type: 'autoResend'; enabled: boolean }
   /** The computer's choice of when old threads are deleted changed (from any device): its `hello` says it from now on. */
   | { type: 'threadKeepDays'; days: number }
   /** This computer's network changed (members, roles, presence, offered bots) or cloud assistants were switched. */
   | { type: 'network'; network: NetworkView }
+  /** Where the computer's installs stand, after any of them changed (started, asked something, ended). */
+  | { type: 'agentSetups'; setups: AgentSetup[] }
   /** For the voice of a call in this app (only the computer's own apps receive this computer's calls' cues). */
   | { type: 'call'; cue: CallCue }
   | { type: 'resync' }
@@ -165,6 +172,7 @@ export function parseEvent(line: string): HostEvent | null {
         usage: (raw.usage as Usage) ?? { providers: [] },
         screen: normalizeScreen(raw.screen as ScreenState | undefined),
         network: (raw.network as NetworkView | undefined) ?? null,
+        agentSetups: raw.agentSetups === undefined ? null : parseAgentSetups(raw.agentSetups),
         workflows: raw.workflows === true,
         icons: raw.icons as import('@shared/custom-icons').CustomIcons | undefined,
         catchUp: typeof raw.catchUp === 'number' ? raw.catchUp : null,
@@ -208,11 +216,15 @@ export function parseEvent(line: string): HostEvent | null {
     case 'name':
       return typeof raw.name === 'string' ? { type, name: raw.name } : null
     case 'autoOrder':
+    case 'botThreadStatus':
+    case 'autoResend':
       return typeof raw.enabled === 'boolean' ? { type, enabled: raw.enabled } : null
     case 'threadKeepDays':
       return typeof raw.days === 'number' ? { type, days: raw.days } : null
     case 'network':
       return raw.network ? { type, network: raw.network as NetworkView } : null
+    case 'agentSetups':
+      return { type, setups: parseAgentSetups(raw.setups) }
     case 'call': {
       const cue = parseCallCue(raw)
       return cue ? { type, cue } : null

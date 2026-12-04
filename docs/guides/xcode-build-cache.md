@@ -1,6 +1,6 @@
 # Xcode build cache
 
-Every Apple build from the command line goes through `tools/xcodebuild.sh`. It takes `xcodebuild`'s own arguments and adds Xcode's compilation cache, so a new worktree, whose `build/dd` starts empty, reuses whatever any other checkout on the machine already compiled.
+Every Apple build from the command line goes through `tools/xcodebuild.sh`. (The host's Rust builds in a new worktree are seeded from a warm checkout by the `post-checkout` hook instead: [build cache](build-cache.md).) It takes `xcodebuild`'s own arguments and adds Xcode's compilation cache, so a new worktree, whose `build/dd` starts empty, reuses whatever any other checkout on the machine already compiled.
 
 ```sh
 tools/xcodebuild.sh build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
@@ -22,6 +22,7 @@ cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -
 - Only compile jobs are cached. Linking, signing, asset catalogs, scripts and the SwiftPM fetch run every time, and files a branch changed (and what depends on them) compile again.
 - The CAS is capped at 40 GB (`COMPILATION_CACHE_LIMIT_SIZE`, `CODYNC_CAS_LIMIT` overrides); Xcode prunes it after a build.
 - Debug info holds the mapped paths (`/^wt/…`), so lldb in a cached build may need `settings set target.source-map /^wt <checkout>` to show sources.
+- `#file` / `#filePath` hold the mapped paths too (`/^src/Tests/…` in the Kit package), so a test can't find a file through them: it ships the file as a test resource (`resources:` in `Package.swift`; one kept elsewhere in the repo is a symlink declared with `.process`, which copies the file it points to, while `.copy` copies the link itself) and reads it through `Bundle.module`.
 - A checkout under `/tmp` misses part of the cache: Xcode writes `/private/tmp` as `/tmp`, which the root mapping doesn't match. Worktrees live in `.claude/worktrees/`.
 
 ## Checking it

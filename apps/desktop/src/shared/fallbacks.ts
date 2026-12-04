@@ -1,5 +1,5 @@
-import { AUTO_MODE } from './approvals.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type Resting } from './models.ts'
+import { clockTime } from './clock-time.ts'
+import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** The host refuses more. */
 export const MAX_FALLBACKS = 3
@@ -10,9 +10,23 @@ export type Login = { backend: string; loginProfile?: string | null }
 /** Two steps are the same when they run the same agent on the same login. */
 export const sameLogin = (a: Login, b: Login) => a.backend === b.backend && (a.loginProfile ?? null) === (b.loginProfile ?? null)
 
-/** `login`'s rest, while it lasts. */
+/** `login`'s rest, while it lasts: the whole login's (a rest of one of its models leaves the login free). */
 export const restOf = (bot: Bot, login: Login, now: number): Resting | null =>
-  bot.resting.find((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now) ?? null
+  bot.resting.find((r) => !r.model && sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now) ?? null
+
+/** What a seat of the model panel says while its login rests: when its usage resets (or its rest ends), or, while only
+ *  some of its models rest, when the first of them resets (`model` its name: "Fable · Resets 3:00 PM"). Null while
+ *  nothing of it rests. */
+export function seatRest(resting: Resting[], login: Login, now: number): (FallbackPhrase & { model?: string }) | null {
+  const rests = resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now)
+  const whole = rests.find((r) => !r.model)
+  if (whole) return { key: whole.reason === 'usageLimit' ? 'Resets {time}' : 'Resting until {time}', values: { time: clockTime(whole.until, now) } }
+  const first = rests.reduce<Resting | undefined>((a, r) => (a && a.until <= r.until ? a : r), undefined)
+  return first?.model ? { key: 'Resets {time}', values: { time: clockTime(first.until, now) }, model: familyName(first.model) } : null
+}
+
+/** A model family as the user reads it: "fable" → "Fable". */
+export const familyName = (family: string) => family.charAt(0).toUpperCase() + family.slice(1)
 
 /** The step the bot runs on right now, as a login; null on its own agent. */
 export const stepLogin = (bot: Bot): Login | null => bot.agentStep && { backend: bot.agentStep.agent, loginProfile: bot.agentStep.loginProfile }
@@ -43,18 +57,36 @@ export const stepOn = (agent: Backend, taken: Login[], own: Fallback | null = nu
     ? own
     : { backend: agent.id, loginProfile: freeLogins(agent, taken)[0] ?? null, model: null, modelOptions: {} }
 
+/** One choice of the fallback editor's +: the step it adds, and whether it is suggested (another login of the head's
+ *  agent, which picks up the same session, so nothing of the conversation is lost). */
+export interface AddChoice { step: Fallback; suggested: boolean }
+
+/** What the fallback editor's + offers: first the head's agent on its other signed-in logins, each on the head's model;
+ *  then every other installed agent with a login the chain (`taken`) doesn't have, on its first free one. */
+export function addChoices(backends: Backend[], head: Login & { model?: string | null; modelOptions?: Record<string, string> }, taken: Login[]): AddChoice[] {
+  const own = backends.find((b) => b.id === head.backend)
+  // The computer's own login of the agent is offered only while it's signed in.
+  const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
+  const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
+  const others = stepAgents(backends.filter((b) => b.id !== head.backend && b.available), taken).map((b) => ({ step: stepOn(b, taken), suggested: false }))
+  return [...suggested, ...others]
+}
+
 /** The agent a bot runs on right now: its fallback's while it's on one. */
 export const runningAgent = (bot: Bot) => bot.agentStep?.agent ?? bot.backend
 
+/** What a bot's chat runs on now, as its message box shows it: the fallback it is on (`fallback`), else its own agent. */
+export interface ChatRun { login: Login; model: ModelPick; fallback: boolean }
+
+export function chatRun(bot: Bot): ChatRun {
+  const step = bot.agentStep
+  return step
+    ? { login: { backend: step.agent, loginProfile: step.loginProfile ?? null }, model: { id: step.model, options: step.modelOptions ?? {} }, fallback: true }
+    : { login: { backend: bot.backend, loginProfile: bot.loginProfile }, model: { id: bot.model ?? null, options: bot.modelOptions }, fallback: false }
+}
+
 /** The bots run more than one agent, so the roster marks each with its agent's logo. */
 export const mixesAgents = (bots: Bot[]) => new Set(bots.filter((b) => !isGroup(b)).map(runningAgent)).size > 1
-
-/** "3:00 PM" today, "Tue 3:00 PM" another day. */
-export function clockTime(ms: number, now: number): string {
-  const at = new Date(ms)
-  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
-}
 
 /** A resting agent's second line: "Usage resets 3:00 PM", or "Resting until 3:00 PM". */
 export const restLine = (rest: Resting, now: number) =>
@@ -78,24 +110,62 @@ export interface FallbackPhrase {
   values: Record<string, string>
 }
 
-/**
- * The Agent card's first line while the bot runs on a fallback, as a phrase and its names; null on its own agent. `name`
- * says what to call a login ("Claude Code (Work)" on a login profile); `own` asks for the computer's own login by its
- * name too, which tells two logins of one agent apart. Translating the phrase before the names go in keeps a name that
- * holds " while " from being read as the sentence's own word.
- */
-export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number): FallbackPhrase | null {
+/** A chat or thread on a fallback step: the step, the login heading its chain, that one's rest, and whether it is back
+ *  (it rests no more: the next message goes back to it). */
+export interface FallbackState {
+  step: Login
+  head: Login
+  headRest: { until: number; reason: FallbackReason } | null
+  headBack: boolean
+}
+
+/** A bot's chat on a fallback, as a `FallbackState`; null on its own agent. */
+export function chatFallback(bot: Bot, now: number): FallbackState | null {
   const step = stepLogin(bot)
-  if (!step) return null
-  const same = step.backend === bot.backend
-  const [to, own] = [name(step, same), name(bot, same)]
-  const rest = restOf(bot, bot, now)
+  return step && { step, head: bot, headRest: restOf(bot, bot, now), headBack: bot.agentStep?.headBack === true }
+}
+
+/** The names a fallback's lines put in: the step and the head. `name` says what to call a login ("Claude Code (Work)" on
+ *  a login profile); `own` asks for the computer's own login by its name too, which tells two logins of one agent apart. */
+export function fallbackNames(state: FallbackState, name: (login: Login, own: boolean) => string) {
+  const same = state.step.backend === state.head.backend
+  return { to: name(state.step, same), own: name(state.head, same) }
+}
+
+/**
+ * Why a chat or thread is on a fallback, as a phrase and its names: its head is back (the next message goes back to
+ * it), resets at a time (a usage limit), rests for another reason (signed out, rate limited…), or can't answer.
+ * Translating the phrase before the names go in keeps a name that holds " while " from being read as the sentence's own word.
+ */
+export function fallbackPhrase(state: FallbackState, name: (login: Login, own: boolean) => string, now: number): FallbackPhrase {
+  const { to, own } = fallbackNames(state, name)
+  if (state.headBack) return { key: '{own} has recovered; your next message goes back to it', values: { own } }
+  const rest = state.headRest && state.headRest.until > now ? state.headRest : null
   if (!rest) return { key: "Using {to} while {own} can't answer", values: { to, own } }
   // A reset time is real only for a usage limit; another rest names what it is (signed out, rate limited…).
   return rest.reason === 'usageLimit'
-    ? { key: 'Using {to} until {own} resets at {time}', values: { to, own, time: clockTime(rest.until, now) } }
+    ? { key: 'Using {to}: {own} reached its usage limit, resets {time}', values: { to, own, time: clockTime(rest.until, now) } }
     : { key: `Using {to} while {own} ${restPhrase(rest.reason)}`, values: { to, own } }
 }
+
+/** The Agent card's first line while the bot runs on a fallback (`fallbackPhrase`); null on its own agent. */
+export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number): FallbackPhrase | null {
+  const state = chatFallback(bot, now)
+  return state && fallbackPhrase(state, name, now)
+}
+
+/** A resend notice's line: when the turn goes out again, or that it went or was called off. */
+export function resendPhrase(resend: Resend, now: number): FallbackPhrase {
+  switch (resend.state) {
+    case 'sent': return { key: 'Resent at {time}', values: { time: clockTime(resend.at, now) } }
+    case 'cancelled': return { key: 'Resend cancelled', values: {} }
+    default: return { key: 'Will resend at {time}', values: { time: clockTime(resend.at, now) } }
+  }
+}
+
+/** A model that reached its own limit, and the one carrying on: "Fable reached its weekly limit; Opus carries on". */
+export const modelFallbackPhrase = (change: ModelFallback): FallbackPhrase =>
+  ({ key: '{from} reached its weekly limit; {to} carries on', values: { from: change.from, to: change.to } })
 
 /** The list with the fallback at `index` moved `by` places (clamped to the ends). */
 export function moveFallback(list: Fallback[], index: number, by: number): Fallback[] {
@@ -105,9 +175,9 @@ export function moveFallback(list: Fallback[], index: number, by: number): Fallb
   return next
 }
 
-/** Advisor mode on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
+/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
  * command, which the threads' picker doesn't offer, on the first agent that is installed); off: none. */
-export function withAdvisor(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
+export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
   if (!on) return { ...d, threadAgent: null, threadFallbacks: [] }
   if (d.backend !== 'custom') {
     const own = { backend: d.backend, loginProfile: d.loginProfile ?? null, model: d.model ?? null, modelOptions: d.modelOptions ?? {} }
@@ -127,12 +197,12 @@ export function withThreadBackend(d: BotDraft, login: Login): BotDraft {
 }
 
 /** The bot on `login` (an agent on one of its logins, by default the computer's own): a fallback on that login goes (a
- * login is in the chain once, as the host keeps it). Another agent starts on its default model. */
+ * login is in the chain once, as the host keeps it). Another agent starts on its default model and keeps the picked
+ * mode, which one that lacks it runs in its freest mode no freer than that (the host's stand-in). */
 export function withBackend(d: BotDraft, login: Login): BotDraft {
   if (sameLogin(d, login)) return d
   const loginProfile = login.loginProfile ?? null
   const fallbacks = d.fallbacks?.filter((f) => !sameLogin(f, login))
   if (d.backend === login.backend) return { ...d, loginProfile, fallbacks }
-  // A picked mode becomes the new agent's Auto mode (or, without one, asking).
-  return { ...d, backend: login.backend, loginProfile, model: null, modelOptions: {}, fallbacks, mode: d.mode ? AUTO_MODE : d.mode }
+  return { ...d, backend: login.backend, loginProfile, model: null, modelOptions: {}, fallbacks }
 }

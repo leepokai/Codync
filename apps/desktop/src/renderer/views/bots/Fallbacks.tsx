@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { freeLogins, MAX_FALLBACKS, moveFallback, restLine, restOf, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogin, stepLogins, stepOn, type Login } from '@shared/fallbacks'
+import { addChoices, freeLogins, MAX_FALLBACKS, moveFallback, restLine, restOf, runningAgent, sameLogin, stepAgents, stepBannerPhrase, stepLogin, stepLogins, stepOn, type AddChoice, type Login } from '@shared/fallbacks'
 import type { Backend, Bot, BotDraft, Fallback } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import type { MenuItem } from '../../components/Menu'
 import { Dialog } from '../../components/Overlay'
 import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -13,23 +14,20 @@ import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
 import { loginSeats } from './seats'
+import { useLoginName } from './use-login-name'
 import './bots.css'
 
 const ABOUT =
   "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent itself (Claude Code's fallbackModel)."
+
+const SAME_SESSION = 'Another login of the same agent picks up the same session, so nothing of the conversation is lost.'
 
 /** The Agent card's first row while the bot runs on a fallback, with the way back to its own agent. */
 export function AgentStepBanner({ bot }: { bot: Bot }) {
   const store = useStore()
   const tr = useTr()
   // "Claude Code (Work)": a login on a login profile, and the computer's own when it's asked for by name.
-  const name = (login: Login, own: boolean) => {
-    const backend = store.hello?.backends.find((b) => b.id === login.backend)
-    const profile = login.loginProfile
-      ? backend?.loginProfiles?.find((p) => p.id === login.loginProfile)?.name ?? tr('New login profile')
-      : own ? backend?.defaultLoginProfile?.name ?? tr('Default login profile') : null
-    return profile ? `${store.backendName(login.backend)} (${profile})` : store.backendName(login.backend)
-  }
+  const name = useLoginName()
   // The phrase is translated before its names go in, so a login profile named "Work while traveling" stays one name.
   const banner = stepBannerPhrase(bot, name, Date.now())
   return (
@@ -42,11 +40,13 @@ export function AgentStepBanner({ bot }: { bot: Bot }) {
 }
 
 /** The Agent card's Fallbacks: the agents that carry on in order, each picked in place like the bot's own, added with +,
- * moved and removed from its menu, saved with the form. `threads`: Advisor mode's, after the threads' own agent. */
+ * moved and removed from its menu, saved with the form. `threads`: Thread settings', after the threads' own agent. */
 export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft: BotDraft; bot: Bot; onChange: (update: (d: BotDraft) => BotDraft) => void; threads?: boolean }) {
   const store = useStore()
   const tr = useTr()
   const [about, setAbout] = useState(false)
+  const [aboutLogins, setAboutLogins] = useState(false)
+  const name = useLoginName()
   // The step + just added: it opens on its pickers.
   const [added, setAdded] = useState<number | null>(null)
   // Bumped when a move or removal renumbers the rows, so each starts afresh on the step now in its place.
@@ -57,16 +57,25 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
   const backends = store.hello?.backends ?? []
   // Each login is in the chain once, its first agent's included: an agent comes again only on another of its login profiles.
   const takenBut = (index: number): Login[] => [head, ...list.filter((_, j) => j !== index)]
-  const choices = stepAgents(backends, takenBut(list.length))
+  // The head's agent on its other logins first (it picks up the same session), then the other agents.
+  const choices = addChoices(backends, (threads ? draft.threadAgent : null) ?? draft, takenBut(list.length))
   const update = (change: (list: Fallback[]) => Fallback[]) => onChange((d) => ({ ...d, [key]: change(d[key] ?? []) }))
-  // The chat's step; Advisor mode's threads each run their own.
+  // The chat's step; Thread settings' threads each run their own.
   const step = threads ? null : stepLogin(bot)
-  const add = () => {
-    const agent = choices.find((b) => b.available) ?? choices[0]
-    if (!agent) return
-    setAdded(list.length)
-    update((l) => [...l, stepOn(agent, takenBut(list.length))])
+  // Another agent opens on its pickers, for its model; another login of the head's keeps the head's model.
+  const add = ({ step, suggested }: AddChoice) => {
+    setAdded(suggested ? null : list.length)
+    update((l) => [...l, step])
   }
+  const addItems = (): MenuItem[] => choices.map((c, i) => ({
+    title: c.suggested ? name(c.step, true) : store.backendName(c.step.backend),
+    verbatim: true,
+    leading: <AgentIcon registry={store.agentRegistry(c.step.backend)} size={14} />,
+    ...(c.suggested ? { detail: tr('Suggested'), detailBeside: true } : {}),
+    divider: i > 0 && !c.suggested && choices[i - 1]?.suggested,
+    action: () => add(c),
+  }))
+  const suggests = choices.some((c) => c.suggested)
   const renumber = (change: (list: Fallback[]) => Fallback[]) => {
     setAdded(null)
     setOrder((o) => o + 1)
@@ -79,7 +88,12 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
         <Text tone="text">{tr(threads ? "Threads' fallbacks" : 'Fallbacks')}</Text>
         <IconButton title="About fallbacks" icon="info.circle" size={22} onClick={() => setAbout(true)} />
         <Spacer />
-        {list.length < MAX_FALLBACKS && choices.length ? <IconButton title="Add fallback" icon="plus" className="fade-in" onClick={add} /> : null}
+        {list.length < MAX_FALLBACKS && suggests ? <IconButton title="Why another login?" icon="info.circle" size={22} className="fade-in" onClick={() => setAboutLogins(true)} /> : null}
+        {list.length < MAX_FALLBACKS && choices.length ? (
+          <DropdownMenu items={addItems} title={tr('Add fallback')} className="icon-button fade-in">
+            <Icon name="plus" size={14} weight="medium" />
+          </DropdownMenu>
+        ) : null}
       </HStack>
       {list.length ? (
         // By place, not login: picking another agent keeps the row (and its open picker) where it is.
@@ -109,6 +123,7 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
           : 'If {agent} runs out of usage or can\'t answer, the bot carries on with the next one. Chat, memory and workspace carry over.').replace('{agent}', store.backendName(head.backend))}
       </Text>
       <Dialog open={about} title={tr('Fallbacks')} message={tr(ABOUT)} actions={[]} cancel="OK" onClose={() => setAbout(false)} />
+      <Dialog open={aboutLogins} title={tr('Why another login?')} message={tr(SAME_SESSION)} actions={[]} cancel="OK" onClose={() => setAboutLogins(false)} />
     </VStack>
   )
 }

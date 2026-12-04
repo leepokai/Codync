@@ -1,6 +1,6 @@
-import { Button, IconButton, SearchField, Spinner } from '../../components/Controls'
+import { IconButton, SearchField, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { ModalHeader, SheetPage, useDismiss, usePresence } from '../../components/Overlay'
+import { DialogButton, ModalHeader, SheetPage, useDismiss, usePresence } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useFolderPicker } from '../../store/use-folder-picker'
 import { useTr } from '../../lib/use-language'
@@ -54,11 +54,11 @@ export function FolderPicker({ start, onPick }: { start: string | null; onPick: 
       {error && <Text tone="danger" role="alert">{error}</Text>}
       {mode === 'recent' && !noRecent && browse}
     </div>
-    {/* The folder it will use, then Cancel and the answer, as a dialog's footer. */}
+    {/* The folder it will use, then Cancel and the answer: a dialog's buttons, one row, each on its own fill. */}
     <div className="workspace-footer">
       <Text size="caption" tone="tertiary" truncate grow title={selected || undefined}>{selected || tr('Choose a folder')}</Text>
-      <button className="dialog-button" onClick={dismiss}>{tr('Cancel')}</button>
-      <Button onClick={() => void confirm()} disabled={!selected || busy || saving || !online}>{saving ? <Spinner /> : tr('Use this folder')}</Button>
+      <DialogButton onClick={dismiss}>{tr('Cancel')}</DialogButton>
+      <DialogButton kind="prominent" onClick={() => void confirm()} disabled={!selected || busy || saving || !online}>{saving ? <Spinner color="currentColor" /> : tr('Use this folder')}</DialogButton>
     </div>
   </SheetPage>
 }

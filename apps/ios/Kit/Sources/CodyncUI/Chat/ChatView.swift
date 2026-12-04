@@ -15,6 +15,8 @@ public struct ChatView: View {
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
     @State var selectingText: Entry?
+    /// The message a rewind waits to be confirmed for.
+    @State var rewinding: RewindTarget?
     @State var botChat: BotChatTarget?
     @State var openArtifact: ArtifactTarget?
     @State var openCall: Entry?
@@ -98,6 +100,10 @@ public struct ChatView: View {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { reportFind(found: !matches.isEmpty) }
         }
+        // The computer's skills, which a skill's chip names (the box's and a sent bubble's), once it is reachable.
+        .task(id: model.connection == .online) {
+            if model.connection == .online, model.installedSkills.isEmpty { await model.refreshPlugins() }
+        }
     }
 
     // MARK: find
@@ -136,8 +142,8 @@ public struct ChatView: View {
     var conversation: some View {
         chrome(chat)
             .readingConversation(botId)
-            .onChange(of: model.detailsRequest, initial: true) { _, _ in
-                if model.takeDetailsRequest(for: botId) { details = DetailsRequest() }
+            .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
+                if let tab = model.takeDetailsRequest(for: botId) { details = DetailsRequest(tab: tab) }
             }
             .onChange(of: model.cardRequest?.task.id, initial: true) { _, _ in
                 if let task = model.takeCardRequest(for: botId) { showCard(task) }
@@ -148,6 +154,7 @@ public struct ChatView: View {
             // The details sheet's Library and the picture viewer present their own downloads.
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .codyncSheet(isPresented: $showTrace) {
                 TraceView(botId: botId)
             }
@@ -236,6 +243,7 @@ public struct ChatView: View {
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
+                        rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
                         addFallback: { details = .fallbacks(of: e.data.author ?? e.botId) },
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
@@ -245,6 +253,9 @@ public struct ChatView: View {
             }
         }
     }
+
+    /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }

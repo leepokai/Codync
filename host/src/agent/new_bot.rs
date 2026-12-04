@@ -14,6 +14,10 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     // without a bot only by the host (`chat::work::plain`).
     b["lead"] = false.into();
     b["plain"] = false.into();
+    // Whether its chat uses its project's agent config is the user's answer, given after (`agent::project_settings`).
+    if let Some(bot) = b.as_object_mut() {
+        bot.remove("projectSettings");
+    }
     // An older app names when threads get worktrees with a bool.
     if let Some(on) = b["threadWorktrees"].as_bool().filter(|_| b["worktreeMode"].is_null()) {
         b["worktreeMode"] = json!(crate::store::WorktreeMode::default().with_switch(on));
@@ -26,8 +30,8 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     if b["skills"].is_null() && b["kind"] != "group" {
         b["skills"] = json!(market::Installed::Skills.ids(&hub.store)?);
     }
-    // A bot works in its agent's Auto mode and asks about the rest, unless the client picked how it approves.
-    if b["permission"].is_null() && b["mode"].is_null() && b["kind"] != "group" {
+    // A bot works in its agent's Auto mode and asks about the rest, unless the client picked a mode.
+    if b["mode"].is_null() && b["kind"] != "group" {
         b["mode"] = codync_agent::modes::AUTO.into();
     }
     // And the agent, when the client names none.
@@ -67,6 +71,24 @@ fn default_backend(agents: &[Value]) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_new_bot_never_starts_with_a_project_settings_answer() {
+        let dir = std::env::temp_dir().join(format!("codync-new-bot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "test".into(), identity, "token".into(), 0);
+        let asked = json!({"name": "a", "backend": "claude", "connectors": [], "skills": [], "mode": "auto",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}});
+        assert_eq!(with_defaults(&hub, asked.clone()).await.unwrap().project_settings, None);
+        let mut wire = asked;
+        wire["projectSettings"] = json!({"project": "/code/app", "state": "on", "files": []});
+        assert_eq!(with_defaults(&hub, wire).await.unwrap().project_settings, None, "the shape clients get, sent back");
+        // Windows can't delete the database while the hub holds it open.
+        drop(hub);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_default_agent_is_claude_then_the_first_known_one() {

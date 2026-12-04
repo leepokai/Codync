@@ -26,6 +26,16 @@ public struct AgentModels: Decodable, Sendable {
         public var isReasoning: Bool {
             kind == "reasoning" || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(id)
         }
+
+        /// The level `selection` names, when this option lists it: a saved value it no longer lists counts as no override.
+        public func level(_ selection: String?) -> Int? { selection.flatMap { id in values.firstIndex { $0.id == id } } }
+        /// The agent's own level, when it names one of these.
+        public var defaultLevel: Int? { level(`default`) }
+        /// The level a slider shows: the chosen one, else the agent's own, else the middle one.
+        public func restingLevel(_ selection: String?) -> Int { level(selection) ?? defaultLevel ?? max(0, values.count - 1) / 2 }
+        /// What picking the listed level at `index` saves: no override on the agent's own level (so it keeps following
+        /// the agent), else that level.
+        public func selection(at index: Int) -> String? { index == defaultLevel ? nil : values[index].id }
     }
 
     public let models: [Model]
@@ -33,7 +43,8 @@ public struct AgentModels: Decodable, Sendable {
     /// The agent offers Fast mode (absent on older hosts).
     public let fastMode: Bool?
     public let defaultModelOptions: Bool?
-    /// The agent's modes, its Auto mode first and listed as `auto` (nil from older hosts).
+    /// The agent's modes, its Auto mode first and listed as `auto`, or Codync's `ask` and `approveAll` for an agent
+    /// without modes (nil from older hosts; empty from one before Codync listed its own).
     public let modes: [AgentMode]?
 }
 

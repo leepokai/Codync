@@ -37,9 +37,6 @@
   background: var(--warning);
   color: var(--on-warning);
 }
-.avatar-badge.unread {
-  background: var(--accent-fill);
-}
 
 .avatar-agent {
   position: absolute;
@@ -64,6 +61,7 @@
   color: white;
 }
 .lead-agent-badge.interactive { cursor: pointer; }
+.lead-agent-star { fill: white; }
 .lead-agent-badge.interactive::after {
   content: '';
   position: absolute;

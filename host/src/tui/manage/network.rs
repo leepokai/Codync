@@ -1,6 +1,7 @@
 //! The networks of the user's computers (codync-network) this computer is in: who is in each,
 //! inviting, creating or joining another (`network_setup.rs`), leaving, roles, removal,
-//! recovery, each network's rules (`network_rules.rs`), and the cloud assistants switch. The TUI
+//! recovery, each network's rules (`network_rules.rs`), the account's cloud assistant apps
+//! (`network_assistants.rs`) and the cloud assistants switch. The TUI
 //! runs on the computer, so it gets everything the desktop app does.
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -44,6 +45,18 @@ pub enum Step {
     /// The network's rules, and the one picked.
     Rules(usize),
     NewRule(RuleForm),
+    /// The account's cloud assistant apps, and the one picked.
+    Assistants(usize),
+    /// `client`: the one picked, by its client id: the list may change under the dialog.
+    RenameAssistant {
+        at: usize,
+        client: String,
+        name: Editor,
+    },
+    ForgetAssistant {
+        at: usize,
+        client: String,
+    },
 }
 
 /// A new network's recovery code, and whose it is (named from the host's answer: the sheet may
@@ -149,8 +162,11 @@ impl App {
     pub(in crate::tui) fn network_changed(&mut self, view: &Value) {
         self.network = view.clone();
         for o in &mut self.overlays {
-            if let Overlay::Network(n) = o {
-                n.show(view.clone());
+            match o {
+                Overlay::Network(n) => n.show(view.clone()),
+                // A change made elsewhere (an app's level, a bot's switch) shows, unless the sheet's own is on its way.
+                Overlay::Mcp(s) if !s.saving() => s.rules = view["accessRules"].clone(),
+                _ => {}
             }
         }
     }
@@ -226,6 +242,9 @@ impl App {
             Step::Leave => self.leave_key(&mut n, k),
             Step::Rules(at) => self.rules_key(&mut n, at, k),
             Step::NewRule(form) => self.rule_form_key(&mut n, form, k),
+            Step::Assistants(at) => super::network_assistants::assistants_key(&n, at, k),
+            Step::RenameAssistant { at, client, name } => self.rename_assistant_key(&mut n, at, client, name, k),
+            Step::ForgetAssistant { at, client } => self.forget_assistant_key(&mut n, at, client, k),
         };
         Some(Overlay::Network(n))
     }
@@ -317,6 +336,7 @@ impl App {
                 n.net = super::super::app::cycle(n.net, by, count);
                 n.cursor = 0;
             }
+            KeyCode::Char('g') if !n.cloud_assistants().is_empty() => n.step = Step::Assistants(0),
             KeyCode::Char('a') if n.says("assistantsAvailable") => {
                 self.net("setAssistants", json!({"enabled": !n.says("assistants")}), NetReply::Assistants);
             }

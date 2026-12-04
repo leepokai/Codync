@@ -14,7 +14,7 @@ When asked to **build and install on the Mac mini**, run this script from the ch
 ## Safety
 
 - It touches only Codync Dev (`com.pokai.Codync.dev`, host `com.pokai.codync.dev.host`, port 19223). Production, other variants and the Dev data directory stay.
-- ssh is key-only with a known host key and no prompts (`BatchMode`, `StrictHostKeyChecking=yes`); the address and key live in `~/.ssh/config` (`Host mac-mini`), never in the repo.
+- ssh is key-only with a known host key and no prompts (`BatchMode`, `StrictHostKeyChecking=yes`); the address and key live in `~/.ssh/config` (`Host mac-mini` with its `HostName`, which `tools/install-dev.sh` uses to tell the Mac mini from a development Mac), never in the repo.
 - Only the built `.app` is sent. No `.env.*`, `~/.codync/token` or credentials are copied; the Mac mini signs in and pairs on its own.
 - Both Macs must be Apple silicon: Codync Dev is built for this Mac's architecture only, and it is not notarized (the script removes the quarantine flag).
 - The Mac mini refuses the install unless the zip hash, the code signature and the bundled host's hash match what was built.
@@ -23,5 +23,6 @@ When asked to **build and install on the Mac mini**, run this script from the ch
 
 - A desktop session must be logged in on the Mac mini (`open` and the launch agent need it).
 - The first run needs one manual grant of Screen Recording and the other permissions in System Settings.
+- To run `tools/install-dev.sh` on the Mac mini itself (it builds the iPhone app there too), install Xcode, `brew install xcodegen jq`, and Tailscale signed in to the tailnet; the Tailscale app alone is enough, the OTA script calls its CLI by full path ([iPhone away from the Mac](development.md#replace-an-installed-macos-build-completely)).
 - Sign in and pair Codync Dev there before testing; nothing carries over from the development Mac.
 - Check the app reached its connected main screen: the script proves the host answers, not what the window shows.

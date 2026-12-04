@@ -1,7 +1,5 @@
 //! The script face of a workflow: generate one from the canvas, or accept one a bot wrote.
 
-#![allow(clippy::too_many_lines, clippy::map_unwrap_or, clippy::needless_pass_by_value)]
-
 #[path = "script_parse.rs"]
 mod parse;
 

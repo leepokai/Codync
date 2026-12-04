@@ -1,6 +1,6 @@
 import { app, Menu } from 'electron'
 import type { TraySummary, WindowCommand } from '../shared/ipc'
-import { translate } from '../renderer/lib/l10n'
+import { translate } from '../shared/l10n'
 
 const isMac = process.platform === 'darwin'
 let shown: TraySummary['language'] | null = null

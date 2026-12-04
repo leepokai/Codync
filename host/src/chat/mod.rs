@@ -3,6 +3,7 @@
 
 pub mod artifacts;
 pub mod calls;
+pub mod chat_model;
 pub mod context;
 pub mod decision;
 pub mod fallbacks;
@@ -17,10 +18,12 @@ pub mod messages;
 pub mod naming;
 pub mod oneshot;
 pub mod outbox;
+pub mod own_action;
 pub mod profile;
 pub mod prompt;
 pub mod reactions;
 pub mod replies;
+pub mod side;
 pub mod skills;
 pub mod team;
 pub mod uploads;

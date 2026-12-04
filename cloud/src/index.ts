@@ -120,6 +120,8 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/host\/sleep$/, api.hostSleepState],
   ["POST", /^\/v1\/host\/analytics$/, api.hostAnalytics],
   ["GET", /^\/v1\/host\/state$/, api.hostState],
+  ["POST", /^\/v1\/host\/assistants\/rename$/, api.hostRenameAssistant],
+  ["POST", /^\/v1\/host\/assistants\/forget$/, api.hostForgetAssistant],
   ["POST", /^\/v1\/host\/screen-ice$/, api.hostScreenIce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/nonce$`), api.hostNonce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/decision$`), api.hostDecision],
@@ -155,7 +157,8 @@ export default {
         const out = await handler({ req, env, exec, url, raw, now: Date.now() }, m.slice(1));
         return out instanceof Response ? out : Response.json(out);
       }
-      throw new ApiError("notFound");
+      // Its own message tells "no route" from a handler's 404 (tools/release-deploy.py checks new routes by it).
+      throw new ApiError("notFound", "no such route");
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("internal");
       if (!(e instanceof ApiError)) console.error("unhandled", { requestId, error: e instanceof Error ? e.stack : String(e) });

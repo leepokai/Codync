@@ -34,6 +34,7 @@ extension MarketplaceView {
         VStack(alignment: .leading, spacing: 12) {
             switch section {
             case .agents: agentsTab
+            case .logins: loginsTab
             case .connectors: connectorsTab
             case .skills: skillsTab
             }
@@ -44,6 +45,9 @@ extension MarketplaceView {
     }
 
     @ViewBuilder private var agentsTab: some View {
+        SetupNotices { b in
+            if let b { agent = AgentTarget(backend: b, opensInstall: true) } else { addingNode = true }
+        }
         if model.hello?.backends.contains(where: \.needsNode) == true {
             NodeNotice { addingNode = true }
         }
@@ -53,6 +57,22 @@ extension MarketplaceView {
         } else {
             LazyVGrid(columns: agentColumns, spacing: 10) {
                 ForEach(agents) { b in agentCard(b) }
+            }
+        }
+    }
+
+    /// Every agent here that takes login profiles, each with its default login and its others.
+    @ViewBuilder private var loginsTab: some View {
+        let shown = agents.filter { $0.loginProfiles != nil && ($0.installed == true || $0.available) }
+        if shown.isEmpty {
+            Text(query.isEmpty ? L10n.tr("No agent here takes login profiles yet.") : L10n.tr("No agents match “{query}”.").replacingOccurrences(of: "{query}", with: query))
+                .foregroundStyle(Palette.secondary)
+        } else {
+            Text(L10n.tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."))
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+            ForEach(shown) { b in
+                AgentLogins(backend: b) { agent = AgentTarget(backend: b) }
             }
         }
     }
@@ -71,11 +91,13 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(connectors.items.items) { c in
-                    MarketRow(title: c.title, subtitle: c.description ?? c.name, added: c.installed,
-                              open: c.installed ? nil : { viewingConnector = c }) {
+                    let added = model.hasConnector(registryName: c.name)
+                    // Its page, where Connect is: neither the row nor its Add connects anything.
+                    MarketRow(title: c.title, subtitle: c.description ?? c.name, added: added,
+                              open: { viewingConnector = c }) {
                         ServiceLogo(website: c.website, name: c.title, registryName: c.name)
                     } add: {
-                        installing = c
+                        viewingConnector = c
                     }
                 }
             }
@@ -101,9 +123,9 @@ extension MarketplaceView {
         } else {
             ItemGrid {
                 ForEach(shownSkills) { s in
-                    let added = s.installed || model.installedSkills.contains { $0.id == s.source.lowercased() }
+                    let added = model.hasSkill(s)
                     MarketRow(title: s.name, subtitle: s.description, added: added, busy: busySkill == s.source,
-                              open: { viewingSkill = SkillRef(s, installed: added) }) {
+                              open: { viewingSkill = SkillRef(s) }) {
                         SkillGlyph()
                     } add: {
                         busySkill = s.source

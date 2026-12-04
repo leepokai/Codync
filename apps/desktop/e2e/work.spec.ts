@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openPage, sandbox, workAgent, workBot, typeMessage } from './sandbox.ts'
+import { api, attach, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -27,8 +27,8 @@ const threadPrompts = (botId: string, title: string) =>
 const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
-interface Task { id: string; title: string; status: string }
-interface BotState { status: string; maxThreads: number; work: Task[] }
+interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -47,10 +47,11 @@ async function openBot(page: Page, name: string, maxThreads?: number, backend?: 
 /** Has the bot add a task, and waits until its box has it and its own turn is over (the next message is a new turn). */
 async function addWork(page: Page, botId: string, title: string, brief: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|${brief}` })
+  // The bot's agent process starts for this turn (a Python script), which took over 5 s on a loaded CI runner.
   await expect.poll(async () => {
     const bot = await botState(page, botId)
     return bot.status === 'idle' && bot.work.some((t) => t.title === title)
-  }).toBe(true)
+  }, { timeout: 20_000 }).toBe(true)
 }
 
 /** Stops the bot's work and deletes it. */
@@ -75,7 +76,7 @@ async function endRest(page: Page, backend: string) {
 const capsule = (page: Page) => page.locator('.work-capsule')
 
 /** Opens the bot's Details from the capsule. */
-async function openDetails(page: Page) {
+async function openDetailsFromCapsule(page: Page) {
   await capsule(page).locator('.work-capsule-open').click()
   const details = page.locator('.details-panel')
   await expect(details.getByRole('tab', { name: 'Details', exact: true })).toHaveAttribute('aria-selected', 'true')
@@ -89,6 +90,9 @@ const section = (details: Locator, title: string) =>
 /** A task's row in a section. */
 const row = (details: Locator, title: string, task: string) => section(details, title).locator('.work-row[data-work-status]', { hasText: task })
 
+/** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
+const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })
+
 /** The thread the inspector shows in a tab, in the chat's form. */
 const threadPanel = (details: Locator) => details.locator('.thread-chat')
 
@@ -101,18 +105,18 @@ async function openThread(details: Locator, taskRow: Locator) {
   const thread = threadPanel(details)
   await expect(thread).toBeVisible()
   // A thread's tab carries its task's name as its tip; the views' tabs have none.
-  await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).toHaveAttribute('title', /.+/)
   await expect(details.page().getByRole('dialog')).toHaveCount(0)
   return thread
 }
 
 /** Closes the thread's tab (the pane shows the tab beside it), then back to Details. */
 async function closeThread(details: Locator) {
-  const tab = details.getByRole('tab', { selected: true })
+  const tab = shownTab(details)
   const name = (await tab.getAttribute('title')) ?? ''
   await details.getByRole('button', { name: `Close ${name}` }).click()
   await expect(threadPanel(details)).toHaveCount(0)
-  await expect(details.getByRole('tab', { selected: true })).not.toHaveAttribute('title', /.+/)
+  await expect(shownTab(details)).not.toHaveAttribute('title', /.+/)
   await details.getByRole('tab', { name: 'Details', exact: true }).click()
 }
 
@@ -167,7 +171,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(capsule(page)).toBeVisible()
 
     // The capsule opens Details: what the bot does, with how it is set up on Settings.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const working = row(details, 'Threads', 'Audit the repo')
     await expect(working).toHaveAttribute('data-work-status', 'working')
     await expect(working).toContainText(/\d+:\d\d/)
@@ -182,12 +186,41 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     // status and time on top, what it was told folded under one line, and the chat's box to write to it, which stops
     // it while empty and shows the agent it runs on. The chat stays beside it.
     const thread = await openThread(details, working)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Audit the repo')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Audit the repo')
     const header = threadStatus(details)
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
     await expect(thread.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    await expect(thread.locator('.composer-toolbar .thread-option')).toHaveAttribute('title', 'Agent')
+    // The model chip switches this thread's model only, and the bot keeps its own. Its rail starts with the agent it
+    // runs on (a custom command here), then the installed agents' logins it can move to.
+    const chip = thread.locator('.composer-toolbar .thread-option[title="Model"]')
+    await chip.click()
+    const panel = page.locator('.model-picker')
+    const seats = panel.locator('.model-picker-agent:not(.model-picker-add)')
+    await expect(seats.first()).toHaveAttribute('aria-label', 'Custom command')
+    await expect(seats.first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    // An agent the computer doesn't have is refused, and the thread stays where it is.
+    const audit = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')!
+    const { id: auditId, model: before } = await audit()
+    const body = { botId, taskId: auditId, model: { id: null, options: {} }, backend: 'no-such-agent' }
+    const refused = await page.evaluate(async (body) => {
+      const host = (window as unknown as { codync: { host: { snapshot(): Promise<{ local?: { baseURL: string; token: string } }>; call(...a: unknown[]): Promise<unknown> } } }).codync.host
+      const local = (await host.snapshot()).local!
+      return host.call(local.baseURL, local.token, 'setThreadModel', body, 30_000).then(() => '', (e: unknown) => JSON.stringify(e) + String((e as Error)?.message))
+    }, body)
+    expect(refused).toContain('unknown backend')
+    expect((await audit()).model).toEqual(before)
+    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
+    await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
+    // A quick second pick is saved after the first, and the chip shows it all along.
+    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model-2')
+    await panel.getByRole('option', { name: /e2e-thread-model-2/ }).click()
+    await expect(chip).toContainText('e2e-thread-model-2')
+    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model-2')
+    await expect(chip).toContainText('e2e-thread-model-2')
+    expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
+    await page.keyboard.press('Escape')
     const told = thread.locator('.work-thread-told')
     await expect(told).not.toContainText(HOLD)
     await told.getByRole('button', { name: 'What it was told' }).click()
@@ -229,7 +262,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     await expect.poll(async () => (await statuses(page, botId!))['Quick look']).toBe('done')
 
     // The thread's turn runs, so what is written to it waits: the chat's bubble, with Send now and Remove.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
     await typeInThread(details, 'also check the tests')
     const waiting = thread.locator('.work-thread-mine', { hasText: 'also check the tests' })
@@ -256,7 +289,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     const done = row(details, 'Recent', 'Quick look')
     await expect(done).toHaveAttribute('data-work-status', 'done')
     await openThread(details, done)
-    await expect(details.getByRole('tab', { selected: true })).toHaveAttribute('title', 'Quick look')
+    await expect(shownTab(details)).toHaveAttribute('title', 'Quick look')
     await typeInThread(details, 'look again')
     await expect(thread.locator('.work-thread-mine', { hasText: 'look again' })).toBeVisible()
     await expect(thread).toContainText(/Thread look again: (same session|picked up)/)
@@ -289,8 +322,7 @@ test("what the thread puts in the chat is answered in its open thread too, and a
     botId = await openBot(page, name)
     await addWork(page, botId, 'Quick look', 'nothing to wait for')
     await expect.poll(async () => (await statuses(page, botId!))['Quick look']).toBe('done')
-    await page.getByRole('button', { name: `${name}, view details` }).click()
-    const details = page.locator('.details-panel')
+    const details = await openDetails(page, 'Details')
 
     // What the user writes may need them again: the thread's card is the chat's own, shown and answered in the thread
     // as in the chat.
@@ -331,7 +363,7 @@ test('with one thread at once the next tasks wait, and First and Drop change the
     await expect(capsule(page)).toContainText(/Work ·\s*1 working · 2 waiting/)
     await expect(page.locator('.roster-row', { hasText: name })).toContainText('1 working · 2 waiting')
 
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     await expect(row(details, 'Threads', 'First job')).toHaveAttribute('data-work-status', 'working')
     await expect(section(details, 'Threads')).toContainText('1 / 1')
     await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
@@ -350,6 +382,28 @@ test('with one thread at once the next tasks wait, and First and Drop change the
     await expect(waiting).toHaveText([/Third job/])
     await expect(capsule(page)).toContainText('1 working · 1 waiting')
     expect(await statuses(page, botId)).toEqual({ 'First job': 'working', 'Third job': 'waiting' })
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('with Unlimited threads at once every task starts: Threads counts n / ∞, with no Free rows and nothing waiting', async () => {
+  const { browser, page } = await attach()
+  const name = `Work unlimited e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await api(page, 'updateBot', { id: botId, maxThreads: null })
+    expect((await botState(page, botId)).maxThreads).toBe(null)
+    for (const job of ['First job', 'Second job', 'Third job', 'Fourth job']) await addWork(page, botId, job, HOLD)
+
+    await expect.poll(async () => Object.values(await statuses(page, botId!))).toEqual(['working', 'working', 'working', 'working'])
+    const details = await openDetailsFromCapsule(page)
+    await expect(section(details, 'Threads')).toContainText('4 / ∞')
+    await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
+    await expect(section(details, 'Event box')).toHaveCount(0)
+    await expect(details.getByRole('button', { name: 'Cut in' })).toHaveCount(0)
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -393,7 +447,7 @@ test("a thread the user started never gives way: the cut-in ask lists only the b
     await addWork(page, botId, 'Urgent job', HOLD)
     await expect.poll(() => statuses(page, botId!)).toEqual({ [`Mine ${HOLD}`]: 'working', 'Long job': 'working', 'Urgent job': 'waiting' })
 
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     await row(details, 'Event box', 'Urgent job').getByRole('button', { name: 'Cut in' }).click()
     const ask = page.getByRole('alertdialog')
     await expect(ask.locator('.cut-in-pick')).toHaveText([/Long job/])
@@ -413,7 +467,7 @@ test('the first in line cuts in once the working task to give way is picked', as
     await addWork(page, botId, 'Long job', HOLD)
     await addWork(page, botId, 'Urgent job', HOLD)
 
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const urgent = row(details, 'Event box', 'Urgent job')
     await urgent.getByRole('button', { name: 'Cut in' }).click()
     const ask = page.getByRole('alertdialog')
@@ -449,7 +503,7 @@ test("a task's approval card in the chat says it comes from the bot's work, and 
     await expect(page.locator('.roster-row', { hasText: name })).toContainText('Needs you')
 
     // On Details it leads Threads with what the card asks, and opens the chat at the card.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Run the suite')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText(ASKS)
@@ -487,7 +541,7 @@ test("a thread's agent sign-in is asked in the chat, its row leads to the card, 
     await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
 
     // On Details its row says which agent to sign in to, and opens the chat at the card.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Log in')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Needs Kimi Code sign-in')
@@ -532,7 +586,7 @@ test('when the fallback is signed out too, the row names and opens the sign-in t
     await expect(cards.filter({ hasText: 'Qwen Code' })).toHaveCount(1)
 
     // The row names Kimi Code, whose sign-in sends the work again, and opens the chat at its card.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Two sign-ins')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Needs Kimi Code sign-in')
@@ -569,7 +623,7 @@ test("a thread's choice card and the file it shares say they come from the bot's
     await expect(card.locator('.decision-option')).toHaveCount(2)
 
     // Its row on Details says what the card asks and opens the chat at it.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Pick one')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Which?')
@@ -594,7 +648,7 @@ test('a working row stops once asked, and a stopped task tries again', async () 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', HOLD)
 
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     await hoverAction(row(details, 'Threads', 'Audit the repo'), 'Stop')
     const ask = page.getByRole('alertdialog')
     await expect(ask).toContainText('Stop this task?')
@@ -624,13 +678,13 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   const name = `Work all e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    const count = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('.nav-rail-count')
-    const others = await count.count()
+    const dot = page.locator('.nav-rail').getByRole('button', { name: 'Threads', exact: true }).locator('[data-dot]')
+    const others = await dot.count()
     botId = await openBot(page, name, 1)
     await addWork(page, botId, 'Long job', HOLD)
     await addWork(page, botId, 'Next job', HOLD)
-    // The rail counts what is worked on, on every bot.
-    if (!others) await expect(count).toHaveText('1')
+    // The rail counts nothing, and work a bot added never notifies (docs/design/notification-dots.md).
+    if (!others) await expect(dot).toHaveCount(0)
 
     await openPage(page, 'Threads')
     const list = page.locator('aside.sidebar')
@@ -663,7 +717,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     const shown = page.locator('.thread-chat')
     await expect(header).toContainText('Long job')
     await expect(header).toContainText('Working')
-    await expect(shown.getByRole('textbox')).toHaveAttribute('placeholder', 'Message this thread')
+    await expect(shown.getByRole('textbox')).toHaveAttribute('aria-placeholder', 'Message this thread')
 
     // The empty box stops what works there. What ends stays in its group, and its thread stays open.
     await shown.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -679,7 +733,9 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
     await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
+    // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
+    await expect(approval).toContainText('Ask me')
     await approval.click()
     await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
     await expect(approval).toContainText('Approve automatically')
@@ -694,6 +750,64 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
   } finally {
     await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("grouped by bot, the threads without a bot are one No bot group, whose + starts one with no bot", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  try {
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    const title = `No bot e2e ${Date.now()}`
+    await start.getByRole('textbox').fill(title)
+    await start.getByRole('textbox').press('Enter')
+    await expect(page.locator('.thread-chat')).toBeVisible({ timeout: 20_000 })
+
+    await page.locator('.sidebar-header .computer-filter').click()
+    const byBot = page.getByRole('menuitemradio', { name: 'Group by bot', exact: true })
+    if ((await byBot.getAttribute('aria-checked')) !== 'true') await byBot.click()
+    await page.keyboard.press('Escape')
+    // Every computer's threads without a bot share one group.
+    const list = page.locator('aside.sidebar')
+    const group = list.getByRole('group', { name: 'No bot', exact: true })
+    await expect(group).toHaveCount(1)
+    await expect(group.locator('[data-thread-row]').first()).toHaveAttribute('data-thread-row', title)
+    // Its + starts a thread with no bot.
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(bots).toContainText('No bot')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a new thread without a bot starts on the agent the last one did', async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  try {
+    // A thread without a bot on another agent than the default (the stand-in Devin, which answers at once).
+    await api(page, 'startThread', { text: `Last choice e2e ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    await openPage(page, 'Threads')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    // The next one without a bot opens on that agent.
+    await expect(start).toContainText('New thread with Devin')
+  } finally {
+    await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }
 })
@@ -761,16 +875,16 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     // The … shows on hover, in the mark's place, and opens the menu: the last in line can go first.
     await item('Last job').hover()
     await item('Last job').getByRole('button', { name: 'More actions for Last job' }).click()
-    expect(await titles()).toEqual(['Open chat', 'New thread', 'First', 'Copy title', 'Drop'])
+    expect(await titles()).toEqual(['Rename', 'Open chat', 'New thread', 'First', 'Copy title', 'Drop'])
     await menu.getByRole('menuitem', { name: 'First' }).click()
     // Now first in line with every place taken, it can cut in instead.
     await item('Last job').click({ button: 'right' })
-    expect(await titles()).toEqual(['Open chat', 'New thread', 'Cut in', 'Copy title', 'Drop'])
+    expect(await titles()).toEqual(['Rename', 'Open chat', 'New thread', 'Cut in', 'Copy title', 'Drop'])
     await page.keyboard.press('Escape')
 
     // A working one stops, asked first; then it can be tried again or dropped.
     await item('Long job').click({ button: 'right' })
-    expect(await titles()).toEqual(['Open thread', 'Open chat', 'New thread', 'Stop', 'Copy title', 'Copy folder path'])
+    expect(await titles()).toEqual(['Open thread', 'Rename', 'Open chat', 'New thread', 'Stop', 'Copy title', 'Copy folder path'])
     await menu.getByRole('menuitem', { name: 'Stop' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(section.locator('[data-thread-row="Long job"]')).toHaveAttribute('data-work-status', 'stopped')
@@ -791,15 +905,13 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, and Threads at once steps between 1 and 6', async () => {
+test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns on', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
   try {
     botId = await openBot(page, name, 2)
-    await page.getByRole('button', { name: `${name}, view details` }).click()
-    const details = page.locator('.details-panel')
-    await details.getByRole('tab', { name: 'Settings', exact: true }).click()
+    const details = await openDetails(page, 'Settings')
     await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', 'Activity', 'Connectors', 'Skills'])
 
     const stepper = details.locator('.value-row', { hasText: 'Threads at once' })
@@ -810,13 +922,83 @@ test('Settings holds Instructions and Agent first, and Threads at once steps bet
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(1)
     await stepper.getByRole('button', { name: 'Increase' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(2)
+
+    // One step past six is Unlimited, the top, saved as null and still there when Settings opens again.
+    for (let n = 0; n < 5; n++) await stepper.getByRole('button', { name: 'Increase' }).click()
+    await expect(stepper.locator('.stepper-value')).toHaveText('Unlimited')
+    await expect(stepper.getByRole('button', { name: 'Increase' })).toBeDisabled()
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(null)
+    await openDetails(page, 'Details')
+    const again = (await openDetails(page, 'Settings')).locator('.value-row', { hasText: 'Threads at once' })
+    await expect(again.locator('.stepper-value')).toHaveText('Unlimited')
+    await again.getByRole('button', { name: 'Decrease' }).click()
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
+
+    // Right under it, off unless turned on: one thread at a time near the agent's usage limit.
+    const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
+    await expect(guard).toHaveAttribute('aria-checked', 'false')
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(true)
+    await guard.click()
+    await expect.poll(async () => (await botState(page, botId!)).slowNearLimit).toBe(false)
   } finally {
     await cleanUp(page, botId)
     await browser.close()
   }
 })
 
-test('a thread waiting on the user gives its seat up: the next task starts, and the first goes on once answered', async () => {
+/** Claude Code's status line on the sandbox host: `percent` of its five-hour window used, for an hour more. */
+async function claudeUsage(percent: number) {
+  const { home, port } = sandbox()
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
+    body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: percent, resets_at } } }),
+  })
+  expect(res.status).toBe(204)
+}
+
+test('near the usage limit a task waits saying why, starts anyway, and the gear opens the setting that lets it run', async () => {
+  const { browser, page } = await attach()
+  const name = `Usage guard e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    // A bot on Claude Code (the scripted agent standing in) that slows down near the limit, at 91% of its five-hour window.
+    botId = await openBot(page, name, 3, 'claude')
+    await api(page, 'updateBot', { id: botId, slowNearLimit: true })
+    await claudeUsage(91)
+    await addWork(page, botId, 'First job', HOLD)
+    await expect.poll(async () => (await statuses(page, botId!))['First job']).toBe('working')
+    await addWork(page, botId, 'Second job', HOLD)
+    const details = await openDetailsFromCapsule(page)
+    const second = row(details, 'Event box', 'Second job')
+    await expect(second).toContainText('Waiting: Claude Code usage near limit')
+    // The reason has its own line under the title and reads whole; the title stays whole beside the hidden actions.
+    const cut = (el: Element, at: string) => { const t = el.querySelector(at)!; return t.scrollWidth > t.clientWidth }
+    expect(await second.evaluate(cut, '.work-row-name .truncate')).toBe(false)
+    expect(await second.evaluate(cut, '.work-row-reason')).toBe(false)
+
+    // Start anyway: it runs beside the first, which gives nothing up.
+    await hoverAction(second, 'Start anyway')
+    await expect.poll(async () => statuses(page, botId!)).toEqual({ 'First job': 'working', 'Second job': 'working' })
+
+    // The next one waits too; its gear lands on the switch, and turning it off starts it.
+    await addWork(page, botId, 'Third job', HOLD)
+    await hoverAction(row(details, 'Event box', 'Third job'), 'Slow down near usage limit')
+    const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
+    await expect(guard).toHaveAttribute('aria-checked', 'true')
+    await guard.click()
+    await expect.poll(async () => (await statuses(page, botId!))['Third job']).toBe('working')
+  } finally {
+    await claudeUsage(5)
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('a thread waiting on the user keeps its seat: the next task waits, and starts once the first is done', async () => {
   const { browser, page } = await attach()
   const name = `Work seat e2e ${Date.now()}`
   let botId: string | undefined
@@ -827,20 +1009,18 @@ test('a thread waiting on the user gives its seat up: the next task starts, and 
     await addWork(page, botId, 'Goes next', HOLD)
     expect(await statuses(page, botId)).toEqual({ 'Asks first': 'working', 'Goes next': 'waiting' })
 
-    // Its card raised, the first thread gives its seat up and the next task starts beside it.
+    // Its card raised, the first thread keeps its seat: answering it never makes two of one.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-seat'), '')
     const card = page.locator('.permission-card', { hasText: 'Work · Asks first' })
     await expect(card).toBeVisible()
-    await expect.poll(async () => (await statuses(page, botId!))['Goes next']).toBe('working')
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     await expect(row(details, 'Threads', 'Asks first')).toHaveAttribute('data-work-status', 'needsYou')
-    await expect(row(details, 'Threads', 'Goes next')).toHaveAttribute('data-work-status', 'working')
-    // One seat of one in use: the thread waiting on the user takes none, and no Free row or box is left.
     await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('1 / 1')
     await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
-    await expect(section(details, 'Event box')).toHaveCount(0)
+    await expect(row(details, 'Event box', 'Goes next')).toHaveAttribute('data-work-status', 'waiting')
+    expect((await statuses(page, botId))['Goes next']).toBe('waiting')
 
-    // Answered, it goes on beside the other and reports.
+    // Answered, it reports, and the next takes its seat.
     await card.getByRole('button', { name: 'Allow once' }).click()
     await expect(page.locator('.transcript')).toContainText('Report Asks first')
     await expect(row(details, 'Recent', 'Asks first')).toHaveAttribute('data-work-status', 'done')
@@ -859,13 +1039,13 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's tell_task: the task takes the words once its current turn ends, before it reports.
+    // The chat's tell_thread: the task takes the words once its current turn ends, before it reports.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
     await expect(page.locator('.transcript')).toContainText('Told:')
     await expect(page.locator('.transcript')).toContainText('before it reports')
 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toBeVisible()
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
@@ -891,7 +1071,7 @@ test('a thread that ends its turn while its background work runs is held: it rea
     await addWork(page, botId, 'Review the PR', 'DETACH:held')
 
     // Its turn ended with a progress line, but the command it left runs: the task is still working.
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
     await expect(thread.locator('.work-thread-quote', { hasText: 'you ended your turn while' })).toBeVisible()
     await expect.poll(async () => (await statuses(page, botId!))['Review the PR']).toBe('working')
@@ -917,7 +1097,7 @@ test('a held thread that ends its turn again while its background work runs stop
     botId = await openBot(page, name)
     await addWork(page, botId, 'Watch the CI', 'DETACH:again AGAIN')
 
-    const details = await openDetails(page)
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'failed')
     await expect(page.locator('.transcript').first()).toContainText('still ran')
   } finally {
@@ -937,7 +1117,7 @@ test("a thread whose agent runs a workflow in the background shows it over its m
     await api(page, 'updateBot', { id: botId, command: `${fixtureCommand(workAgent)} tasks` })
     await addWork(page, botId, 'Review the PR', 'WORKFLOW:capsule')
 
-    const details = await openDetails(page)
+    const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
     const background = thread.locator('[data-background-capsule]')
     await expect(background).toContainText('after-change · Review: diff')

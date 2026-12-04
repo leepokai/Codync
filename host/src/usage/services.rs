@@ -477,7 +477,7 @@ pub(super) mod tests {
         let on_profile = BotConfig { login_profile: Some("a1".into()), ..bot("b2", "claude", None) };
         assert!(near_limit(&hub, &on_profile));
         assert!(!near_limit(&hub, &bot("b1", "claude", None)), "the default login has room");
-        let reset = |profile| reset_time(&hub.usage.locked(), "claude", profile, now);
+        let reset = |profile| reset_time(&hub.usage.locked(), "claude", profile, None, now);
         assert_eq!(reset(Some("a1")), None, "not used up yet");
         statusline(Some("a1"), 100);
         assert_eq!(reset(Some("a1")), Some(resets * 1000));

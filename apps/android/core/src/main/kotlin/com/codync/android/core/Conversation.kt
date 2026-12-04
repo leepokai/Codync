@@ -193,7 +193,8 @@ sealed interface MirrorEvent {
     data class Icons(val icons: Map<String, CustomIcon>, val revision: Long = 0) : MirrorEvent
     /**
      * The stream's first event. `network` is null from hosts before the network view.
-     * `workflows` defaults to false when the host does not offer them.
+     * `workflows` defaults to false when the host does not offer them. `agentSetups`: the computer's installs (null from
+     * hosts before background installs).
      */
     data class Hello(
         val hostId: String,
@@ -202,6 +203,7 @@ sealed interface MirrorEvent {
         val screen: JsonObject?,
         val network: NetworkView? = null,
         val workflows: Boolean = false,
+        val agentSetups: List<AgentSetup>? = null,
     ) : MirrorEvent
     data class BotChanged(val bot: Bot) : MirrorEvent
     data class EntryChanged(val entry: Entry) : MirrorEvent
@@ -217,10 +219,16 @@ sealed interface MirrorEvent {
     data class Call(val cue: CallCue) : MirrorEvent
     /** The computer's network changed: live only, never a checkpoint. */
     data class Network(val view: NetworkView) : MirrorEvent
+    /** Where the computer's installs stand, after any of them changed (started, asked something, ended): live only, no rev. */
+    data class AgentSetups(val setups: List<AgentSetup>) : MirrorEvent
     /** The computer took a new name (a cloud computer renamed from any device): live only, its `hello` says it from now on. */
     data class Name(val name: String) : MirrorEvent
     /** The computer's automatic bot order was switched (from any device): live only, its `hello` says it from now on. */
     data class AutoOrder(val enabled: Boolean) : MirrorEvent
+    /** *Show bot threads' status* was switched (from any device): live only, its `hello` says it from now on. */
+    data class BotThreadStatus(val enabled: Boolean) : MirrorEvent
+    /** *Resend when the limit resets* was switched (from any device): live only, its `hello` says it from now on. */
+    data class AutoResend(val enabled: Boolean) : MirrorEvent
     /** How many days after a thread last finished the computer deletes it (0: never) changed (from any device): live only, its `hello` says it from now on. */
     data class ThreadKeepDays(val days: Int) : MirrorEvent
     /** A workflow changed. Live only, no `rev`, so it never moves the sync cursor. */
@@ -235,7 +243,8 @@ sealed interface MirrorEvent {
                 requireNotNull(value["rev"]?.jsonPrimitive?.longOrNull),
                 value["usage"]?.jsonObject ?: JsonObject(emptyMap()), value["screen"]?.takeUnless { it == JsonNull }?.jsonObject,
                 value["network"]?.takeUnless { it == JsonNull }?.let { runCatching { NetworkView.decode(it) }.getOrNull() },
-                runCatching { value["workflows"]?.jsonPrimitive?.booleanOrNull }.getOrNull() == true)
+                runCatching { value["workflows"]?.jsonPrimitive?.booleanOrNull }.getOrNull() == true,
+                value["agentSetups"]?.let { AgentSetup.list(it) })
             "bot" -> BotChanged(HostClient.decode(value.getValue("bot").jsonObject))
             "entry" -> EntryChanged(Entry.decode(value.getValue("entry").jsonObject))
             // One this app can't read is passed over: the catch-up carries none, and the thread's page fetches them again.
@@ -253,8 +262,12 @@ sealed interface MirrorEvent {
             "call" -> CallCue.decode(value)?.let(::Call) ?: Ignored
             // One this app can't read is passed over: the next stream's hello carries the view again.
             "network" -> runCatching { Network(NetworkView.decode(value.getValue("network"))) }.getOrDefault(Ignored)
+            // Not worth a rewind: what this app can't read is left out, and the next stream's hello carries them again.
+            "agentSetups" -> AgentSetups(AgentSetup.list(value["setups"]))
             "name" -> value.text("name")?.let(::Name) ?: Ignored
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
+            "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored
+            "autoResend" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoResend) ?: Ignored
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored
             // A workflow event this app cannot read is ignored. It has no rev, so sync does not rewind.
             "workflow" -> runCatching { workflowEvent(value) }.getOrDefault(Ignored)

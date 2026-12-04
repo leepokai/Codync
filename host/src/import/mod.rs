@@ -4,6 +4,7 @@
 //! from Grok Bot; `manifest` also reads the exports other apps take from Grok Bot and their own transfer files.
 
 mod archive;
+mod export;
 mod manifest;
 mod schedule;
 #[cfg(test)]
@@ -20,6 +21,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+pub use export::export;
 
 /// The skill a Grok Bot agent runs to write the export file.
 pub const EXPORT_SKILL: &str = include_str!("export-skill.md");
@@ -129,8 +132,8 @@ impl Importer {
             "description": bot.description,
             "backend": backend,
             "section": bot.section,
-            "avatarColor": AVATAR_COLORS[index % AVATAR_COLORS.len()],
-            "avatarShape": AVATAR_SHAPES[index % AVATAR_SHAPES.len()],
+            "avatarColor": bot.avatar_color.as_deref().unwrap_or(AVATAR_COLORS[index % AVATAR_COLORS.len()]),
+            "avatarShape": bot.avatar_shape.as_deref().unwrap_or(AVATAR_SHAPES[index % AVATAR_SHAPES.len()]),
         }))?;
         let filled = self.fill(&id, bot);
         if filled.is_err()

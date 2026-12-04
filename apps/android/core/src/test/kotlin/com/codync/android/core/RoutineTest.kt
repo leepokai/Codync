@@ -106,4 +106,12 @@ class RoutineTest {
         assertEquals("<Every day>", RoutineListing(emptyList(), emptyList()).summary(routine) { "<$it>" })
         assertEquals("<Last run <failed>>", RoutineListing(listOf(routine), listOf(failed)).summary(routine) { "<$it>" })
     }
+
+    @Test fun aRoutinesOwnTimeoutStaysAmongThePhonesChoices() {
+        val presets = routineTimeoutChoices(null)
+        assertEquals(60L, presets.first()); assertEquals(86400L, presets.last())
+        assertEquals(presets, routineTimeoutChoices(3600))
+        assertEquals(listOf(60L, 90L) + presets.drop(1), routineTimeoutChoices(90))
+        assertEquals(presets, routineTimeoutChoices(0))
+    }
 }

@@ -68,11 +68,11 @@ internal data class BotLine(val kind: BotLineKind, val text: String)
  * usual (its last message).
  */
 internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
-    val needsInput = bot.status == "needsInput"
+    val needsYou = bot.status == "needsYou"
     val working = bot.work.count { it.status == WorkStatus.Working }
     val waiting = bot.work.count { it.status == WorkStatus.Waiting }
     return when {
-        needsInput -> BotLine(BotLineKind.NeedsYou, tr(bot.activity.ifEmpty { "Needs approval" }))
+        needsYou -> BotLine(BotLineKind.NeedsYou, tr(bot.activity.ifEmpty { "Needs approval" }))
         bot.work.any { it.status == WorkStatus.NeedsYou } -> BotLine(BotLineKind.NeedsYou, tr(WorkStatus.NeedsYou.title))
         bot.status == "working" -> BotLine(BotLineKind.Working, tr(bot.activity.ifEmpty { "Working…" }))
         working > 0 -> BotLine(BotLineKind.Working, workCounts(bot.work, tr))
@@ -80,17 +80,6 @@ internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
         else -> null
     }
 }
-
-/** Where a bot stands when the roster is sorted by status (desktop `rosterRank`): needs you, working, waiting work, the rest. */
-internal fun statusRank(bot: Bot): Int = when {
-    bot.status == "needsInput" || bot.work.any { it.status == WorkStatus.NeedsYou } -> 0
-    bot.status == "working" -> 1
-    bot.work.any { it.status == WorkStatus.Working || it.status == WorkStatus.Waiting } -> 2
-    else -> 3
-}
-
-/** [roster] sorted by [statusRank], keeping its order within each rank. */
-internal fun sortedByStatus(roster: List<Bot>): List<Bot> = roster.sortedBy(::statusRank)
 
 /**
  * A bot's line outside the chat (the ongoing notification), in the roster row's order: `Needs you` when a task waits
@@ -103,15 +92,21 @@ internal fun outsideLine(bot: Bot, tr: (String) -> String): String = when {
     else -> workCounts(bot.work, tr)
 }
 
-/** Why a waiting task waits. */
-internal fun waitText(task: WorkTask, tr: (String) -> String): String {
+/** Which outside app started it, under the thread's title; null for the user's own. */
+internal fun startedByLine(task: WorkTask, tr: (String) -> String): String? =
+    task.startedBy?.label?.takeIf { it.isNotEmpty() }?.let { tr("Started by {name} (MCP)").replace("{name}", it) }
+
+/** Why a waiting task waits; [clock] writes when one waiting for a limit to reset goes on. */
+internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String = RelativeTime::clock): String {
     if (task.cutIn) return tr("Was cut in on; starts again")
     val wait = task.wait ?: return tr(WorkStatus.Waiting.title)
     return when (wait.kind) {
         WaitKind.Next -> tr("Next up")
         WaitKind.Behind -> counted("{count} ahead", wait.ahead, tr)
         WaitKind.After -> tr("Follows what it works on")
-        WaitKind.Usage -> tr("Near the usage limit: one at a time")
+        WaitKind.Usage -> wait.agent?.takeIf { it.isNotEmpty() }?.let { tr("Waiting: {agent} usage near limit").replace("{agent}", it) }
+            ?: tr("Waiting: usage near limit")
+        WaitKind.LimitReset -> wait.at?.let { fill(tr("Waiting: resends at {time}"), "time" to clock(it)) } ?: tr("Waiting for a usage limit to reset")
     }
 }
 

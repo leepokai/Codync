@@ -2,11 +2,6 @@
 //! turn and put back (with a word to the bot) when they break a rule; what the user has it forget; versions, the
 //! index, and the apps reading but not writing.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-#[allow(dead_code)]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -17,15 +12,20 @@ const PEOPLE: &str = "---\ndescription: The user's family and friends\n---\n# Pe
 fn files(view: &Value, layer: &str) -> Vec<String> {
     view["files"][layer]["files"]
         .as_array()
-        .unwrap()
+        .expect("files is a list")
         .iter()
         .filter(|f| f["deleted"] == false)
-        .map(|f| f["name"].as_str().unwrap().to_owned())
+        .map(|f| f["name"].as_str().expect("name is a string").to_owned())
         .collect()
 }
 
 fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"].as_array().unwrap().iter().map(|e| e["text"].as_str().unwrap().to_owned()).collect()
+    layer["entries"]
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .map(|e| e["text"].as_str().expect("text is a string").to_owned())
+        .collect()
 }
 
 /// A note's detail once the scan has recorded at least `count` versions of it.
@@ -203,7 +203,7 @@ async fn a_note_the_bot_only_read_is_not_its_edit() {
 #[tokio::test]
 async fn notes_sit_in_topic_folders_and_a_link_is_never_followed() {
     let host = Host::start().await;
-    let bot = host.bot("Folders", "auto").await;
+    let bot = host.bot("Folders", "approveAll").await;
     let folder = host.memory_folder(Some(&bot));
     let note = "---\ndescription: Something\n---\n- A line\n";
     for name in ["health/allergies.md", ".hidden/x.md", "a/b/c/d/e.md"] {
@@ -233,7 +233,7 @@ async fn notes_sit_in_topic_folders_and_a_link_is_never_followed() {
 #[tokio::test]
 async fn the_apps_read_notes_and_the_bot_writes_them() {
     let host = Host::start().await;
-    let bot = host.bot("Files", "auto").await;
+    let bot = host.bot("Files", "approveAll").await;
     let first = "---\ndescription: Trips the user plans\n---\n- Tainan, Saturday\n";
     assert_eq!(host.tool(&bot, "edit_memory", json!({"file": "trips.md", "content": first})).await["status"], "saved");
     let detail = host.call("memoryFile", json!({"botId": bot, "file": "trips.md"})).await;

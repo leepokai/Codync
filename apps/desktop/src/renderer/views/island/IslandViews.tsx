@@ -5,6 +5,7 @@ import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { RecordingPill } from '../../components/RecordingPill'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { useCompositionReset } from '../../lib/use-composition-reset'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { avatarColor, withAlpha } from '../../lib/theme'
@@ -26,7 +27,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
   const cluster = useRef<HTMLSpanElement>(null)
   useFlip(cluster)
   if (!focus) return null
-  const label = focus.status === 'needsInput' ? 'Needs you' : `${model.activeCount} working`
+  const label = focus.status === 'needsYou' ? 'Needs you' : `${model.activeCount} working`
   return (
     <div className={`island-wings ${peek ? 'peeking' : ''}`}>
       {model.screen.notch || peek ? null : <span className="island-wings-label">{label}</span>}
@@ -43,11 +44,11 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
               {others.map((b) => (
                 <span key={b.ref} data-flip={b.ref} className={`island-cluster-bot ${arrivals.has(b.ref) ? 'island-swap' : ''}`}>
                   <CharacterAvatar customIcon={b.customIcon} shape={b.shape} color={b.color} size={11} mood={moodOf(b)} dark />
-                  {b.status === 'needsInput' ? <StatusDot bot={b} /> : null}
+                  {b.status === 'needsYou' ? <StatusDot bot={b} /> : null}
                 </span>
               ))}
             </span>
-          ) : focus.status === 'needsInput' ? (
+          ) : focus.status === 'needsYou' ? (
             <span className="island-dot needs-you" />
           ) : (
             <ThinkingOrb size={14} color="#F5F6F8" />
@@ -134,7 +135,7 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
     <div className="island-with-minis">
       <div className="island-card island-alert" style={{ background: `${veil(AMBER, 0.42)}, var(--island-card)` }}>
         <div key={card.entryId} className={`island-swap-slot ${swap}`}>
-          <BigCharacter bot={card.bot} size={56} mood="needsInput" badge="needsInput" onOpen={() => model.openBot(card.ref)} />
+          <BigCharacter bot={card.bot} size={56} mood="needsYou" badge="needsYou" onOpen={() => model.openBot(card.ref)} />
           <div className="island-alert-text">
             <AgentRow color={card.bot.color} name={card.bot.name} subtitle={`${card.bot.backend} ${card.headline.charAt(0).toLowerCase()}${card.headline.slice(1)}`} />
             {card.title ? <div className="island-code">{card.title}</div> : null}
@@ -194,6 +195,7 @@ export function Message({ model }: { model: IslandModel }) {
   const tr = useTr()
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
+  const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
     <div className="island-with-minis">
@@ -229,6 +231,7 @@ export function Message({ model }: { model: IslandModel }) {
               placeholder={tr('Message {name}…').replaceAll('{name}', () => bot.name)}
               value={model.draft}
               onChange={(e) => model.setDraft(e.target.value)}
+              {...composition}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') model.close()
               }}

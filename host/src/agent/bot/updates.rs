@@ -161,7 +161,7 @@ impl Actor {
                 }
             }
             Event::Plan { entries } => {
-                let data = json!({"entries": entries, "author": self.cfg.id});
+                let data = json!({"entries": entries, "author": self.author()});
                 match &self.plan_entry {
                     Some(id) => {
                         self.hub.set_entry(id, &data);
@@ -178,7 +178,7 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
-        if self.hub.ceilings.approves_by_itself(&self.cfg)
+        if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
             let _ = request.choose(Some(option)).await;
@@ -213,8 +213,8 @@ impl Actor {
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
-    /// shows a card for it, so it gets what a turn would answer without asking, where the bot approves by itself
-    /// (`Ceilings::approves_by_itself`), for one of this bot's own sessions, unless the user stopped its last turn.
+    /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
+    /// one of this bot's own sessions, unless the user stopped its last turn.
     /// Anything else is declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
         let Some(conn) = &self.conn else { return };
@@ -255,22 +255,30 @@ impl Actor {
         self.hub.store.bot(&entry.bot_id).ok().flatten().map_or_else(|| self.cfg.clone(), |row| row.config)
     }
 
+    /// Where an alert about a card this bot posted in `chat` takes the user: this thread, when they started it, else
+    /// `chat` ([`crate::chat::work::card_alert_target`]).
+    pub(super) fn alert_target(&self, chat: BotConfig) -> BotConfig {
+        crate::chat::work::card_alert_target(&self.hub.store, &self.cfg, chat)
+    }
+
     /// Posts an approval card where the user is and tells them it needs them.
     fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
-        let target = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
+        let target = self.alert_target(chat);
         if let Some(e) = card {
             self.perms.insert(e.id, answer);
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.status = BotStatus::NeedsInput;
+            r.status = BotStatus::NeedsYou;
             r.activity = format!("Needs approval: {title}");
         });
         push::notify(
             &self.hub,
             &target,
-            (!self.cfg.is_thread()).then_some(self.cfg.id.as_str()),
+            // A group reply thread's card is its bot's, who asks in the room.
+            (!self.cfg.in_box()).then_some(self.author()),
             &format!("{} needs you", self.cfg.name),
             title,
             AlertKind::NeedsInput,
@@ -366,12 +374,12 @@ impl Actor {
             anyhow::bail!("no turn is running");
         }
         let target = match (&self.active_group, self.turn_entries.last()) {
-            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, &self.cfg.id, to, g.shown)?,
+            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.cfg.owner(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
             (None, None) => anyhow::bail!("react works only on a message you're answering in a chat or a group chat"),
         };
         let in_chat = self.active_group.is_none();
-        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, &self.cfg.id, &target)? {
+        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.cfg.owner(), &target)? {
             if in_chat {
                 self.reacted = Reacted::Refused;
                 self.last_text = None;
@@ -381,7 +389,7 @@ impl Actor {
                  needs no words, end your turn by replying exactly \"(pass)\"; don't tell the user about this."
             );
         }
-        self.hub.bot_react(&target, &self.cfg.id, emoji)?;
+        self.hub.bot_react(&target, self.author(), emoji)?;
         if in_chat {
             self.reacted = Reacted::With(emoji.trim().to_owned());
             self.last_text = None;
@@ -419,13 +427,14 @@ impl Actor {
 
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
+        let author = self.author().to_owned();
         if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
             let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": self.cfg.id}),
-                SegKind::Thought => json!({"text": buf, "author": self.cfg.id}),
+                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
+                SegKind::Thought => json!({"text": buf, "author": author}),
             };
             self.hub.set_entry(entry_id, &data);
             *flushed = Instant::now();
@@ -445,7 +454,7 @@ impl Actor {
             Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
             _ => None,
         };
-        // A thread's message that answers its bot's question (`ask_task`) goes to the bot, not into its report.
+        // A thread's message that answers its bot's question (`ask_thread`) goes to the bot, not into its report.
         if let Some((entry_id, text)) = text
             && crate::chat::work::ask::answered(&self.hub, &self.cfg, &text)
             && mid_turn

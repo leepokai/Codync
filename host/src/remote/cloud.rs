@@ -50,7 +50,6 @@ pub struct Owner {
 /// `cloudStatus` and the `cloud` event.
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[allow(clippy::struct_excessive_bools, reason = "independent facts the apps show, sent as JSON")]
 pub struct CloudStatus {
     pub enabled: bool,
     pub url: Option<String>,
@@ -336,6 +335,9 @@ struct State {
     /// A cloud computer's name, which its user gave it.
     #[serde(default)]
     name: Option<String>,
+    /// The account's cloud assistant apps; `None` from a cloud older than them.
+    #[serde(default)]
+    assistants: Option<Vec<super::assistants::CloudAssistant>>,
 }
 
 #[derive(Deserialize)]
@@ -378,6 +380,7 @@ struct StateRequest {
 /// `GET /v1/host/state` and apply it: renew or remove account devices, answer access requests.
 pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
     let _one = hub.cloud.pulling.lock().await;
+    let pulled_at = now_ms();
     let state: State = serde_json::from_value(call(hub, base, Method::GET, "/v1/host/state", None).await?)
         .context("reading the cloud state")?;
     apply_grants(hub, &state.grants)?;
@@ -397,6 +400,9 @@ pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
     });
     if !in_account {
         super::owner::out_of_account(hub)?;
+    }
+    if let Some(list) = state.assistants {
+        super::assistants::remember(hub, &list, pulled_at)?;
     }
     sync_requests(hub, base, state.requests).await;
     if let Some(name) = &state.name {
@@ -703,7 +709,6 @@ pub fn set_approval(hub: &Hub, approval: Approval) -> Result<CloudStatus> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::chat::team::assistant;
     use crate::remote::identity::Identity;
@@ -765,12 +770,12 @@ mod tests {
         use axum::extract::{OriginalUri, State as Ax};
         use axum::routing::{get, post};
         let app = axum::Router::new()
-            .route("/v1/host/state", get(|Ax(f): Ax<Arc<FakeCloud>>| async move { axum::Json(f.state.lock().unwrap().clone()) }))
+            .route("/v1/host/state", get(|Ax(f): Ax<Arc<FakeCloud>>| async move { axum::Json(f.state.locked().clone()) }))
             .route(
                 "/v1/host/access-requests/{id}/{action}",
                 post(|Ax(f): Ax<Arc<FakeCloud>>, OriginalUri(uri): OriginalUri, axum::Json(b): axum::Json<Value>| async move {
                     let path = uri.path().to_owned();
-                    f.posts.lock().unwrap().push((path.clone(), b.clone()));
+                    f.posts.locked().push((path.clone(), b.clone()));
                     axum::Json(if path.ends_with("/decision") && b["decision"] == "approve" {
                         json!({"status": "approved", "grantId": "grt_new"})
                     } else {
@@ -800,10 +805,10 @@ mod tests {
                 "hostNonce": host_nonce, "deviceNonce": device_nonce.map(|n| b64(&n)),
                 "createdAt": 1, "expiresAt": 2})
         };
-        *fake.state.lock().unwrap() = json!({"owner": {"userId": "user_1", "email": "k@example.com"}, "grants": [],
+        *fake.state.locked() = json!({"owner": {"userId": "user_1", "email": "k@example.com"}, "grants": [],
                 "requests": [request("req_ok", None, None), request("req_bad", None, None)]});
         pull(&hub, &base).await.unwrap();
-        let nonces: Vec<(String, Value)> = fake.posts.lock().unwrap().clone();
+        let nonces: Vec<(String, Value)> = fake.posts.locked().clone();
         assert_eq!(nonces.len(), 2, "the host sends one nonce per request");
         let nh =
             |id: &str| nonces.iter().find(|(p, _)| p.contains(id)).unwrap().1["nonce"].as_str().unwrap().to_owned();
@@ -812,13 +817,13 @@ mod tests {
         assert!(early.is::<Conflict>(), "approve before the reveal is refused");
         assert_eq!(hub.cloud.status().owner.unwrap().user_id, "user_1");
 
-        *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": [
+        *fake.state.locked() = json!({"owner": null, "grants": [], "requests": [
             request("req_ok", Some(nh("req_ok")), Some(nd)),
             request("req_bad", Some(nh("req_bad")), Some(wrong)),
         ]});
         pull(&hub, &base).await.unwrap();
         let denied =
-            fake.posts.lock().unwrap().iter().any(|(p, b)| p.ends_with("req_bad/decision") && b["decision"] == "deny");
+            fake.posts.locked().iter().any(|(p, b)| p.ends_with("req_bad/decision") && b["decision"] == "deny");
         assert!(denied, "a reveal that doesn't match its commit is denied");
         let list = hub.cloud.requests_json();
         assert_eq!(list.len(), 1);
@@ -844,11 +849,11 @@ mod tests {
                 "commit": b64(&crypto::sas_commit(&dk, &nd)), "hostNonce": host_nonce,
                 "deviceNonce": device_nonce.map(|n| b64(&n))}]})
         };
-        *fake.state.lock().unwrap() = request(None, None);
+        *fake.state.locked() = request(None, None);
         pull(&hub, &base).await.unwrap();
         assert!(hub.store.device(&b64(&dk)).is_none(), "nothing is approved before the reveal");
-        let nh = fake.posts.lock().unwrap()[0].1["nonce"].as_str().unwrap().to_owned();
-        *fake.state.lock().unwrap() = request(Some(nh), Some(nd));
+        let nh = fake.posts.locked()[0].1["nonce"].as_str().unwrap().to_owned();
+        *fake.state.locked() = request(Some(nh), Some(nd));
         pull(&hub, &base).await.unwrap();
         assert_eq!(hub.store.device(&b64(&dk)).unwrap().source, DeviceSource::Account, "approved without the user");
     }
@@ -858,8 +863,7 @@ mod tests {
         let hub = temp_hub();
         let fake = Arc::new(FakeCloud::default());
         let base = fake_cloud(fake.clone()).await;
-        *fake.state.lock().unwrap() =
-            json!({"owner": {"userId": "user_1"}, "grants": [], "requests": [], "name": "Lab"});
+        *fake.state.locked() = json!({"owner": {"userId": "user_1"}, "grants": [], "requests": [], "name": "Lab"});
         crate::remote::managed::set_managed(&hub.store).unwrap();
         pull(&hub, &base).await.unwrap();
         assert_eq!(crate::remote::managed::computer_name(&hub.store), "Lab");
@@ -870,7 +874,7 @@ mod tests {
         let hub = temp_hub();
         let fake = Arc::new(FakeCloud::default());
         let base = fake_cloud(fake.clone()).await;
-        *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
+        *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
         update_status(&hub, |s| s.last_error = Some("couldn't get the cloud state".into()));
         pull(&hub, &base).await.unwrap();
         assert_eq!(hub.cloud.status().last_error, None, "Settings stops showing a relay error that's gone");
@@ -887,14 +891,14 @@ mod tests {
             json!({"owner": {"userId": "user_1"}, "grants": [], "requests": [],
                    "signedOutDevices": [{"deviceKey": "signed out", "signedOutAgo": signed_out_ago}]})
         };
-        *fake.state.lock().unwrap() = state(0);
+        *fake.state.locked() = state(0);
         pull(&hub, &base).await.unwrap();
         let tickets = || hub.store.push_tickets().into_iter().map(|t| t.ticket).collect::<Vec<_>>();
         assert_eq!(tickets(), ["t2"]);
         // Signed out a minute ago; signing back in, the new ticket can reach this computer before the cloud clears
         // the mark.
         hub.store.add_push_ticket("t3", "signed out", None, Some("ctx"), "iPhone").unwrap();
-        *fake.state.lock().unwrap() = state(60_000);
+        *fake.state.locked() = state(60_000);
         pull(&hub, &base).await.unwrap();
         assert_eq!(tickets(), ["t2", "t3"], "a ticket sent after signing out keeps its alerts");
     }
@@ -904,13 +908,16 @@ mod tests {
         let hub = temp_hub();
         let fake = Arc::new(FakeCloud::default());
         let base = fake_cloud(fake.clone()).await;
-        *fake.state.lock().unwrap() = json!({"owner": {"userId": "user_1"}, "grants": [], "requests": []});
+        *fake.state.locked() = json!({"owner": {"userId": "user_1"}, "grants": [], "requests": []});
         pull(&hub, &base).await.unwrap();
         assistant::set_enabled(&hub, true).unwrap();
         set_approval(&hub, Approval::Auto).unwrap();
-        *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
+        *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
         pull(&hub, &base).await.unwrap();
-        assert!(!assistant::enabled(&hub.store) && !hub.cloud.status().assistants, "the next account is asked again");
+        assert!(
+            !crate::access::assistants_on(&hub.store) && !hub.cloud.status().assistants,
+            "the next account is asked again"
+        );
         assert_eq!(hub.cloud.status().approval, Approval::Code, "the next account's devices show a code");
         assert_eq!(approval(&hub.store), Approval::Code);
     }
@@ -925,18 +932,18 @@ mod tests {
         let one_key: [u8; 32] = crypto::random();
         let mut requests: Vec<Value> = (0..2).map(|i| request(format!("same_{i}"), one_key)).collect();
         requests.extend((0..8).map(|i| request(format!("req_{i}"), crypto::random())));
-        *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": requests});
+        *fake.state.locked() = json!({"owner": null, "grants": [], "requests": requests});
         pull(&hub, &base).await.unwrap();
-        let sent = fake.posts.lock().unwrap().len();
+        let sent = fake.posts.locked().len();
         assert_eq!(sent, SAS_NONCES_PER_HOUR, "a compromised cloud gets a few guesses an hour, not a million");
-        assert!(!fake.posts.lock().unwrap().iter().any(|(p, _)| p.contains("same_1")), "one open request per key");
+        assert!(!fake.posts.locked().iter().any(|(p, _)| p.contains("same_1")), "one open request per key");
 
         // Requests that never reveal still used up the budget, across a restart too.
-        *fake.state.lock().unwrap() =
+        *fake.state.locked() =
             json!({"owner": null, "grants": [], "requests": [request("late".into(), crypto::random())]});
         hub.cloud.requests.locked().clear();
         pull(&hub, &base).await.unwrap();
-        assert_eq!(fake.posts.lock().unwrap().len(), SAS_NONCES_PER_HOUR);
+        assert_eq!(fake.posts.locked().len(), SAS_NONCES_PER_HOUR);
         assert!(hub.cloud.status().last_error.is_some(), "the Mac hears about it, though the pull worked");
     }
 

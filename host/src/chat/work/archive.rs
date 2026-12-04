@@ -91,13 +91,26 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
         let task: Task = serde_json::from_str(&data)?;
-        if let Some(thread) = &task.thread {
+        let thread = task.thread.clone();
+        if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
         }
         hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
+        // As its bot is now: no change of the bot's reached it while it was parked.
+        if let Some(thread) = &thread {
+            super::follow_now(hub, bot, tasks, thread);
+        }
         Ok(())
     })
+}
+
+/// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.
+pub(super) fn bring_back_if(hub: &Hub, bot: &str, id: &str, check: impl FnOnce(&Task) -> Result<()>) -> Result<()> {
+    if let Some(archived) = task(&hub.store, bot, id) {
+        check(&archived)?;
+    }
+    bring_back(hub, bot, id)
 }
 
 /// An archived task as kept; one that can't be read is left out, and said.
@@ -111,6 +124,11 @@ fn read(data: &str) -> Option<Task> {
 pub(super) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
     let row = store.bot(id).ok().flatten().filter(|r| !r.deleted).map(|r| r.config);
     row.or_else(|| store.parked_thread(id).ok().flatten()).filter(|c| c.thread_of.as_deref() == Some(bot))
+}
+
+/// `bot`'s archived task `id`.
+pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    read(&store.archived_task(bot, id).ok().flatten()?)
 }
 
 /// The archived task `thread` worked last, of `bot`'s.
@@ -149,7 +167,7 @@ fn delete_parked(hub: &Hub, id: &str) {
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
-pub fn prune(hub: &Hub) {
+pub fn prune(hub: &Arc<Hub>) {
     if delete_old(hub) {
         announce(hub);
     }
@@ -157,7 +175,7 @@ pub fn prune(hub: &Hub) {
 
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
-fn delete_old(hub: &Hub) -> bool {
+fn delete_old(hub: &Arc<Hub>) -> bool {
     let days = keep_days(&hub.store);
     if days == 0 {
         return false;
@@ -175,7 +193,7 @@ fn delete_old(hub: &Hub) -> bool {
     }
     let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
     super::plain::forget_folders(&tasks);
-    super::worktree::leave(&tasks);
+    super::worktree::leave(Some(hub), &tasks);
     let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
     for thread in threads {
         // A thread that worked a later task stays with it.
@@ -194,8 +212,14 @@ fn delete_old(hub: &Hub) -> bool {
 /// the first page), newest first, [`PAGE`] at a time but never splitting the ones that ended at once; the wire carries
 /// only the last day's. Each is its bot's `work` row with `botId`.
 pub fn older(hub: &Hub, only: Option<&str>, before: Option<i64>) -> Result<Value> {
-    let first = before.is_none();
-    let before = before.unwrap_or(i64::MAX);
+    let (threads, more) = older_page(hub, only, before.unwrap_or(i64::MAX))?;
+    let properties = json!({"count": threads.len(), "more": more, "first": before.is_none()});
+    analytics::capture(hub, Event::OlderThreadsListed, properties.as_object().cloned().unwrap_or_default());
+    Ok(json!({"threads": threads, "more": more}))
+}
+
+/// [`older`]'s page, newest first, and whether more come after it.
+pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Value>, bool)> {
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);
     let mut found: Vec<(String, Task)> = tasks::bots(&hub.store)
         .into_iter()
@@ -229,21 +253,28 @@ pub fn older(hub: &Hub, only: Option<&str>, before: Option<i64>) -> Result<Value
     } else {
         found.truncate(PAGE);
     }
-    let count = found.len();
     let threads: Vec<Value> = found
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let runs_on = thread.as_ref().map(|c| tasks::agent_of(&hub.store, c));
+            let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
+            let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
+            let runs_on = on.as_ref().map(|on| on.agent.clone());
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
+            // once it works again, back in its bot's `work`.
+            if let Some(on) = on {
+                on.put(&mut row);
+            }
+            if let Some(context) = context {
+                row["context"] = context;
+            }
             row["botId"] = bot.into();
             row
         })
         .collect();
-    let properties = json!({"count": count, "more": more, "first": first});
-    analytics::capture(hub, Event::OlderThreadsListed, properties.as_object().cloned().unwrap_or_default());
-    Ok(json!({"threads": threads, "more": more}))
+    Ok((threads, more))
 }
 
 /// Every box's tasks that ended over a week ago go to the archive, then what the user keeps no longer goes; once a
@@ -315,8 +346,13 @@ mod tests {
             (opened["thread"]["title"].as_str(), opened["entries"].as_array().map(Vec::len)),
             (Some("Fix login"), Some(1))
         );
+        super::super::context_use::record(&hub, THREAD, 176_000, 200_000);
+        let weekly = crate::usage::Window::new("seven_day", "Weekly", 42.0, None);
+        hub.update_usage(|u| u.land_for_test("claude", vec![weekly]));
         let page = older(&hub, None, None).expect("a page");
         let row = &page["threads"][0];
+        assert_eq!(row["context"], json!({"used": 176_000, "size": 200_000}), "its context, as when it ended");
+        assert!(row.get("plan").is_none(), "no ring: a paged row would keep a reading that moves on");
         assert_eq!(
             (
                 row["botId"].as_str(),
@@ -343,6 +379,26 @@ mod tests {
             older(&hub, None, None).expect("a page")["threads"].as_array().is_some_and(|t| t.len() == 1),
             "listed once"
         );
+    }
+
+    #[test]
+    fn a_thread_back_from_the_archive_is_approved_as_its_bot_is_now() {
+        let approvals = |setup: Value| {
+            let hub = ended_thread(10);
+            let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+            box_[0]["setup"] = setup;
+            hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+            super::super::age(&hub, "b1");
+            let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+            hub.store.save_bot(&bypass).expect("saved");
+            super::super::bot_changed(&hub, &bypass);
+            bring_back(&hub, "b1", "t1").expect("back");
+            let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
+            row.mode
+        };
+        assert_eq!(approvals(json!({})).as_deref(), Some("bypassPermissions"), "a change while parked");
+        let own = json!({"approval": {"mode": "plan"}});
+        assert_eq!(approvals(own).as_deref(), Some("plan"), "the user's own approvals stay");
     }
 
     #[tokio::test]

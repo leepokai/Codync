@@ -1,15 +1,19 @@
 //! The agent's own `/` commands (ACP `available_commands_update`): the latest list per bot, shown in the apps'
 //! `/` list while it belongs to the agent the bot runs on. A message in the bot's own chat that starts with one
-//! goes to the agent as typed, so the agent runs it (docs/features/marketplace.md, "Commands").
+//! goes to the agent as typed, so the agent runs it. One that is a skill Codync can find the file of (`skill`) also
+//! counts later in the text, where the agent reads its file first (`market::expand_command`); docs/features/marketplace.md,
+//! "Commands".
 
 use super::Actor;
+use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::PathBuf;
 
-/// Names Codync's own `/` list takes first: Fast mode, and the terminal's dev servers.
-const BUILT_IN: [&str; 2] = ["fast", "servers"];
+/// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
+const BUILT_IN: [&str; 3] = ["fast", "side", "servers"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +25,10 @@ pub struct AgentCommand {
     /// What to type after the name, for a command that takes input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// One of the agent's skills whose `SKILL.md` Codync found (`codync_agent::skill_files`): it counts later in a
+    /// message too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skill: bool,
 }
 
 /// The list as an agent last sent it.
@@ -34,8 +42,9 @@ fn key(bot: &str) -> String {
     format!("agent.commands.{bot}")
 }
 
-/// The commands the agent listed, each name once; a name with a space can't be typed, so it's left out.
-fn parse(commands: &[Command]) -> Vec<AgentCommand> {
+/// The commands the agent listed, each name once; a name with a space can't be typed, so it's left out. `is_skill`
+/// tells the agent's skills Codync can hand over by file.
+fn parse(commands: &[Command], is_skill: impl Fn(&str) -> bool) -> Vec<AgentCommand> {
     let mut seen = HashSet::new();
     commands
         .iter()
@@ -46,6 +55,7 @@ fn parse(commands: &[Command]) -> Vec<AgentCommand> {
                 name: name.to_owned(),
                 description: c.description.as_deref().unwrap_or_default().trim().to_owned(),
                 hint: c.hint.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned),
+                skill: is_skill(name),
             })
         })
         .collect()
@@ -67,10 +77,46 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
         .collect()
 }
 
+/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent itself would take it from
+/// (`codync_agent::skill_files`). Blocking: it looks at the disk.
+pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
+}
+
+/// The agent's skills a message names as `/<name>` words ([`listed_skills`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NamedSkills {
+    /// By name with their `SKILL.md`: the ones a message may name later in its text (`market::expand_command`).
+    pub found: Vec<(String, PathBuf)>,
+    /// Listed as skills, but their `SKILL.md` is gone by now: they go as plain text.
+    pub gone: Vec<String>,
+}
+
+/// The agent's skills `text` names as `/<name>` words, among those `cfg`'s bot lists for the agent it runs on now (a
+/// fallback's while it answers). Only a named skill's file is looked up, so a message without one touches no disk.
+pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> NamedSkills {
+    let named: HashSet<&str> = crate::market::slash_words(text).collect();
+    if named.is_empty() {
+        return NamedSkills::default();
+    }
+    let agent = hub.running_agent(cfg);
+    let mut skills = NamedSkills::default();
+    for command in listed(&hub.store, cfg, &agent).into_iter().filter(|c| c.skill && named.contains(c.name.as_str())) {
+        match skill_file(cfg, &agent, &command.name) {
+            Some(file) => skills.found.push((command.name, file)),
+            None => skills.gone.push(command.name),
+        }
+    }
+    skills
+}
+
 impl Actor {
     /// Keeps the commands the running agent just listed, and tells the apps when they changed.
     pub(super) fn note_commands(&self, commands: &[Command]) {
-        let listed = Listed { agent: self.cfg.backend.clone(), commands: parse(commands) };
+        let agent = &self.cfg.backend;
+        let commands = parse(commands, |name| skill_file(&self.cfg, agent, name).is_some());
+        let listed = Listed { agent: agent.clone(), commands };
         let text = serde_json::to_string(&listed).expect("a command list is plain data and always serializes");
         let key = key(&self.cfg.id);
         if self.hub.store.kv_get(&key).as_deref() == Some(text.as_str()) {
@@ -108,14 +154,20 @@ mod tests {
             panic!("a command list")
         };
         assert_eq!(
-            parse(&commands),
+            parse(&commands, |name| name == "review"),
             vec![
                 AgentCommand {
                     name: "review".into(),
                     description: "Review the changes".into(),
-                    hint: Some("what to look at".into())
+                    hint: Some("what to look at".into()),
+                    skill: true,
                 },
-                AgentCommand { name: "compact".into(), description: "Summarize the conversation".into(), hint: None },
+                AgentCommand {
+                    name: "compact".into(),
+                    description: "Summarize the conversation".into(),
+                    hint: None,
+                    skill: false
+                },
             ]
         );
     }
@@ -132,6 +184,7 @@ mod tests {
             name: name.into(),
             description: String::new(),
             hint: None,
+            skill: false,
         });
         let saved = Listed { agent: "claude".into(), commands: commands.to_vec() };
         store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
@@ -139,5 +192,43 @@ mod tests {
         assert_eq!(names("claude"), ["review"]);
         assert!(names("codex").is_empty(), "another agent's list isn't this one's");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_fallback_agents_skill_later_in_the_text_is_read_from_its_file() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let project = std::env::temp_dir().join(format!("codync-agent-skills-{}", uuid::Uuid::new_v4()));
+        let file = project.join(".agents/skills").join("tidy").join("SKILL.md");
+        std::fs::create_dir_all(file.parent().expect("a skill's folder")).unwrap();
+        std::fs::write(&file, "---\nname: tidy\n---\n").unwrap();
+        let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());
+        hub.store.save_bot(&cfg).unwrap();
+        let tidy = AgentCommand { name: "tidy".into(), description: String::new(), hint: None, skill: true };
+        let saved = Listed { agent: "codex".into(), commands: vec![tidy] };
+        hub.store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(
+            listed_skills(&hub, &cfg, "fix /tidy now"),
+            NamedSkills::default(),
+            "on its own agent, codex's list isn't its"
+        );
+        let step = crate::hub::AgentStep { agent: "codex".into(), ..crate::hub::AgentStep::new(&cfg, 1, None) };
+        hub.set_runtime("b", |rt| rt.agent_step = Some(step));
+        assert_eq!(listed_skills(&hub, &cfg, "fix /tidy now").found, [("tidy".to_owned(), file.clone())]);
+        assert_eq!(listed_skills(&hub, &cfg, "fix it now"), NamedSkills::default(), "a message naming none");
+        let e = hub
+            .add_entry(
+                &crate::store::Lane::main("b"),
+                crate::store::EntryKind::User,
+                1,
+                &json!({"text": "fix /tidy now"}),
+            )
+            .unwrap();
+        let prompt = crate::chat::prompt::of_entry(&hub, &cfg, &e);
+        let read = format!("the user picked the \"tidy\" skill for this message. Read {} first", file.display());
+        assert!(prompt.contains(&read), "{prompt}");
+        std::fs::remove_file(&file).unwrap();
+        let gone = listed_skills(&hub, &cfg, "fix /tidy now");
+        assert_eq!((gone.found.len(), gone.gone), (0, vec!["tidy".to_owned()]), "its file deleted since");
+        let _ = std::fs::remove_dir_all(&project);
     }
 }

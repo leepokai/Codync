@@ -144,7 +144,6 @@ pub async fn target(store: &Store, c: &Connector, url: &str) -> Result<Option<Va
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::market::{connectors, save_connectors, update_connectors};
 

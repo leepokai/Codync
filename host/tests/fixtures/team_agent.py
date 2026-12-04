@@ -18,6 +18,7 @@ cancel = threading.Event()
 permission = threading.Event()
 permission_reply = None
 servers = []
+session_params = {}
 
 
 def send(value):
@@ -44,8 +45,9 @@ def mcp_call(server_name, tool, arguments):
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
             assert {"list_bots", "message_bot"} <= {t["name"] for t in tools["result"]["tools"]}
-            roster = rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})
-            assert any(b["id"] == arguments["botId"] for b in json.loads(roster["result"]["content"][0]["text"])["bots"])
+            roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
+            # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
+            assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
         response = rpc(4, "tools/call", {"name": tool, "arguments": arguments})
         mcp.stdin.close()
         return response["result"]
@@ -69,6 +71,21 @@ def prompt(request):
     text = re.sub(r"\[Codync: message [^\]]*\]\n", "", request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if text.split("\n\n")[-1].startswith("Question: TRY_TOOL"):
+        # A side question whose agent tries a tool anyway: says what the session offered it and whether the call
+        # got anywhere. `chat/side` must answer with no tool at all.
+        options = session_params.get("_meta", {}).get("claudeCode", {}).get("options", {})
+        offered = options.get("tools")
+        attempted = "refused"
+        try:
+            mcp_call("chat", "send_message", {"text": "a side question must not reach a tool"})
+            attempted = "reached"
+        except Exception:
+            pass
+        reply = f"tools: {'none' if offered == [] else offered} servers: {len(session_params.get('mcpServers') or [])} attempted: {attempted}"
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     if "ROOM_DECISION" in text and "[Group chat" in text:
         response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
@@ -131,10 +148,17 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n\n")[-1].startswith(("ASK ", "ASK_HOLD ", "ASK_AFTER_MESSAGE ", "ASK_PERMISSION ", "ASK_TWICE ")):
+    asks = ("ASK ", "ASK_HOLD ", "ASK_AFTER_MESSAGE ", "ASK_PERMISSION ", "ASK_TWICE ")
+    # An app's message in a thread follows a note naming the app, and Codync's note comes after it:
+    # the ask runs from its line to the end of its paragraph, so a question can span lines.
+    asked = next(
+        (p[p.index(line) :] for p in reversed(text.split("\n\n")) for line in p.split("\n") if line.startswith(asks)),
+        None,
+    )
+    if asked:
         # ASK <question>|<option>|<option>[|<recommended>]: one card, and its answer as this turn's reply.
         # ASK_TWICE asks again when the first call comes back.
-        command, body = text.split("\n\n")[-1].split(" ", 1)
+        command, body = asked.split(" ", 1)
         if command == "ASK_AFTER_MESSAGE":
             sent = mcp_call("chat", "send_message", {"text": "Here are your choices"})
             assert not sent.get("isError"), sent
@@ -243,11 +267,14 @@ for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
     if method == "initialize":
-        send({"id": request["id"], "result": {"agentCapabilities": {
-            "loadSession": True, "_meta": {"claudeCode": {}},
-        }}})
+        caps = {"loadSession": True}
+        # `--no-claude`: an agent that isn't Claude Code, whose sessions can't be opened without tools.
+        if "--no-claude" not in sys.argv:
+            caps["_meta"] = {"claudeCode": {}}
+        send({"id": request["id"], "result": {"agentCapabilities": caps}})
     elif method in ("session/new", "session/load"):
         servers = request["params"]["mcpServers"]
+        session_params = request["params"]
         with open("sessions.jsonl", "a") as log:
             log.write(json.dumps(request) + "\n")
         pathlib.Path("servers.json").write_text(json.dumps(request["params"]["mcpServers"]))

@@ -23,7 +23,7 @@ import { OnDeviceEngine } from './OnDeviceEngine'
 import { OpenAIRealtimeEngine } from './OpenAIRealtimeEngine'
 import { countVoiceUsage, fromBase64, onDeviceAvailable, onDeviceUnavailableReason, providerName, transcribeOnHost, VoiceEngine, VoiceSettings, voiceSettingsClosed, type VoicePhase, type VoiceProvider } from './voice'
 import { useTr } from '../../lib/use-language'
-import { trNow } from '../../lib/l10n.ts'
+import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
 import './call.css'
 
@@ -120,6 +120,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
         send,
       })
       // The computer keeps the call, though it carries no voice model.
+      // eslint-disable-next-line no-restricted-syntax -- the voice works without the computer's record of the call
       void call.start('speech', provider).catch(() => {})
       cloudStartedAt.current = Date.now()
       engineName.current = 'cloud'
@@ -134,6 +135,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
       engineName.current = provider
     } else {
       next = new OnDeviceEngine(send)
+      // eslint-disable-next-line no-restricted-syntax -- the voice works without the computer's record of the call
       void call.start('device').catch(() => {})
       engineName.current = 'on_device'
     }

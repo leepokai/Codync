@@ -13,7 +13,7 @@ same change. "Folder" is not used for this anywhere: it already means a bot's pr
 ▾ Personal (2)
     🤖 Notes Bot
     🤖 Mail Bot
-▸ Work (3)  ●4              folded: the unread count of everything inside
+▸ Work (3)  ●               folded: the highest dot of everything inside, no count
 Bots                        a plain label (no fold, count or menu), only when there are sections
   🤖 Scratch Bot            rows without a section
 ```
@@ -74,7 +74,7 @@ section too.
 | Terminal | `tui/app/bot.rs` `Bot.section` | labels beside `PINNED` / `BOTS` in `view/roster.rs` | keys, listed in `view/help.rs` | `section_fields` sheet (`manage/fields.rs`) | in memory |
 
 Desktop drag guards: `makeRoom` (`BotRoster.tsx`) and `moveBot` (`store/computer-roster.ts`), both
-through `sameRosterGroup` (`lib/roster-sections.ts`); iPhone `BotStore.move` and `BotStore.drop`; Android `moved()`; terminal `reorder_bot`. The desktop demo host
+through `sameRosterGroup` (`lib/roster-sections.ts`), one block at a time (a computer's, or the merged list's, `roster.reorder`); iPhone `MergedRoster.moving` and `MergedRoster.dropping`, for a computer's bots or the merged list's; Android `moved()`, keyed by `MergedBot.key` in the merged list; terminal `reorder_bot`. The desktop demo host
 (`demo/fake-host.ts`) handles `renameSection`.
 
 ## Tests
@@ -83,7 +83,7 @@ through `sameRosterGroup` (`lib/roster-sections.ts`); iPhone `BotStore.move` and
   `renameSection` rename, merge and remove; re-record `tests/fixtures/wire-shape.json`
   (`CODYNC_UPDATE_WIRE_SHAPE=1 cargo test --test e2e wire_shape`).
 - Desktop: the grouping function and the drag guard (`src/renderer/lib/*.test.ts`).
-- iPhone: `RosterOrderTests`. Android: `RosterMoveTest` plus grouping. Terminal: `navigate.rs`.
+- iPhone: `RosterOrderTests`, `MergedRosterTests`. Android: `RosterMoveTest`, `MergedRosterTest` plus grouping. Terminal: `navigate.rs`.
 - End to end on each client: create a section, move bots in, fold it with an unread message
   inside, rename it onto another section's name, remove it.
 
@@ -94,4 +94,4 @@ section controls on a 2.32.0 host. Its What's New bullets are in the `## 2.32.0`
 `apps/ios/WhatsNew.md` and `apps/android/WhatsNew.md`. [Bot order](../features/computer-order.md#bot-order)
 and the scope table in [remote relay](../reference/remote-relay.md) cover `renameSection`.
 
-Section headings and the unsectioned Bots group can be reordered on each device, independently per computer. A rename keeps its place; a merge keeps the destination's place. Pinned bots stay on top. Terminal Alt+↑/↓ moves the selected bot's group for that terminal session.
+Section headings and the unsectioned Bots group can be reordered on each device, independently per computer, or with Group by computer off once for the merged list (saved under `*`, see [one list across computers](../features/computer-order.md#one-list-across-computers)). A rename keeps its place; a merge keeps the destination's place. Pinned bots stay on top. Terminal Alt+↑/↓ moves the selected bot's group for that terminal session.

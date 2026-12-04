@@ -8,7 +8,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /** Where a link lands once everything open is closed: the roster, or a sheet over it. */
-enum class LinkPage { Bots, Usage, Computers, Extensions, Workflows }
+enum class LinkPage { Bots, Usage, Computers, Extensions, Workflows, Threads }
+
+/** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
+ *  the computer's hidden box), [threadId] its thread bot. */
+data class ThreadLink(val computerId: String, val botId: String, val threadId: String)
 
 /** The workflow stack item between the roster and a chat. A null id is the list; [stepId] is a step run on its own,
  *  outside any run (its push opens it alone). */
@@ -69,6 +73,8 @@ data class AccountContext(
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,
     val navigationPage: LinkPage = LinkPage.Bots,
+    /** The thread a notification asked for, until the Threads tab has opened it. */
+    val threadLink: ThreadLink? = null,
     val busy: Set<String> = emptySet(),
     val error: String? = null,
     /** The [AccountStore.action] key [error] came from, when it came from one. */
@@ -105,8 +111,8 @@ data class AppState(
     val selectedBot: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */
     val callRequest: String? = null,
-    /** A bot whose details open over its chat once it shows: a heading or a row of the view of all bots' work. */
-    val detailsRequest: String? = null,
+    /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
+    val detailsRequest: Pair<String, DetailsTab>? = null,
     /** A bot and the task of its whose card its chat brings into view once it holds it (a needs-you row of the view of all bots' work). */
     val cardRequest: Pair<String, WorkTask>? = null,
     /** Workflows open between the roster and a chat: the list, or one workflow and an optional run. */
@@ -143,6 +149,14 @@ data class AppState(
     val screen: ScreenState? = null,
     /** The computer's network as phones see it (`null`: the host predates it). */
     val network: NetworkView? = null,
+    /** The apps given MCP access here, as last read (`null`: not read yet). */
+    val mcpApps: List<McpApp>? = null,
+    /** The computer's installs, running on their own or just ended (`agentSetups`). */
+    val agentSetups: List<AgentSetup> = emptyList(),
+    /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
+    val runsSetups: Boolean = false,
+    /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
+    val setupNotices: List<AgentSetup> = emptyList(),
     /** The remote screen viewer is open (`codync://screen`, the chat header, Computers). */
     val screenRequest: ScreenRequest? = null,
     /** The host sent data this app can't read even after fetching everything again. */
@@ -170,11 +184,25 @@ data class AppState(
     internal val botProjects: Boolean get() = hello?.get("projects")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's git projects can list shared folders, linked into each new worktree (`hello.worktreeFill`). */
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
+    /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
+    internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
+    /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
+    internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The computer's name, as its hello gives it. */
     internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
     /** A thread without a bot gets a folder of its own when none is sent (`hello.threadFolders`). */
     internal val threadFolders: Boolean get() = hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull == true
+    /** A thread's work row names its model, which `setThreadModel` switches (`hello.threadModel`); false before hello or on older hosts. */
+    internal val switchesThreadModels: Boolean get() = hello?.get("threadModel")?.jsonPrimitive?.booleanOrNull == true
+    /** `setThreadModel` also switches a thread's agent and login (`hello.threadAgent`); false before hello or on older hosts. */
+    internal val switchesThreadAgents: Boolean get() = hello?.get("threadAgent")?.jsonPrimitive?.booleanOrNull == true
+    /** A pick in a bot's chat's message box goes to `setChatModel`, which makes it the bot's own (`hello.chatModel`); false on older hosts. */
+    internal val picksChatModel: Boolean get() = hello?.get("chatModel")?.jsonPrimitive?.booleanOrNull == true
+    /** A thread on its own pick can follow its bot again (`setThreadModel` with `follow`, `hello.threadFollow`); false on older hosts. */
+    internal val followsBot: Boolean get() = hello?.get("threadFollow")?.jsonPrimitive?.booleanOrNull == true
+    /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
+    internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */

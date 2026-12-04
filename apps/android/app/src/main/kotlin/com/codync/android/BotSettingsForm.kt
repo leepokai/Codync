@@ -1,5 +1,10 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +35,8 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.MAX_THREADS
+import com.codync.android.core.threadsOfStep
+import com.codync.android.core.threadsStep
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
@@ -51,8 +57,6 @@ import androidx.compose.ui.semantics.semantics
     // The Avatar row unfolds the picker (iOS `pickingAvatar`).
     var pickingAvatar by remember { mutableStateOf(false) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
-    // Retry model list reloads Permissions too: its modes come from the same list.
-    var modelReload by remember { mutableIntStateOf(0) }
     val online = state.actualConnection is LinkState.Ready
     val bot = state.bots.firstOrNull { it.id == draft.id }
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
@@ -60,16 +64,16 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
         CardSection("Agent", fold = "bot.agent") {
             fallbackBanner(state, store, bot)
-            agentRows(state, store, draft, change, bot, modelReload, reloadModels = { modelReload++ })
-            compactionRow(bot, draft, change)
+            agentRows(state, store, draft, change, bot)
         }
         CardSection("Profile", fold = "bot.profile") {
             avatarRows(state, store, draft, change, pickingAvatar) { pickingAvatar = !pickingAvatar }
             nameRow(draft, change); createdByRow(state, bot)
         }
         CardSection("Workspace", fold = "bot.workspace") {
-            computerRow(state, online); placeRows(state, store, draft, change, modelReload) { folders = true }
+            computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)
             if (!inDetails) computerUseRow(state, draft, change)
@@ -87,6 +91,18 @@ import androidx.compose.ui.semantics.semantics
         }
     }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
+}
+
+/** Project agent settings, its own card under Workspace once the bot's default project has agent settings; it unfolds
+ *  and folds away as they come and go, keeping the last ones while it folds. */
+@Composable private fun ProjectAgentSettingsCard(state: AppState, store: AppStore, bot: Bot?) {
+    val current = bot?.let { owner -> owner.projectSettings?.let { owner to it } }
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    AnimatedVisibility(current != null, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()),
+        exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
+        shown?.let { (owner, settings) -> ProjectAgentSettings(state, store, owner, settings) }
+    }
 }
 
 @Composable private fun OfflineNote() = Text(tr("Reconnect to this computer to save settings."), style = Type.caption, color = Palette.warning)
@@ -139,15 +155,17 @@ private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
     }
 }
 
-/** The agent, its model, the fallbacks that carry on for it and Advisor mode's for its threads. */
-private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?, modelReload: Int,
-    reloadModels: () -> Unit) {
+/** The agent, its model and permissions, the fallbacks that carry on for it and Thread settings' for its threads. */
+private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
     row {
         AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
             { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
             agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
             chooseAgent = { change(draft.withAgent(it)) },
-            onReload = reloadModels, loginProfile = draft.loginProfile, store = store) {
+            mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
+            // Only where Codync summarizes the bot's chat (the host sends a choice).
+            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { change(draft.copy(compaction = it)) } },
+            loginProfile = draft.loginProfile, store = store) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
                     Text(it, style = Type.caption, color = Palette.warning)
@@ -163,16 +181,29 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
         SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
             { change(draft.copy(selfFallbacks = it)) })
     }
-    advisorRow(state, store, draft, change, bot)
+    threadSettingsRow(state, store, draft, change, bot)
 }
 
-/** Where the bot works, how many of its threads work at once and what it may do there without asking. */
-private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, modelReload: Int,
-    chooseFolder: () -> Unit) {
+/** Where the bot works and how many of its threads work at once. */
+private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
     if (state.botProjects) projectRows(state.bots.firstOrNull { it.id == draft.id }, draft, state.worktreeFill, change, chooseFolder) else workspaceRows(state, draft, change, chooseFolder)
     // Only from a host that has the box (its bots say).
     draft.maxThreads?.let { count ->
-        row { ValueRow("Threads at once") { Stepper(count, 1..MAX_THREADS, { change(draft.copy(maxThreads = it)) }) } }
+        // Unlimited is the step past six, from a host that has it.
+        val top = if (state.unlimitedThreads) MAX_THREADS + 1 else MAX_THREADS
+        row {
+            ValueRow("Threads at once") {
+                Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
+                    label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
+            }
+        }
+    }
+    // From a host that has the setting (its bots say).
+    draft.slowNearLimit?.let { on ->
+        row {
+            SwitchRow("Slow down near usage limit", "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.", on,
+                { change(draft.copy(slowNearLimit = it)) })
+        }
     }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
     // place) and the host has it.
@@ -182,7 +213,6 @@ private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft
                 { change(draft.copy(threadWorktrees = it)) })
         }
     }
-    row { ApprovalRow(state, store::agentModels, draft, change, modelReload) }
 }
 
 /** A host before projects: the one folder the bot works in, its own or a project. */

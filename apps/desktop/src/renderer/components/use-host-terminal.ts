@@ -25,6 +25,33 @@ export interface HostTerminalOptions {
   closeOnLeave: boolean
   /** It ended on its own, with `code`. */
   onExit?: () => void
+  /** Takes the keys as it opens (default); an install's log, shown folded, doesn't. */
+  autoFocus?: boolean
+}
+
+/** The last line with something on it the terminal shows, besides the `$ command` it started with. */
+function lastLine(term: Terminal): string {
+  const buffer = term.buffer.active
+  for (let y = buffer.baseY + buffer.cursorY; y >= 0; y--) {
+    // A long line wraps over several rows: read it from its first.
+    let start = y
+    while (start > 0 && buffer.getLine(start)?.isWrapped) start--
+    let text = ''
+    for (let row = start; row <= y; row++) text += buffer.getLine(row)?.translateToString(true) ?? ''
+    text = text.trim()
+    // A spinner's frame or a bare prompt says nothing; the command it started with is shown already.
+    if (/\p{L}/u.test(text) && !(start === 0 && text.startsWith('$ '))) return text
+    y = start
+  }
+  return ''
+}
+
+/** Everything the terminal printed, as plain text. */
+function allText(term: Terminal): string {
+  const buffer = term.buffer.active
+  const lines: string[] = []
+  for (let y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
+  return lines.join('\n').trimEnd()
 }
 
 /**
@@ -32,18 +59,23 @@ export interface HostTerminalOptions {
  * long as `key` stays the same: what it printed so far, then live; a dropped connection reattaches. Answers how it
  * ended (its exit code) or why it couldn't start.
  */
-export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, onExit }: HostTerminalOptions) {
+export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, onExit, autoFocus = true }: HostTerminalOptions) {
   const store = useStore()
   const dark = useDark()
   const drawn = useRef<Terminal | null>(null)
   const [exitCode, setExitCode] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [termId, setTermId] = useState<string | null>(null)
+  /** What it printed last, for a one-line status; empty until it printed anything. */
+  const [latest, setLatest] = useState('')
 
   useEffect(() => {
     const el = surface.current
     if (!el) return
     setExitCode(null)
     setError(null)
+    setTermId(null)
+    setLatest('')
     const css = getComputedStyle(document.documentElement)
     const scale = parseFloat(css.getPropertyValue('--scale')) || 1
     const term = new Terminal({
@@ -60,7 +92,11 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     term.open(el)
     drawn.current = term
     fit.fit()
-    term.focus()
+    if (autoFocus) {
+      term.focus()
+      // A sheet opened again while it still fades out keeps this terminal, so only the sheet moves the focus in.
+      term.textarea?.setAttribute('data-autofocus', '')
+    }
 
     let cancelled = false
     let exited: number | null = null
@@ -76,6 +112,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       const client = store.client
       if (!client || !termId || (size.cols === sent.cols && size.rows === sent.rows)) return
       sent = size
+      // eslint-disable-next-line no-restricted-syntax -- the next resize sends the size again
       void client.call('termResize', { term: termId, cols: size.cols, rows: size.rows }).catch(() => {})
     }
     const type = (bytes: Uint8Array) => {
@@ -110,7 +147,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
             } catch {
               return
             }
-            if (raw.type === 'output' && raw.data) term.write(fromBase64(raw.data))
+            if (raw.type === 'output' && raw.data) term.write(fromBase64(raw.data), () => setLatest(lastLine(term)))
             else if (raw.type === 'exit') {
               exited = raw.code ?? -1
               setExitCode(exited)
@@ -137,10 +174,12 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
         const client = await store.ready()
         const id = await open(client, size.cols, size.rows)
         if (cancelled) {
+          // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
           if (closeOnLeave) void client.call('termClose', { term: id }).catch(() => {})
           return
         }
         termId = id
+        setTermId(id)
         sent = size
         syncSize()
         // Reattach after a dropped connection; the host replays the whole scrollback.
@@ -161,6 +200,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       subs.forEach((s) => s.dispose())
       stopStream?.()
       const client = store.client
+      // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
       if (closeOnLeave && exited === null && client && termId) void client.call('termClose', { term: termId }).catch(() => {})
       drawn.current = null
       term.dispose()
@@ -173,5 +213,12 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     if (drawn.current) drawn.current.options.theme = appTheme()
   }, [dark])
 
-  return { exitCode, error }
+  return {
+    exitCode,
+    error,
+    termId,
+    latest,
+    focus: () => drawn.current?.focus(),
+    text: () => (drawn.current ? allText(drawn.current) : ''),
+  }
 }

@@ -6,8 +6,11 @@ use serde_json::Value;
 
 use super::super::l10n::{fill, tr};
 use super::model::{Entry, Kind};
+pub use crate::chat::work::Origin;
 pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
+use crate::chat::work::pull::Pull;
+use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
@@ -44,6 +47,8 @@ pub struct WorkTask {
     pub thread: Option<String>,
     /// Why it waits; none on a task that doesn't, or for a reason this terminal doesn't know.
     pub wait: Option<Wait>,
+    /// The agent whose usage limit it waits on (`wait.agent`), from a host that names it.
+    pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
     pub started_at: Option<i64>,
@@ -55,16 +60,63 @@ pub struct WorkTask {
     /// The branch of the git worktree its thread works in, while there is one.
     pub branch: Option<String>,
     /// Where its thread works; none before a thread took it, and from a host that doesn't say.
-    pub folder: Option<String>,
+    pub folder: Option<Folder>,
     /// The user may write to its thread: the bot's own work, whose thread is still there.
     pub talk: bool,
     /// Its thread takes files too; a host from before them doesn't say, and the terminal types a dropped path there.
     pub talk_files: bool,
-    /// It takes one of the bot's seats, as the host says (one waiting on the user gives its seat up); none from an
+    /// It takes one of the bot's seats, as the host says (a thread the user started takes none); none from an
     /// older host, where every live task takes one ([`Self::takes_seat`]).
     pub seat: Option<bool>,
+    /// The outside app that started it over MCP, by the name the user gave it.
+    pub started_by: Option<String>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
+    /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
+    /// this terminal can't read (a state it doesn't know, a link that isn't https).
+    pub pr: Option<Pull>,
+    /// How full its thread's conversation is, as its agent last said: the tokens in its context and its window; none
+    /// until it says (and for an agent that never does), and from an older host.
+    pub context: Option<(u64, u64)>,
+    /// How much of its plan the account its thread runs on has used, in the window its header shows (`work[].plan`);
+    /// none without a reading of that plan, and from an older host.
+    pub plan: Option<crate::usage::Ring>,
+    /// Its dot, for a thread the user started (`work[].dot`); none for one a bot started, or from an older host.
+    pub dot: Option<Dot>,
+    /// Who started it (`origin`): only a thread the user started is seen or unseen.
+    pub origin: Origin,
+    /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
+    pub pinned: bool,
+    /// The fallback step its thread runs on now; none on its own.
+    pub fallback: Option<ThreadFallback>,
+}
+
+/// A thread on a fallback step (`work[].fallback`): the login it runs on, and the one it fell back from (its head).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ThreadFallback {
+    pub agent: String,
+    pub login_profile: Option<String>,
+    pub head_agent: String,
+    pub head_login_profile: Option<String>,
+    /// How long the head rests, and why; none once it doesn't.
+    pub head_rest: Option<(i64, crate::agent::fallback::Reason)>,
+    /// The head rests no more: the thread's next message goes back to it.
+    pub head_back: bool,
+}
+
+impl ThreadFallback {
+    fn parse(v: &Value) -> Option<Self> {
+        let login = |v: &Value| v["loginProfile"].as_str().map(str::to_owned);
+        let rest = &v["headRest"];
+        Some(Self {
+            agent: v["agent"].as_str()?.to_owned(),
+            login_profile: login(v),
+            head_agent: v["head"]["agent"].as_str()?.to_owned(),
+            head_login_profile: login(&v["head"]),
+            head_rest: rest["until"].as_i64().zip(crate::agent::fallback::Reason::deserialize(&rest["reason"]).ok()),
+            head_back: v["headBack"] == true,
+        })
+    }
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
@@ -81,6 +133,14 @@ fn background(v: &Value) -> Option<(String, i64)> {
     Some((text, first["startedAt"].as_i64().unwrap_or_default()))
 }
 
+/// Where a task's thread works.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Folder {
+    /// The folder Codync made for a thread without a bot (`ownFolder`): shown as "Own folder", not its id.
+    Own,
+    Path(String),
+}
+
 impl WorkTask {
     /// A task with an id and a status this terminal knows; any other is left out.
     pub(in crate::tui) fn parse(v: &Value) -> Option<Self> {
@@ -92,6 +152,7 @@ impl WorkTask {
             activity: text("activity"),
             thread: v["thread"].as_str().map(str::to_owned),
             wait: Wait::deserialize(&v["wait"]).ok(),
+            wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
@@ -102,12 +163,43 @@ impl WorkTask {
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
-            folder: v["folder"].as_str().filter(|f| !f.is_empty()).map(str::to_owned),
+            folder: v["folder"]
+                .as_str()
+                .filter(|f| !f.is_empty())
+                .map(|f| if v["ownFolder"] == true { Folder::Own } else { Folder::Path(f.to_owned()) }),
             talk: v["talk"] == true,
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
+            started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
+            pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
+            context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
+            plan: serde_json::from_value(v["plan"].clone()).ok(),
+            dot: serde_json::from_value(v["dot"].clone()).ok().flatten(),
+            // An older host doesn't say, which reads as the bot.
+            origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
+            pinned: v["pinned"] == true,
+            fallback: ThreadFallback::parse(&v["fallback"]),
         })
+    }
+
+    /// The share of its thread's context window in use, 0 to 100, when its agent says.
+    pub fn context_percent(&self) -> Option<u64> {
+        self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
+    }
+
+    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
+    /// bot's request, whose owner named it.
+    pub fn can_rename(&self) -> bool {
+        self.source.is_none()
+    }
+
+    /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).
+    pub fn limit_reset(&self) -> Option<i64> {
+        match self.wait {
+            Some(Wait::LimitReset { at }) => Some(at),
+            _ => None,
+        }
     }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
@@ -126,10 +218,16 @@ impl WorkTask {
             return tr("Was cut in on; starts again").into_owned();
         }
         match self.wait {
+            Some(Wait::LimitReset { at }) => {
+                fill(&tr("Waiting: resends at {time}"), &[("time", &crate::tui::view::when_future(at))])
+            }
             Some(Wait::Next) => tr("Next up").into_owned(),
             Some(Wait::Behind { ahead }) => fill(&tr("{count} ahead"), &[("count", &ahead.to_string())]),
             Some(Wait::After) => tr("Follows what it works on").into_owned(),
-            Some(Wait::Usage) => tr("Near the usage limit: one at a time").into_owned(),
+            Some(Wait::Usage) => match &self.wait_agent {
+                Some(agent) => fill(&tr("Waiting: {agent} usage near limit"), &[("agent", agent)]),
+                None => tr("Waiting: usage near limit").into_owned(),
+            },
             None => tr("Waiting").into_owned(),
         }
     }
@@ -138,11 +236,18 @@ impl WorkTask {
     /// says why).
     pub fn line(&self) -> String {
         match self.status {
+            // Its thread may hold it while the limit resets.
+            status if self.limit_reset().is_some() && !status.ended() => self.wait_text(),
             WorkStatus::Waiting => self.wait_text(),
             WorkStatus::Working if !self.activity.is_empty() => tr(&self.activity).into_owned(),
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
             status => tr(word(status)).into_owned(),
         }
+    }
+
+    /// It waits because its bot's agent is near its usage limit.
+    pub fn near_limit(&self) -> bool {
+        self.status == WorkStatus::Waiting && self.wait == Some(Wait::Usage)
     }
 
     /// Still in the box's hands: a thread has it, or it waits for one.
@@ -165,14 +270,52 @@ impl WorkTask {
     }
 }
 
-/// A bot's `maxThreads`, within 1 to 6; none from a host before the box.
-pub(in crate::tui) fn max_threads(v: &Value) -> Option<u8> {
-    v.as_u64().map(|n| u8::try_from(n.clamp(1, u64::from(MAX_THREADS))).unwrap_or(MAX_THREADS))
+/// A bot's `maxThreads`: at most 1 to 6 threads at once, or no ceiling (`null` on the wire, `hello.unlimitedThreads`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Threads {
+    AtMost(u8),
+    Unlimited,
 }
 
-/// How many threads a bot with this `maxThreads` may run at once.
-pub fn threads_at_once(max_threads: Option<u8>) -> usize {
-    usize::from(max_threads.unwrap_or(DEFAULT_THREADS))
+impl Threads {
+    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 6; none from a host before the box.
+    pub(in crate::tui) fn parse(v: Option<&Value>) -> Option<Self> {
+        match v? {
+            Value::Null => Some(Self::Unlimited),
+            v => v
+                .as_u64()
+                .map(|n| Self::AtMost(u8::try_from(n.clamp(1, u64::from(MAX_THREADS))).unwrap_or(MAX_THREADS))),
+        }
+    }
+
+    /// Where it sits on the settings' stepper: Unlimited is the step past six.
+    pub fn step(self) -> u8 {
+        match self {
+            Self::AtMost(n) => n,
+            Self::Unlimited => MAX_THREADS + 1,
+        }
+    }
+
+    /// What a step of the settings' stepper stands for.
+    pub fn of_step(step: u8) -> Self {
+        if step > MAX_THREADS { Self::Unlimited } else { Self::AtMost(step) }
+    }
+
+    /// As the host reads it: Unlimited is null.
+    pub fn to_wire(self) -> Value {
+        match self {
+            Self::AtMost(n) => n.into(),
+            Self::Unlimited => Value::Null,
+        }
+    }
+}
+
+/// How many threads a bot with this `maxThreads` may run at once; `None` with no ceiling.
+pub fn threads_at_once(max_threads: Option<Threads>) -> Option<usize> {
+    match max_threads.unwrap_or(Threads::AtMost(DEFAULT_THREADS)) {
+        Threads::AtMost(n) => Some(usize::from(n)),
+        Threads::Unlimited => None,
+    }
 }
 
 fn count(work: &[WorkTask], status: WorkStatus) -> usize {
@@ -191,11 +334,11 @@ pub fn counts(work: &[WorkTask]) -> String {
 
 /// Every thread is busy, so the task first in line can only start now if a thread gives way, and one may. Not one
 /// that follows unfinished work or waits for usage: a freed thread wouldn't start it.
-pub fn can_cut_in(work: &[WorkTask], max_threads: Option<u8>) -> bool {
+pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
     let first = work.iter().find(|i| i.status == WorkStatus::Waiting);
-    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage)))
+    first.is_some_and(|first| !matches!(first.wait, Some(Wait::After | Wait::Usage | Wait::LimitReset { .. })))
         && work.iter().any(WorkTask::gives_way)
-        && work.iter().filter(|i| i.takes_seat()).count() >= threads_at_once(max_threads)
+        && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
 /// The Details page's sections of tasks, each in the order its rows show.
@@ -273,6 +416,7 @@ pub fn is_shared(e: &Entry) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::Threads::AtMost;
     use super::*;
     use serde_json::json;
 
@@ -310,15 +454,70 @@ mod tests {
         assert_eq!((c.status, c.ended_at, c.result.as_str()), (WorkStatus::Failed, Some(9), "it could not start"));
         assert!(a.status.live() && !b.status.live() && c.status.ended());
 
-        assert_eq!(max_threads(&Value::Null), None);
+        let parse = |v: Value| Threads::parse(Some(&v));
+        assert_eq!(Threads::parse(None), None, "a host from before the box");
+        assert_eq!(parse(Value::Null), Some(Threads::Unlimited), "no ceiling");
         assert_eq!(
-            (max_threads(&json!(2)), max_threads(&json!(0)), max_threads(&json!(9))),
-            (Some(2), Some(1), Some(6))
+            (parse(json!(2)), parse(json!(0)), parse(json!(9))),
+            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(6)))
         );
-        assert_eq!((threads_at_once(None), threads_at_once(Some(1))), (3, 1), "no maxThreads from the host counts 3");
+        assert_eq!(parse(json!("many")), None);
+        assert_eq!(
+            (threads_at_once(None), threads_at_once(Some(AtMost(1))), threads_at_once(Some(Threads::Unlimited))),
+            (Some(3), Some(1), None),
+            "no maxThreads from the host counts 3"
+        );
         let three = work(&["working", "needsYou", "working", "waiting"]);
-        assert!(can_cut_in(&three, None) && !can_cut_in(&three, Some(4)) && can_cut_in(&three[1..], Some(2)));
+        assert!(
+            can_cut_in(&three, None)
+                && !can_cut_in(&three, Some(AtMost(4)))
+                && can_cut_in(&three[1..], Some(AtMost(2)))
+        );
         assert!(!can_cut_in(&three[..3], None), "nothing waits");
+        assert!(!can_cut_in(&three, Some(Threads::Unlimited)), "no ceiling: never full");
+        assert_eq!(
+            (Threads::Unlimited.step(), AtMost(6).step(), Threads::of_step(7), Threads::of_step(6)),
+            (7, 6, Threads::Unlimited, AtMost(6))
+        );
+        assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
+    }
+
+    #[test]
+    fn a_task_waiting_for_a_limit_says_when_it_resends_and_a_pinned_one_on_a_fallback_parses() {
+        let at = crate::store::now_ms() + 3_600_000;
+        let waits = |status: &str| {
+            let mut v = task("a", status);
+            v["wait"] = json!({"kind": "limitReset", "at": at});
+            WorkTask::parse(&v).expect("a task")
+        };
+        let when = crate::tui::view::when_future(at);
+        assert_eq!(waits("waiting").line(), format!("Waiting: resends at {when}"));
+        assert_eq!(waits("working").line(), format!("Waiting: resends at {when}"), "its thread holds it meanwhile");
+        assert_ne!(waits("stopped").line(), waits("waiting").line(), "an ended task says how it ended");
+        let mut boxed = work(&["working", "working", "working"]);
+        boxed.push(waits("waiting"));
+        assert!(!can_cut_in(&boxed, None), "a freed thread wouldn't start it before the reset");
+
+        let mut v = task("p", "working");
+        v["pinned"] = true.into();
+        v["fallback"] = json!({"step": 1, "agent": "codex", "loginProfile": null, "model": null,
+            "head": {"agent": "claude", "loginProfile": "a1"}, "headRest": {"until": at, "reason": "usageLimit"},
+            "headBack": false});
+        let pinned = WorkTask::parse(&v).expect("a task");
+        assert!(pinned.pinned);
+        assert_eq!(
+            pinned.fallback,
+            Some(ThreadFallback {
+                agent: "codex".into(),
+                login_profile: None,
+                head_agent: "claude".into(),
+                head_login_profile: Some("a1".into()),
+                head_rest: Some((at, crate::agent::fallback::Reason::UsageLimit)),
+                head_back: false,
+            })
+        );
+        let own = WorkTask::parse(&task("o", "working")).expect("a task");
+        assert!(!own.pinned && own.fallback.is_none() && own.limit_reset().is_none());
     }
 
     #[test]
@@ -364,12 +563,12 @@ mod tests {
             v["wait"] = json!({"kind": kind});
             v
         };
-        assert!(can_cut_in(&boxed(vec![own(), waits("next")]), Some(1)));
-        assert!(!can_cut_in(&boxed(vec![run(), waits("next")]), Some(1)), "a routine's run never gives way");
-        assert!(can_cut_in(&boxed(vec![run(), own(), waits("next")]), Some(2)));
-        assert!(!can_cut_in(&boxed(vec![own(), waits("after")]), Some(1)), "it follows unfinished work");
-        assert!(!can_cut_in(&boxed(vec![own(), waits("usage")]), Some(1)), "it waits for usage");
-        assert!(!can_cut_in(&boxed(vec![own(), waits("next")]), Some(2)), "a thread is free");
+        assert!(can_cut_in(&boxed(vec![own(), waits("next")]), Some(AtMost(1))));
+        assert!(!can_cut_in(&boxed(vec![run(), waits("next")]), Some(AtMost(1))), "a routine's run never gives way");
+        assert!(can_cut_in(&boxed(vec![run(), own(), waits("next")]), Some(AtMost(2))));
+        assert!(!can_cut_in(&boxed(vec![own(), waits("after")]), Some(AtMost(1))), "it follows unfinished work");
+        assert!(!can_cut_in(&boxed(vec![own(), waits("usage")]), Some(AtMost(1))), "it waits for usage");
+        assert!(!can_cut_in(&boxed(vec![own(), waits("next")]), Some(AtMost(2))), "a thread is free");
         assert!(boxed(vec![waits("next")])[0].open() && !with("done", Value::Null).open());
     }
 
@@ -384,7 +583,9 @@ mod tests {
         assert_eq!(waits(json!({"kind": "next"}), false), "Next up");
         assert_eq!(waits(json!({"kind": "behind", "ahead": 3}), false), "3 ahead");
         assert_eq!(waits(json!({"kind": "after"}), false), "Follows what it works on");
-        assert_eq!(waits(json!({"kind": "usage"}), false), "Near the usage limit: one at a time");
+        assert_eq!(waits(json!({"kind": "usage"}), false), "Waiting: usage near limit");
+        let named = json!({"kind": "usage", "agent": "Claude Code"});
+        assert_eq!(waits(named, false), "Waiting: Claude Code usage near limit");
         assert_eq!(waits(Value::Null, false), "Waiting", "no reason");
         assert_eq!(waits(json!({"kind": "tomorrow"}), false), "Waiting", "a reason of a newer host");
         assert_eq!(waits(json!({"kind": "next"}), true), "Was cut in on; starts again");

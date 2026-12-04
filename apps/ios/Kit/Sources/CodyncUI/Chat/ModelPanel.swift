@@ -1,11 +1,14 @@
 import CodyncKit
 import SwiftUI
 
-/// The model panel on a phone, as a sheet's body. At the top the agent in use (a menu of the agents' logins, and
-/// adding a login profile to an agent that has them) and a search button. Then the agent's models, the newest
+/// The model panel on a phone, as a sheet's body: a system navigation bar titled with the agent in use and its login
+/// (the title's menu picks among the agents' logins and adds a login profile to an agent that has them), Close, and
+/// Search, which opens the system search field. Then the agent's models, the newest
 /// ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
 /// agent doesn't list is offered as a model ID. Under them one card holds the model's effort (a slider) and its other
-/// settings, the approvals (where `approvals` can change them) and Fast mode (where the agent has it), then `notes`.
+/// settings and Fast mode (where the agent has it), at its bottom when the chat is summarized in the middle (where
+/// `compaction` can change it) and the permission control at the right (where `mode` can change it), then `notes`.
+/// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when it resets.
 /// Picking a model keeps the panel open, so its settings can follow; another model starts without settings.
 struct ModelPanel: View {
     let backend: String
@@ -16,13 +19,19 @@ struct ModelPanel: View {
     var fast: Binding<Bool>?
     /// The saved bot, for whether its sessions offer Fast mode; nil for a thread without one.
     var bot: Bot?
-    /// The bot's approvals, where this place can change them.
-    var approvals: Binding<BotDraft>?
+    /// The mode the bot works in (its permissions, `ModeMenu`), where this place can change it.
+    var mode: Binding<String?>?
+    /// When the bot's chat is summarized (`CompactionPicker`), where this place can change it.
+    var compaction: Binding<CompactionThreshold>?
     let seats: [LoginSeat]
     let pickSeat: (AgentLogin) -> Void
     var notes: [(text: String, tone: Color)] = []
+    var status: RunStatusRow?
+    /// The rests of the chain's logins and models (`Bot.resting`), shown beside them.
+    var resting: [AgentRest] = []
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismissModal) private var dismiss
     @State private var models = AgentModelCatalog()
     @State private var query = ""
     @State private var searching = false
@@ -33,6 +42,7 @@ struct ModelPanel: View {
     private static let newest = 6
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
+    private var seat: LoginSeat? { seats.first { $0.login == current } }
     private var choices: [(id: String, name: String)] { AgentModels.choices(models.catalog, selection: model) }
     private var value: String { AgentModels.listValue(models.catalog, model: model) }
     private var selected: AgentModels.Model? { AgentModels.selected(models.catalog, model: model) }
@@ -55,13 +65,30 @@ struct ModelPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            top
-            if searching {
-                SearchField(L10n.tr("Search or enter a model ID"), text: $query, autoFocus: true)
-                    .padding(.horizontal, 16).padding(.bottom, 8)
-                    .transition(.opacity)
+        // In the stack `.codyncSheet` gives it.
+        content
+            .background(Palette.background)
+            .navigationTitle(seat?.agent ?? backend)
+            .navigationSubtitle(seat?.account ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleMenu { agentMenu }
+            .toolbar {
+                ModalCloseItem { dismiss() }
+                DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
             }
+            .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
+            .searchToolbarBehavior(.minimize)
+            .showsSystemBar()
+        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
+        // The one in use is never folded away.
+        .onChange(of: models.catalog == nil) { unfoldSelected() }
+        .onAppear(perform: unfoldSelected)
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            if !searching, let status { status.transition(.opacity) }
             list
             // While searching, the list gets the room the keyboard leaves.
             if !searching { settings }
@@ -75,42 +102,25 @@ struct ModelPanel: View {
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
         }
-        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
-        // The one in use is never folded away.
-        .onChange(of: models.catalog == nil) { unfoldSelected() }
-        .onAppear(perform: unfoldSelected)
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0) }
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
     }
 
-    /// The agent in use, a menu of the agents' logins; then search.
-    private var top: some View {
-        HStack(spacing: 8) {
-            DropdownMenu {
-                seats.map { seat in
-                    MenuItem(seat.name, selected: seat.login == current, verbatim: true) { if seat.login != current { pickSeat(seat.login) } }
-                } + addLoginProfile
-            } label: {
-                ChipLabel {
-                    AgentIcon(registry: store.agentRegistry(backend), size: 18)
-                    Text(seats.first { $0.login == current }?.name ?? backend).lineLimit(1)
-                }
-            }
-            .accessibilityLabel(L10n.tr("Agent"))
-            Spacer(minLength: 8)
-            if models.loading && models.catalog == nil { Spinner(size: 14).accessibilityLabel("Loading available models") }
-            IconButton(searching ? "Close search" : "Search models", systemImage: searching ? "xmark" : "magnifyingglass") {
-                withAnimation(Motion.reduced(Motion.fade, reduceMotion)) {
-                    searching.toggle()
-                    if !searching { query = "" }
-                }
+
+    /// The agent in use, as the title's menu: the agents' logins, then adding a login profile to an agent that has them.
+    @ViewBuilder private var agentMenu: some View {
+        // Toggles, not a picker: the system menu then shows the login as a subtitle under the agent's name.
+        ForEach(seats) { seat in
+            Toggle(isOn: Binding(get: { seat.login == current }, set: { if $0, seat.login != current { pickSeat(seat.login) } })) {
+                Text(verbatim: seat.agent)
+                let subtitle = [seat.account, resting.rest(of: seat.login)?.resetsLine].compactMap(\.self).joined(separator: " · ")
+                if !subtitle.isEmpty { Text(verbatim: subtitle) }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
-    }
-
-    private var addLoginProfile: [MenuItem] {
-        guard let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) else { return [] }
-        return [MenuItem("Add login profile", icon: "plus", divider: true) { adding = addsTo }]
+        if let addsTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) {
+            Divider()
+            Button(L10n.tr("Add login profile"), systemImage: "plus") { adding = addsTo }
+        }
     }
 
     private var list: some View {
@@ -145,6 +155,9 @@ struct ModelPanel: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if models.loading && models.catalog == nil {
+                    Spinner(size: 14).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel(L10n.tr("Loading available models"))
+                }
                 if let empty {
                     Text(empty).font(.caption).foregroundStyle(Palette.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 }
@@ -169,6 +182,7 @@ struct ModelPanel: View {
     private func row(_ choice: (id: String, name: String), pick: @escaping () -> Void) -> some View {
         let on = choice.id == value
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
+        let rest = resting.rest(of: current, model: choice.id)
         return Button(action: pick) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -178,6 +192,7 @@ struct ModelPanel: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if let rest { Text(rest.resetsLine).font(.caption).foregroundStyle(Palette.tertiary) }
                 Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).opacity(on ? 1 : 0)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -189,58 +204,37 @@ struct ModelPanel: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// The model's effort as a slider and its other settings as menus, then approvals and Fast mode: one card.
+    /// The model's effort as a slider and its other settings as menus, then Fast mode, then at the bottom when the chat
+    /// is summarized (middle) and the permission control (right): one card.
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
-        if !shownOptions.isEmpty || selected?.optionsError != nil || approvals != nil || showsFast {
+        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || compaction != nil || showsFast {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(shownOptions) { option in
                     if option.isReasoning {
                         ReasoningSlider(option: option, selection: Binding(get: { options[option.id] }, set: { options[option.id] = $0 }))
                     } else {
-                        line(option.name) {
+                        SettingLine(option.name) {
                             ChoicePicker(selection: Binding(get: { options[option.id] ?? option.default ?? "" }, set: { options[option.id] = $0 }),
                                          options: option.values.map { ($0.id, $0.name) })
                         }
                     }
                 }
                 if let error = selected?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
-                if let approvals {
-                    let (all, current) = ApprovalChoice.choices(permission: approvals.wrappedValue.permission, mode: approvals.wrappedValue.mode,
-                                                                catalog: models.catalog)
-                    line("Approvals") {
-                        ChoicePicker(selection: Binding(get: { current.id }, set: { approvals.wrappedValue.setApproval($0) }),
-                                     options: all.map { ($0.id, $0.label) })
-                    }
-                }
                 if showsFast, let fast {
-                    line("Speed") {
-                        Button { fast.wrappedValue.toggle() } label: {
-                            Label(L10n.tr("Fast"), systemImage: "bolt")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(fast.wrappedValue ? Palette.background : Palette.secondary)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(fast.wrappedValue ? Palette.text : Palette.background, in: Capsule())
-                        }
-                        .buttonStyle(PressScale())
-                        .accessibilityAddTraits(fast.wrappedValue ? .isSelected : [])
+                    Toggle(isOn: fast) {
+                        Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
+                    .toggleStyle(.codync)
+                    .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, 12).padding(.bottom, 10)
         }
-    }
-
-    private func line(_ label: String, @ViewBuilder value: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            Text(L10n.tr(label)).font(.subheadline).foregroundStyle(Palette.secondary)
-            Spacer(minLength: 8)
-            value()
-        }
-        .frame(minHeight: 32)
     }
 
     private func load(refresh: Bool) async {

@@ -19,18 +19,24 @@ public struct ThreadTarget {
 }
 
 extension View {
-    /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back) and,
-    /// given `details`, Details (`sidebar.right`) as its buttons, `title` between them; the
-    /// content scrolls under it, softly.
-    func threadBar(details: (() -> Void)? = nil, @ViewBuilder title: () -> some View) -> some View {
-        modifier(ThreadBar(title: title(), details: details))
+    /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
+    /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
+    /// (Claude's header: the usage ring and ⋯); the content scrolls under it, softly.
+    func threadBar(pr: PullRequest? = nil, @ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr))
             .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+
+    /// The bar with nothing on its right (a thread still to start).
+    func threadBar(@ViewBuilder title: () -> some View) -> some View {
+        threadBar(title: title) { EmptyView() }
     }
 }
 
-private struct ThreadBar<Title: View>: ViewModifier {
+private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
     let title: Title
-    let details: (() -> Void)?
+    let trailing: Trailing
+    let pr: PullRequest?
 
     func body(content: Content) -> some View {
         content
@@ -38,11 +44,11 @@ private struct ThreadBar<Title: View>: ViewModifier {
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) { title }
-                if let details {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(L10n.tr("Details"), systemImage: "sidebar.right", action: details)
-                    }
+                if let pr {
+                    ToolbarItem(placement: .topBarTrailing) { PullChip(pr: pr) }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
+                ToolbarItemGroup(placement: .topBarTrailing) { trailing }
             }
     }
 }
@@ -62,11 +68,16 @@ public extension View {
     }
 }
 
+/// How often a shown thread's pull request is looked up again.
+private let pullRefreshEvery: Duration = .seconds(120)
+
 /// A task's thread in the chat's own form, the desktop's `ThreadChat`: the user's messages and the thread's replies as
 /// the chat's bubbles, what it put in the bot's chat (a card to answer, a file, an artifact) as the chat's own rows,
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot
-/// (a thread without a bot: its agent) and the title over how it stands, and Details for the bot's details. Under it:
+/// (a thread without a bot: its agent) and the title over how it stands, its pull request (a tap opens it), and one
+/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
+/// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
 /// another bot's request, why it is read only, and Stop while it runs.
 struct ThreadChatView: View {
@@ -81,12 +92,21 @@ struct ThreadChatView: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
+    /// The message of the user's a rewind waits to be confirmed for.
+    @State private var rewinding: RewindTarget?
+    @State private var question: WorkQuestion?
+    @State private var showingUsage = false
+    @State private var renaming: ThreadRename?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @State private var following = true
     @State private var toldOpen = false
     @State private var details: DetailsRequest?
     @State private var artifact: ArtifactTarget?
     @State private var botChat: BotChatTarget?
     @State private var viewingImage: ImageViewing?
+    /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
+    @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What reads the transcript again: Try again, a thread taking the task, the task ending, and the link coming back
@@ -99,7 +119,7 @@ struct ThreadChatView: View {
     }
 
     var body: some View {
-        let task = model.bots[botId]?.work.first { $0.id == self.task.id } ?? self.task
+        let task = current
         let live = task.status.isLive
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
         let transcript = entries.threadTranscript
@@ -107,12 +127,29 @@ struct ThreadChatView: View {
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
-            .threadBar(details: showsDetails && bot?.plain == false ? { details = DetailsRequest() } : nil) { header(task) }
+            .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
+            // Its pull request is looked up again as it shows, and every two minutes while it does.
+            .task(id: task.thread) {
+                guard let thread = task.thread else { return }
+                while !Task.isCancelled {
+                    let asked = carriedPull
+                    if let answer = await model.refreshThreadPr(botId, thread: thread), !Task.isCancelled {
+                        shownPull = (answer, asked)
+                    }
+                    try? await Task.sleep(for: pullRefreshEvery)
+                }
+            }
+            // Seen while on screen, as a chat is read: its white or red dot goes on every device.
+            .readingConversation(task.thread)
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
             .task(id: task.status == .needsYou) { if task.status == .needsYou { _ = await model.card(for: task, in: botId) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
+            .workQuestion($question)
+            .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .threadRename($renaming)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
@@ -127,7 +164,63 @@ struct ThreadChatView: View {
 
     private var bot: Bot? { model.bots[botId] }
 
-    /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and Details.
+    /// Its pull request: what the last look answered while the task's own `pr` is still what it was when asked (so a
+    /// late answer never replaces a newer one; an older thread, past `work`, gets it only so), else the task's.
+    private func pull(of task: WorkTask) -> PullRequest? {
+        guard let shownPull, shownPull.asked == task.pr else { return task.pr }
+        return shownPull.answer.pr
+    }
+
+    /// The task's own `pr` as the bot carries it now.
+    private var carriedPull: PullRequest? { current.pr }
+
+    /// The task as it reads now: the bot's own copy while its `work` carries it, else its older thread as paged (which a
+    /// rename names), else as the page was opened with.
+    private var current: WorkTask {
+        model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
+    }
+
+    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
+    /// its account has used (when the computer reads that plan; a tap opens every window and its context), and ⋯ with
+    /// the rest of what can be done to it.
+    @ViewBuilder private func barActions(_ task: WorkTask) -> some View {
+        if let bot, let quick = WorkSections(bot.work).quickAction(for: task, maxThreads: bot.maxThreads) {
+            Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
+                .disabled(model.isOffline)
+                .accessibilityIdentifier("thread-quick-action")
+        }
+        if let plan = task.plan {
+            Button { showingUsage = true } label: { UsageRing(plan: plan) }
+                .accessibilityIdentifier("thread-usage")
+        }
+        DropdownMenu(items: { menu(task) }) {
+            Label(L10n.tr("More"), systemImage: "ellipsis")
+        }
+        .accessibilityIdentifier("thread-more")
+    }
+
+    /// Its ⋯ (`ThreadMenu`), without what the page shows already: the thread itself, and its bot's chat.
+    private func menu(_ task: WorkTask) -> [MenuItem] {
+        guard let bot else { return [] }
+        return ThreadMenu(
+            task: task, bot: bot, enabled: !model.isOffline,
+            details: showsDetails ? { details = DetailsRequest() } : nil,
+            rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
+            openPull: { openURL.open($0.url, as: .pullRequest) },
+            act: { act($0, on: task) },
+            switchBack: model.switchBack(of: task, botId: botId)
+        ).items
+    }
+
+    private func act(_ action: WorkAction, on task: WorkTask) {
+        guard let bot else { return }
+        // The usage guard's setting is the bot's Settings, over the thread.
+        model.run(action, on: task, of: bot, ask: { question = $0 }, settings: { if showsDetails { details = DetailsRequest(tab: .settings) } })
+        // Dropped, the task is gone from the box: nothing is left to show here.
+        if action == .drop { dismiss() }
+    }
+
+    /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and the actions.
     private func header(_ task: WorkTask) -> some View {
         HStack(spacing: 8) {
             if let bot {
@@ -150,6 +243,11 @@ struct ThreadChatView: View {
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
+
+    /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
+    private func rewindable(_ e: Entry) -> Bool {
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+    }
 
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
@@ -176,7 +274,7 @@ struct ThreadChatView: View {
     /// The bot as the working line reads it, with the thread's own activity and time.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
-        bot.status = task.status == .needsYou ? "needsInput" : "working"
+        bot.status = task.status == .needsYou ? "needsYou" : "working"
         bot.activity = task.activity
         bot.startedAt = task.startedAt
         return bot
@@ -205,6 +303,7 @@ struct ThreadChatView: View {
             } else {
                 // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                 ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                        rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                         openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) })
             }
         }
@@ -287,13 +386,17 @@ private struct ThreadStatusLine: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("thread-status")
+            if let started = task.startedByLine() {
+                Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
+            }
             if showsWhere { WhereCopy(task: task) }
         }
     }
 }
 
-/// What a thread runs on, in its composer's row: the agent, then where it works unless that is its bot's own folder,
-/// which goes without saying (the desktop's).
+/// What a thread runs on, in its composer's row: the agent, or where the computer can switch it its model
+/// (`ThreadModelChip`), then where it works unless that is its bot's own folder, which goes without saying (the
+/// desktop's).
 struct ThreadComposerChips: View {
     let bot: Bot
     let task: WorkTask
@@ -302,12 +405,17 @@ struct ThreadComposerChips: View {
     var body: some View {
         let agent = task.agent(of: bot) ?? bot.backend
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                AgentIcon(registry: model.agentRegistry(agent), size: 14)
-                Text(model.backendName(agent)).font(.footnote).lineLimit(1)
+            // A thread on a fallback's default model names none: the chip shows Default.
+            if model.switchesThreadModels {
+                ThreadModelChip(botId: bot.id, task: task, agent: agent)
+            } else {
+                HStack(spacing: 6) {
+                    AgentIcon(registry: model.agentRegistry(agent), size: 14)
+                    Text(model.backendName(agent)).font(.footnote).lineLimit(1)
+                }
+                .foregroundStyle(Palette.secondary)
+                .accessibilityElement(children: .combine)
             }
-            .foregroundStyle(Palette.secondary)
-            .accessibilityElement(children: .combine)
             if !(bot.managedWorkspace && task.worktree == nil && task.folder == bot.cwd) {
                 WhereCopy(task: task).layoutPriority(-1)
             }

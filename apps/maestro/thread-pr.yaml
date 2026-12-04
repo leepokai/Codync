@@ -1,0 +1,67 @@
+# A thread tied to a pull request, on the phones: once its thread writes the link (the host looks it up with the
+# computer's own `gh`), the thread's header shows the pull request beside Details (`thread-pr`: its state's glyph
+# alone; its label names the number and state), as its row on Threads does, and a tap opens it in the browser. The phone must already be
+# signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), whose computer
+# has `gh` signed in; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-pr \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-pr
+onFlowComplete:
+  - runScript:
+      file: thread-pr.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-pr.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.bot.task}.*"
+    timeout: 20000
+# Its task takes a thread and ends within a moment: the row opens the thread only once it has one.
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.bot.task}.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- assertNotVisible:
+    id: "thread-pr"
+- takeScreenshot: thread-pr-before
+- runScript:
+    file: thread-pr.js
+    env:
+      LINK: "true"
+- extendedWaitUntil:
+    visible:
+      id: "thread-pr"
+    timeout: 30000
+- assertVisible: "Pull request #684, Merged.*"
+- takeScreenshot: thread-pr-after
+- runFlow: subflows/thread-back.yaml
+# Its row shows it too, before its mark.
+- assertVisible:
+    id: "thread-row-pr"
+# The row's menu opens it too.
+- longPressOn: ".*${output.bot.task}.*"
+- assertVisible: "Open pull request"
+- takeScreenshot: thread-pr-menu
+# Its menu closes.
+- tapOn:
+    point: "50%,8%"

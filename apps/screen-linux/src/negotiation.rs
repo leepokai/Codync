@@ -129,7 +129,6 @@ fn promise() -> (gst::Promise, oneshot::Receiver<Option<gst::Structure>>) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

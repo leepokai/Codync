@@ -1,18 +1,21 @@
 //! A bot's event box: the line over the composer, a task's row on the Details page and the question which task
 //! gives way. A task's thread is in `thread`.
 
+use crate::hub::Dot;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use super::super::app::{App, Background, Bot, Source, WorkStatus, WorkTask, word};
+use super::super::app::{App, Background, Bot, Origin, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
-use super::style::theme;
+use super::roster::{DOT, dot_style};
+use super::style::{spin, theme};
 use super::time::{elapsed, span};
+use crate::chat::work::pull::{Pull, State};
 
 /// Draws what `bot` does in the background on the line over `bottom` (the composer); where that line starts, or
 /// `bottom` when it does nothing there.
@@ -70,6 +73,17 @@ pub(super) fn standing(task: &WorkTask) -> String {
     if time.is_empty() { status.into_owned() } else { format!("{status} · {time}") }
 }
 
+/// A pull request's number in its state's color, as GitHub colors it (a draft dim).
+pub(super) fn pull_style(pr: &Pull) -> Style {
+    let t = theme();
+    match pr.state {
+        State::Open => t.green,
+        State::Draft => t.dim,
+        State::Merged => t.purple,
+        State::Closed => t.red,
+    }
+}
+
 /// What the card of `task` waiting in `bot`'s chat (`App::card_of`) asks: an approval's title, a choice's question, the
 /// agent a sign-in waits on.
 fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
@@ -98,14 +112,23 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
             let ask = asks(app, bot, task).filter(|ask| !ask.is_empty());
             ("◆".into(), t.amber, ask.unwrap_or_else(|| task.line()), t.amber)
         }
-        (_, WorkStatus::Failed | WorkStatus::Stopped) => ("!".into(), t.red, task.line(), t.red),
+        // The mark doubles as the dot of a thread the user started: solid while unseen, then quiet. A thread a bot
+        // started has no seen state ([notification dots](../../../../docs/design/notification-dots.md)).
+        (_, WorkStatus::Failed | WorkStatus::Stopped) => {
+            let seen = task.origin == Origin::User && task.dot.is_none();
+            let mark = if seen { t.dot_failed.add_modifier(ratatui::style::Modifier::DIM) } else { t.dot_failed };
+            ("!".into(), mark, task.line(), t.red)
+        }
+        (_, WorkStatus::Done) if task.dot == Some(Dot::Unread) => {
+            (DOT.into(), dot_style(Dot::Unread), task.line(), t.secondary)
+        }
         (_, WorkStatus::Done) => ("○".into(), t.dim, task.line(), t.secondary),
-        _ => ("●".into(), t.bold, task.line(), t.secondary),
+        _ => (spin(app).into(), t.secondary, task.line(), t.secondary),
     }
 }
 
 /// A task's row on the Details page, on `base` (its background): its mark or place in line, its title, what it
-/// does or why it waits, and its time.
+/// does or why it waits, its pull request's number and its time.
 pub(in crate::tui) fn work_row(
     buf: &mut Buffer,
     inner: Rect,
@@ -123,10 +146,15 @@ pub(in crate::tui) fn work_row(
     if let Some(source) = source_mark(app, task) {
         x = put(buf, x, y, 14, &source, t.dim.patch(base)) + 1;
     }
-    let right = rput(buf, inner.right(), y, &time(task), t.dim.patch(base));
+    let mut right = rput(buf, inner.right(), y, &time(task), t.dim.patch(base));
+    // Its pull request's number in its state's color, before the time.
+    if let Some(pr) = &task.pr {
+        let gap = u16::from(right < inner.right());
+        right = rput(buf, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
+    }
     let end = right.saturating_sub(1);
     let title = if selected { t.bold } else { t.text };
-    let x = put(
+    let mut x = put(
         buf,
         x,
         y,
@@ -134,6 +162,10 @@ pub(in crate::tui) fn work_row(
         &truncate(&task.title, usize::from(end.saturating_sub(x))),
         title.patch(base),
     );
+    // Its thread runs on a fallback: `b` on the thread page switches back.
+    if task.fallback.is_some() && end > x + 2 {
+        x = put(buf, x, y, 2, " ↪", t.dim.patch(base));
+    }
     let room = usize::from(end.saturating_sub(x + 3));
     if room > 3 {
         put(buf, x, y, 3, " · ", t.dim.patch(base));
@@ -240,10 +272,13 @@ mod tests {
             &mut app,
             &json!([
                 {"id": "n", "title": "Fix login", "status": "needsYou", "thread": "thread-n"},
-                {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files"},
+                {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files",
+                    "fallback": {"step": 1, "agent": "codex", "head": {"agent": "claude"}}},
                 {"id": "q", "title": "Refactor", "status": "waiting", "wait": {"kind": "behind", "ahead": 1}},
                 {"id": "d", "title": "Old", "status": "done", "startedAt": 1000, "endedAt": 66_000, "result": "All good."},
                 {"id": "f", "title": "Broken", "status": "failed", "result": "it could not start: no agent\nmore"},
+                {"id": "p", "title": "Ship it", "status": "done", "startedAt": 1000, "endedAt": 66_000,
+                    "pr": {"number": 42, "url": "https://github.com/o/r/pull/42", "state": "merged"}},
             ]),
         );
         // A sign-in card that holds the task's message, older than the approval its running turn now waits on.
@@ -255,25 +290,54 @@ mod tests {
             "kind": "permission", "turn": 1, "data": {"status": "pending", "title": "Run tests", "options": [],
             "thread": {"id": "thread-n", "title": "Fix login"}, "task": "n"}}})));
         let work = app.bots["a"].work.clone();
-        let area = Rect::new(0, 0, 60, 5);
+        let area = Rect::new(0, 0, 60, 6);
         let rows = [
             DetailRow::Thread(&work[0]),
             DetailRow::Thread(&work[1]),
             DetailRow::Waiting(2, &work[2]),
             DetailRow::Recent(&work[3]),
             DetailRow::Recent(&work[4]),
+            DetailRow::Recent(&work[5]),
         ];
+        let mut number = None;
         let lines = screen(area, |buf| {
             for (y, row) in rows.iter().enumerate() {
                 work_row(buf, area, u(y), (false, Style::new()), &app, "a", row);
             }
+            number = (0..area.width).find(|&x| buf[(x, 5)].symbol() == "#").map(|x| buf[(x, 5)].fg);
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
         assert_eq!(lines[0], "◆ Fix login · Run tests", "what its card asks");
-        assert_eq!(lines[1], "● Write docs · Reading files");
+        assert_eq!(lines[1], "⠋ Write docs ↪ · Reading files", "a thread on a fallback");
         assert_eq!(lines[2], "2 Refactor · 1 ahead");
         assert!(lines[3].starts_with("○ Old · Done") && lines[3].ends_with("1m05s"), "{lines:?}");
         assert_eq!(lines[4], "! Broken · it could not start: no agent", "why, on one line");
+        assert!(lines[5].starts_with("○ Ship it · Done") && lines[5].ends_with(" #42 1m05s"), "{lines:?}");
+        assert_eq!(number, theme().purple.fg, "its pull request's number in its state's color");
+    }
+
+    #[tokio::test]
+    async fn a_threads_mark_doubles_as_its_dot_when_the_user_started_it() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([
+                {"id": "f", "title": "T", "status": "failed", "origin": "user", "dot": "failed"},
+                {"id": "s", "title": "T", "status": "stopped", "origin": "user"},
+                {"id": "d", "title": "T", "status": "done", "origin": "user", "dot": "unread"},
+                {"id": "b", "title": "T", "status": "failed", "origin": "bot"},
+            ]),
+        );
+        let work = app.bots["a"].work.clone();
+        let mark = |i: usize| {
+            let (glyph, style, _, _) = mark_and_line(&app, "a", &DetailRow::Recent(&work[i]), &work[i]);
+            (glyph, style)
+        };
+        let t = theme();
+        assert_eq!(mark(0), ("!".into(), t.dot_failed), "unseen: solid coral");
+        assert_eq!(mark(1), ("!".into(), t.dot_failed.add_modifier(ratatui::style::Modifier::DIM)), "seen: dimmed");
+        assert_eq!(mark(2), (DOT.into(), dot_style(Dot::Unread)), "finished, unseen: the white dot");
+        assert_eq!(mark(3), ("!".into(), t.dot_failed), "a bot's thread has no seen state: never dimmed");
     }
 
     #[tokio::test]
@@ -319,11 +383,11 @@ mod tests {
             }
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
-        assert_eq!(lines[0], "● ↻ Morning summary · Working", "a routine's run");
+        assert_eq!(lines[0], "⠋ ↻ Morning summary · Working", "a routine's run");
         assert_eq!(lines[1], "◆ Mika › Review the PR · Squash or merge?", "the asking bot, and the choice's question");
         assert_eq!(lines[2], "1 Elsewhere · Waiting", "a bot on another computer: nothing");
         assert_eq!(lines[3], "2 Gone · Waiting", "a bot no longer here: nothing");
-        assert_eq!(lines[4], "● Own · Working", "a source this terminal doesn't know reads as the bot's own");
+        assert_eq!(lines[4], "⠋ Own · Working", "a source this terminal doesn't know reads as the bot's own");
         assert_eq!(lines[5], "◆ Login · Needs Kimi Code sign-in", "the agent its sign-in card in the chat waits on");
     }
 
@@ -345,7 +409,7 @@ mod tests {
         assert!(at("Let \"Refactor\" cut in").is_some(), "{lines:?}");
         assert!(at("Every thread is busy. Pick the task that gives way:").is_some(), "{lines:?}");
         let first = at("◆ Fix login · Needs you").expect("what needs you first");
-        assert_eq!(at("● Write docs · Reading files"), Some(first + 1));
+        assert_eq!(at("⠋ Write docs · Reading files"), Some(first + 1));
         assert!(at("↵ Cut in · esc Cancel").is_some());
 
         // A routine's run and another bot's request are stopped, never set aside: the dialog doesn't list them.
@@ -360,6 +424,6 @@ mod tests {
         );
         let lines = screen(area, |buf| cut_in(buf, area, &app, &ask));
         let listed = |text: &str| lines.iter().any(|line| line.contains(text));
-        assert!(listed("● Write docs") && !listed("Morning summary") && !listed("Review the PR"), "{lines:?}");
+        assert!(listed("⠋ Write docs") && !listed("Morning summary") && !listed("Review the PR"), "{lines:?}");
     }
 }

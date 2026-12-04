@@ -4,9 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
-/// there. A leading `/` lists commands (a group's act on its bots); in a group, typing `@`
-/// lists its bots. Under a task's thread (`workThread`) it takes text, and files where the computer takes them: no
-/// dictation, commands or call. A new thread's (`start`) takes text only, with what the thread runs on in its row.
+/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills, each of which
+/// then stands on a chip; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
+/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
     /// The message the next send quotes, shown above the field until sent or cancelled.
@@ -31,6 +32,7 @@ struct Composer: View {
     @State private var input = ComposerText()
     /// Programmatic edits must discard indices into the previous string. Keyboard edits
     /// bind directly to `input.text` so SwiftUI can maintain selection and IME composition.
+    /// The draft is the text that is sent, its skills' `/<id>` words drawn as chips (`skillCapsules`).
     private var draft: String {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
@@ -69,6 +71,12 @@ struct Composer: View {
         return threadTask?.talkFiles == true
     }
 
+    /// Where the field's own Paste puts images: the attachments, where the box takes files.
+    private var pasteTarget: (([NSItemProvider]) -> Void)? {
+        guard canAttach else { return nil }
+        return { attachPasted($0, from: .field) }
+    }
+
     private var placeholder: String {
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
@@ -89,10 +97,23 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The bot's `/` commands while the draft is `/partial`.
+    /// The skills a chip may stand for (Codync's and the agent's own), among the bot's chat's whole `/` list.
+    private var chipSkills: ChipSkills {
+        guard thread == nil, start == nil else { return [] }
+        return SlashCommands.skills(in: SlashCommands.all(for: botId, in: model))
+    }
+
+    /// Whether the computer's host reads a skill later in a message: else only a leading one is a chip.
+    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
+
+    /// The `/partial` at the caret, in a bot's or group's own box.
+    private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
+
+    /// The bot's `/` commands while the draft is `/partial`; mid-text, its skills.
     private var commands: [SlashCommand] {
-        guard thread == nil, start == nil, let query = SlashCommands.query(draft) else { return [] }
-        return SlashCommands.list(for: bot, members: members, query: query, skills: model.installedSkills)
+        guard let slash else { return [] }
+        return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
+                                   hostVersion: model.hostVersion?.version)
     }
 
     var body: some View {
@@ -262,6 +283,10 @@ struct Composer: View {
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                .pastesImages(pasteTarget)
+                // Each skill it names stands on a chip, wherever it is (only leading it on a host that reads no other).
+                .skillCapsules(chipSkills, later: readsMidText, text: input.text)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -288,6 +313,9 @@ struct Composer: View {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
+        .onChange(of: input.text) { old, _ in
+            if let place = input.edited(from: old, skills: chipSkills, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
+        }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -295,10 +323,12 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in
-            model.setComposerDraft(value, for: draftKey)
-            // Starting a command: list the computer's skills again.
-            if value == "/" { Task { await model.refreshPlugins() } }
+        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A draft put back from elsewhere (a rewind's message) shows in the box.
+        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
+        // Starting a command (a `/` that opens the list): list the computer's skills again.
+        .onChange(of: slash?.query.isEmpty == true) { _, opened in
+            if opened { Task { await model.refreshPlugins() } }
         }
     }
 
@@ -320,7 +350,9 @@ struct Composer: View {
                 var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
                              MenuItem("Files", icon: "folder") { pickingFiles = true }]
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
-                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") { pasteFiles() })
+                    items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
+                        attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+                    })
                 }
                 return items
             } label: { addLabel }
@@ -361,21 +393,29 @@ struct Composer: View {
         })
     }
 
-    private func append(_ new: [OutgoingFile]) {
-        guard canAttach else { return }
+    /// Adds what fits; returns how many were added.
+    @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
+        guard canAttach else { return 0 }
+        var added = 0
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
             files.append(file)
+            added += 1
         }
+        return added
     }
 
-    /// Images (or files) on the clipboard become attachments.
-    private func pasteFiles() {
-        let providers = UIPasteboard.general.itemProviders
-        Task { append(await PickedFile.load(providers)) }
+    /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
+    private func attachPasted(_ providers: [NSItemProvider], from: AnalyticsEvent.PasteFrom) {
+        Task {
+            let pasted = await PickedFile.load(providers)
+            let added = append(pasted)
+            let failure: AnalyticsEvent.PasteFailure? = pasted.isEmpty ? .unreadable : added == 0 ? .tooLarge : nil
+            Analytics.shared.capture(.composerFilesPasted(from, files: added, failure: failure))
+        }
     }
 
         /// Photos go out as JPEG: HEIC isn't something every agent can read.
@@ -402,10 +442,17 @@ struct Composer: View {
         case .fast:
             model.toggleFastMode(bot)
             draft = ""
-        case .skill(let id), .agent(let id, _):
-            draft = "/\(id) "
+        case .side:
+            fill("side")
+        case .skill(let id), .agent(let id, _, _):
+            fill(id)
         }
         focused = true
+    }
+
+    /// `/<name> ` in place of the `/partial` at the caret (the whole draft, when that's all it is).
+    private func fill(_ name: String) {
+        if let slash { input.fill(name, at: slash) } else { draft = "/\(name) " }
     }
 
     /// Return on a hardware keyboard: a new line at the cursor, and the field keeps the keyboard.
@@ -420,7 +467,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

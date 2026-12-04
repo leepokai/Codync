@@ -1,0 +1,100 @@
+# Notification dots on the Threads list (docs/design/notification-dots.md): a thread the user started has one mark at
+# its row's end, its dot while unseen: white once it replied, coral once it failed, amber while it asks. Opening the
+# white one clears it (here and on the host, so on every device); opening the failed one leaves its coral mark dimmed;
+# opening the amber one leaves it amber until answered. Needs a phone signed in and paired with a `--cdp` sandbox,
+# whose PATH has the stand-in Devin (docs/guides/test-stack.md); the flow starts its own threads there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags notification-dots \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+# Each phone's shard starts threads of its own (its own titles), so one phone opening a thread never clears the other's.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - notification-dots
+onFlowComplete:
+  - runScript:
+      file: notification-dots.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: notification-dots.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+# Searched for this run's threads: flat, so no group this phone keeps folded hides a row.
+- tapOn: "Search"
+- inputText: "${output.tag}"
+- extendedWaitUntil:
+    visible: ".*${output.dots.reply.title}.*"
+    timeout: 20000
+# One mark per row, at its end: the dot while unseen.
+- assertVisible:
+    id: "dot-unread"
+    text: ".*${output.dots.reply.title}.*"
+- assertVisible:
+    id: "dot-failed"
+    text: ".*${output.dots.fail.title}.*"
+- assertVisible:
+    id: "dot-needsYou"
+    text: ".*${output.dots.ask.title}.*"
+- takeScreenshot: notification-dots-unseen
+# Opened, the white one is seen: on the host, and its row has no mark left (it is done).
+- tapOn:
+    text: ".*${output.dots.reply.title}.*"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: notification-dots.js
+    env:
+      SEEN: "reply"
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: ".*${output.dots.reply.title}.*"
+    timeout: 10000
+- assertNotVisible:
+    id: "dot-unread"
+    text: ".*${output.dots.reply.title}.*"
+# Opened, the failed one keeps its coral mark, dimmed.
+- tapOn:
+    text: ".*${output.dots.fail.title}.*"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: notification-dots.js
+    env:
+      SEEN: "fail"
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "mark-failed-seen"
+      text: ".*${output.dots.fail.title}.*"
+    timeout: 10000
+# Opened, the amber one stays amber: only an answer clears it.
+- tapOn:
+    text: ".*${output.dots.ask.title}.*"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runFlow: subflows/thread-back.yaml
+- assertVisible:
+    id: "dot-needsYou"
+    text: ".*${output.dots.ask.title}.*"
+- takeScreenshot: notification-dots-seen
+- tapOn: "(Close|Cancel)"

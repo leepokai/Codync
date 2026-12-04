@@ -3,10 +3,6 @@
 //! agent's job holds every worker, and a worker that isn't Codync's keeps its agent (`background_work`).
 
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -26,7 +22,7 @@ async fn routine(host: &Host, bot: &str) -> String {
 async fn routine_doing(host: &Host, bot: &str, instruction: &str) -> String {
     let routine = json!({"botId": bot, "name": "Resource run", "instruction": instruction,
         "triggers": [{"type": "webhook"}], "timeoutSeconds": 30});
-    host.call("saveRoutine", routine).await["routine"]["id"].as_str().unwrap().to_owned()
+    host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("id is a string").to_owned()
 }
 
 /// Runs the routine and waits for it to succeed, the bot's `completed`th run to.
@@ -39,7 +35,7 @@ async fn run(host: &Host, bot: &str, routine: &str, completed: usize) {
 async fn succeeded(host: &Host, bot: &str, completed: usize) {
     common::eventually("the run succeeds", Duration::from_secs(30), async || {
         let listing = host.call("routines", json!({"botId": bot})).await;
-        let runs = listing["runs"].as_array().unwrap();
+        let runs = listing["runs"].as_array().expect("runs is a list");
         assert!(!runs.iter().any(|r| r["status"] == "failed"), "{listing}");
         runs.iter().filter(|r| r["status"] == "succeeded").count() >= completed
     })
@@ -47,7 +43,10 @@ async fn succeeded(host: &Host, bot: &str, completed: usize) {
 }
 
 fn live(pid: &Value) -> bool {
-    let out = std::process::Command::new("ps").args(["-p", &pid.to_string(), "-o", "stat="]).output().unwrap();
+    let out = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "stat="])
+        .output()
+        .expect("run the command");
     out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().starts_with('Z')
 }
 
@@ -60,7 +59,7 @@ fn live_workers(host: &Host, bot: &str) -> usize {
 async fn old_workers_gone(host: &Host, bot: &str) {
     common::eventually("the stopped agents' workers end", Duration::from_secs(20), async || {
         let rows = events(host, bot);
-        let latest = &rows.iter().rev().find(|r| r["event"] == "started").unwrap()["pid"];
+        let latest = &rows.iter().rev().find(|r| r["event"] == "started").expect("the agent has started")["pid"];
         rows.iter().filter(|r| r["event"] == "allocated" && r["pid"] != *latest).all(|r| !live(&r["worker"]))
     })
     .await;
@@ -68,7 +67,8 @@ async fn old_workers_gone(host: &Host, bot: &str) {
 
 /// The session of every prompt the main chat sent, oldest first.
 fn main_sessions(rows: &[Value]) -> Vec<Value> {
-    let main = |r: &&Value| r["event"] == "prompt" && !r["text"].as_str().unwrap().contains("Report once");
+    let main =
+        |r: &&Value| r["event"] == "prompt" && !r["text"].as_str().expect("text is a string").contains("Report once");
     rows.iter().filter(main).map(|r| r["session"].clone()).collect()
 }
 

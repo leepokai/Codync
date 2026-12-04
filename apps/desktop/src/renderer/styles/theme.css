@@ -22,11 +22,17 @@
   --danger-fill: #e02e2a;
   --on-danger: #ffffff;
   --warning: #f0a030;
+  /* A notification dot for what failed (docs/design/notification-dots.md): a coral beside the amber, not --danger. */
+  --dot-failed: #c4503e;
   --star: #b88700;
   --on-warning: #000000;
   --attention: #936000;
   --code-background: #f4f4f4;
   --added: #2e7d32;
+  /* A pull request's state, on its symbol only (PullChip): GitHub's colors, so it reads at a glance. */
+  --pr-open: #1f883d;
+  --pr-merged: #8250df;
+  --pr-closed: #cf222e;
   --removed: #c62828;
   /* Floating menus and account panel. */
   --panel: #ffffff;
@@ -121,9 +127,13 @@
     --accent-dim: #333333;
     --danger: #ff6764;
     --danger-fill: #e02e2a;
+    --dot-failed: #e07a66;
     --code-background: #111111;
     --attention: #ecaf52;
     --added: #8fd18b;
+    --pr-open: #3fb950;
+    --pr-merged: #a371f7;
+    --pr-closed: #f85149;
     --removed: #f0a7a7;
     --panel: #2d2d2d;
     --chat-agent: #262626;

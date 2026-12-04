@@ -25,6 +25,8 @@ public struct ComputerFilterHeader<Options: View>: View {
     private var summary: String { accounts.connectionSummary(hidden: hidden) }
 
     public var body: some View {
+        // A multi-select menu that stays open between taps, which DropdownMenu doesn't offer.
+        // swiftlint:disable:next bare_menu
         Menu {
             options
             Divider()
@@ -112,12 +114,27 @@ public enum ListLayout {
     public static let botsByComputer = "botsByComputer"
     public static let botsByStatus = "botsByStatus"
     public static let threadsGroup = "threadsGroup"
-    public static let threadsByStatus = "threadsByStatus"
     public static let threadsByActivity = "threadsByActivity"
+
+    /// Threads' Sort by status became Group by status (2.57.0): a phone that had it on starts grouped by status, once.
+    public static func moveThreadsByStatus(in defaults: UserDefaults = .standard) {
+        let old = "threadsByStatus"
+        if defaults.bool(forKey: old) { defaults.set(ThreadGrouping.status.rawValue, forKey: threadsGroup) }
+        defaults.removeObject(forKey: old)
+    }
 
     /// One of a list's options in its filter menu, which stays open when it's toggled.
     @MainActor public static func option(_ title: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(L10n.tr(title), isOn: isOn).menuActionDismissBehavior(.disabled)
+    }
+
+    /// A choice with a line under its title that says what it does.
+    @MainActor public static func option(_ title: String, detail: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(L10n.tr(title))
+            Text(L10n.tr(detail))
+        }
+        .menuActionDismissBehavior(.disabled)
     }
 
     /// `value`, reporting a change (`list_layout_changed`) and animating the list to it.

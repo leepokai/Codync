@@ -1,5 +1,7 @@
+import { AUTO_MODE } from '@shared/agent-mode'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
+import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
@@ -15,12 +17,16 @@ export class FakeHost {
   private seq = 0
   private bots = new Map<string, Bot>()
   private entries: Entry[] = []
+  /** The threads' transcripts, each entry under its thread's id. */
+  private threadEntries: Entry[] = []
   private listeners = new Set<(line: string) => void>()
   private turns = new Map<string, number>()
   private nextReply = new Map<string, number>()
   /** Already chosen, so the demo never asks for consent. */
   private analytics = true
   private threadKeepDays = 0
+  private botThreadStatus = false
+  private autoResend = true
 
   constructor(
     readonly version: string,
@@ -29,13 +35,32 @@ export class FakeHost {
   ) {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const }
-      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, permission: b.permission ?? 'auto' }))
+      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
+      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
+    this.seedThreads(computer.threads ?? [], now)
     for (const b of this.bots.values()) {
       this.refreshPreview(b)
       b.rev = ++this.rev
+    }
+  }
+
+  /** Each seeded thread as a task of its bot's box, its transcript under the thread's id. */
+  private seedThreads(threads: story.SeedThread[], now: number) {
+    for (const t of threads) {
+      const bot = this.bots.get(t.botId)
+      if (!bot) continue
+      const startedAt = now - t.at * 60_000
+      const [task] = normalizeWork([{
+        id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
+        result: t.result ?? '', talk: t.origin === 'user', source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
+      }])
+      if (task) bot.work = [...bot.work, task]
+      t.said.forEach((line, at) => {
+        const time = startedAt + at * 60_000
+        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
+      })
     }
   }
 
@@ -83,9 +108,12 @@ export class FakeHost {
     this.emit({ type: 'entry', rev: e.rev, entry: e })
   }
 
-  /** The host's `bot_json`: a group is busy while one of its members works in it. */
-  private botJSON(b: Bot): Bot {
-    const chat = { ...b, waiting: this.waitingCards(b.id) }
+  /** The host's `bot_json` (`maxThreads` as it sends it): a group is busy while one of its members works in it. */
+  private botJSON(b: Bot) {
+    const waiting = this.waitingCards(b.id)
+    // The chat's one dot: amber while a card waits, else the ink while something is unread.
+    const dot: Bot['dot'] = waiting > 0 ? 'needsYou' : b.unread > waiting ? 'unread' : null
+    const chat = { ...b, maxThreads: wireMaxThreads(b.maxThreads), waiting, dot }
     if (b.kind !== 'group') return chat
     const busy = b.members.map((m) => this.bots.get(m)).find((m) => m && m.status !== 'idle' && m.workingChat === b.id)
     return busy
@@ -138,7 +166,7 @@ export class FakeHost {
 
   private settle(botId: string) {
     const waiting = this.pending(botId)
-    if (waiting) this.setStatus(botId, 'needsInput', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
+    if (waiting) this.setStatus(botId, 'needsYou', `Needs approval: ${waiting.data.title ?? ''}`, waiting.botId)
     else this.setStatus(botId, 'idle')
   }
 
@@ -180,7 +208,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
@@ -204,6 +232,13 @@ export class FakeHost {
         return { entry }
       }
       case 'markRead': {
+        // A thread's id: its row's dot goes, unless a card in it waits.
+        const owner = [...this.bots.values()].find((x) => x.work.some((t) => t.thread === str('botId') && t.dot && t.dot !== 'needsYou'))
+        if (owner) {
+          owner.work = owner.work.map((t) => (t.thread === str('botId') && t.dot !== 'needsYou' ? { ...t, dot: null } : t))
+          this.emitBot(owner)
+          return {}
+        }
         const bot = this.bots.get(str('botId'))
         const waiting = bot ? this.waitingCards(bot.id) : 0
         if (bot && bot.unread > waiting) {
@@ -231,6 +266,21 @@ export class FakeHost {
       }
       case 'newSession':
         return {}
+      // The demo's bots keep no folder versions: only the chat goes back.
+      case 'rewindPoint':
+        return { folder: false }
+      case 'rewind': {
+        const id = str('botId')
+        const at = this.entries.find((x) => x.id === str('entryId'))
+        if (!at) throw fail('That message is gone.')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        for (const e of this.entries.filter((x) => x.botId === id && x.seq >= at.seq)) {
+          e.data = { ...e.data, removed: true }
+          this.emitEntry(e)
+        }
+        this.settle(id)
+        return { text: at.data.text ?? '', removed: 0, folder: 'kept' }
+      }
       case 'createBot':
       case 'updateBot':
         return { bot: this.saveBot(b as unknown as BotDraft | GroupDraft) }
@@ -250,6 +300,20 @@ export class FakeHost {
         const lead = str('botId')
         for (const bot of this.bots.values()) if (bot.lead !== (bot.id === lead)) this.emitBot(Object.assign(bot, { lead: bot.id === lead }))
         return {}
+      }
+      case 'setProjectSettings': {
+        const bot = this.bots.get(str('botId'))
+        const settings = bot?.projectSettings
+        if (!bot || !settings) throw fail("This bot's default project has no agent settings.")
+        const on = b.on === true
+        bot.projectSettings = { ...settings, state: on ? 'on' : 'off' }
+        for (const e of this.entries) {
+          if (e.botId !== bot.id || e.data.projectSettings !== settings.project || e.data.projectSettingsAnswer) continue
+          e.data = { ...e.data, projectSettingsAnswer: on ? 'on' : 'off' }
+          this.emitEntry(e)
+        }
+        this.emitBot(bot)
+        return { bot: this.botJSON(bot) }
       }
       case 'deleteBot': {
         const id = str('botId')
@@ -294,6 +358,14 @@ export class FakeHost {
       case 'setThreadKeepDays':
         this.threadKeepDays = typeof b.days === 'number' ? b.days : 0
         return { days: this.threadKeepDays }
+      case 'setBotThreadStatus':
+        this.botThreadStatus = b.enabled === true
+        return { enabled: this.botThreadStatus }
+      case 'setAutoResend':
+        this.autoResend = b.enabled === true
+        return { enabled: this.autoResend }
+      case 'threadEntries':
+        return { entries: this.threadEntries.filter((e) => e.botId === str('threadId')) }
       case 'olderThreads':
         return { threads: [], more: false }
       case 'track':
@@ -327,7 +399,12 @@ export class FakeHost {
     const id = existing?.id ?? crypto.randomUUID()
     const base = existing ?? { createdAt: Date.now(), ...('members' in draft ? { cwd: '' } : { ...home(id), worktreeMode: 'sideBySide' as const }) }
     // A bot stays in its own folder: what it works on is in its projects.
-    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id })
+    // A draft without the field keeps the stored one; a new bot starts at the host's default.
+    const maxThreads = 'members' in draft ? undefined
+      : draft.maxThreads !== undefined ? draft.maxThreads
+      : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
+    const slowNearLimit = 'members' in draft ? undefined : draft.slowNearLimit ?? existing?.slowNearLimit ?? false
+    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, slowNearLimit })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
     this.bots.set(saved.id, saved)

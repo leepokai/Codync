@@ -1,14 +1,13 @@
 //! A real host and built-in MCP process, with deterministic ACP agents instead
 //! of paid providers. Exercises discovery, messages, approval and the reply's way back.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
+
+/// How long a team flow may take: a chain of 8 handoffs each way runs close to 20 s on Windows CI.
+const FLOW: Duration = Duration::from_mins(1);
 
 struct Host {
     child: Child,
@@ -27,10 +26,10 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-team-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -43,9 +42,9 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = response.status();
-        let value: Value = response.json().await.unwrap();
+        let value: Value = response.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -56,19 +55,21 @@ impl Host {
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "permission": "ask", "notify": false,
+                    "name": name, "backend": "custom", "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
             .await;
-        result["bot"]["id"].as_str().unwrap().to_owned()
+        result["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::time::timeout(FLOW, async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
-                if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| predicate(e)) {
+                if let Some(entry) =
+                    history["entries"].as_array().expect("entries is a list").iter().find(|e| predicate(e))
+                {
                     return entry.clone();
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -79,12 +80,15 @@ impl Host {
     }
 
     async fn wait_finished(&self) -> Value {
-        let completed = tokio::time::timeout(Duration::from_secs(20), async {
+        let completed = tokio::time::timeout(FLOW, async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
-                let mut notices =
-                    sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string());
-                if sync["bots"].as_array().unwrap().iter().all(|b| b["status"] == "idle")
+                let mut notices = sync["entries"]
+                    .as_array()
+                    .expect("entries is a list")
+                    .iter()
+                    .filter(|e| e["data"]["delegationId"].is_string());
+                if sync["bots"].as_array().expect("bots is a list").iter().all(|b| b["status"] == "idle")
                     && notices.all(|e| e["data"]["status"] == "completed")
                 {
                     return sync;
@@ -98,9 +102,9 @@ impl Host {
 
     fn fixture_log(&self, bot: &str, file: &str) -> Vec<Value> {
         std::fs::read_to_string(common::folder(&self.home, bot).join(file))
-            .unwrap()
+            .expect("read the file")
             .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
+            .map(|line| serde_json::from_str(line).expect("valid JSON"))
             .collect()
     }
 }
@@ -108,10 +112,10 @@ impl Host {
 fn finals(history: &Value) -> Vec<&str> {
     history["entries"]
         .as_array()
-        .unwrap()
+        .expect("entries is a list")
         .iter()
         .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
-        .map(|e| e["data"]["text"].as_str().unwrap())
+        .map(|e| e["data"]["text"].as_str().expect("text is a string"))
         .collect()
 }
 

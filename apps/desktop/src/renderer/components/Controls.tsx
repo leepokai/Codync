@@ -6,6 +6,7 @@ import { HStack, Spacer, VStack } from './Stack'
 import { prefs, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
 import { Text } from './Text'
+import { ThinkingOrb } from './ThinkingOrb'
 import './controls.css'
 
 // Codync's own controls (kit Controls.swift): never the stock ones.
@@ -31,19 +32,22 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
   )
 }
 
-/** Loading indicator: a thin arc that turns. */
-export function Spinner({ size = 14 }: { size?: number }) {
-  const { w, r, c, center } = ring(size)
+/** Loading indicator: the app's own thinking orb, working, in the quiet ink unless `color` says otherwise. */
+export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
-    <svg className="spinner" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={useTr()('Loading')} role="img">
-      <circle cx={center} cy={center} r={r} fill="none" stroke="var(--secondary)" strokeWidth={w} strokeLinecap="round" strokeDasharray={`${c * 0.7} ${c}`} />
-    </svg>
+    // eslint-disable-next-line no-restricted-syntax -- Spinner is the app's one loading mark; its class sizes the orb
+    <span className="spinner" role="img" aria-label={useTr()('Loading')}>
+      <ThinkingOrb size={size} color={color} />
+    </span>
   )
 }
 
 /** Determinate progress (`value` 0...1): a ring that fills clockwise, in the color around it. */
 export function ProgressRing({ value, size = 14 }: { value: number; size?: number }) {
-  const { w, r, c, center } = ring(size)
+  const w = Math.max(1.5, size / 9)
+  const r = (size - w) / 2
+  const c = 2 * Math.PI * r
+  const center = size / 2
   return (
     <svg className="progress-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
       <circle className="progress-ring-track" cx={center} cy={center} r={r} strokeWidth={w} />
@@ -61,13 +65,6 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
   )
 }
 
-/** The geometry `Spinner` and `ProgressRing` share: stroke width, radius, circumference. */
-function ring(size: number) {
-  const w = Math.max(1.5, size / 9)
-  const r = (size - w) / 2
-  return { w, r, c: 2 * Math.PI * r, center: size / 2 }
-}
-
 /** On/off switch: label on the left, a flat capsule track on the right. */
 /** `label` names a switch whose visible label sits outside it (beside an info button, say). */
 export function Switch({ on, onChange, children, label, disabled, className }: { on: boolean; onChange: (on: boolean) => void; children?: ReactNode; label?: string; disabled?: boolean; className?: string }) {
@@ -82,13 +79,14 @@ export function Switch({ on, onChange, children, label, disabled, className }: {
   )
 }
 
-/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts. */
-export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts; `format` is
+ * what a step shows instead of its number (Unlimited past six threads). */
+export function Stepper({ label, value, min, max, onChange, format = String }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; format?: (value: number) => string }) {
   const tr = useTr()
   return (
     <HStack as="span" gap={2} role="group" aria-label={tr(label)}>
       <IconButton title="Decrease" icon="minus.circle" size={24} disabled={value <= min} onClick={() => onChange(value - 1)} />
-      <Text tone="text" tabular className="stepper-value" aria-live="polite">{value}</Text>
+      <Text tone="text" tabular className="stepper-value" aria-live="polite">{format(value)}</Text>
       <IconButton title="Increase" icon="plus.circle" size={24} disabled={value >= max} onClick={() => onChange(value + 1)} />
     </HStack>
   )
@@ -238,7 +236,8 @@ export function CardForm({ children }: { children: ReactNode }) {
 
 /**
  * A titled group of rows (ChatGPT's desktop settings): a small bold heading over a filled,
- * rounded group whose rows are split by inset hairlines.
+ * rounded group whose rows are split by inset hairlines. Each direct child is one row: a component
+ * that renders several rows (a fragment) lands in a single row, so put such rows here directly.
  */
 export function CardSection({ title, footer, accessory, fold, children }: { title?: ReactNode; footer?: ReactNode; accessory?: ReactNode; fold?: string; children: ReactNode }) {
   const tr = useTr()
@@ -342,18 +341,20 @@ export function SearchField({
   )
 }
 
-/** A row that expands to show more: the replacement for `DisclosureGroup`. */
-export function Disclosure({ expanded, onToggle, label, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; children: ReactNode }) {
+/** A row that expands to show more, folding open and shut (`Reveal`): the replacement for `DisclosureGroup`. An
+ * `accessory` sits at the row's end, before the chevron. */
+export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
     <VStack gap={8}>
       <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
         {label}
         <Spacer min={8} />
+        {accessory}
         <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       </button>
-      {expanded ? children : null}
+      <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
     </VStack>
   )
 }
@@ -381,6 +382,7 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
     <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
     </div>

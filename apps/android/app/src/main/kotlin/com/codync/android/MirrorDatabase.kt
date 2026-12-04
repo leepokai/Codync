@@ -172,10 +172,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             is MirrorEvent.EntryChanged -> { writeEntry(db, event.entry, live = true); bump(db, event.entry.rev) }
             is MirrorEvent.Usage -> setMeta(db, "usage", event.value.toString())
             is MirrorEvent.Screen -> setMeta(db, "screen", event.value.toString())
-            // Artifacts, the network, the name and a thread's transcript live in memory (`AppStore.receiveArtifacts`, `receiveNetwork`,
-            // `setHostName`, `receiveThreads`).
-            MirrorEvent.Resync, MirrorEvent.Ignored, is MirrorEvent.ArtifactChanged, is MirrorEvent.Call, is MirrorEvent.Network,
-            is MirrorEvent.Name, is MirrorEvent.AutoOrder, is MirrorEvent.ThreadKeepDays, is MirrorEvent.ThreadEntryChanged -> Unit
+            // Artifacts, the network, installs, the name and a thread's transcript live in memory (`AppStore.receiveArtifacts`,
+            // `receiveNetwork`, `receiveSetups`, `setHostName`, `receiveThreads`).
+            MirrorEvent.Resync, MirrorEvent.Ignored, is MirrorEvent.ArtifactChanged, is MirrorEvent.Call, is MirrorEvent.Network, is MirrorEvent.AgentSetups,
+            is MirrorEvent.Name, is MirrorEvent.AutoOrder, is MirrorEvent.BotThreadStatus, is MirrorEvent.AutoResend, is MirrorEvent.ThreadKeepDays, is MirrorEvent.ThreadEntryChanged -> Unit
             // Workflow events carry no rev. Applying one here would not move the cursor, and must not.
             is MirrorEvent.Workflow -> Unit
             // Model lists live in memory (`AppStore.receiveModels`) and carry no rev.

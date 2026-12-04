@@ -77,6 +77,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             json!({"command":c.command,"args":c.args,"env":env})
         }
+        // `codync-host mcp local` couldn't start a connector for a bot's chat, or it ended before it answered: the chat says so.
+        "connectorFailed" => {
+            let stage = serde_json::from_value(b["stage"].clone())
+                .map_err(|_| anyhow!("`stage` is `credentials`, `start` or `exited`"))?;
+            market::unavailable::failed(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?, stage, str_arg(&b, "error")?)?;
+            json!({})
+        }
         "connectorCall" => {
             market::requests::call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }
@@ -226,6 +233,14 @@ fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
             return;
         }
     };
+    // A bot's group reply threads have its connectors too; one without an actor takes them at its next room turn.
+    let rooms = crate::chat::group::thread::all(&hub.store);
+    let rooms = rooms
+        .into_iter()
+        .filter(|room| bots.iter().any(|row| Some(row.config.id.as_str()) == room.thread_of.as_deref()));
+    for room in rooms {
+        let _ = hub.send_cmd(&room.id, Cmd::RefreshTools);
+    }
     for row in bots {
         if let Err(error) = hub.send_cmd(&row.config.id, Cmd::RefreshTools) {
             tracing::warn!(bot = %row.config.id, error = format!("{error:#}"), "couldn't refresh a bot's tools");

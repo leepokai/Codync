@@ -71,6 +71,7 @@ impl App {
             Some("hello") => {
                 self.snapshot_floors();
                 self.network = v["network"].clone();
+                self.setups_changed(&v["agentSetups"], false);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 if !v["usage"].is_null() {
                     self.usage = v["usage"].clone();
@@ -87,6 +88,7 @@ impl App {
             }
             Some("screen") => self.screen = v["screen"].clone(),
             Some("network") => self.network_changed(&v["network"]),
+            Some("agentSetups") => self.setups_changed(&v["setups"], true),
             Some("cloud") => self.cloud = v["cloud"].clone(),
             Some("name") => {
                 if let Some(name) = v["name"].as_str() {
@@ -94,6 +96,7 @@ impl App {
                 }
             }
             Some("autoOrder") => self.auto_order = v["enabled"].as_bool(),
+            Some("autoResend") => self.auto_resend = v["enabled"].as_bool(),
             Some("threadKeepDays") => {
                 self.thread_keep_days = super::thread_keep::days(&v["days"]);
                 self.relist_older();
@@ -169,6 +172,14 @@ impl App {
         if self.bots.get(&new.id).is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
         }
+        for task in &new.work {
+            let before = self.bots.get(&new.id).and_then(|old| old.work.iter().find(|t| t.id == task.id));
+            if let Some(thread) = &task.thread
+                && before.is_none_or(|old| old.dot != task.dot)
+            {
+                self.reading.remove(thread);
+            }
+        }
         let old = self.bots.insert(new.id.clone(), new.clone());
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
@@ -179,11 +190,11 @@ impl App {
         if !new.notify || watching || old.away().is_some() || new.away().is_some() {
             return;
         }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
+        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
             self.toast(format!("{} needs you", new.name), true);
         } else if old.status == Status::Working && new.status == Status::Idle {
             self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Error && new.status == Status::Error {
+        } else if old.status != Status::Failed && new.status == Status::Failed {
             self.toast(format!("{} hit an error", new.name), true);
         }
     }
@@ -212,8 +223,16 @@ impl App {
             self.network_reply(n, r);
             return;
         }
+        if let After::Mcp(m) = after {
+            self.mcp_reply(m, r);
+            return;
+        }
         if let After::UsageOrder(to) = after {
             self.usage_order_answered(to, r);
+            return;
+        }
+        if let After::ProjectSettings { bot, before } = after {
+            self.project_settings_answered(&bot, before, r);
             return;
         }
         if matches!(after, After::Pairing | After::Cloud | After::PairingRequests | After::PairingDecided) {
@@ -225,10 +244,12 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
-                    After::Tracked => {}
+                    After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
+                    // A background receipt: it is retried, not shown.
+                    After::Read(id) => self.read_failed(id),
                     After::Saved => match self.overlays.last_mut() {
                         Some(Overlay::Form(f)) => {
                             f.saving = false;
@@ -258,12 +279,17 @@ impl App {
             }
         };
         match after {
+            After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
+            After::Rewound(bot) => self.rewound(&bot, &v),
             After::Nothing
+            | After::Read(_)
             | After::Tracked
             | After::Answered(_)
             | After::Sheet(_)
             | After::Network(_)
+            | After::Mcp(_)
             | After::UsageOrder(_)
+            | After::ProjectSettings { .. }
             | After::Sent(_)
             | After::Connection(_, _)
             | After::Pairing
@@ -284,12 +310,16 @@ impl App {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
                 self.analytics_hello(&v);
                 self.auto_order = v["autoOrder"].as_bool();
+                self.auto_resend = v["autoResend"].as_bool();
                 self.thread_keep_days = super::thread_keep::days(&v["threadKeepDays"]);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 self.credentials_reset = v["credentialsReset"].as_bool().unwrap_or(false);
                 self.routine_folder = v["routineFolder"].as_bool().unwrap_or(false);
                 self.projects = v["projects"].as_bool().unwrap_or(false);
                 self.worktree_fill = v["worktreeFill"] == true;
+                self.unlimited_threads = v["unlimitedThreads"] == true;
+                self.rename_threads = v["renameThreads"] == true;
+                self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.
@@ -297,6 +327,7 @@ impl App {
             }
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),
+            After::AutoResend => self.auto_resend_set(&v),
             After::ThreadKeep => self.thread_keep_set(&v),
             After::CredentialsReset => {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
@@ -307,6 +338,9 @@ impl App {
                 self.flash("Agents refreshed");
             }
             After::Update => match v["state"]["availableVersion"].as_str() {
+                Some(version) if self.keeps_work => self.flash(&format!(
+                    "Version {version} is available: run codync-host update. Bots and threads won't be interrupted."
+                )),
                 Some(version) => self.flash(&format!("Version {version} is available: run codync-host update")),
                 None => self.flash("The host is up to date."),
             },

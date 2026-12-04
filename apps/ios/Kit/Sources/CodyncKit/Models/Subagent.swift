@@ -33,7 +33,7 @@ public struct Subagent: Codable, Hashable, Sendable {
         guard background == true || tokens != nil else { return nil }
         var parts = kind.map { [$0] } ?? []
         if background == true { parts.append(L10n.tr("in background")) }
-        if let tokens { parts.append(L10n.fill(L10n.tr("{tokens} tokens"), ["tokens": Self.compact(tokens)])) }
+        if let tokens { parts.append(L10n.fill(L10n.tr("{tokens} tokens"), ["tokens": compactCount(Int64(tokens))])) }
         if let durationMs {
             let s = max(1, Int((Double(durationMs) / 1000).rounded()))
             parts.append(s < 60
@@ -41,14 +41,5 @@ public struct Subagent: Codable, Hashable, Sendable {
                 : L10n.fill(L10n.tr("{count} min"), ["count": String(Int((Double(s) / 60).rounded()))]))
         }
         return parts.joined(separator: " · ")
-    }
-
-    /// 812, 42.3k, 1.2M.
-    static func compact(_ n: Int) -> String {
-        guard n >= 1000 else { return String(n) }
-        let (div, unit) = n < 1_000_000 ? (1000.0, "k") : (1_000_000.0, "M")
-        let tenths = Int((Double(n) / (div / 10)).rounded())
-        guard tenths < 1000 else { return String(Int((Double(n) / div).rounded())) + unit }
-        return (tenths % 10 == 0 ? String(tenths / 10) : "\(tenths / 10).\(tenths % 10)") + unit
     }
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::super::app::{After, AgentModel, App, Entry, ModelKey, Overlay, Toggle, rename_fold};
 use super::super::l10n::tr;
 use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
+use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
@@ -181,32 +182,31 @@ impl App {
             }
             Reply::LoginKeys(backend) => self.login_keys_saved(&backend, &v),
             Reply::ShellVariables(login_profile) => self.shell_variables(&login_profile, Ok(&v)),
-            Reply::Setup(login_profile) => {
+            Reply::Setup { login_profile, install } => {
                 let Some(id) = v["term"].as_str() else { return };
                 let backend = match self.overlays.last() {
                     Some(Overlay::Agent(a)) => a.backend.clone(),
                     _ => String::new(),
                 };
                 let input = self.client.spawn_term(id.to_owned(), self.tx.clone());
+                // Said once over the output: leaving doesn't stop an install.
+                let out = if install {
+                    let note = tr("Runs on this computer on its own: ^] goes back to Codync and it keeps going.");
+                    format!("\x1b[2m{note}\x1b[0m\r\n").into_bytes()
+                } else {
+                    vec![]
+                };
                 self.shell =
-                    Some(Shell { id: id.to_owned(), input, backend, login_profile, exited: None, out: vec![] });
+                    Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
-            Reply::FieldsSaved => {
-                if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
-                    self.overlays.truncate(i);
-                }
-                // A renamed login profile comes back with the agents.
-                if let Some(agents) = v["backends"].as_array() {
-                    self.backends.clone_from(agents);
-                }
-                if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
-                    && v.get("signedIn").is_some()
-                {
-                    a.auth = Some(v);
-                    a.busy = false;
-                }
-                self.flash("Saved");
-                self.refresh_sheets();
+            Reply::FieldsSaved => self.fields_saved(v, "Saved"),
+            Reply::ConnectorInstalled => {
+                self.connect_finished(ConnectOutcome::Connected, None);
+                self.fields_saved(v, "Connected");
+            }
+            Reply::ThreadRenamed { bot, task, title } => {
+                self.retitle_older(&bot, &task, &title);
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
             }
             Reply::SectionRenamed { from, to } => {
                 rename_fold(&mut self.folded, &from, to.as_deref());
@@ -280,6 +280,30 @@ impl App {
         self.models.insert(key, Some(list));
     }
 
+    /// A Fields sheet's call went through: the sheet closes and `note` flashes.
+    fn fields_saved(&mut self, v: Value, note: &str) {
+        if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
+            self.overlays.truncate(i);
+        }
+        // A renamed login profile comes back with the agents.
+        if let Some(agents) = v["backends"].as_array() {
+            self.backends.clone_from(agents);
+        }
+        if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
+            && v.get("signedIn").is_some()
+        {
+            a.auth = Some(v);
+            a.busy = false;
+        }
+        self.flash(note);
+        self.refresh_sheets();
+    }
+
+    /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).
+    fn connect_finished(&mut self, outcome: ConnectOutcome, error: Option<ConnectFailure>) {
+        self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
+    }
+
     fn sheet_error(&mut self, r: &Reply, e: String) {
         match r {
             // The page keeps what it has; the next try comes when the page opens again.
@@ -293,13 +317,19 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::FieldsSaved | Reply::SectionRenamed { .. } => match self.overlays.last_mut() {
-                Some(Overlay::Fields(f)) => {
-                    f.saving = false;
-                    f.error = Some(e);
+            Reply::ConnectorInstalled => {
+                self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
+                match self.overlays.last_mut() {
+                    Some(Overlay::Fields(f)) => {
+                        f.saving = false;
+                        f.error = Some(e);
+                    }
+                    _ => self.flash(&e),
                 }
-                _ => self.flash(&e),
-            },
+            }
             Reply::LoginKeys(_) => self.login_keys_failed(e),
             Reply::ShellVariables(login_profile) => self.shell_variables(login_profile, Err(e)),
             Reply::Auth(backend) | Reply::LoginProfiles(backend) | Reply::LoginProfileAdded(backend) => {

@@ -69,7 +69,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "hello" => {
             let port = hub.port;
             let icons = crate::icons::snapshot(&hub.store)?;
-            json!({
+            let mut hello = json!({
                 "hostId": hub.host_id,
                 "computerId": hub.identity.computer_id(),
                 "signKey": hub.identity.sign_pub_b64(),
@@ -89,6 +89,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "device": crate::remote::managed::computer_device(&hub.store).await?,
                 "home": dirs::home_dir().map(|p| p.to_string_lossy().into_owned()),
                 "backends": agents(hub),
+                // Installs running on their own (or just ended), so the agent list shows them.
+                "agentSetups": hub.terms.setups(),
                 "icons": icons.icons,
                 "iconsRevision": icons.icons_revision,
                 "rev": hub.store.current_rev(),
@@ -114,6 +116,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "worktreeFill": true,
                 // A thread without a bot and no folder picked works in a folder of its own: the app sends no `cwd`.
                 "threadFolders": true,
+                // Phones may list the apps given MCP access and revoke one (`mcpClients`, `mcpClientRevoke`).
+                "mcpAccess": true,
+                // A bot's `maxThreads` may be `null`: no limit on its threads at once (`updateBot`).
+                "unlimitedThreads": true,
+                // A thread's work row names its `model` (and `loginProfile`), which `setThreadModel` switches.
+                "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).
                 "autoOrder": hub.auto_order(),
                 // How many days after it last ended a thread is deleted, 0 never (`setThreadKeepDays`); a host that
@@ -129,10 +137,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 // Shells out to `tailscale`: keep it off the async workers.
                 "urls": tokio::task::spawn_blocking(move || crate::service::addresses(port)).await?,
                 "workflows": true,
-            })
+            });
+            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
+            // the object above is as long as `json!` takes.
+            hello["threadAgent"] = true.into();
+            // `exportBots` writes this computer's bots to a file Import bots… reads.
+            hello["botExport"] = true.into();
+            // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
+            // (`context`) when its agent says. (Past `json!`'s recursion limit.)
+            hello["renameThreads"] = true.into();
+            // Bots' agents run under shims, so an update (or any restart) doesn't stop their turns.
+            hello["keepsWork"] = crate::agent::shim::shim().is_some().into();
+            // Whether the Threads lists show bot-started threads' status marks (`setBotThreadStatus`).
+            hello["botThreadStatus"] = hub.bot_thread_status().into();
+            // Fallbacks: a turn every agent rests for waits for the first to recover; picks in a chat
+            // (`setChatModel`) and a thread's Follow the bot (`setThreadModel` with `follow`).
+            hello["autoResend"] = hub.auto_resend().into();
+            hello["chatModel"] = true.into();
+            hello["threadFollow"] = true.into();
+            hello
         }
         "refreshBackends" => {
-            tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
         }
@@ -226,6 +252,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             };
             json!({"term": term})
         }
+        "agentModels" if b["backend"] == "custom" => crate::agent::auth::custom_models(),
         "agentModels" => {
             use crate::agent::auth::ModelListWanted;
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
@@ -338,6 +365,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "setAutoOrder" => {
             hub.set_auto_order(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
             json!({"enabled": hub.auto_order()})
+        }
+        "setBotThreadStatus" => {
+            hub.set_bot_thread_status(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
+            json!({"enabled": hub.bot_thread_status()})
+        }
+        "setAutoResend" => {
+            hub.set_auto_resend(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
+            json!({"enabled": hub.auto_resend()})
         }
         "setScreenEnabled" => {
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;

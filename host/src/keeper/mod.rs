@@ -29,7 +29,8 @@ mod proxy;
 mod socket;
 #[cfg(unix)]
 mod store;
-#[cfg(all(unix, test))]
+#[cfg(test)]
+#[cfg(unix)]
 pub(crate) mod tests;
 #[cfg(unix)]
 mod unlock;
@@ -55,7 +56,7 @@ mod paths {
 
 /// `codync-host keeper`: runs until stopped (or replaced by an update, which systemd restarts).
 #[cfg(not(unix))]
-#[allow(clippy::unused_async, reason = "the same call as the unix keeper's")]
+#[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix keeper's async signature")]
 pub async fn run() -> anyhow::Result<()> {
     anyhow::bail!("the keeper runs only on a Codync Cloud computer (Linux)")
 }
@@ -235,13 +236,7 @@ mod daemon {
     }
 
     pub async fn run() -> Result<()> {
-        tracing_subscriber::fmt()
-            .with_env_filter(
-                tracing_subscriber::EnvFilter::try_from_default_env()
-                    .unwrap_or_else(|_| "codync_host=info,codync_agent=info".into()),
-            )
-            .log_internal_errors(false)
-            .init();
+        crate::logging::init();
         let config = Config::from_env()?;
         let (keeper, serve) = start(&config.dir, &config.socket, config.port).await?;
         tracing::info!(

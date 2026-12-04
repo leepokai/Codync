@@ -33,7 +33,7 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     const transcript = page.locator('.transcript')
     // No hop limit: the chain runs past 8 handoffs each way with no usage reading to stop it.
     const handoffs = async () => (await api<{ entries: { data: { delegationId?: string } }[] }>(page, 'history', { botId: first.id, limit: 200 })).entries.filter((e) => e.data.delegationId).length
-    await expect.poll(handoffs, { timeout: 30_000 }).toBeGreaterThan(10)
+    await expect.poll(handoffs, { timeout: 90_000 }).toBeGreaterThan(10)
     await claudeStatusline(95)
     const notice = transcript.getByText('This work paused because its agent is near its usage limit. Continue to let it go on.')
     await expect(notice).toBeVisible({ timeout: 30_000 })

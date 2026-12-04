@@ -12,7 +12,7 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Incoming, StopReason, refusal::PromptText};
+use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -432,7 +432,8 @@ impl Actor {
         self.unheard.clear();
         self.files.summary = None;
         self.files.cancel();
-        self.turn_text_seen = PromptText::default();
+        self.agent_text.clear();
+        self.refusal_mentions_limit = false;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -718,7 +719,18 @@ impl Actor {
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
-        let end = TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders };
+        let refusal_mentions_limit = self.refusal_mentions_limit;
+        let end = TurnEnd {
+            outcome,
+            stop_reason,
+            failure,
+            source,
+            work,
+            ms,
+            context_bytes,
+            reminders,
+            refusal_mentions_limit,
+        };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
 

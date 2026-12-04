@@ -4,51 +4,47 @@
 //! has to open the turn's text: a content-policy refusal that only mentions the words stays a refusal.
 
 use super::{INTERNAL_ERROR, RpcError};
+use anyhow::Result;
 use serde_json::Value;
 
-/// The words an adapter uses for an exhausted quota or a rate limit in the text it streams to the user.
-const USAGE_TEXT: [&str; 7] = [
-    "usage limit reached",
-    "you have reached your current quota",
-    "quota exhausted",
-    "quota exceeded",
-    "rate limit exceeded",
-    "too many requests",
-    "out of quota",
+/// The words an adapter opens its streamed text with when it stops on a limit, and the error kind each one is: an
+/// exhausted quota rests the agent until it resets, a rate limit only briefly.
+const LIMIT_TEXT: [(&str, &str); 7] = [
+    ("usage limit reached", "usage_limit_exceeded"),
+    ("you have reached your current quota", "usage_limit_exceeded"),
+    ("quota exhausted", "usage_limit_exceeded"),
+    ("quota exceeded", "usage_limit_exceeded"),
+    ("out of quota", "usage_limit_exceeded"),
+    ("rate limit exceeded", "rate_limit_exceeded"),
+    ("too many requests", "rate_limit_exceeded"),
 ];
 
-/// The text the adapter wrote into this turn, from its `session/update` text chunks.
-#[derive(Default)]
-pub struct PromptText(String);
-
-impl PromptText {
-    /// Collects a streamed text chunk.
-    pub fn push(&mut self, text: &str) {
-        // Append as streamed. A newline between chunks would split "Usage Limit" from "Reached".
-        self.0.push_str(text);
-    }
-
-    /// The words the turn said, lowercased once for a case-insensitive match.
-    fn normalized(&self) -> String {
-        self.0.to_lowercase()
-    }
-
-    /// Whether the streamed text opens with an adapter's quota or rate-limit notice.
-    /// A later mention inside a content-policy refusal is not that notice.
-    pub fn says_usage_limit(&self) -> bool {
-        let text = self.normalized();
-        let text = text.trim();
-        USAGE_TEXT.iter().any(|word| text.starts_with(word))
-    }
+/// The error kind of the limit notice `text`, what the adapter streamed this turn, opens with. A later mention inside
+/// a content-policy refusal is not that notice.
+fn limit_kind(text: &str) -> Option<&'static str> {
+    let text = text.trim_start();
+    LIMIT_TEXT
+        .iter()
+        .find(|(words, _)| text.get(..words.len()).is_some_and(|start| start.eq_ignore_ascii_case(words)))
+        .map(|&(_, kind)| kind)
 }
 
-/// A refusal whose streamed text says the account hit a quota, as the error adapters otherwise return for a
-/// usage limit. `None` for a refusal about anything else, which stays a plain refusal.
-pub fn prompt_result(result: &Value, text: &PromptText) -> Option<anyhow::Error> {
-    (result["stopReason"] == "refusal" && text.says_usage_limit()).then(|| {
-        RpcError { code: INTERNAL_ERROR, message: text.0.trim().to_owned(), kind: Some("usage_limit_exceeded".into()) }
-            .into()
-    })
+/// Whether `text` names a limit anywhere, not only at its start: a refusal that does, yet stays a refusal, may be a
+/// limit notice this module doesn't recognize yet (analytics tells those apart, never sending the text).
+pub fn mentions_limit(text: &str) -> bool {
+    let text = text.to_lowercase();
+    LIMIT_TEXT.iter().any(|(words, _)| text.contains(words))
+}
+
+/// A `session/prompt` answer, with a refusal whose streamed `text` opens with a limit notice returned as the error
+/// adapters otherwise send for that limit. A refusal about anything else stays a plain refusal.
+pub fn prompt_result(result: Value, text: &str) -> Result<Value> {
+    match limit_kind(text).filter(|_| result["stopReason"] == "refusal") {
+        Some(kind) => {
+            Err(RpcError { code: INTERNAL_ERROR, message: text.trim().to_owned(), kind: Some(kind.into()) }.into())
+        }
+        None => Ok(result),
+    }
 }
 
 #[cfg(test)]
@@ -60,18 +56,15 @@ mod tests {
         json!({"stopReason": "refusal"})
     }
 
-    fn error_of(result: &Value, text: &PromptText) -> anyhow::Error {
-        prompt_result(result, text).expect("a usage limit in a refusal")
+    fn kind_of(text: &str) -> Option<String> {
+        let error = prompt_result(refusal(), text).err()?;
+        error.downcast_ref::<RpcError>().expect("an RpcError").kind.clone()
     }
 
     #[test]
     fn antigravitys_quota_message_in_a_refusal_is_a_usage_limit_error() {
-        let mut text = PromptText::default();
-        text.push("Usage Limit Reached");
-        text.push(
-            "\nYou have reached your current quota for this period. Your limit will reset in 1 minute, 20 seconds.",
-        );
-        let error = error_of(&refusal(), &text);
+        let text = ["Usage Limit Reached", "\nYou have reached your current quota for this period."].concat();
+        let error = prompt_result(refusal(), &text).expect_err("a usage limit in a refusal");
         let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
         assert_eq!((rpc.code, rpc.kind.as_deref()), (INTERNAL_ERROR, Some("usage_limit_exceeded")));
         assert!(rpc.message.contains("You have reached your current quota"));
@@ -79,29 +72,29 @@ mod tests {
 
     #[test]
     fn a_quota_spoken_in_caps_or_across_chunks_is_recognized() {
-        let mut text = PromptText::default();
-        text.push("USAGE LIMIT ");
-        text.push("REACHED");
-        assert!(text.says_usage_limit(), "the split notice joins without an extra newline");
-        assert!(prompt_result(&refusal(), &text).is_some());
+        let text = ["  USAGE LIMIT ", "REACHED"].concat();
+        assert_eq!(kind_of(&text).as_deref(), Some("usage_limit_exceeded"), "case and leading space aside");
+    }
+
+    #[test]
+    fn a_rate_limit_in_a_refusal_is_a_rate_limit_not_a_quota() {
+        let kind = kind_of("Too many requests, please retry shortly.");
+        assert_eq!(kind.as_deref(), Some("rate_limit_exceeded"));
     }
 
     #[test]
     fn a_content_policy_refusal_that_mentions_a_quota_stays_a_refusal() {
-        let mut text = PromptText::default();
-        text.push("I can't help with that. Talking about a usage limit reached on an account is not allowed.");
-        assert!(!text.says_usage_limit());
-        assert!(prompt_result(&refusal(), &text).is_none());
+        let text = "I can't help with that. Talking about a usage limit reached on an account is not allowed.";
+        assert!(prompt_result(refusal(), text).is_ok());
+        assert!(mentions_limit(text), "analytics still sees the mention");
     }
 
     #[test]
     fn a_plain_refusal_or_a_normal_answer_stays() {
-        let mut text = PromptText::default();
-        text.push("I'm not able to help with that request.");
-        assert_eq!(prompt_result(&refusal(), &text).map(|e| e.to_string()), None);
-        let mut quota = PromptText::default();
-        quota.push("Usage Limit Reached");
+        assert!(prompt_result(refusal(), "I'm not able to help with that request.").is_ok());
+        assert!(!mentions_limit("I'm not able to help with that request."));
         let done = json!({"stopReason": "end_turn"});
-        assert!(prompt_result(&done, &quota).is_none(), "a normal answer is not failed");
+        assert!(prompt_result(done, "Usage Limit Reached").is_ok(), "a normal answer is not failed");
+        assert!(prompt_result(refusal(), "é").is_ok(), "a text shorter than every notice is none");
     }
 }

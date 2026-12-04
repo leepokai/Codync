@@ -462,6 +462,25 @@ async fn a_sign_in_error_inside_a_refusal_hands_the_turn_over() {
 }
 
 #[tokio::test]
+async fn a_quota_notice_before_a_refusal_hands_the_turn_over() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Anti", "backend": "custom", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.quota"), "").unwrap();
+
+    host.reply(&bot, "Fix the build").await;
+    let reply = wait_for(&host, &bot, "turn end", |e| {
+        (e["kind"] == "agent" && e["data"]["final"] == true) || e["data"]["text"] == "The agent declined to continue."
+    })
+    .await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "usageLimit");
+    assert_eq!(bot_value(&host, &bot).await["resting"][0]["reason"], "usageLimit");
+}
+
+#[tokio::test]
 async fn an_error_inside_a_refusal_holds_the_message_or_says_what_it_is() {
     let host = Host::start().await;
     let bot =

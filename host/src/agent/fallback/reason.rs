@@ -186,12 +186,11 @@ mod tests {
 
     #[test]
     fn a_quota_in_a_streamed_refusal_rests_the_agent_like_any_usage_limit() {
-        use codync_agent::acp::refusal::{PromptText, prompt_result};
-
-        let mut text = PromptText::default();
-        text.push("Usage Limit Reached");
-        text.push("\nYou have reached your current quota for this period. Your limit will reset in 1 minute.");
-        let error = prompt_result(&serde_json::json!({"stopReason": "refusal"}), &text).expect("an RpcError");
+        let text = "Usage Limit Reached\nYou have reached your current quota for this period.";
+        let refusal = serde_json::json!({"stopReason": "refusal"});
+        let error = codync_agent::acp::refusal::prompt_result(refusal.clone(), text).expect_err("an RpcError");
         assert_eq!(of(&error), Some(Reason::UsageLimit), "it goes through the same cooldown as Claude's limit");
+        let error = codync_agent::acp::refusal::prompt_result(refusal, "Too many requests").expect_err("an RpcError");
+        assert_eq!(of(&error), Some(Reason::RateLimited), "a rate limit rests it only briefly");
     }
 }

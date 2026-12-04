@@ -45,6 +45,10 @@ pub(crate) struct Kept {
     pub plan_entry: Option<String>,
     pub sent: Vec<String>,
     pub last_text: Option<String>,
+    /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
+    /// refusal a usage limit, also once this turn is taken over.
+    #[serde(default)]
+    pub agent_text: String,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
@@ -290,6 +294,7 @@ mod tests {
             plan_entry: None,
             sent: Vec::new(),
             last_text: None,
+            agent_text: String::new(),
             seg: None,
             message: None,
             renamed: None,

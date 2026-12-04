@@ -2,7 +2,7 @@
 
 use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
-use super::{Failure, Report};
+use super::{Failure, Report, phase};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
@@ -97,6 +97,10 @@ impl Source {
     /// bot, for its own `add_task`, a routine's run and another bot's request. Only the user's notify.
     pub fn origin(&self) -> Origin {
         if self.is_user() { Origin::User } else { Origin::Bot }
+    }
+
+    pub fn is_routine(&self) -> bool {
+        matches!(self, Self::Routine { .. })
     }
 
     /// `work_added` and `work_finished`'s `source`.
@@ -292,10 +296,13 @@ pub(super) struct Task {
     /// A host restart already sent it back to waiting once: the next one fails it.
     #[serde(default)]
     pub restarted: bool,
-    /// Its thread ended a turn while what it started in the background still ran, and was asked to wait for it: the
-    /// next such end fails it (`work::hold`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub held: bool,
+    /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settling: Option<phase::Settling>,
+    /// What its thread said last in this round while work it left ran on (`Outcome::Waiting`): the
+    /// report starts with it when the one that follows only points back to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
     #[serde(default)]
     pub hops: u8,
     pub created_at: i64,
@@ -419,7 +426,8 @@ impl Task {
             past_limit: false,
             usage_held: false,
             restarted: false,
-            held: false,
+            settling: None,
+            progress: None,
             hops,
             created_at: now_ms(),
             started_at: None,
@@ -440,14 +448,21 @@ impl Task {
         }
     }
 
-    /// Back to waiting at the front of `tasks`, to start again in a new thread, which may be asked to wait once again.
+    /// A new round of its work begins (it waits again, or reopens): what the host asked of the last one and what that
+    /// one said along the way are over.
+    pub(super) fn new_round(&mut self) {
+        self.settling = None;
+        self.progress = None;
+    }
+
+    /// Back to waiting at the front of `tasks`, to start again in a new thread.
     pub(super) fn set_aside(&mut self, front: i64) {
         self.status = Status::Waiting;
         self.order = front;
         self.thread = None;
         self.started_at = None;
         self.began = false;
-        self.held = false;
+        self.new_round();
         self.past_limit = false;
         self.usage_held = false;
     }
@@ -564,6 +579,11 @@ pub(super) fn of_thread<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task>
     tasks.iter().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
 }
 
+/// The task `thread` works on, to change.
+pub(super) fn of_thread_mut<'a>(tasks: &'a mut [Task], thread: &str) -> Option<&'a mut Task> {
+    tasks.iter_mut().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
+}
+
 /// A task as its bot's clients and tools see it now: its status with its thread's card, and what its thread does.
 pub(super) struct Shown {
     pub task: Task,
@@ -574,6 +594,8 @@ pub(super) struct Shown {
     pub background: Vec<crate::hub::BackgroundTask>,
     /// Its notification dot, when the user started it ([`super::seen::dot`]).
     pub dot: Option<crate::hub::Dot>,
+    /// What its thread does, and so whose move it is, while it works ([`phase::of`]).
+    pub phase: Option<phase::Phase>,
 }
 
 /// `cfg`'s tasks worth showing: the working ones (oldest first), the waiting in dispatch order, then the ones ended
@@ -628,7 +650,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let wait = resend.map(|at| Wait::LimitReset { at }).or_else(|| waits.remove(&task.id));
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
             let dot = super::seen::dot(&hub.store, since, &task, status);
-            Shown { task, status, activity, wait, background, dot }
+            let phase = phase::of(hub, &task);
+            Shown { task, status, activity, wait, background, dot, phase }
         })
         .collect()
 }
@@ -666,7 +689,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
-        .map(|Shown { task, status, activity, wait, background, dot }| {
+        .map(|Shown { task, status, activity, wait, background, dot, phase }| {
             let task_id = task.id.clone();
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
@@ -691,6 +714,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 row["dot"] = json!(dot);
             }
             on.put(&mut row);
+            if let Some(phase) = phase {
+                phase.put(&mut row);
+            }
             if !background.is_empty() {
                 row["background"] = json!(background);
             }

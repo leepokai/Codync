@@ -2705,5 +2705,9 @@
   "Share": "分享",
   "Saved to Downloads": "已存到「下載」",
   "Couldn't save the file to Downloads.": "無法將檔案存到「下載」。",
-  "Couldn't open the share sheet.": "無法開啟分享選單。"
+  "Couldn't open the share sheet.": "無法開啟分享選單。",
+  "In the background": "在背景執行",
+  "Waiting for the chat's answer": "等待對話回覆",
+  "Waiting to resend": "等待重新傳送",
+  "Writing its report": "正在寫報告"
 }

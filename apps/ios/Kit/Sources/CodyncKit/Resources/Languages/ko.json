@@ -2705,5 +2705,9 @@
   "Share": "공유",
   "Saved to Downloads": "다운로드에 저장됨",
   "Couldn't save the file to Downloads.": "파일을 다운로드에 저장할 수 없습니다.",
-  "Couldn't open the share sheet.": "공유 시트를 열 수 없습니다."
+  "Couldn't open the share sheet.": "공유 시트를 열 수 없습니다.",
+  "In the background": "백그라운드에서 실행 중",
+  "Waiting for the chat's answer": "채팅의 답변을 기다리는 중",
+  "Waiting to resend": "다시 보내기 대기 중",
+  "Writing its report": "보고서 작성 중"
 }

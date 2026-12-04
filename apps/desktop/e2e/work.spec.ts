@@ -1050,26 +1050,29 @@ test('the bot passes words on to a working task: its thread shows them as told, 
   }
 })
 
-test('a thread that ends its turn while its background work runs is held: it reads the ask as told and reports once', async () => {
+test('a thread that ends its turn while its background work runs waits in the background, then reports once', async () => {
   const { browser, page } = await attach()
-  const name = `Work held e2e ${Date.now()}`
+  const name = `Work background e2e ${Date.now()}`
   let botId: string | undefined
   try {
     botId = await openBot(page, name)
     await addWork(page, botId, 'Review the PR', 'DETACH:held')
 
-    // Its turn ended with a progress line, but the command it left runs: the task is still working.
+    // Its turn ended with a progress line, but the command it left runs: the task is still working, in the background.
     const details = await openDetailsFromCapsule(page)
-    const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
-    await expect(thread.locator('.work-thread-quote', { hasText: 'you ended your turn while' })).toBeVisible()
+    await expect(row(details, 'Threads', 'Review the PR')).toContainText('In the background')
     await expect.poll(async () => (await statuses(page, botId!))['Review the PR']).toBe('working')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(0)
+    const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
+    await expect(thread.locator('.work-thread-quote', { hasText: 'What you left running has ended' })).toHaveCount(0)
     await closeThread(details)
 
     // Once the command is done, the thread reports once: its real report.
+    // The host looks at detached work every 15 s, then asks the thread for its report.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-held'), '')
-    await expect(row(details, 'Recent', 'Review the PR')).toHaveAttribute('data-work-status', 'done')
-    await expect(page.locator('.transcript')).toContainText('Relayed: Report Review the PR: it finished, all green')
+    await expect(row(details, 'Recent', 'Review the PR')).toHaveAttribute('data-work-status', 'done', { timeout: 30_000 })
+    // Its report keeps the progress line first, then what it said once asked.
+    await expect(page.locator('.transcript')).toContainText('waiting for it to finishReport Review the PR: it finished, all green')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
   } finally {
     await cleanUp(page, botId)
@@ -1077,17 +1080,37 @@ test('a thread that ends its turn while its background work runs is held: it rea
   }
 })
 
-test('a held thread that ends its turn again while its background work runs stopped early: a failed task', async () => {
+test('a thread that ends without a report is asked for it, and its task fails when none comes', async () => {
   const { browser, page } = await attach()
-  const name = `Work held again e2e ${Date.now()}`
+  const name = `Work no report e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await addWork(page, botId, 'Quiet', 'SILENT MUTE')
+    const details = await openDetailsFromCapsule(page)
+    await expect(row(details, 'Recent', 'Quiet')).toHaveAttribute('data-work-status', 'failed')
+    await expect(row(details, 'Recent', 'Quiet')).toContainText('it ended without a report')
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('a thread that only points back once its background work ended reports with its progress line first', async () => {
+  const { browser, page } = await attach()
+  const name = `Work points back e2e ${Date.now()}`
   let botId: string | undefined
   try {
     botId = await openBot(page, name)
     await addWork(page, botId, 'Watch the CI', 'DETACH:again AGAIN')
 
+    // While its command runs it waits in the background and is not stopped.
     const details = await openDetails(page, 'Details')
-    await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'failed')
-    await expect(page.locator('.transcript').first()).toContainText('still ran')
+    await expect(row(details, 'Threads', 'Watch the CI')).toContainText('In the background')
+    // Once it ends, asked for its report, the thread only says it still waits: the report keeps its progress line first.
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-again'), '')
+    await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'done', { timeout: 30_000 })
+    await expect(page.locator('.transcript').first()).toContainText('Still waiting for it')
   } finally {
     if (botId) writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-again'), '')
     await cleanUp(page, botId)

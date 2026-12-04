@@ -50,30 +50,22 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
     )
 }
 
-/// What a thread is told when it ended its turn while `running` (words that fit "while … still runs") still runs:
-/// its task isn't done, so it waits for that and reports then (`work::hold`).
-pub(super) fn wait_for(running: &str) -> String {
+/// The host's request for a thread's report (`work::settle`): nothing of its task runs or waits any more (`why`), and
+/// the chat sees only the message that ends this turn, so it says everything again.
+pub(super) fn settle(why: super::SettleWhy) -> String {
+    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText};
+    let what = match why {
+        NoText => "Your turn ended without a report",
+        BackgroundEnded => "The work you ran in the background has ended",
+        BackgroundStopped => "The work you ran in the background was stopped before it finished",
+        DetachedEnded => "What you left running has ended",
+        Invalid => "Nothing of yours runs any more",
+    };
     format!(
-        "[Codync: you ended your turn while {running} still runs, so your task isn't done and nothing was reported \
-         yet. Wait for it here, in the foreground, without starting it again, then end with your report of what it \
-         found; if it already finished, end with that report now. If you end your turn again while it still runs, \
-         your task ends as stopped early.]"
+        "[Codync: {what}, and your task hasn't ended, so the chat is waiting for your report. End with it now. The chat \
+         sees only this message: write what you did and found in full, even what you said earlier, and don't refer to \
+         earlier messages. If the work isn't done, say what is left and why you stopped.]"
     )
-}
-
-/// What a thread is told when background work it ran (`name`) was stopped while its task waited on it: its agent
-/// hears nothing of a stop, so the host asks for the report (`work::ask_report`).
-pub(super) fn report_after_stop(name: &str) -> String {
-    format!(
-        "[Codync: your background work \"{name}\" was stopped before it finished, and nothing else of yours still \
-         runs. End with your report: what you did, what it found before it stopped, and what is left.]"
-    )
-}
-
-pub(super) fn report_when_idle() -> String {
-    "[Codync: nothing you started in the background still runs, and your task hasn't ended. If it is done, end with \
-     your report: what you did and what it found. If not, go on with it.]"
-        .to_owned()
 }
 
 /// The prompt of the turn the watchdog starts in the bot's chat for `task`, which looks stuck (`evidence`: what

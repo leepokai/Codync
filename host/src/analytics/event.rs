@@ -216,21 +216,22 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
-    /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
-    WorkHeld,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
-    /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
-    /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
+    /// Work a thread's agent reported running in the background, or its turn left running detached (`other`), began or
+    /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
+    /// `stopped`).
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
-    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
-    /// ended, in minutes, or none if it reported none).
-    ThreadIdleReport,
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
+    /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
+    ThreadSettled,
+    /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
+    /// `sweep`, `watchdog`).
+    ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -516,11 +517,11 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
-            Self::WorkHeld => "work_held",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
-            Self::ThreadIdleReport => "thread_idle_report",
+            Self::ThreadSettled => "thread_settled",
+            Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",

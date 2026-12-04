@@ -71,6 +71,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(work[0].backgroundLabel?.text == "after-change, npm test")
     }
 
+    @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
+        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"}]"#).work
+        #expect(work.map { $0.line(english) } == [
+            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend",
+        ], "a phase this app doesn't know says what it did before")
+        #expect(work[2].line(traditional) == "正在寫報告")
+        #expect(work[0].phaseWords == "In the background")
+        #expect(work[3].phaseWords == nil, "a turn's activity says more")
+    }
+
     @Test func aBotCarriesItsWork() throws {
         let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
         #expect(work == [

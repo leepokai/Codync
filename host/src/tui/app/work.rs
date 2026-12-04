@@ -89,6 +89,21 @@ pub struct WorkTask {
     pub pinned: bool,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
+    /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
+    /// activity says more), for a phase this terminal doesn't know, and from an older host.
+    pub phase: Option<&'static str>,
+}
+
+/// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
+fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
+    match (phase.as_str()?, awaiting.as_str()) {
+        ("background", _) => Some("In the background"),
+        ("awaiting", Some("user")) => Some("Needs you"),
+        ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
+        ("awaiting", Some("resend")) => Some("Waiting to resend"),
+        ("settling", _) => Some("Writing its report"),
+        _ => None,
+    }
 }
 
 /// A thread on a fallback step (`work[].fallback`): the login it runs on, and the one it fell back from (its head).
@@ -185,6 +200,7 @@ impl WorkTask {
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
             fallback: ThreadFallback::parse(&v["fallback"]),
+            phase: phase_words(&v["phase"], &v["awaiting"]),
         })
     }
 
@@ -244,7 +260,11 @@ impl WorkTask {
             // Its thread may hold it while the limit resets.
             status if self.limit_reset().is_some() && !status.ended() => self.wait_text(),
             WorkStatus::Waiting => self.wait_text(),
-            WorkStatus::Working if !self.activity.is_empty() => tr(&self.activity).into_owned(),
+            WorkStatus::Working => match self.phase {
+                Some(words) => tr(words).into_owned(),
+                None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
+                None => tr(word(WorkStatus::Working)).into_owned(),
+            },
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
             status => tr(word(status)).into_owned(),
         }
@@ -396,7 +416,8 @@ impl Background {
                 Self { what, since: None, needs_you, stops }
             }
             Some(one) if waiting == 0 => {
-                let what = if one.activity.is_empty() { one.title.clone() } else { tr(&one.activity).into_owned() };
+                let said = one.phase.or_else(|| Some(one.activity.as_str()).filter(|a| !a.is_empty()));
+                let what = said.map_or_else(|| one.title.clone(), |said| tr(said).into_owned());
                 Self { what, since: one.started_at, needs_you, stops }
             }
             _ => Self { what: counts(work), since: None, needs_you, stops },
@@ -485,6 +506,22 @@ mod tests {
             (7, 6, Threads::Unlimited, AtMost(6))
         );
         assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
+    }
+
+    #[test]
+    fn a_working_thread_says_what_it_does_between_turns_as_its_host_decides() {
+        let line = |phase: Value, awaiting: Value| {
+            let mut v = json!({"id": "i", "status": "working", "activity": "Reading files"});
+            v["phase"] = phase;
+            v["awaiting"] = awaiting;
+            WorkTask::parse(&v).expect("a task").line()
+        };
+        assert_eq!(line(json!("background"), Value::Null), "In the background");
+        assert_eq!(line(json!("awaiting"), json!("chat")), "Waiting for the chat's answer");
+        assert_eq!(line(json!("awaiting"), json!("resend")), "Waiting to resend");
+        assert_eq!(line(json!("settling"), Value::Null), "Writing its report");
+        assert_eq!(line(json!("turn"), Value::Null), "Reading files", "a turn's activity says more");
+        assert_eq!(line(json!("future"), Value::Null), "Reading files", "one this terminal doesn't know");
     }
 
     #[test]

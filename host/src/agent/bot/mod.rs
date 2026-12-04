@@ -174,7 +174,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
-        background_ended_at: None,
+        own_turn_due: None,
+        detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
         rewinding: None,
@@ -435,9 +436,11 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
-    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
-    /// idle clock), for `thread_idle_report`'s `background` minutes.
-    background_ended_at: Option<Instant>,
+    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
+    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
+    own_turn_due: Option<Instant>,
+    /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
+    detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
@@ -489,7 +492,7 @@ impl Actor {
         let (session, routine) = (self.turn_session.clone(), self.active_routine.is_some());
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left) {
+        if self.finish_turn(&done, left.as_ref()) {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
             return self.next_in_queue(done_tx).await;
         }
@@ -554,6 +557,8 @@ impl Actor {
                         self.cancel_deadline = None;
                         self.kill_agent().await;
                     }
+                    self.tend_own_turn();
+                    self.tend_detached().await;
                     self.release_idle().await;
                     // The idle check may have queued a compaction.
                     if self.turn.is_none() && !self.queue.is_empty() {

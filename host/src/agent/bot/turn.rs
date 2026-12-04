@@ -437,8 +437,9 @@ impl Actor {
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
-    /// ([`Self::left_running`]). Whether the thread's task goes on with that in this session ([`Held::Background`]).
-    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<Left>) -> bool {
+    /// ([`Self::left_running`]). Whether the thread's task goes on in this session: with that, or asked for its report
+    /// ([`Held::Background`]).
+    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<&Left>) -> bool {
         if self.turn.is_none() {
             return false;
         }
@@ -582,16 +583,17 @@ impl Actor {
                 Outcome::Failed(Failure::Agent, format!("its agent failed: {error}"))
             } else if stop_reason != "end_turn" {
                 Outcome::Failed(Failure::EndedEarly, format!("it ended early ({stop_reason})"))
+            } else if left.is_some() {
+                Outcome::Waiting { text: final_text.clone() }
             } else {
-                match left {
-                    Some(Left::Reported) => Outcome::Waiting { text: final_text.clone() },
-                    Some(Left::Detached(running)) => Outcome::LeftRunning { running, text: final_text.clone() },
-                    None => Outcome::Done(final_text.clone()),
-                }
+                Outcome::Done(final_text.clone())
             }
         });
         // Its task goes on with what it left running: nothing is done yet.
         let waits = goes_on == Some(Held::Background);
+        if waits && let Some(Left::Detached(running)) = left {
+            self.note_left_detached(running.clone());
+        }
         self.turn = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");

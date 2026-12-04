@@ -89,6 +89,8 @@ test('one working task and nothing waiting reads as what it does, with its time 
   const hant = (text: string) => (text === 'Thinking…' ? '思考中…' : `[${text}]`)
   assert.equal(capsuleLabel([task('a', 'working', { activity: 'Thinking…' })], hant)!.text, '思考中…', "a step the host names reads in the app's language")
   assert.equal(capsuleLabel([task('a')], hant)!.text, 'Title a', 'its title stays as the bot wrote it')
+  const background = task('a', 'working', { activity: 'Thinking…', phase: 'background' })
+  assert.equal(capsuleLabel([background], same)!.text, 'In the background', 'between turns, what its thread does')
 })
 
 test('several tasks read as how many work and wait', () => {
@@ -183,6 +185,15 @@ test("how a task stands is why it waits, what its thread does, or how it ended",
   assert.equal(taskLine(task('a', 'waiting', { wait: { kind: 'next', ahead: 0 } }), same), 'Next up')
   assert.equal(taskLine(task('a', 'working', { activity: 'Reading' }), same), 'Reading')
   assert.equal(taskLine(task('a', 'working'), same), 'Working')
+  // Between turns its host says what its thread does; a turn's own activity says more.
+  const phased = (phase: string, awaiting?: string) =>
+    taskLine(normalizeWork([{ id: 'p', status: 'working', activity: 'Reading', phase, awaiting }])[0], same)
+  assert.equal(phased('background'), 'In the background')
+  assert.equal(phased('awaiting', 'chat'), "Waiting for the chat's answer")
+  assert.equal(phased('awaiting', 'resend'), 'Waiting to resend')
+  assert.equal(phased('settling'), 'Writing its report')
+  assert.equal(phased('turn'), 'Reading')
+  assert.equal(phased('future'), 'Reading', 'a phase this app does not know says what it did before')
   assert.equal(taskLine(task('a', 'needsYou', { activity: 'Reading' }), same), 'Needs you')
   assert.equal(taskLine(task('a', 'done', { result: 'All green.' }), same), 'Done')
   assert.equal(taskLine(task('a', 'failed', { result: 'The agent is signed out.' }), same), 'The agent is signed out.')

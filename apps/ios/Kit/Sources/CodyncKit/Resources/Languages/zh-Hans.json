@@ -2705,5 +2705,9 @@
   "Share": "分享",
   "Saved to Downloads": "已存到“下载”",
   "Couldn't save the file to Downloads.": "无法将文件存到“下载”。",
-  "Couldn't open the share sheet.": "无法打开共享菜单。"
+  "Couldn't open the share sheet.": "无法打开共享菜单。",
+  "In the background": "在后台运行",
+  "Waiting for the chat's answer": "等待对话回复",
+  "Waiting to resend": "等待重新发送",
+  "Writing its report": "正在写报告"
 }

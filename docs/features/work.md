@@ -429,17 +429,14 @@ also checks, as a fact, never from the message's wording (`Actor::left_running`,
   [dev servers](dev-servers.md). Unsure counts as nothing, so no task waits on a guess; Windows can't tell (no
   sessions there), so it never waits on a process.
 
-The first time (`Task::held`, saved with the task), the task stays working (`Outcome::LeftRunning` →
-`work::hold`): the host posts a message in the thread (`from: host`, which every client shows as what the thread was
-told) asking it to wait for that in the foreground and then report, and the agent and its session stay as they are
-(`release_spent` and `stop_spent` are skipped). That turn's end is the task's end. If it ends normally again while
-something still runs, the task fails with `Failure::Background` and the result `it ended its turn while … still ran`,
-followed by its last message, so every client shows it failed, with that reason and **Try again**. No alert goes out
-for the held turn's end. A message the user wrote to the thread that still waits comes first (`thread::unheard`) and
-doesn't use the hold up: the task goes on with the agent and session kept the same way, and that turn's end is
-checked again; a turn held for a [sign-in](#fallbacks-and-sign-in) never reaches this check; the watchdog looks at the waiting turn as
-at any long one; the hold adds no hop (no report). Analytics: `work_held` when a task is held, and
-`work_finished` says `held` with how it then ended.
+Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
+its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
+they are (`release_spent` and `stop_spent` are skipped). What runs detached shows as the thread's background work
+(`runtime.background`, an `other` entry with id `detached`, `note_left_detached`), so its thread counts as busy and
+every client shows the capsule; the actor looks every 15 s whether it still runs (`tend_detached`,
+`still_detached`; a look that can't tell keeps waiting), and once it ended, or after 4 hours (`DETACHED_MAX`: a
+watcher never ends; what runs then no longer counts as left running), the host asks for the report (`settling`). A message the user wrote to the
+thread that still waits comes first (`thread::unheard`).
 
 ### Background work its agent reports
 
@@ -469,27 +466,58 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
-- **Its idle stop.** Nothing is idle-stopped while something in the list runs, and once the last of it ends the idle
-  stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be
-  hours past: Claude begins its own turn a moment after the work ends, and a stop in between left the task working
-  with nothing behind it until the hourly look failed it as lost (2026-12-03, two after-change workflows). A thread
-  that still reaches its idle stop with its task working (`work::works_on`) isn't stopped: a message from the host in
-  its thread asks for its report (`work::ask_idle_report`, `prompts::report_when_idle`), in the same agent and session
-  (`thread_idle_report`), unless its task waits on something else: a turn to go out again (a usage limit's reset, the
-  network) or a sign-in, when it stops as before.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
+  it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
+  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
+  host asks for the report (`settling`, `background_ended`). A thread that still reaches its idle stop with its task
+  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
+  (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
+  a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
   host takes it over
   ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
-  the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
-  `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work
+  the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).
 - **Its agent stops.** However it stops (it quits or crashes, or the host stops it: a cancel it ignored, a restart
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent
   began by itself ends failed, and a task that waited between turns fails (`Failure::Agent`, "its agent stopped
   while its background work still ran").
-- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped) and
-  `thread_agent_turn` (`agent`).
+- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped; `other` for what a
+  turn left running detached) and `thread_agent_turn` (`agent`).
+
+### Phases and whose move it is
+
+A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
+which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
+that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
+`needsYou`; `chat`: its `ask_chat` call waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
+the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `host`), additive; `work_status` too. Every client
+shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
+answer**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+
+- **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
+  right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
+  a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
+  agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
+  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
+  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
+  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
+  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
+  on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
+  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A host restart that adopts the
+  thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
+  deadline.
+- **A report that only points back.** A report the host asked for (settling) under 200 characters after a longer
+  progress message of the same round starts with that message (`with_progress`, `work_finished` `progressJoined`), so
+  the chat never gets "see above". A report the thread's own turn gives unasked stays as it is. While asked, the
+  thread keeps its agent and session for the request (`work::finished` returns true), as for background work.
+- **No phase** on a working task is a bug: nothing would move it. The watchdog reports one found twice in a row, the
+  sweep each one it fails as lost (`thread_phase_invalid`).
+- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`; `why`;
+  `agent`) and `thread_phase_invalid` (`agent`, `found_by`: `idle`, `watchdog`, `sweep`).
 
 ## Approvals
 
@@ -1199,7 +1227,11 @@ aren't watched: their result has an owner other than the bot's chat. What it fla
 - **card**: an approval or choice card of the thread has waited on the user for 2 hours. The user gets one reminder
   per card: the needs-you alert (`AlertKind::NeedsInput`, opening the bot's chat; none when the bot's alerts are off).
 
-A thread that waits on the user (a card, a sign-in) is never flagged otherwise, nor is one between turns.
+Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
+background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
+resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
+the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`) and reports one in no phase found twice
+in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
 hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.

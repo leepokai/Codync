@@ -271,11 +271,12 @@ struct ThreadChatView: View {
         return rows
     }
 
-    /// The bot as the working line reads it, with the thread's own activity and time.
+    /// The bot as the working line reads it, with the thread's own activity (what it does between turns, when its
+    /// host says) and time.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
         bot.status = task.status == .needsYou ? "needsYou" : "working"
-        bot.activity = task.activity
+        bot.activity = task.phaseWords ?? task.activity
         bot.startedAt = task.startedAt
         return bot
     }

@@ -124,7 +124,19 @@ export interface WorkTask {
   origin: 'user' | 'bot'
   /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
   dot: Dot | null
+  /** What its thread does while the task works, as its host decides; absent otherwise, and from an older host. */
+  phase?: ThreadPhase
+  /** Whom its thread waits on while `phase` is `awaiting`. */
+  awaiting?: ThreadAwaiting
 }
+
+/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
+ * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
+export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
+/** Whom a thread in the `awaiting` phase waits on. */
+export type ThreadAwaiting = 'user' | 'chat' | 'resend'
+const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
+const AWAITING: readonly string[] = ['user', 'chat', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -266,7 +278,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -308,6 +320,9 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...fallbackOf(t.fallback),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
+          // One this app doesn't know (a newer host's) is left out: the row says what it did before.
+          ...(typeof t.phase === 'string' && PHASES.includes(t.phase) ? { phase: t.phase as ThreadPhase } : {}),
+          ...(typeof t.awaiting === 'string' && AWAITING.includes(t.awaiting) ? { awaiting: t.awaiting as ThreadAwaiting } : {}),
         }]
       : [],
   )
@@ -560,7 +575,10 @@ export function capsuleLabel(work: WorkTask[], tr: Translate): CapsuleLabel | nu
   if (live.some((t) => t.status === 'needsYou')) {
     return { mark: 'needsYou', text: [tr('Needs you'), workCounts(work, tr)].filter(Boolean).join(' · '), since: null, stops }
   }
-  if (stops && waiting.length === 0) return { mark: 'working', text: stops.activity ? tr(stops.activity) : stops.title, since: stops.startedAt, stops }
+  if (stops && waiting.length === 0) {
+    const what = phaseWords(stops) ?? stops.activity
+    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.startedAt, stops }
+  }
   return { mark: live.length ? 'working' : 'waiting', text: workCounts(work, tr), since: null, stops }
 }
 
@@ -623,13 +641,30 @@ export function waitText(task: WorkTask, tr: Translate, now = Date.now()): strin
   }
 }
 
+/** What a working task's thread does between turns, as its host's `phase` says: a phrase to translate. Null during a
+ * turn (its activity says more), and from an older host. */
+export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string | null {
+  switch (task.phase) {
+    case 'background': return 'In the background'
+    case 'awaiting':
+      switch (task.awaiting) {
+        case 'user': return 'Needs you'
+        case 'chat': return "Waiting for the chat's answer"
+        case 'resend': return 'Waiting to resend'
+        default: return null
+      }
+    case 'settling': return 'Writing its report'
+    default: return null
+  }
+}
+
 /** How a task stands, beside its title: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
 export function taskLine(task: WorkTask, tr: Translate): string {
   switch (task.status) {
     case 'waiting':
       return waitText(task, tr)
     case 'working':
-      return tr(task.activity || 'Working')
+      return tr(phaseWords(task) ?? (task.activity || 'Working'))
     case 'failed':
     case 'stopped':
       return task.result || tr(workStatusWord(task.status))

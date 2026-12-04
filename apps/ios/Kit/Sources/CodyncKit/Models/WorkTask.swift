@@ -276,6 +276,27 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var pinned: Bool
     /// The fallback step its thread runs on; nil on the head of its chain, and from an older host.
     public var fallback: Fallback?
+    /// What its thread does while the task works, as its host decides; nil otherwise, and from an older host.
+    public var phase: Phase?
+    /// Whom its thread waits on while `phase` is `awaiting`.
+    public var awaiting: Awaiting?
+
+    /// What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is.
+    public enum Phase: String, Codable, Hashable, Sendable {
+        /// A turn runs.
+        case turn
+        /// Work its turn left runs in the background (a build, CI): never taken for stuck.
+        case background
+        /// It waits on someone (`awaiting`).
+        case awaiting
+        /// Nothing runs: the host asked it for its report.
+        case settling
+    }
+
+    /// Whom a thread in `Phase.awaiting` waits on.
+    public enum Awaiting: String, Codable, Hashable, Sendable {
+        case user, chat, resend
+    }
 
     /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
     public var fallbackRun: FallbackRun? {
@@ -301,7 +322,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
-                fallback: Fallback? = nil) {
+                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -332,6 +353,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.dot = origin == .user ? dot : nil
         self.pinned = pinned
         self.fallback = fallback
+        self.phase = phase
+        self.awaiting = awaiting
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -372,6 +395,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
         pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false
         fallback = (try? c.decodeIfPresent(Fallback.self, forKey: .fallback)) ?? nil
+        // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
+        phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil
+        awaiting = (try? c.decodeIfPresent(Awaiting.self, forKey: .awaiting)) ?? nil
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -420,8 +446,25 @@ public extension WorkTask {
     /// What a live task is doing, in a few words.
     func what(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         if status == .needsYou { return tr("Needs you") }
+        if let phase = phaseLine(tr) { return phase }
         return activity.isEmpty ? title : tr(activity)
     }
+
+    /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
+    /// turn (its activity says more), and from an older host.
+    public var phaseWords: String? {
+        switch (phase, awaiting) {
+        case (.background, _): "In the background"
+        case (.awaiting, .user): "Needs you"
+        case (.awaiting, .chat): "Waiting for the chat's answer"
+        case (.awaiting, .resend): "Waiting to resend"
+        case (.settling, _): "Writing its report"
+        case (.turn, _), (.awaiting, nil), (nil, _): nil
+        }
+    }
+
+    /// `phaseWords`, translated.
+    func phaseLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? { phaseWords.map(tr) }
 
     /// Which outside app started it, under the thread's title; nil for the user's own.
     func startedByLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
@@ -452,7 +495,7 @@ public extension WorkTask {
     func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         switch status {
         case .needsYou: tr("Needs you")
-        case .working: tr(activity.isEmpty ? "Working" : activity)
+        case .working: phaseLine(tr) ?? tr(activity.isEmpty ? "Working" : activity)
         case .waiting: waitLine(tr)
         case .done, .failed, .stopped: endLine(tr)
         }

@@ -242,6 +242,6 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 /** A live task in the cut-in dialog: its title, what it does, how long. */
 internal fun cutInChoice(task: WorkTask, now: Long, tr: (String) -> String): String = listOfNotNull(
     task.title,
-    if (task.status == WorkStatus.NeedsYou) tr(task.status.title) else task.activity.takeIf(String::isNotEmpty)?.let(tr),
+    if (task.status == WorkStatus.NeedsYou) tr(task.status.title) else (phaseWords(task) ?: task.activity.takeIf(String::isNotEmpty))?.let(tr),
     task.startedAt?.let { timerText(now - it) },
 ).joinToString(" · ")

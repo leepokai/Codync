@@ -2705,5 +2705,9 @@
   "Share": "Compartir",
   "Saved to Downloads": "Guardado en Descargas",
   "Couldn't save the file to Downloads.": "No se pudo guardar el archivo en Descargas.",
-  "Couldn't open the share sheet.": "No se pudo abrir el menú de compartir."
+  "Couldn't open the share sheet.": "No se pudo abrir el menú de compartir.",
+  "In the background": "En segundo plano",
+  "Waiting for the chat's answer": "Esperando la respuesta del chat",
+  "Waiting to resend": "Esperando para reenviar",
+  "Writing its report": "Escribiendo su informe"
 }

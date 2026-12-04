@@ -173,6 +173,10 @@ data class WorkTask(
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
      *  thread a bot started (the decoding drops one). */
     val dot: NotificationDot? = null,
+    /** What its thread does while the task works, as its host decides ([ThreadPhase]); null otherwise, and from an older host. */
+    val phase: ThreadPhase? = null,
+    /** Whom its thread waits on while [phase] is [ThreadPhase.Awaiting]. */
+    val awaiting: ThreadAwaiting? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -314,12 +318,15 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val fallback = fields["fallback"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(ThreadFallback.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.agent.isNotEmpty() }
             val pinned = (fields["pinned"] as? JsonPrimitive)?.booleanOrNull == true
+            // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
+            val phase = ThreadPhase.of((fields["phase"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val awaiting = ThreadAwaiting.of((fields["awaiting"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned")) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned)
+                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase, awaiting = awaiting)
         }
     }
 }
@@ -661,6 +668,33 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
+@Serializable
+enum class ThreadPhase(val wire: String) {
+    /** A turn runs. */
+    @SerialName("turn") Turn("turn"),
+    /** Work its turn left runs in the background (a build, CI): never taken for stuck. */
+    @SerialName("background") Background("background"),
+    /** It waits on someone ([WorkTask.awaiting]). */
+    @SerialName("awaiting") Awaiting("awaiting"),
+    /** Nothing runs: the host asked it for its report. */
+    @SerialName("settling") Settling("settling");
+
+    companion object {
+        fun of(wire: String?): ThreadPhase? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** Whom a thread in [ThreadPhase.Awaiting] waits on. */
+@Serializable
+enum class ThreadAwaiting(val wire: String) {
+    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("resend") Resend("resend");
+
+    companion object {
+        fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }
+    }
+}
 
 /** Who started a task: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
  *  run, another bot's request). Only the user's notify. */

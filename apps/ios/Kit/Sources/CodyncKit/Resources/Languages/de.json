@@ -2705,5 +2705,9 @@
   "Share": "Teilen",
   "Saved to Downloads": "In Downloads gesichert",
   "Couldn't save the file to Downloads.": "Die Datei konnte nicht in Downloads gesichert werden.",
-  "Couldn't open the share sheet.": "Das Teilen-Menü konnte nicht geöffnet werden."
+  "Couldn't open the share sheet.": "Das Teilen-Menü konnte nicht geöffnet werden.",
+  "In the background": "Im Hintergrund",
+  "Waiting for the chat's answer": "Wartet auf die Antwort des Chats",
+  "Waiting to resend": "Wartet auf erneutes Senden",
+  "Writing its report": "Schreibt seinen Bericht"
 }

@@ -540,6 +540,13 @@ class WorkTest {
         assertTrue(work("""[{"id":"w","status":"working"}]""").single().background.isEmpty())
     }
 
+    @Test fun `a working thread's phase decodes, one this app doesn't know is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[{"id":"a","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},
+            {"id":"b","status":"working","phase":"future","awaiting":"someone"}]""")
+        assertEquals(listOf(ThreadPhase.Awaiting to ThreadAwaiting.Chat, null to null), bot.work.map { it.phase to it.awaiting })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
+    }
+
     @Test fun `a thread's pull request decodes, one it can't read is none, and it survives the mirror's copy`() {
         val bot = bot(""","work":[
             {"id":"a","status":"done","pr":{"number":684,"url":"https://github.com/o/r/pull/684","state":"merged","checks":"passing","review":"approved"}},

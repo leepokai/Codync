@@ -2705,5 +2705,9 @@
   "Share": "Поделиться",
   "Saved to Downloads": "Сохранено в «Загрузки»",
   "Couldn't save the file to Downloads.": "Не удалось сохранить файл в «Загрузки».",
-  "Couldn't open the share sheet.": "Не удалось открыть меню «Поделиться»."
+  "Couldn't open the share sheet.": "Не удалось открыть меню «Поделиться».",
+  "In the background": "В фоне",
+  "Waiting for the chat's answer": "Ждёт ответа чата",
+  "Waiting to resend": "Ждёт повторной отправки",
+  "Writing its report": "Пишет отчёт"
 }

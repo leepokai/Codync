@@ -325,14 +325,10 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
-/// report (`background`: minutes since its last reported background work ended, if any did).
-pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {
-    let mut p = json!({"agent": agent});
-    if let Some(minutes) = background {
-        p["background"] = json!(minutes);
-    }
-    capture(hub, Event::ThreadIdleReport, p.as_object().cloned().unwrap_or_default());
+/// `thread_phase_invalid`: a working task's thread was found in no phase (`found_by`: `idle`, `sweep`, `watchdog`).
+pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
+    let p = json!({"agent": agent, "found_by": found_by});
+    capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at

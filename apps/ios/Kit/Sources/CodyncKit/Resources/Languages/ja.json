@@ -2705,5 +2705,9 @@
   "Share": "共有",
   "Saved to Downloads": "ダウンロードに保存済み",
   "Couldn't save the file to Downloads.": "ファイルをダウンロードに保存できませんでした。",
-  "Couldn't open the share sheet.": "共有シートを開けませんでした。"
+  "Couldn't open the share sheet.": "共有シートを開けませんでした。",
+  "In the background": "バックグラウンドで実行中",
+  "Waiting for the chat's answer": "チャットの返答を待っています",
+  "Waiting to resend": "再送信を待っています",
+  "Writing its report": "レポートを作成中"
 }

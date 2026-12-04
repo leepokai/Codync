@@ -148,26 +148,32 @@ const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
 const flow = async (args, planned, answers = {}) => {
   const calls = []
   const prompts = {}
-  const agent = async (prompt, opts) => {
-    calls.push(opts.label)
-    prompts[opts.label] = prompt
-    if (opts.label.startsWith('plan')) return planned
-    const key = Object.keys(answers).find((k) => opts.label.startsWith(k))
-    if (key) return opts.label.endsWith('(opus)') && answers[key] === null ? null : answers[key]
-    if (opts.label.startsWith('review')) return { findings: [] }
-    if (opts.label.startsWith('e2e')) return { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }] }
+  const opts = {}
+  const agent = async (prompt, o) => {
+    calls.push(o.label)
+    prompts[o.label] = prompt
+    opts[o.label] = o
+    if (o.label.startsWith('plan')) return planned
+    const key = Object.keys(answers).find((k) => o.label.startsWith(k))
+    if (key) return o.label.endsWith('(opus)') && answers[key] === null ? null : answers[key]
+    if (o.label.startsWith('review')) return { findings: [] }
+    if (o.label.startsWith('e2e')) return { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }] }
+    if (o.label === 'docs') return { status: 'none', files: [], why: 'nothing stale' }
     return { applied: [], skipped: [], tests: 'ok' }
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
   const r = await body(args, agent, parallel, () => {}, () => {})
-  return { r, calls, prompts }
+  return { r, calls, prompts, opts }
 }
 
 const lightDocs = run(['docs/a.md'])
 let w = await flow({ change: 'docs' }, lightDocs)
-check(w.calls.join() === 'plan,review:all', `docs: one reviewer, no fix or e2e: ${w.calls}`)
+check(w.calls.join() === 'plan,review:all', `docs: one reviewer, no fix, e2e or docs step: ${w.calls}`)
+check(lightDocs.docsOnly && w.r.docs.status === 'skipped', `a docs-only diff skips the docs step: ${JSON.stringify(w.r.docs)}`)
+check(!run(['.claude/workflows/after-change.js', 'docs/a.md']).docsOnly, 'a workflow change is not docs only')
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
-check(w.calls.join() === 'plan,review:all,e2e:1', `light code without findings: one reviewer, then its specs: ${w.calls}`)
+check(w.calls.join() === 'plan,review:all,e2e:1,docs', `light code without findings: one reviewer, its specs, then the docs step: ${w.calls}`)
+check(w.opts.docs.model === 'sonnet' && /web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), `a light change's docs step runs on Sonnet and covers the manual and What's New: ${JSON.stringify(w.opts.docs)}`)
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), {
   'review:all': { findings: [{ file: 'a', severity: 'high', summary: 's', failure_scenario: 'f', fix: 'x' }] },
@@ -190,6 +196,12 @@ w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplac
   'fix:e2e': { applied: ['a'], skipped: [], tests: 'ok' },
 })
 check(w.calls.includes('e2e:2') && w.prompts['e2e:2'].includes('macOS: f'), `a fixed e2e failure is walked again alone: ${w.calls}`)
+w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), { 'e2e:1': { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }] } })
+check(!w.calls.includes('docs') && w.r.docs.status === 'skipped', `a failing e2e gets no docs step: ${w.calls}`)
+w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: { status: 'updated', files: ['docs/a.md'], commit: 'abc', why: 'w' } })
+check(w.calls.at(-1) === 'docs' && w.opts.docs.model === undefined && w.r.docs.commit === 'abc', `standard runs the docs step last on the session's model: ${w.calls}`)
+w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: null })
+check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished', `a docs step that answered nothing is unfinished: ${w.r.unfinished}`)
 w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { fix: null })
 check(!w.calls.includes('e2e:1') && w.r.unfinished.includes('fix') && /did not finish/.test(w.r.fix.skipped), `a fix pass that didn't finish is reported, with no e2e after it: ${w.calls} ${w.r.unfinished}`)
 w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { 'review:correctness': null })

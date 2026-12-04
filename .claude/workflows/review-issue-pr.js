@@ -321,7 +321,7 @@ const fixItem = (it, sec, repro, verdict) => {
 The problem, confirmed: ${repro.evidence}
 Its reproduction: ${repro.test ?? 'see the evidence'}
 Judged: ${verdict.summary} ${verdict.reasons} Deviations to ${pr ? 'fix' : 'avoid'}: ${JSON.stringify(verdict.deviations)}
-${prPart}Make the smallest correct fix at the root cause (grep every caller of what you change), keep the reproduction as a regression test, update the docs and user manual it makes stale, and carry the change to every client CLAUDE.md "Cross-platform UI changes" requires. Run the builds and tests of the parts you touched until they pass. Don't commit.`,
+${prPart}Make the smallest correct fix at the root cause (grep every caller of what you change), keep the reproduction as a regression test (after-change's Docs step brings the docs, user manual and What's New in step afterwards), and carry the change to every client CLAUDE.md "Cross-platform UI changes" requires. Run the builds and tests of the parts you touched until they pass. Don't commit.`,
     { label: `fix:${label(it)}`, phase: 'Fix', schema: FIXED })
 }
 

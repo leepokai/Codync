@@ -63,6 +63,12 @@ impl Fixture {
         call(&self.hub, "a", "a", "message_bot", &json!({"botId": "b", "message": message}))
     }
 
+    /// Every notice of `request` reached `status`: it ended, which `messages` no longer tells once it started.
+    fn ended(&self, request: &Value, status: &str) -> bool {
+        let notices = self.notices(request);
+        !notices.is_empty() && notices.iter().all(|e| e.data["status"] == status)
+    }
+
     fn notices(&self, request: &Value) -> Vec<crate::store::Entry> {
         ["a", "b"]
             .into_iter()
@@ -213,7 +219,8 @@ async fn permission_cards_still_require_the_recipients_approval_and_a_request_me
     // Its reply goes back to a: a message from this turn would be answered in b's own chat instead.
     let back = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "c", "message": "pass it on"}));
     assert!(back.unwrap_err().to_string().contains("answering another bot's request"));
-    assert_eq!(f.hub.team.0.locked().messages, 1);
+    // Running, the request no longer holds a's place.
+    assert_eq!(f.hub.team.0.locked().messages, 0);
     let card = f.hub.store.history("b", i64::MAX, 100).unwrap().into_iter().find(|e| e.kind == "permission").unwrap();
     crate::api::dispatch(
         &f.hub,
@@ -345,7 +352,8 @@ async fn recipient_stop_cancels_running_message_and_releases_capacity() {
     let receipt = f.message("BLOCK running work").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     f.hub.send_cmd("b", Cmd::Stop).unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0).await;
+    f.until(|| f.ended(&receipt, "cancelled")).await;
+    assert_eq!(f.hub.team.0.locked().messages, 0);
     assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "cancelled"
         && e.data["text"].as_str().unwrap().contains("Partial work may have happened")));
     // The sender hears it was stopped, though the user stopped it (#534).
@@ -570,13 +578,12 @@ async fn sender_deletion_preserves_messages_and_recipient_deletion_closes_them()
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
     f.hub.delete_bot("a").unwrap();
-    assert_eq!(f.hub.team.0.locked().messages, 2);
+    // Only the one still waiting to start holds a's place.
+    assert_eq!(f.hub.team.0.locked().messages, 1);
     assert_eq!(f.hub.runtime("b").status, BotStatus::Working);
     std::fs::write(f.dir.join("b/release"), "").unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0).await;
-    for receipt in [&running, &queued] {
-        assert!(f.notices(receipt).iter().all(|e| e.data["status"] == "completed"));
-    }
+    f.until(|| f.ended(&running, "completed") && f.ended(&queued, "completed")).await;
+    assert_eq!(f.hub.team.0.locked().messages, 0);
     f.shutdown().await;
 
     let f = Fixture::new();
@@ -584,10 +591,8 @@ async fn sender_deletion_preserves_messages_and_recipient_deletion_closes_them()
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
     f.hub.delete_bot("b").unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0).await;
-    for receipt in [&running, &queued] {
-        assert!(f.notices(receipt).iter().all(|e| e.data["status"] == "cancelled"));
-    }
+    f.until(|| f.ended(&running, "cancelled") && f.ended(&queued, "cancelled")).await;
+    assert_eq!(f.hub.team.0.locked().messages, 0);
     assert_eq!(f.prompts().len(), 1);
     // Deleting the recipient wakes the sender with both requests' end (#534).
     f.until(|| {
@@ -644,6 +649,8 @@ async fn a_restart_sends_a_request_waiting_in_the_box_again() {
     // One thread at a time: this one waits in the box behind the running one.
     let queued = f.message("queued message").unwrap();
     assert!(f.notices(&queued).iter().all(|e| e.data["status"] == "queued"));
+    // A thread took the first, which gave a's place back; the one waiting for a seat holds its own.
+    assert_eq!(f.hub.team.0.locked().messages, 1);
     let f = f.restart().await;
     let id = |receipt: &Value| receipt["requestId"].as_str().unwrap().to_owned();
     let (running_id, queued_id) = (id(&running), id(&queued));
@@ -658,6 +665,7 @@ async fn a_restart_sends_a_request_waiting_in_the_box_again() {
     assert_eq!(prompts.len(), 2, "{prompts:?}");
     assert!(prompts[1].ends_with("\n\nqueued message"));
     assert!(f.notices(&queued).iter().all(|e| e.data["status"] == "completed"));
+    assert_eq!(f.hub.team.0.locked().messages, 0, "the restart's places came back too");
     f.shutdown().await;
 }
 
@@ -828,4 +836,22 @@ fn only_a_message_after_a_request_reply_reports_bot_message_after_turn() {
     let after: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_after_turn").collect();
     assert_eq!(after.len(), 1, "{sent:?}");
     assert_eq!(after[0]["properties"]["agent"], "opencode");
+}
+
+/// A refusal for a full queue reports `bot_message_queue_full` with the queue and the agent, and says when to send more.
+#[test]
+fn a_full_sender_queue_reports_bot_message_queue_full() {
+    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let sent = analytics::tests::queued(|hub| {
+        hub.team.start_turn("b", Turn::Chat(0));
+        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+            reserve(hub, &source, "b").unwrap();
+        }
+        let refusal = reserve(hub, &source, "b").unwrap_err().to_string();
+        assert!(refusal.contains("send more once some start"), "{refusal}");
+    });
+    let full: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_queue_full").collect();
+    assert_eq!(full.len(), 1, "{sent:?}");
+    assert_eq!(full[0]["properties"]["queue"], "sender");
+    assert_eq!(full[0]["properties"]["agent"], "opencode");
 }

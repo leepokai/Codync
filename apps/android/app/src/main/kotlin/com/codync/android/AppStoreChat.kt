@@ -144,7 +144,8 @@ internal fun readAfter(events: List<MirrorEvent>, chats: List<String>): List<Str
 /** [bots] with the rows of the [seen] threads without their white or red dot; an amber one stays until answered. */
 internal fun withSeenThreads(bots: List<Bot>, seen: Set<String>): List<Bot> {
     if (seen.isEmpty()) return bots
-    fun cleared(task: WorkTask) = task.thread in seen && task.dot?.clearsOnOpen == true
+    // A task without a thread is never seen: `null in seen` throws on the ConcurrentHashMap key set AppStore keeps.
+    fun cleared(task: WorkTask) = task.thread?.let { it in seen } == true && task.dot?.clearsOnOpen == true
     return bots.map { bot ->
         if (bot.work.none(::cleared)) bot else bot.copy(work = bot.work.map { if (cleared(it)) it.copy(dot = null) else it })
     }

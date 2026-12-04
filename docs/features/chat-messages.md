@@ -148,7 +148,13 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 
 - A message arriving while the list follows the newest pops in: 0.24 s,
   `cubic-bezier(.23, 1, .32, 1)`, from 12 pt lower at 94 % scale (iPhone: `ConversationLayout` in
-  `ConversationList.swift`; desktop: `.row-in` in `chat.css`; reduced motion: a 0.12 s fade).
+  `ConversationList.swift`; Android: `RowIn` in `RowArrivals.kt`; desktop: `.row-in` in `chat.css`;
+  reduced motion: a 0.12 s fade on Android and desktop, none on iPhone).
+- The reader's own message pops in on every send, wherever the list was: at the end the list moves
+  up to it in the same motion; scrolled up, it pops in while the list glides back down. A send is the
+  newest message row, the working line under it not counting, whose id is new: the computer's copy of
+  an optimistic message keeps its `user-<nonce>` id, so it never goes in twice (iPhone:
+  `ConversationUpdate.swift`; Android: `Arrivals`; desktop: `arrivals.ts`).
 - The list stays pinned to the bottom while the reader is there; scrolling up releases it and the
   round "Jump to latest" button brings it back. Sending always returns to the bottom.
 - On the phones, rows scroll under the glass composer, but while the list is pinned to the bottom

@@ -262,7 +262,7 @@ struct ThreadChatView: View {
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
         if live, !model.isOffline, let bot {
-            rows.append(ConversationRow("working") {
+            rows.append(ConversationRow("working", isStatus: true) {
                 WorkingIndicator(bot: working(bot, task), steps: steps)
                     .id(task.startedAt)
                     .padding(.top, 6)

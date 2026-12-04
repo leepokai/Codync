@@ -14,12 +14,14 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
 - 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
+- 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 ### en-US
 - Download saves a shared file to Downloads/Codync; to send it elsewhere, press and hold the card and pick Share.
-- An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
-- Delete old threads defaults to After 30 days. To keep all threads, pick Keep forever in Computers (again, if set before).
+- A skill at the start (like /ego-browser) shows as a capsule too.
+- Old threads are now deleted after 30 days by default; to keep them, pick Keep forever in Computers.
 - Approval answers read as the agent words them, saying what they cover.
 - Network (bots on your computers messaging each other) is out of beta.
+- A sent message rises in and brings the chat back down.
 
 ## 2.57.2
 ### zh-Hant

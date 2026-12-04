@@ -20,6 +20,9 @@ test('a template keeps an Unlimited Threads at once as null, and leaves out a se
     id: 'b1', name: 'R', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude',
     cwd: '/src', model: null, pinned: false, fallbacks: [],
   }
+  assert.match(encodeTemplate({ ...base, maxTaskHops: null }), /"maxTaskHops" : null/)
+  assert.match(encodeTemplate({ ...base, maxTaskHops: 256 }), /"maxTaskHops" : 256/)
+  assert.doesNotMatch(encodeTemplate({ ...base, maxTaskHops: undefined }), /maxTaskHops/)
   assert.match(encodeTemplate({ ...base, maxThreads: null }), /"maxThreads" : null/)
   assert.match(encodeTemplate({ ...base, maxThreads: 4 }), /"maxThreads" : 4/)
   assert.doesNotMatch(encodeTemplate({ ...base, maxThreads: undefined }), /maxThreads/)

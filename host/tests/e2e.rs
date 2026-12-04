@@ -1,6 +1,8 @@
 //! End to end: a real `codync-host serve` driving a scripted ACP agent
 //! (`fake_agent.py`) through a full turn with an approval in the middle.
 
+#[path = "e2e/task_hop_limit.rs"]
+mod task_hop_limit;
 #[path = "e2e/wire_shape.rs"]
 mod wire_shape;
 

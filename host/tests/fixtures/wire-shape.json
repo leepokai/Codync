@@ -53,6 +53,7 @@
     "event:bot.bot.lead": "bool",
     "event:bot.bot.manageTeam": "bool",
     "event:bot.bot.managedWorkspace": "bool",
+    "event:bot.bot.maxTaskHops": "number",
     "event:bot.bot.maxThreads": "number",
     "event:bot.bot.members": "array",
     "event:bot.bot.memoryRev": "number",

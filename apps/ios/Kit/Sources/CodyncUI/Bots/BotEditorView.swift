@@ -246,6 +246,19 @@ struct BotSettingsForm: View {
                         }
                     }
                 }
+                if let limit = draft.maxTaskHops {
+                    ValueRow("Automatic task handoffs") {
+                        if case .count(let count) = limit {
+                            TextField(L10n.tr("Automatic task handoffs"), text: Binding(
+                                get: { String(count) },
+                                set: { if let next = Int($0), (1...Int(UInt32.max)).contains(next) { draft.maxTaskHops = .count(next) } }
+                            )).fieldBox().frame(width: 110)
+                        }
+                    }
+                    SwitchRow("Unlimited automatic task handoffs",
+                              detail: "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.",
+                              isOn: Binding(get: { limit == .unlimited }, set: { draft.maxTaskHops = $0 ? .unlimited : .count(8) }))
+                }
                 // From a host that has the setting (its bots say).
                 if let slow = draft.slowNearLimit {
                     SwitchRow("Slow down near usage limit",

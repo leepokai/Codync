@@ -25,6 +25,8 @@ pub mod context_use;
 mod dispatch;
 pub mod external;
 mod fill;
+#[cfg(test)]
+mod hop_tests;
 pub mod plain;
 pub mod plan_ring;
 mod prompts;
@@ -81,8 +83,8 @@ use tasks::Task;
 
 /// Work that goes on in a row with no message of the user's in between (a report's turn adding the next task, or
 /// telling an ended thread to go on).
-const MAX_HOPS: u8 = 8;
-const _: () = assert!(MAX_HOPS == 8, "chat::team::limit::NOTICE and its translations say 8");
+#[cfg(test)]
+const MAX_HOPS: u64 = crate::store::DEFAULT_TASK_HOPS as u64;
 /// Tasks a box holds waiting at most.
 const MAX_WAITING: usize = 20;
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
@@ -107,7 +109,7 @@ pub struct Report {
     pub title: String,
     /// Its thread's last message; `Err` holds why it didn't finish.
     pub outcome: Result<String, String>,
-    pub hops: u8,
+    pub hops: u64,
     /// The git worktree it worked in, if it had one of its own: where its changes are.
     #[serde(default)]
     pub worktree: Option<Worktree>,
@@ -180,7 +182,7 @@ pub enum Failure {
 #[derive(Default)]
 pub struct Work {
     /// Bot → the hops of the reports its running turn answers: a task added there carries them on.
-    chain: Mutex<HashMap<String, u8>>,
+    chain: Mutex<HashMap<String, u64>>,
     /// Bot → the tasks its running turn added: a turn the user stops takes them with it.
     added: Mutex<HashMap<String, Vec<String>>>,
     /// Held across each change to a box (`tasks::change`).
@@ -204,28 +206,31 @@ pub struct Work {
 }
 
 impl Work {
-    pub fn answering(&self, bot: &str, hops: u8) {
+    pub fn answering(&self, bot: &str, hops: u64) {
         self.chain.locked().insert(bot.to_owned(), hops);
     }
 
-    fn hops(&self, bot: &str) -> u8 {
+    fn hops(&self, bot: &str) -> u64 {
         self.chain.locked().get(bot).copied().unwrap_or(0)
     }
 }
 
-/// What the bot is told when more work would go on past [`MAX_HOPS`].
+/// What the bot is told when more work would exceed its configured automatic task limit.
 const HOPS_OVER: &str = "too much work went on in a row without the user: the user has a Continue button in the chat; \
 tell them where things stand and end your turn";
 
-/// The hop that work `bot`'s running turn adds, or has go on, takes in its chain; past [`MAX_HOPS`] the user gets
-/// the Continue notice and the bot [`HOPS_OVER`].
-fn next_hop(hub: &Hub, bot: &str) -> Result<u8, &'static str> {
-    let hops = hub.work.hops(bot) + 1;
-    if hops > MAX_HOPS {
-        crate::chat::team::limit::stopped(hub, bot, bot, crate::chat::team::limit::Via::Work);
+/// Read the current owner setting at admission, so a change also applies to an existing chain.
+fn next_hop(hub: &Hub, bot: &str) -> Result<u64, &'static str> {
+    let cfg = hub.store.bot(bot).map_err(|_| "could not read the automatic task limit")?.ok_or("unknown bot")?.config;
+    let current = hub.work.hops(bot);
+    if let Some(limit) = cfg.max_task_hops
+        && current >= u64::from(limit)
+    {
+        crate::chat::team::limit::work_stopped(hub, bot, limit);
         return Err(HOPS_OVER);
     }
-    Ok(hops)
+    // Unlimited work must not wrap at 255 (or at the counter's eventual maximum).
+    Ok(current.saturating_add(1))
 }
 
 /// `bot`'s thread bots, without its group reply threads (`chat::group::thread`), which aren't the box's.

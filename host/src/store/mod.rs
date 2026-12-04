@@ -19,9 +19,9 @@ pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub use entries::INTERRUPTED;
 pub use model::{
-    AVATAR_COLORS, AVATAR_SHAPES, BotConfig, BotKind, BotRow, DEFAULT_THREADS, Entry, EntryKind, Fallback, Lane,
-    MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id, is_thread_id, message_text,
-    run_session_key,
+    AVATAR_COLORS, AVATAR_SHAPES, BotConfig, BotKind, BotRow, DEFAULT_TASK_HOPS, DEFAULT_THREADS, Entry, EntryKind,
+    Fallback, Lane, MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id, is_thread_id,
+    message_text, run_session_key,
 };
 pub use schema::SCHEMA;
 

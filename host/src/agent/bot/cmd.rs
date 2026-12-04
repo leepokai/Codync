@@ -32,7 +32,7 @@ pub enum Cmd {
     TaskAnswer {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
-        hops: u8,
+        hops: u64,
     },
     /// The user wrote in the bot's chat.
     Send {
@@ -155,7 +155,7 @@ pub(super) enum Queued {
     Watchdog(crate::chat::work::Stuck),
     TaskAnswer {
         prompt: String,
-        hops: u8,
+        hops: u64,
     },
     User {
         lane: Lane,

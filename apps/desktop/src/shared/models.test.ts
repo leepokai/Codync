@@ -2,6 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loginProfileChoices, draftOf, isChat, isReplyable, normalizeBot, botStatus, quoteOf, voiceNoteOf, type Backend, type Entry, type SharedFile } from './models.ts'
 
+test('automatic task handoffs preserve a custom count, explicit unlimited, and an older host', () => {
+  for (const maxTaskHops of [1, 8, 256, 4294967295, null, undefined]) {
+    const bot = normalizeBot({ id: 'b', maxTaskHops })
+    assert.equal(bot.maxTaskHops, maxTaskHops)
+    assert.equal(draftOf(bot).maxTaskHops, maxTaskHops)
+    const cached = normalizeBot(JSON.parse(JSON.stringify(bot)))
+    assert.equal(cached.maxTaskHops, maxTaskHops)
+  }
+})
+
 test('a bot keeps its login profile through the settings draft, and picks among the signed-in ones', () => {
   assert.equal(draftOf(normalizeBot({ id: 'b', backend: 'claude', loginProfile: 'a2' })).loginProfile, 'a2')
   assert.equal(draftOf(normalizeBot({ id: 'b', backend: 'claude' })).loginProfile, null, 'sent as null, so the host clears it')

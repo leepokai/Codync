@@ -7,6 +7,9 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     if cfg.name.trim().is_empty() {
         bail!("name is required");
     }
+    if cfg.max_task_hops == Some(0) {
+        bail!("maxTaskHops must be a positive integer, or null for unlimited");
+    }
     if cfg.is_group() {
         return Ok(());
     }

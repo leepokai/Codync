@@ -50,6 +50,7 @@ impl App {
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
             max_threads: b.max_threads,
+            max_task_hops: b.max_task_hops.map(|limit| Editor::with(&limit.input())),
             // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
             slow_near_limit: b.slow_near_limit,
@@ -311,6 +312,7 @@ impl App {
             _ => {
                 let ed = match field {
                     Field::Name => Some(&mut f.name),
+                    Field::MaxTaskHops => f.max_task_hops.as_mut(),
                     Field::Instructions => Some(&mut f.instructions),
                     Field::Model => Some(&mut f.model),
                     _ => None,
@@ -329,6 +331,13 @@ impl App {
         }
         if f.name.text.trim().is_empty() {
             f.error = Some("Give the bot a name.".into());
+            return;
+        }
+        if let Some(limit) = &f.max_task_hops
+            && !limit.text.trim().eq_ignore_ascii_case("unlimited")
+            && limit.text.trim().parse::<u32>().ok().is_none_or(|n| n == 0)
+        {
+            f.error = Some("Enter a positive integer or unlimited for automatic task handoffs.".into());
             return;
         }
         let mut body = f.changes();
@@ -388,6 +397,9 @@ impl Form {
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
             "skills": self.skills.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
         });
+        if let Some(limit) = &self.max_task_hops {
+            body["maxTaskHops"] = limit.text.trim().parse::<u32>().ok().map_or(Value::Null, Value::from);
+        }
         // Only to a host with projects; it never gets a folder or the old switch, which it would read as a project and
         // as a mode.
         if let (Some(projects), Some(fields)) = (&self.projects, body.as_object_mut()) {
@@ -598,6 +610,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn task_handoff_settings_keep_custom_and_unlimited_and_hide_on_old_hosts() {
+        let mut app = test_app();
+        for value in [json!(8), json!(256), Value::Null] {
+            let bot = json!({"id": "b", "name": "B", "backend": "claude", "maxTaskHops": value});
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("editor opens") };
+            assert!(app.field_shown(&f, Field::MaxTaskHops));
+            assert_eq!(f.changes(), json!({}), "opening a form does not clear its saved limit");
+            for text in ["1", "256", "4294967295", "unlimited"] {
+                f.max_task_hops = Some(Editor::with(text));
+                assert_eq!(f.body()["maxTaskHops"], text.parse::<u32>().ok().map_or(Value::Null, Value::from));
+            }
+            f.max_task_hops = Some(Editor::with("0"));
+            app.save_form(&mut f);
+            assert!(f.error.as_deref().is_some_and(|error| error.contains("positive integer")));
+            assert!(!f.saving, "an invalid limit never reaches the host");
+        }
+        let old = json!({"id": "b", "name": "B", "backend": "claude"});
+        app.bots.insert("b".into(), Bot::parse(&old).expect("old bot"));
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("editor opens") };
+        assert!(!app.field_shown(&f, Field::MaxTaskHops));
+        assert!(f.body().get("maxTaskHops").is_none());
+    }
+
+    #[tokio::test]
     async fn threads_at_once_steps_from_one_to_six_on_a_host_that_has_the_box() {
         let mut app = test_app();
         let at = FIELDS.iter().position(|x| *x == Field::MaxThreads).expect("a threads field");
@@ -636,9 +676,9 @@ mod tests {
         f.field = at - 1;
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
-            f.field,
-            at + 3,
-            "past the fields it doesn't have: this one, Slow down near usage limit and Worktree per thread"
+            FIELDS[f.field],
+            Field::Notify,
+            "skip unsupported thread, task handoff, usage and worktree settings"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));

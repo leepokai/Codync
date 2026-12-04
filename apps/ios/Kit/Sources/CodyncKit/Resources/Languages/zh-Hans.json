@@ -1,4 +1,8 @@
 {
+  "Automatic task handoffs": "自动任务交接次数",
+  "Unlimited automatic task handoffs": "自动任务交接不限次数",
+  "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.": "在没有新用户消息时新增任务或恢复已结束线程的次数，默认为 8。无限制仍保留停止、审批和其他限制。",
+  "This work reached its configured automatic task limit. Continue to let it go on.": "这项工作已达到设置的自动任务交接上限。点“继续”让它接着进行。",
   "Here": "这里",
   "New worktree": "新的 worktree",
   "About usage analytics": "关于用量分析",

@@ -33,7 +33,7 @@ pub(super) struct Pending {
     title: String,
     question: String,
     /// The task's hops: a task the bot adds in the turn a late answer starts carries them on.
-    hops: u8,
+    hops: u64,
     /// It reached the thread's agent: the thread's next message is its answer.
     heard: bool,
     /// The bot's call, while it still waits for the answer.

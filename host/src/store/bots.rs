@@ -309,6 +309,7 @@ mod tests {
             auto_name: false,
             thread_of: None,
             max_threads: Some(3),
+            max_task_hops: Some(8),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
             created_at: 0,

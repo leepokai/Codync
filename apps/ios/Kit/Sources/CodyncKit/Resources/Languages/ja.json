@@ -1,4 +1,8 @@
 {
+  "Automatic task handoffs": "自動タスク引き継ぎ回数",
+  "Unlimited automatic task handoffs": "自動タスク引き継ぎを無制限にする",
+  "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.": "新しいメッセージなしでタスクを追加、または終了したスレッドを再開できる回数です。既定値：8。無制限でも停止、承認、その他の制限は有効です。",
+  "This work reached its configured automatic task limit. Continue to let it go on.": "設定された自動タスク引き継ぎの上限に達しました。「続ける」で先に進めます。",
   "Here": "ここ",
   "New worktree": "新しい worktree",
   "About usage analytics": "使用状況分析について",

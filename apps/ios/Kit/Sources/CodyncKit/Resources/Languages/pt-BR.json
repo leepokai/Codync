@@ -1,4 +1,8 @@
 {
+  "Automatic task handoffs": "Transferências automáticas de tarefas",
+  "Unlimited automatic task handoffs": "Transferências automáticas ilimitadas",
+  "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.": "Tarefas adicionadas ou threads encerradas retomadas sem uma mensagem sua. Padrão: 8. Sem limite mantém paradas, aprovações e os demais limites.",
+  "This work reached its configured automatic task limit. Continue to let it go on.": "Este trabalho atingiu o limite configurado de transferências automáticas. Toque em “Continuar” para seguir.",
   "Here": "Aqui",
   "New worktree": "Novo worktree",
   "About usage analytics": "Sobre a análise de uso",

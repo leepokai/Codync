@@ -12,7 +12,7 @@ export function encodeTemplate(draft: BotDraft): string {
   } = draft
   const sorted = Object.fromEntries(
     Object.entries(rest)
-      .filter(([k, v]) => v !== undefined && (v !== null || k === 'maxThreads'))
+      .filter(([k, v]) => v !== undefined && (v !== null || k === 'maxThreads' || k === 'maxTaskHops'))
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   )
   return JSON.stringify(sorted, null, 2).replace(/^(\s*"(?:[^"\\]|\\.)*"): /gm, '$1 : ')

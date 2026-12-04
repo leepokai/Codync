@@ -405,6 +405,20 @@ def waited():
     return f"Report {left.get('title')}: it finished, all green"
 
 
+def advance_task_chain():
+    """A deterministic report -> add_task chain; Continue retries the admission that was refused."""
+    state_file = pathlib.Path("auto-task-chain.json")
+    state = json.loads(state_file.read_text())
+    if state["remaining"] == 0:
+        return "Task chain complete"
+    result = chat_tool("add_task", {"title": f"Chain {state['next']}", "brief": "x"})
+    if not result.get("isError"):
+        state["remaining"] -= 1
+        state["next"] += 1
+        state_file.write_text(json.dumps(state))
+    return said(result, "Task chain added: ")
+
+
 def answer(text, session):
     """What this turn replies."""
     if "[Codync: you ended your turn while" in text:
@@ -423,6 +437,8 @@ def answer(text, session):
     if "asks you this while it works" in text:
         return chat_answer(text)
     if "[Codync: your task" in text:
+        if pathlib.Path("auto-task-chain.json").exists():
+            return advance_task_chain()
         return relayed(text)
     if "[Codync: your chat passed this on" in text:
         return "Heard " + text.split("\n\n[Codync: your chat passed this on", 1)[0].strip().splitlines()[-1]
@@ -434,6 +450,12 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if "sent you this request" in text:
         return elsewhere("Request", text)
+    chain = re.search(r"^TASKCHAIN (\d+)$", text, re.M)
+    if chain:
+        pathlib.Path("auto-task-chain.json").write_text(json.dumps({"remaining": int(chain.group(1)), "next": 1}))
+        return advance_task_chain()
+    if text.strip().splitlines()[-1] == "Continue" and pathlib.Path("auto-task-chain.json").exists():
+        return advance_task_chain()
     command = re.search(r"^(ADD|STEER|TELL|ASKTASK|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.

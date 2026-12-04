@@ -108,6 +108,8 @@ export interface Bot {
   work: WorkTask[]
   /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
   maxThreads: MaxThreads
+  /** Automatic task handoffs: positive integer, null for unlimited, absent on an older host. */
+  maxTaskHops?: number | null
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
@@ -209,6 +211,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
+    maxTaskHops: raw.maxTaskHops,
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
     gitRepo: raw.gitRepo ?? false,
@@ -1036,6 +1039,7 @@ export interface BotDraft {
   compaction?: CompactionThreshold
   /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
+  maxTaskHops?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
   /** Left out for a host before the setting. */
@@ -1077,6 +1081,7 @@ export function draftOf(bot: Bot): BotDraft {
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
     maxThreads: wireMaxThreads(bot.maxThreads),
+    maxTaskHops: bot.maxTaskHops,
     slowNearLimit: bot.slowNearLimit ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }

@@ -235,6 +235,8 @@ pub enum Field {
     Folder,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
     MaxThreads,
+    /// Automatic task handoffs, a positive count or unlimited.
+    MaxTaskHops,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
     /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
@@ -253,7 +255,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 31] = [
+pub const FIELDS: [Field; 32] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -276,6 +278,7 @@ pub const FIELDS: [Field; 31] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
+    Field::MaxTaskHops,
     Field::SlowNearLimit,
     Field::ThreadWorktrees,
     Field::Notify,
@@ -317,6 +320,7 @@ pub struct Form {
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
     pub max_threads: Option<super::Threads>,
+    pub max_task_hops: Option<Editor>,
     /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,

@@ -519,6 +519,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
     public var maxThreads: ThreadLimit?
+    /// Positive handoff count or unlimited; nil leaves the host setting unchanged.
+    public var maxTaskHops: TaskHopLimit?
     /// Nil where the host has no such setting, so it isn't sent.
     public var threadWorktrees: Bool?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -571,6 +573,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         reachableByAssistants = bot.reachableByAssistants
         compaction = bot.compaction
         maxThreads = bot.maxThreads
+        maxTaskHops = bot.maxTaskHops
         threadWorktrees = bot.threadWorktrees
         slowNearLimit = bot.slowNearLimit
         projects = bot.projects
@@ -638,7 +641,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.maxTaskHops); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         return draft
     }

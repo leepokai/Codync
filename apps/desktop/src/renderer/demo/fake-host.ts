@@ -35,7 +35,7 @@ export class FakeHost {
   ) {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
+      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, maxTaskHops: 8, slowNearLimit: false }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -403,8 +403,11 @@ export class FakeHost {
     const maxThreads = 'members' in draft ? undefined
       : draft.maxThreads !== undefined ? draft.maxThreads
       : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
+    const maxTaskHops = 'members' in draft ? undefined
+      : draft.maxTaskHops !== undefined ? draft.maxTaskHops
+      : existing ? existing.maxTaskHops : 8
     const slowNearLimit = 'members' in draft ? undefined : draft.slowNearLimit ?? existing?.slowNearLimit ?? false
-    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, slowNearLimit })
+    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, maxTaskHops, slowNearLimit })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
     this.bots.set(saved.id, saved)

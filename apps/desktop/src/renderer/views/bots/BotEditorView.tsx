@@ -29,6 +29,7 @@ import { withProject } from './projects'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
+import { TaskHopLimitRow } from './TaskHopLimitRow'
 
 
 /** Edit a bot in a modal: the settings form plus Close / Save. New bots start in `NewBotView`. */
@@ -276,6 +277,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
                 onChange={(step) => set('maxThreads', threadsOfStep(step))}
               />
             </ValueRow>
+          ) : null}
+          {saved?.maxTaskHops !== undefined ? (
+            <TaskHopLimitRow value={draft.maxTaskHops === undefined ? saved.maxTaskHops : draft.maxTaskHops} onChange={(value) => set('maxTaskHops', value)} />
           ) : null}
           {/* Only from a host that has the usage guard (its bots say). */}
           {saved && saved.slowNearLimit !== null ? (

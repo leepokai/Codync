@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
 
 /// The notice's text, which older clients show without the button. A translation key, so the limits it names are
-/// held to it where they are set (`requests::MAX_REQUEST_HOPS`, `work::MAX_HOPS`).
+/// held to it where bot messages are limited (`requests::MAX_REQUEST_HOPS`).
 const NOTICE: &str = "This work went on 8 steps in a row without you, the most it can. Continue to let it go on.";
 
 /// Which limit stopped the chain; the `via` of `chain_limit_reached`.
@@ -27,11 +27,28 @@ pub enum Via {
 
 /// `turn`'s running turn, acting in `chat`, was refused at a limit: the user's notice, once a turn.
 pub fn stopped(hub: &Hub, chat: &str, turn: &str, via: Via) {
+    save_notice(hub, chat, turn, via, &json!({"text": NOTICE, "style": "info", "continueChain": true}));
+}
+
+/// Automatic task handoffs have their own per-bot ceiling; bot messages still use the fixed notice.
+pub fn work_stopped(hub: &Hub, bot: &str, limit: u32) {
+    save_notice(
+        hub,
+        bot,
+        bot,
+        Via::Work,
+        &json!({
+            "text": if limit == crate::store::DEFAULT_TASK_HOPS { NOTICE } else { "This work reached its configured automatic task limit. Continue to let it go on." },
+            "maxTaskHops": limit, "style": "info", "continueChain": true
+        }),
+    );
+}
+
+fn save_notice(hub: &Hub, chat: &str, turn: &str, via: Via, data: &Value) {
     if !hub.team.first_stop(turn) {
         return;
     }
-    let data = json!({"text": NOTICE, "style": "info", "continueChain": true});
-    if hub.add_entry(&Lane::main(chat), EntryKind::Notice, hub.store.max_turn(chat), &data).is_none() {
+    if hub.add_entry(&Lane::main(chat), EntryKind::Notice, hub.store.max_turn(chat), data).is_none() {
         tracing::warn!(bot = chat, "couldn't save the handoff limit notice");
         return;
     }

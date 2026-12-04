@@ -1,4 +1,8 @@
 {
+  "Automatic task handoffs": "Passaggi automatici delle attività",
+  "Unlimited automatic task handoffs": "Passaggi automatici illimitati",
+  "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.": "Attività aggiunte o thread terminati ripresi senza un tuo messaggio. Predefinito: 8. Senza limite mantiene arresti, approvazioni e altri limiti.",
+  "This work reached its configured automatic task limit. Continue to let it go on.": "Questo lavoro ha raggiunto il limite configurato dei passaggi automatici. Tocca «Continua» per proseguire.",
   "Here": "Qui",
   "New worktree": "Nuovo worktree",
   " (optional)": " (opzionale)",

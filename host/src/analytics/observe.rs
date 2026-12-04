@@ -358,6 +358,12 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
+                if fields.iter().any(|f| f == "maxTaskHops") {
+                    p.insert(
+                        "automaticTaskLimit".into(),
+                        (if b["maxTaskHops"].is_null() { "unlimited" } else { "limited" }).into(),
+                    );
+                }
                 // Slow down near usage limit turned on or off.
                 if let Some(on) = b["slowNearLimit"].as_bool().filter(|on| *on != row.config.slow_near_limit) {
                     p.insert("slowNearLimit".into(), on.into());

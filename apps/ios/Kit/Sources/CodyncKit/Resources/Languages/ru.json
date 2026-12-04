@@ -1,4 +1,8 @@
 {
+  "Automatic task handoffs": "Автоматические передачи задач",
+  "Unlimited automatic task handoffs": "Безлимитные автоматические передачи",
+  "Tasks added or ended threads resumed without your message. Default: 8. Unlimited keeps stop, approvals and other limits.": "Добавленные задачи или возобновлённые завершённые ветки без вашего сообщения. По умолчанию: 8. Безлимит сохраняет остановку, подтверждения и прочие ограничения.",
+  "This work reached its configured automatic task limit. Continue to let it go on.": "Достигнут заданный предел автоматических передач задач. Нажмите «Продолжить», чтобы продолжить.",
   "Here": "Здесь",
   "New worktree": "Новый worktree",
   "About usage analytics": "Аналитика использования",

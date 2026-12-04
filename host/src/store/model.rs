@@ -193,6 +193,10 @@ pub struct BotConfig {
     /// before `hello.unlimitedThreads` read `null` as a host without the setting: they hide it and never send it.
     #[serde(default = "default_max_threads")]
     pub max_threads: Option<u8>,
+    /// Automatic task handoffs without a user message: missing is eight, null is unlimited.
+    /// Independent of concurrent threads and the bot-to-bot message limit.
+    #[serde(default = "default_max_task_hops")]
+    pub max_task_hops: Option<u32>,
     /// When a thread of the bot's own work or the user's gets a git worktree of its own (see
     /// `chat::work::worktree`). Only matters where the thread's folder is in a repository.
     #[serde(default)]
@@ -243,6 +247,14 @@ pub const DEFAULT_THREADS: u8 = 3;
 #[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
 fn default_max_threads() -> Option<u8> {
     Some(DEFAULT_THREADS)
+}
+
+/// The automatic task handoffs allowed without another user message.
+pub const DEFAULT_TASK_HOPS: u32 = 8;
+
+#[expect(clippy::unnecessary_wraps, reason = "serde default returns the optional field type")]
+fn default_max_task_hops() -> Option<u32> {
+    Some(DEFAULT_TASK_HOPS)
 }
 
 /// A thread bot's id starts with this; a bot's and a group's are plain UUIDs.

@@ -198,6 +198,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Folder if f.projects.is_some() => "Own folder",
             Field::Folder => "Workspace",
             Field::MaxThreads => "Threads at once",
+            Field::MaxTaskHops => "Automatic task handoffs",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
             Field::Permissions => "Permissions",
@@ -488,6 +489,11 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     put(buf, vx, y + 1, vw, &tr(line), t.dim.patch(t.panel));
                 }
             }
+            Field::MaxTaskHops => {
+                if let Some(limit) = &f.max_task_hops {
+                    text_field(buf, limit, "8 or unlimited", y);
+                }
+            }
             Field::MaxThreads => {
                 let n = match f.max_threads {
                     Some(Threads::AtMost(n)) => n.to_string(),
@@ -620,6 +626,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::ProjectSettings => "←→ change · ↵ files · tab next field",
         Field::Instructions => "⇧↵ new line · tab next field",
         Field::Name => "tab next field · ^s save",
+        Field::MaxTaskHops => "type a positive count or unlimited · tab next field · ^s save",
     };
     rput(buf, inner.right(), by, hint, t.dim.patch(t.panel));
 }

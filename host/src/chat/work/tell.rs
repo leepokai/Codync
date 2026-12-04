@@ -123,7 +123,7 @@ fn may_go_on(task: &Task) -> Result<()> {
 
 /// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop, and a free seat under its ceiling
 /// for `seated` work. Answers the task's hops then.
-fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u8> {
+fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u64> {
     let hops = super::next_hop(hub, &owner.id).map_err(|why| Refused::error("hops", why.to_owned()))?;
     let full = seated && super::dispatch::free_seats(hub, owner, tasks) == 0;
     if let Some(most) = owner.max_threads.filter(|_| full) {
@@ -277,6 +277,35 @@ mod tests {
         })
         .expect("saved");
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("past the limit")), Some("hops"));
+    }
+
+    #[tokio::test]
+    async fn an_ended_task_uses_the_current_custom_handoff_budget() {
+        let hub = boxed(
+            Some(1),
+            &["thread-1"],
+            &json!([{
+                "id": "i1", "title": "Ship", "brief": "x", "status": "done", "order": 1,
+                "createdAt": 0, "endedAt": 1, "thread": "thread-1", "hops": 255
+            }]),
+        );
+        let mut cfg = hub.store.bot("b1").expect("read").expect("bot").config;
+        cfg.max_task_hops = Some(256);
+        hub.store.save_bot(&cfg).expect("custom budget");
+        hub.work.answering("b1", 255);
+        assert_eq!(told(&hub, "i1", "continue").expect("last allowed handoff"), Told::Reopened);
+        assert_eq!(tasks::load(&hub.store, "b1")[0].hops, 256);
+        tasks::change(&hub, "b1", |tasks| {
+            tasks[0].status = Status::Done;
+            Ok(())
+        })
+        .expect("ended");
+        hub.work.answering("b1", 256);
+        assert_eq!(category(&told(&hub, "i1", "continue").expect_err("budget used")), Some("hops"));
+        cfg.max_task_hops = None;
+        hub.store.save_bot(&cfg).expect("unlimited");
+        assert_eq!(told(&hub, "i1", "continue").expect("no budget"), Told::Reopened);
+        assert_eq!(tasks::load(&hub.store, "b1")[0].hops, 257);
     }
 
     #[tokio::test]

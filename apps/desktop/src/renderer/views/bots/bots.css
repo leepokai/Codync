@@ -18,6 +18,12 @@ textarea.field-box {
 .field-box:focus {
   outline: 2px solid var(--secondary);
 }
+.task-hop-input {
+  width: 110px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 /* A custom agent's command. */
 .bot-command {
   font-size: var(--text-callout);

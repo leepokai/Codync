@@ -13,6 +13,22 @@ use super::project_settings::ProjectSettings;
 use super::tilde;
 use super::work::{self, WorkTask};
 
+/// A supported automatic task handoff budget; an absent field is an older host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskHopLimit {
+    Count(u32),
+    Unlimited,
+}
+
+impl TaskHopLimit {
+    pub fn input(self) -> String {
+        match self {
+            Self::Count(n) => n.to_string(),
+            Self::Unlimited => "unlimited".into(),
+        }
+    }
+}
+
 /// The harness's own memory as the bot's Memory screen shows it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OwnMemory {
@@ -125,6 +141,8 @@ pub struct Bot {
     pub work: Vec<WorkTask>,
     /// The most threads it runs at once; `None` from a host before the box.
     pub max_threads: Option<work::Threads>,
+    /// Missing on an old host; explicit null means unlimited.
+    pub max_task_hops: Option<TaskHopLimit>,
     /// How it stands outside its chat (`bot.outside.status`); `None` from a host before it.
     pub outside: Option<Status>,
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
@@ -367,6 +385,13 @@ impl Bot {
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
+            max_task_hops: v.get("maxTaskHops").and_then(|value| {
+                if value.is_null() {
+                    Some(TaskHopLimit::Unlimited)
+                } else {
+                    value.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).map(TaskHopLimit::Count)
+                }
+            }),
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: v["slowNearLimit"].as_bool(),
             git_repo: v["gitRepo"] == true,

@@ -297,7 +297,7 @@ pub(super) struct Task {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     #[serde(default)]
-    pub hops: u8,
+    pub hops: u64,
     pub created_at: i64,
     #[serde(default)]
     pub started_at: Option<i64>,
@@ -401,7 +401,7 @@ impl Task {
     }
 
     /// A new task, waiting; its place is its box's to give.
-    pub(super) fn waiting(title: &str, brief: &str, words: Option<String>, after: Option<&str>, hops: u8) -> Self {
+    pub(super) fn waiting(title: &str, brief: &str, words: Option<String>, after: Option<&str>, hops: u64) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             title: title.to_owned(),

@@ -137,7 +137,7 @@ impl Stuck {
 
     /// The prompt of `bot`'s turn for it and the hops a task added there carries on; none once the task no longer
     /// works on that thread (it ended, or was set aside), which leaves nothing to look at.
-    pub fn turn(&self, store: &Store, bot: &str) -> Option<(String, u8)> {
+    pub fn turn(&self, store: &Store, bot: &str) -> Option<(String, u64)> {
         let tasks = tasks::load(store, bot);
         let task = tasks::of_thread(&tasks, &self.thread).filter(|task| task.id == self.task)?;
         Some((prompts::stuck(task, &self.evidence), task.hops))

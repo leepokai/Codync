@@ -847,7 +847,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   whatever the user's `status.showUntrackedFiles` says), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
+  forced; one git refuses to remove stays, and is counted, `worktree_remove_failed`), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
   it ([dev servers](dev-servers.md)). Anything else that is still there is kept, with its branch, and the task's report to the chat names
   the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
   over once its thread's turn has ended; it reports nothing.

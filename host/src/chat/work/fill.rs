@@ -22,9 +22,10 @@ use std::time::Duration;
 const INCLUDE: &str = ".worktreeinclude";
 /// How long one git look at a path may take.
 const LIMIT: Duration = Duration::from_secs(30);
+
+/// Where the repository's `info/exclude` is, from any of its checkouts `dir` (worktrees share it).
 pub(super) async fn exclude_file(dir: &Path) -> anyhow::Result<PathBuf> {
-    let path = crate::git::run(dir, &["rev-parse", "--git-path", "info/exclude"], LIMIT).await?;
-    Ok(dir.join(path))
+    crate::git::rev_parse_path(dir, &["--git-path", "info/exclude"], LIMIT).await
 }
 
 /// Where filling a worktree failed (`worktree_fill_failed`'s `stage`).

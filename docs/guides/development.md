@@ -153,8 +153,9 @@ Every commit first goes through `tools/repo-lint.mjs --staged` (the repository r
 Then it runs CI's checks for each part a commit touches, so a failure shows up before the push:
 host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
-relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`), the Android app (detekt, core and app unit tests, and a Kotlin compile of
-the app and its instrumentation tests, with JDK 21; not for its Markdown alone), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
+relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`; a commit that changes only iPhone, Android or terminal UI sources runs just the desktop's
+`catalogs.test.ts`, which checks their `tr()` phrases against the catalogs), the Android app (detekt, core and app unit tests, and a Kotlin compile of
+the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks (when `shellcheck` is installed), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
 screen helper's Swift sources (on macOS), the PR validation script against the PR template
 (`tools/pr-validation-test.py`, which no CI job runs), the release workflow and its deploy script (`tools/release-deploy-test.py`
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
@@ -166,15 +167,20 @@ and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `to
 (`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
 [build cache](build-cache.md)), the dev leftovers cleanup (`tools/cleanup-dev-leftovers-test.py`, which no CI job runs, when
 `tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages
-compile, links and anchors resolve). It checks the staged files only, in a copy under `.git/precommit-snapshot` of the main checkout, shared with its worktrees (only changed files are rewritten, so cargo rebuilds only what changed),
-so other agents' uncommitted edits in the same checkout neither break nor rescue a commit; the
-host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. Its unit tests always run; its end-to-end tests run for the
+compile, links and anchors resolve). It checks the staged files only, so other agents' uncommitted edits in the same checkout neither break nor rescue a commit.
+The quick checks run first, each commit in a private copy of its staged tree, so they never wait for another commit. The host and Android
+builds run last, in a copy under `.git/precommit-snapshot` of the main checkout shared with its worktrees (only changed files are rewritten, so cargo and Gradle rebuild only what changed),
+one commit at a time under a lock; the host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. To keep them light:
+the host builds without debug info (a failing test still names its file and line; macOS keeps no object files beside the binaries), only the test
+binaries the commit runs are built, the cache is cleared once it passes 30 GB (cargo never deletes a build's files, and each version bump gives every
+workspace crate new ones; in December 2026 it had grown to 362 GB and 640,000 files, which made a warm host commit take six minutes instead of under one),
+both run under `nice`, and Android's Kotlin compiles inside Gradle's daemon, which quits after ten idle minutes. Its unit tests always run; its end-to-end tests run for the
 areas the commit touches (`host_tests` in the hook: routines, network, the send CLI, memory, calls, threads, teams,
 management, choice cards, workflows, fallbacks, dev servers, the vault, or a changed test and the tests sharing a
 changed fixture), none for areas no end-to-end test covers (the terminal UI, screen, updates, usage, remote,
 analytics, service, Markdown, a version-only Cargo bump), the basic ones (`host/tests/e2e.rs`) for code every
 end-to-end test goes through (the hub, store, API, bot actor, agents, the rest of chat), and all of them only for
-the tests' shared helpers or a dependency change. nextest runs them side by side, retries a flaky one, and stops one that hangs
+the tests' shared helpers or a dependency change. nextest runs them side by side, two cores per end-to-end test (each starts hosts and agents of its own), retries a flaky one, and stops one that hangs
 (`host/.config/nextest.toml`); the whole run is stopped only after 45 minutes, a backstop for nextest itself
 hanging, since a loaded machine can take well over 15 minutes without anything being stuck. Host CI runs only on pull requests, so a
 host change that skipped end-to-end tests here is fully tested when its PR into `main` opens. The npm checks reuse each package's `node_modules`

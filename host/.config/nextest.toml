@@ -27,3 +27,8 @@ test-threads = 6
 [profile.precommit]
 inherits = "ci"
 default-filter = "not test(/270_second_call|the_open_card/)"
+# Each end-to-end test starts hosts and agents of its own, so one per core put the load past 100 on a 12-core
+# Mac and filled its memory while other work ran. The commit hook runs them two cores each.
+[[profile.precommit.overrides]]
+filter = "kind(test)"
+threads-required = 2

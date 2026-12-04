@@ -21,6 +21,8 @@ pub enum Event {
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
+    BotActorMissing,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -392,6 +394,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::BotActorMissing => "bot_actor_missing",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",

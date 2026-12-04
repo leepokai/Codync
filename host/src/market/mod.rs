@@ -499,34 +499,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_live_bot_without_an_actor_is_spawned_when_a_new_install_is_turned_on() {
-        let dir = std::env::temp_dir().join(format!("codync-unknown-bot-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
-        let cfg: crate::store::BotConfig = serde_json::from_value(json!({
-            "id": "a", "name": "a", "backend": "fixture", "command": "true", "cwd": dir, "connectors": [], "notify": false
-        }))
-        .expect("bot config");
-        store.save_bot(&cfg).expect("save bot");
-        save_connectors(
-            &store,
-            &[serde_json::from_value(json!({"id": "linear", "name": "linear", "url": "https://example.com/mcp"}))
-                .expect("connector")],
-        )
-        .expect("save");
-        let hub = crate::hub::Hub::new(
-            store,
-            "test".into(),
-            crate::remote::identity::Identity::load_or_create(&dir).expect("identity"),
-            "test".into(),
-            19222,
-        );
-        hub.start().expect("start");
-        assert!(hub.has_actor("a"));
-        hub.stop_actor("a");
-        assert!(!hub.has_actor("a"), "the live row has no actor");
+        let (hub, dir) = requests::tests::fixture();
+        hub.stop_actor("bot");
+        assert!(!hub.has_actor("bot"), "the live row has no actor");
         enable_new(&hub, Installed::Connectors, &[]).expect("enable");
-        assert!(hub.has_actor("a"), "update_bot starts an actor instead of unknown bot");
-        assert_eq!(hub.store.bot("a").expect("read").expect("bot").config.connectors, ["linear"]);
+        assert!(hub.has_actor("bot"), "update_bot starts an actor instead of unknown bot");
+        assert_eq!(hub.store.bot("bot").expect("read").expect("bot").config.connectors, ["fixture"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

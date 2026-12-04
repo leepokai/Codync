@@ -11,11 +11,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
-- 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；想保留請在「電腦」改成「永久保留」。
+- 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
 ### en-US
 - Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
 - An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
-- Delete old threads now defaults to After 30 days: threads that finished over 30 days ago are deleted unless you pick Keep forever in Computers.
+- Delete old threads defaults to After 30 days. To keep all threads, pick Keep forever in Computers (again, if set before).
 
 ## 2.57.2
 ### zh-Hant

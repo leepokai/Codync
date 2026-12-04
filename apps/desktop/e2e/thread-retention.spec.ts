@@ -3,13 +3,13 @@ import { api, appPage, attach, openPage } from './sandbox.ts'
 
 type Hello = { threadKeepDays?: number }
 
-test('Delete old threads deletes them after 30 days by default, is picked on the computer card and follows another device', async () => {
+test('Delete old threads shows After 30 days, is picked on the computer card and follows another device', async () => {
   const { browser, page } = await attach()
   let was: number | undefined
   try {
-    // The sandbox's host never had a choice made, or an earlier run put 30 back: the default shows checked.
+    // Whatever the sandbox's host keeps now goes back at the end; the no-choice default is the host's unit tests' job.
     was = (await api<Hello>(page, 'hello', {})).threadKeepDays
-    expect(was, 'a host nobody chose for deletes threads after 30 days').toBe(30)
+    await api(page, 'setThreadKeepDays', { days: 30 })
     await openPage(page, 'Computers')
     const settings = appPage(page)
     const byDefault = settings.getByRole('button', { name: 'After 30 days' }).first()
@@ -25,7 +25,7 @@ test('Delete old threads deletes them after 30 days by default, is picked on the
     await expect(settings.getByRole('button', { name: 'Keep forever' }).first()).toBeVisible()
     await openPage(page, 'Bots')
   } finally {
-    await api(page, 'setThreadKeepDays', { days: was ?? 30 }).catch(() => {})
+    if (was !== undefined) await api(page, 'setThreadKeepDays', { days: was }).catch(() => {})
     await browser.close()
   }
 })

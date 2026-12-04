@@ -481,19 +481,25 @@ pub(crate) mod tests {
 
     /// The events `report` queued on a throwaway host.
     pub(crate) fn queued(report: impl FnOnce(&Hub)) -> Vec<Value> {
-        use crate::LockExt as _;
         let dir = std::env::temp_dir().join(format!("codync-analytics-event-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
         report(&hub);
+        let sent = drained(&hub);
+        std::fs::remove_dir_all(&dir).unwrap();
+        sent
+    }
+
+    /// The events `hub` queued so far; once per hub (the queue is taken).
+    pub(crate) fn drained(hub: &Hub) -> Vec<Value> {
+        use crate::LockExt as _;
         let mut rx = hub.analytics.rx.locked().take().unwrap();
         let mut sent = Vec::new();
         while let Ok(Msg::Event(event)) = rx.try_recv() {
             sent.push(event);
         }
-        std::fs::remove_dir_all(&dir).unwrap();
         sent
     }
 

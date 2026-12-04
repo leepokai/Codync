@@ -184,7 +184,8 @@ pub fn prune(hub: &Arc<Hub>) {
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
 fn delete_old(hub: &Arc<Hub>) -> bool {
-    let days = keep_days(&hub.store);
+    let chosen = chosen_days(&hub.store);
+    let days = chosen.unwrap_or(DEFAULT_DAYS);
     if days == 0 {
         return false;
     }
@@ -211,7 +212,7 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     }
     let count = tasks.len();
     tracing::info!(count, days, "deleted old threads");
-    let properties = json!({"count": count, "days": days, "default": chosen_days(&hub.store).is_none()});
+    let properties = json!({"count": count, "days": days, "default": chosen.is_none()});
     analytics::capture(hub, Event::ThreadsDeleted, properties.as_object().cloned().unwrap_or_default());
     true
 }
@@ -423,12 +424,31 @@ mod tests {
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
     }
 
+    /// Whether each `threads_deleted` event `hub` queued so far came from the default.
+    fn deleted_by_default(hub: &Hub) -> Vec<Value> {
+        let sent = analytics::tests::drained(hub);
+        sent.into_iter()
+            .filter(|e| e["event"] == "threads_deleted")
+            .map(|e| e["properties"]["default"].clone())
+            .collect()
+    }
+
     #[tokio::test]
     async fn a_computer_that_never_chose_deletes_threads_past_thirty_days() {
         let hub = ended_thread(40);
         super::super::age(&hub, "b1");
         prune(&hub);
         assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "40 days is past the default");
+        assert_eq!(deleted_by_default(&hub), [json!(true)]);
+    }
+
+    #[tokio::test]
+    async fn a_chosen_thirty_days_deletes_at_once_and_says_it_was_chosen() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        set_keep_days(&hub, 30).expect("set");
+        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "no wait for a choice");
+        assert_eq!(deleted_by_default(&hub), [json!(false)]);
     }
 
     #[tokio::test]

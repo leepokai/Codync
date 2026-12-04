@@ -3,7 +3,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
-import { claimEscape, closeRequest, SuspendWindowDrag } from './Overlay'
+import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
 
@@ -171,7 +171,7 @@ function MenuRows({ items, reactions, dismiss, search, query, fromEnd }: {
     ? [{ title: opened.title, verbatim: opened.verbatim, icon: 'chevron.left', keepsOpen: true, action: () => setOpened(null) }, ...(opened.submenu ?? [])]
     : items
   const rows: MenuItem[] = needle
-    ? listed.filter((item) => [item.verbatim ? item.title : tr(item.title), item.detail ?? ''].some((t) => t.toLowerCase().includes(needle))).map((item) => ({ ...item, divider: false, heading: undefined }))
+    ? listed.filter((item) => [item.title, item.verbatim ? '' : tr(item.title), item.detail ?? ''].some((t) => t.toLowerCase().includes(needle))).map((item) => ({ ...item, divider: false, heading: undefined }))
     : listed
   // A long submenu opens at its checked row; a menu above its anchor opens at its end, beside the anchor.
   useLayoutEffect(() => {
@@ -213,36 +213,21 @@ function openingSide(rect: DOMRect, side?: 'leading' | 'trailing') {
   return { below, leading }
 }
 
-/**
- * Presents menu rows (Base UI `Menu`) or a panel of its own (`children`, Base UI `Popover`) next to `anchor` (or at
- * `point`, for right-clicks), kept on screen; a click anywhere else or Escape closes it (`.codyncMenu` /
- * `.contextActions`).
- */
-export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind = 'menu', reactions, children, className, width, search }: {
+/** Where an anchored layer is, from `anchor` (or `point`, for right-clicks); `openings` counts its openings. */
+interface Anchoring {
   open: boolean
-  onClose: () => void
   anchor?: RefObject<HTMLElement | null>
   point?: { x: number; y: number } | null
   /** Which way the panel grows from the anchor's edge: leading starts there, trailing ends there (default: by where the anchor is). */
   side?: 'leading' | 'trailing'
-  items?: () => MenuItem[]
-  kind?: MenuKind
-  reactions?: ReactionPick
-  children?: ReactNode
-  className?: string
-  /** How wide the panel may be (a menu is 320; a panel of `children` sizes itself unless this is set). */
-  width?: number
-  /** A search field over the rows, with this prompt. */
-  search?: string
-}) {
+}
+
+/** Places a layer beside its anchor, measured at each opening, and remembers what had the focus then. */
+function useAnchoredPlacement({ open, anchor, point, side }: Anchoring) {
   const [placed, setPlaced] = useState<{ anchor: Element | { getBoundingClientRect: () => DOMRect }; below: boolean; leading: boolean } | null>(null)
-  const [query, setQuery] = useState('')
-  const frozen = useRef<MenuItem[]>([])
-  const popup = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(null)
-  // Each opening is a menu of its own: Base UI's state from the last one (a submenu shown in place) never carries over.
+  // Each opening is a layer of its own: Base UI's state from the last one (a submenu shown in place) never carries over.
   const [openings, setOpenings] = useState(0)
-  if (open && items) frozen.current = items()
   useLayoutEffect(() => {
     if (!open) return
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -250,19 +235,13 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
     const target = point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : anchor?.current
     if (target) setPlaced({ anchor: target, ...openingSide(target.getBoundingClientRect(), side) })
   }, [open, point, anchor, side])
-  const onOpenChange = closeRequest(onClose)
-  // The menu opens from our own buttons, not Base UI's trigger, so it takes the focus itself (its search field when it
-  // has one): the arrow keys, Return and Escape go to it; closing hands the focus back to the opener.
-  const takeFocus = useCallback((el: HTMLDivElement | null) => {
-    popup.current = el
-    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>('input') ?? el).focus({ preventScroll: true })
-  }, [])
-  const giveFocusBack = () => (opener.current?.isConnected ? opener.current : true)
-  if (!placed) return null
-  const actions = kind === 'actions'
-  const wide = actions ? undefined : width ?? (children ? undefined : 320)
-  // An `actions` menu opens below and after the pointer, moved back into the window where it would leave it.
-  const positioner = {
+  return { placed, openings, opener }
+}
+
+/** The Base UI positioner props for a placed layer. An `actions` menu opens below and after the pointer, moved back
+ * into the window where it would leave it. */
+function positionerProps(placed: NonNullable<ReturnType<typeof useAnchoredPlacement>['placed']>, actions: boolean) {
+  return {
     className: 'anchored',
     anchor: placed.anchor,
     side: placed.below || actions ? 'bottom' as const : 'top' as const,
@@ -271,30 +250,56 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
     collisionPadding: 8,
     collisionAvoidance: { side: actions ? 'shift' as const : 'none' as const, align: 'shift' as const },
   }
-  const panel = {
-    className: `anchored-panel${actions ? ' action-menu' : ''}${className ? ` ${className}` : ''}`,
-    style: wide === undefined ? undefined : { maxWidth: `min(${wide}px, 100vw - 16px)`, width: search ? wide : undefined },
+}
+
+const panelClass = (className?: string, actions = false) => `anchored-panel${actions ? ' action-menu' : ''}${className ? ` ${className}` : ''}`
+
+/**
+ * Presents menu rows (Base UI `Menu`) next to `anchor` (or at `point`, for right-clicks), kept on screen; a click
+ * anywhere else or Escape closes it (`.codyncMenu` / `.contextActions`).
+ */
+export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind = 'menu', reactions, className, width = 320, search }: Anchoring & {
+  onClose: () => void
+  items: () => MenuItem[]
+  kind?: MenuKind
+  reactions?: ReactionPick
+  className?: string
+  /** How wide the menu may be (an `actions` menu sizes itself). */
+  width?: number
+  /** A search field over the rows, with this prompt. */
+  search?: string
+}) {
+  const { placed, openings, opener } = useAnchoredPlacement({ open, anchor, point, side })
+  const [query, setQuery] = useState('')
+  const frozen = useRef<MenuItem[]>([])
+  const popup = useRef<HTMLDivElement>(null)
+  if (open) frozen.current = items()
+  // The menu opens from our own buttons, not Base UI's trigger, so it takes the focus itself (its search field when it
+  // has one): the arrow keys, Return and Escape go to it.
+  const takeFocus = useCallback((el: HTMLDivElement | null) => {
+    popup.current = el
+    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>('input') ?? el).focus({ preventScroll: true })
+  }, [])
+  // Closing hands the focus back to the opener, unless it has moved on (a dialog a row opened has its own control
+  // focused by the time the menu's fade-out ends) or there is no opener to return to.
+  const giveFocusBack = () => {
+    const active = document.activeElement
+    if (active && active !== document.body && !popup.current?.contains(active)) return false
+    return opener.current?.isConnected ? opener.current : false
   }
-  if (children) {
-    return (
-      <BasePopover.Root key={openings} open={open} onOpenChange={onOpenChange} modal>
-        <BasePopover.Portal>
-          <SuspendWindowDrag />
-          <BasePopover.Positioner {...positioner}>
-            <BasePopover.Popup {...panel} ref={popup} onKeyDown={claimEscape} initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-autofocus]') ?? popup.current}>
-              {children}
-            </BasePopover.Popup>
-          </BasePopover.Positioner>
-        </BasePopover.Portal>
-      </BasePopover.Root>
-    )
-  }
+  if (!placed) return null
+  const actions = kind === 'actions'
   const menu = (
-    <BaseMenu.Root key={openings} open={open} onOpenChange={onOpenChange}>
+    <BaseMenu.Root key={openings} open={open} onOpenChange={closeRequest(onClose)}>
       <BaseMenu.Portal>
         <SuspendWindowDrag />
-        <BaseMenu.Positioner {...positioner}>
-          <BaseMenu.Popup {...panel} ref={takeFocus} finalFocus={giveFocusBack} onKeyDown={claimEscape} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}>
+        <BaseMenu.Positioner {...positionerProps(placed, actions)}>
+          <BaseMenu.Popup
+            className={panelClass(className, actions)}
+            style={actions ? undefined : { maxWidth: `min(${width}px, 100vw - 16px)`, width: search ? width : undefined }}
+            ref={takeFocus} finalFocus={giveFocusBack} onKeyDown={claimEscape}
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}
+          >
             {actions
               ? <BaseMenu.List className="action-menu-rows"><RowList items={frozen.current} kind="actions" /></BaseMenu.List>
               : <MenuRows items={frozen.current} reactions={reactions} dismiss={onClose} search={search} query={query} fromEnd={!placed.below} />}
@@ -305,6 +310,37 @@ export function AnchoredMenu({ open, onClose, anchor, point, side, items, kind =
   )
   // A searchable menu is a dialog holding the search field and the rows: the field keeps the focus while ↑ ↓ move.
   return search ? <BaseMenu.FilterProvider filter={null} value={query} onValueChange={setQuery} autoHighlight="always">{menu}</BaseMenu.FilterProvider> : menu
+}
+
+/** A panel of its own (Base UI `Popover`, modal) next to `anchor`, placed like a menu; focus goes to its
+ * `data-autofocus` control, and a click anywhere else or Escape closes it. */
+export function AnchoredPanel({ open, onClose, anchor, point, side, children, className, width }: Anchoring & {
+  onClose: () => void
+  children: ReactNode
+  className?: string
+  /** How wide the panel may be (it sizes itself unless this is set). */
+  width?: number
+}) {
+  const { placed, openings } = useAnchoredPlacement({ open, anchor, point, side })
+  const popup = useRef<HTMLDivElement>(null)
+  if (!placed) return null
+  return (
+    <BasePopover.Root key={openings} open={open} onOpenChange={closeRequest(onClose)} modal>
+      <BasePopover.Portal>
+        <SuspendWindowDrag />
+        <BasePopover.Positioner {...positionerProps(placed, false)}>
+          <BasePopover.Popup
+            className={panelClass(className)}
+            style={width === undefined ? undefined : { maxWidth: `min(${width}px, 100vw - 16px)` }}
+            ref={popup} onKeyDown={claimEscape}
+            initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-autofocus]') ?? popup.current}
+          >
+            {children}
+          </BasePopover.Popup>
+        </BasePopover.Positioner>
+      </BasePopover.Portal>
+    </BasePopover.Root>
+  )
 }
 
 /** Right-click opens a Codync menu at the pointer (kit's `.contextActions`); `openAt` opens it from the keyboard. */

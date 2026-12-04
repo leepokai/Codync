@@ -62,6 +62,12 @@ const unwantedLibraries = [
     ['@headlessui/*', 'react-aria', 'react-aria-components', '@ariakit/*'],
   ].map((group) => ({ group, message: `${behaviorLayer} shadcn/ui, Radix, Tailwind and other headless kits are not wanted on desktop.` })),
 ]
+// What no renderer file imports; files outside components/ also leave Base UI alone (baseUiOutsideComponents).
+const rendererImports = [
+  { group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' },
+  spinnerLibraries,
+  ...unwantedLibraries,
+]
 // Every disable says why after " -- ", so a silenced rule is a decision (docs/guides/clean-code.md#lint-rules).
 const local = {
   rules: {
@@ -119,7 +125,7 @@ export default defineConfig([
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' }, spinnerLibraries, ...unwantedLibraries] }],
+      'no-restricted-imports': ['error', { patterns: rendererImports }],
       'no-restricted-globals': ['error', ...rendererGlobals],
       'no-restricted-properties': ['error', ...rendererProperties],
       'no-restricted-syntax': ['error', ...rendererSyntax],
@@ -129,7 +135,7 @@ export default defineConfig([
     files: ['src/renderer/**/*.{ts,tsx}'],
     ignores: ['src/renderer/components/**'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' }, spinnerLibraries, ...unwantedLibraries, baseUiOutsideComponents] }],
+      'no-restricted-imports': ['error', { patterns: [...rendererImports, baseUiOutsideComponents] }],
     },
   },
   {

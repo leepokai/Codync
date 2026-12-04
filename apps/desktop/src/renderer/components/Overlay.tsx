@@ -1,9 +1,10 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
+import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
 import { VStack } from './Stack'
 import { Text } from './Text'
 import './overlay.css'
@@ -33,55 +34,9 @@ export function usePresence(open: boolean, exitMs = 300, animateOnMount = true) 
   return { mounted, shown }
 }
 
-/**
- * A sheet is portaled onto `document.body`, so it is not inside the title-bar drag strips.
- * Electron treats those strips as window drags and ignores whatever is painted on top.
- * While a sheet, dialog, or menu is mounted (its exit animation included), every drag strip stands down.
- */
-let overlayDepth = 0
-export function SuspendWindowDrag() {
-  useLayoutEffect(() => {
-    overlayDepth += 1
-    document.documentElement.classList.add('overlay-open')
-    return () => {
-      overlayDepth -= 1
-      if (overlayDepth <= 0) {
-        overlayDepth = 0
-        document.documentElement.classList.remove('overlay-open')
-      }
-    }
-  }, [])
-  return null
-}
-
 /** Closes the modal the view is in (kit's `\.dismissModal`). */
 export const DismissContext = createContext<() => void>(() => {})
 export const useDismiss = () => useContext(DismissContext)
-
-/** Typing in a field that takes every key for something else (the remote screen's keyboard while you control it):
- * Escape is that field's, not the modal's. */
-const capturesKeys = (e: Event) => e.target instanceof Element && e.target.closest('[data-captures-keys]') !== null
-
-/**
- * Base UI's open-change for a layer the caller controls: a close request runs `onClose`, unless it is an Escape a
- * key-capturing field keeps (`data-captures-keys`) or the layer can't be dismissed that way.
- */
-export function closeRequest(onClose: () => void, allows: (reason: string) => boolean = () => true) {
-  return (open: boolean, details: { reason: string; event: Event; cancel: () => void }) => {
-    if (open) return
-    if (!allows(details.reason) || (details.reason === 'escape-key' && capturesKeys(details.event))) {
-      details.cancel()
-      return
-    }
-    onClose()
-  }
-}
-
-/** Escape inside a sheet, dialog or menu is that layer's: Base UI closes it from a document listener, after React's
- * handlers have run, so the popup marks the key handled for the layers under it (the artifact viewer, the find bar). */
-export const claimEscape = (e: KeyboardEvent<HTMLElement>) => {
-  if (e.key === 'Escape' && !capturesKeys(e.nativeEvent)) e.preventDefault()
-}
 
 /** The open modal's title id, so its `ModalHeader` names the dialog. */
 const ModalTitleContext = createContext<string | undefined>(undefined)
@@ -231,8 +186,6 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
       }} />
   )
 }
-
-export { AnchoredMenu, type MenuItem } from './Menu'
 
 /** A sheet's content: a full-height column on the page color, usually a ModalHeader and a body. */
 export function SheetPage({ className, children }: { className?: string; children: ReactNode }) {

@@ -6,7 +6,8 @@ import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STE
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
+import { AnchoredPanel } from '../../components/Menu'
+import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { controlReady } from '../../lib/screen-state'
@@ -211,12 +212,12 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             <button ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
               <CharacterAvatar shape={draft.avatarShape} color={draft.avatarColor} size={24} customIcon={draft.id ? store.icons[`bot:${draft.id}`] : undefined} />
             </button>
-            <AnchoredMenu open={pickingAvatar} onClose={() => setPickingAvatar(false)} anchor={avatarRef}>
+            <AnchoredPanel open={pickingAvatar} onClose={() => setPickingAvatar(false)} anchor={avatarRef}>
               <div className="avatar-picker-panel">
                 <AvatarPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => set('avatarShape', s)} onColor={(c) => set('avatarColor', c)} />
                 {draft.id && <CustomIconEditor target={`bot:${draft.id}`} />}
               </div>
-            </AnchoredMenu>
+            </AnchoredPanel>
           </ValueRow>
           <Field label="Name">
             <input className="field-box" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />

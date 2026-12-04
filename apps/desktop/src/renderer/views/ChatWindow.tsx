@@ -635,7 +635,7 @@ function ChatSplitView() {
                   <IconButton title="Search" icon="magnifyingglass" size={32} className="sidebar-header-action" onClick={() => setSearching(true)} />
                   {list.add}
                 </HStack>
-                <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} />
+                {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </div>
               {page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>

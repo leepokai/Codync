@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Overlay'
+import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import type { AppLanguage } from '../../../shared/l10n'
 import { useAppLanguage } from '../../lib/use-language'

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { AnchoredMenu, type MenuItem } from '../../components/Overlay'
+import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import type { Branch, NodeKind, Point } from './workflow'
 
 const GROUPS: { label: string; kinds: { kind: NodeKind; title: string; icon: string }[] }[] = [

@@ -59,6 +59,63 @@ private suspend fun AppStore.commitHistoryEnd(botId: String, epoch: Long, end: H
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
+ * The stored-message read one sheet owns: [open] reads a row and takes over from any read still in flight, so a second
+ * tap wins and a slow row cannot land after a newer one; [dismiss] drops what is shown, and [close] drops the read for
+ * good when the chat that hosts the sheet goes away. A cancelled read says nothing, and a row that cannot be read goes
+ * to the error callback instead of being shown.
+ */
+internal class StoredMessageReader(
+    private val scope: CoroutineScope,
+    private val read: suspend (Entry) -> String,
+    private val onError: (Exception) -> Unit,
+) {
+    private val shown = MutableStateFlow<String?>(null)
+
+    /** The message the sheet is showing, or null while the sheet is closed. */
+    val text: StateFlow<String?> = shown.asStateFlow()
+    private var reading: Job? = null
+    /** Bumped when a newer open, a dismiss, or a close takes over, so a late result cannot land or report. */
+    private var generation = 0
+
+    /** Opens [entry] in the sheet: whatever was shown closes at once and only the newest read can land. */
+    fun open(entry: Entry): Job {
+        val ticket = ++generation
+        reading?.cancel()
+        shown.value = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val message = withContext(Dispatchers.IO) { read(entry) }
+                if (ticket != generation) throw CancellationException()
+                ensureActive()
+                shown.value = message
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (ticket == generation && isActive) onError(error)
+            }
+        }
+        reading = job
+        job.start()
+        return job
+    }
+
+    /** Closes the sheet, dropping any read still feeding it so a late result cannot open it again. */
+    fun dismiss() {
+        generation++
+        reading?.cancel()
+        reading = null
+        shown.value = null
+    }
+
+    /** Drops the read for good: the chat that owns the sheet is going away. */
+    fun close() = dismiss()
+}
+
+/** The stored-message reader a chat's sheet owns; the read lives on the store's scope, so [AppStore.retire] ends it. */
+internal fun AppStore.storedMessageReader(): StoredMessageReader =
+    StoredMessageReader(contextScope, { entry -> storedMessageText(entry) }, { error -> showError(error) })
+
+/**
  * The text of one stored row, for the sheet its stub opens. Call off the main thread. Does not change the
  * resident snapshot. Throws when the row is gone or can't be read, so the tap says so instead of doing nothing.
  * Reads only the row's first [PER_MESSAGE_CHARS] characters (`storedSlice`), so opening a message larger than the

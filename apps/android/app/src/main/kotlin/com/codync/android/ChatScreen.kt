@@ -45,7 +45,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,12 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.*
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
@@ -224,29 +218,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * The stored-message reader both the chat and a thread's own chat give their rows ([LocalShowStoredMessage]): a tap
- * reads that one row and opens it in a sheet. One read at a time, so a second tap takes over from the first and a slow
- * row cannot land after a newer one; a row that cannot be read says why instead of doing nothing.
+ * reads that one row and opens it in a sheet. The store's reader owns that read, so this only renders what it shows
+ * and sends the tap on. One read at a time, so a second tap takes over from the first and a slow row cannot land
+ * after a newer one; a row that cannot be read says why instead of doing nothing.
  */
 @Composable internal fun StoredMessages(store: AppStore, content: @Composable () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
-    var read by remember { mutableStateOf<Job?>(null) }
-    val open: (Entry) -> Unit = { entry ->
-        read?.cancel()
-        text = null
-        read = scope.launch {
-            try {
-                text = withContext(Dispatchers.IO) { store.storedMessageText(entry) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                store.showError(error)
-            }
-        }
-    }
+    val reader = remember(store) { store.storedMessageReader() }
+    DisposableEffect(reader) { onDispose { reader.close() } }
+    val text by reader.text.collectAsStateWithLifecycle()
+    val open: (Entry) -> Unit = { entry -> reader.open(entry) }
     CompositionLocalProvider(LocalShowStoredMessage provides open) {
         content()
-        CodyncSheet(text != null, { text = null }) { StoredMessageSheet(text.orEmpty()) }
+        CodyncSheet(text != null, { reader.dismiss() }) { StoredMessageSheet(text.orEmpty()) }
     }
 }
 

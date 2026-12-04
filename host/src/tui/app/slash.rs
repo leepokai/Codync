@@ -31,6 +31,8 @@ pub enum SlashAction {
     Side,
     /// The bot's agent starts a new session (`newSession`), under the chat's *New session* divider.
     NewSession,
+    /// A plan thread on a topic (`chat::work::plan`), filled in as `/plan `.
+    Plan,
     Skill,
     /// One of the agent's own commands; `title` names the agent. `skill`: one of its skills the host hands over by
     /// file, which counts later in the text too.
@@ -69,7 +71,11 @@ impl SlashCommand {
             SlashAction::Skill | SlashAction::Agent { .. } if self.detail.is_empty() => self.title.clone(),
             SlashAction::Skill => self.detail.replace('\n', " "),
             SlashAction::Agent { .. } => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
-            SlashAction::Fast | SlashAction::DevServers | SlashAction::Side | SlashAction::NewSession => {
+            SlashAction::Fast
+            | SlashAction::DevServers
+            | SlashAction::Side
+            | SlashAction::NewSession
+            | SlashAction::Plan => {
                 format!("{} · {}", self.title, self.detail)
             }
         }
@@ -172,7 +178,14 @@ impl App {
                 detail: NEW_SESSION_DETAIL.into(),
                 action: SlashAction::NewSession,
             });
-        fast.into_iter().chain(servers).chain(side).chain(new_session).collect()
+        // A bot's own chat, on a host that has plan threads.
+        let plan = self.bot().filter(|bot| !bot.group && self.plan_threads).map(|_| SlashCommand {
+            name: "plan".into(),
+            title: "Plan".into(),
+            detail: "Plan it in a read-only thread before any work starts".into(),
+            action: SlashAction::Plan,
+        });
+        fast.into_iter().chain(servers).chain(side).chain(new_session).chain(plan).collect()
     }
 
     /// Built-in commands, then the skills the bot (or any member of a group) has on, whose name
@@ -310,7 +323,10 @@ impl App {
                 action: SlashAction::Agent { skill: c.skill },
             })
         });
-        self.built_in().into_iter().chain(skills).chain(agent).collect()
+        // An agent's command named like one of Codync's is the host's (`agent/bot/commands.rs` hides it there too).
+        let built_in = self.built_in();
+        let agent: Vec<SlashCommand> = agent.filter(|c| built_in.iter().all(|b| b.name != c.name)).collect();
+        built_in.into_iter().chain(skills).chain(agent).collect()
     }
 
     /// Whether Esc closed the list on this chat's `draft`.
@@ -394,7 +410,7 @@ impl App {
                 Editor::default()
             }
             // In place of the `/partial`, wherever it is in the text.
-            SlashAction::Skill | SlashAction::Agent { .. } | SlashAction::Side => {
+            SlashAction::Skill | SlashAction::Agent { .. } | SlashAction::Side | SlashAction::Plan => {
                 let draft = self.draft();
                 slash_trigger(&draft.text, draft.cursor).map_or_else(
                     || Editor::with(&format!("/{} ", command.name)),
@@ -571,6 +587,14 @@ mod tests {
         assert_eq!(app.draft().text, "/review ");
         app.drafts.insert("b".into(), super::Editor::with("/review"));
         assert!(!app.slash_key(key(KeyCode::Enter)), "a command already typed out sends");
+
+        // A host with plan threads: `/plan` is Codync's, beside `/side`, and the agent's own `plan` is hidden.
+        app.plan_threads = true;
+        app.drafts.insert("b".into(), super::Editor::with("/"));
+        assert_eq!(names(&app), ["side", "new", "plan", "pdf", "review", "compact"]);
+        app.drafts.insert("b".into(), super::Editor::with("/pla"));
+        assert!(app.slash_key(key(KeyCode::Enter)), "Return fills it in");
+        assert_eq!(app.draft().text, "/plan ");
     }
 
     #[tokio::test]
@@ -736,6 +760,10 @@ mod tests {
         assert!(!app.built_in_command("/side"), "an older host would run it as a turn");
         assert!(!app.built_in_command("/new"), "an older host draws no divider: ^k's New session, with its confirm");
         assert!(app.built_in_command("/fast"));
+        assert!(!app.built_in_command("/plan"), "a host without plan threads: it reaches the agent");
+        app.plan_threads = true;
+        assert!(app.built_in_command("/plan"), "a bare /plan fills in the topic");
+        assert_eq!(app.draft().text, "/plan ");
         app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
         assert!(!app.built_in_command("/fast"), "without Fast mode it reaches the agent");
     }

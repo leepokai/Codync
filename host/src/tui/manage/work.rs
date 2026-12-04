@@ -17,6 +17,8 @@ use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
 pub enum DetailRow<'a> {
+    /// A plan thread, live or ended.
+    Plan(&'a WorkTask),
     /// A task a thread has: it needs the user, or works.
     Thread(&'a WorkTask),
     /// A waiting task and its place in line, from 1.
@@ -30,9 +32,14 @@ pub enum DetailRow<'a> {
 }
 
 impl<'a> DetailRow<'a> {
+    /// A live task's row: a plan's own, else a thread's.
+    pub(in crate::tui) fn of(task: &'a WorkTask) -> Self {
+        if task.is_plan() { Self::Plan(task) } else { Self::Thread(task) }
+    }
+
     pub fn id(&self) -> &'a str {
         match self {
-            Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => &task.id,
+            Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => &task.id,
             Self::FollowUp(v) | Self::Routine(v) => v["id"].as_str().unwrap_or_default(),
             Self::Reply(reply) => &reply.group,
         }
@@ -40,7 +47,7 @@ impl<'a> DetailRow<'a> {
 
     pub(super) fn task(&self) -> Option<&'a WorkTask> {
         match self {
-            Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
+            Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
             Self::FollowUp(_) | Self::Routine(_) | Self::Reply(_) => None,
         }
     }
@@ -68,7 +75,8 @@ pub enum Outline {
 
 impl DetailsPage {
     /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Outside
-    /// the limit (dashed: the threads that take no seat and the group reply threads at work), Event box, Later,
+    /// the limit (dashed: the threads that take no seat, plan threads among them, and the group reply threads at
+    /// work), Event box, Later,
     /// Routines (always: it says when there are none), Recent.
     pub fn sections<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailSection<'a>> {
         let BotWork { work, max_threads, replies } = w;
@@ -88,7 +96,7 @@ impl DetailsPage {
         }
         if outside.len() + replies.len() > 0 {
             let count = (outside.len() + replies.len()).to_string();
-            let rows = outside.into_iter().map(DetailRow::Thread).chain(replies.iter().map(DetailRow::Reply)).collect();
+            let rows = outside.into_iter().map(DetailRow::of).chain(replies.iter().map(DetailRow::Reply)).collect();
             out.push(DetailSection { outline: Outline::Dashed, ..section("Outside the limit", count, rows) });
         }
         if waits > 0 {
@@ -99,9 +107,9 @@ impl DetailsPage {
             out.push(section("Later", String::new(), self.follow_ups.iter().map(DetailRow::FollowUp).collect()));
         }
         out.push(section("Routines", String::new(), self.routines.iter().flatten().map(DetailRow::Routine).collect()));
-        // The threads that ended before the bot's `work` carries them follow its last day's, once each.
         let older = self.older.rows.iter().filter(|o| !work.iter().any(|w| w.id == o.id));
-        let ended: Vec<DetailRow<'a>> = recent.into_iter().chain(older).map(DetailRow::Recent).collect();
+        let ended: Vec<DetailRow<'a>> =
+            recent.into_iter().chain(older).map(|t| if t.is_plan() { DetailRow::Plan(t) } else { DetailRow::Recent(t) }).collect();
         if !ended.is_empty() {
             out.push(section("Recent", String::new(), ended));
         }
@@ -182,6 +190,10 @@ impl WorkAct {
             (Self::Open, DetailRow::Thread(task) | DetailRow::Recent(task)) => {
                 task.thread.is_some() || task.status == WorkStatus::NeedsYou
             }
+            // A plan's cards are in its own thread, never the bot's chat.
+            (Self::Open, DetailRow::Plan(task)) => task.thread.is_some(),
+            (Self::Stop, DetailRow::Plan(task)) => task.status.live(),
+            (Self::Drop, DetailRow::Plan(task)) => task.status.ended(),
             (Self::Open, DetailRow::Reply(_))
             | (Self::Stop, DetailRow::Thread(_))
             | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
@@ -293,7 +305,7 @@ impl App {
             self.call(method, json!({"botId": bot, "taskId": task.id}), After::Nothing);
             return Some(page);
         }
-        if act == WorkAct::Open && task.status == WorkStatus::NeedsYou {
+        if act == WorkAct::Open && task.status == WorkStatus::NeedsYou && !task.is_plan() {
             // Its card in the bot's chat, picked: on screen, and the chat's keys answer it.
             let card = self.card_of(bot, task).map(|e| e.id.clone());
             self.show_chat(bot, card);
@@ -757,6 +769,37 @@ pub(in crate::tui) mod tests {
         assert_eq!(app.pick.as_deref(), Some("its"));
         key(&mut app, 'y');
         assert!(app.answering.contains_key("its") && !app.answering.contains_key("newer"));
+    }
+
+    #[tokio::test]
+    async fn plans_list_outside_the_limit_and_open_their_own_thread() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
+            {"id": "old", "title": "Plan docs", "status": "done", "thread": "thread-old", "kind": "plan"},
+            {"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "kind": "plan",
+                "startCard": true, "seat": false},
+            {"id": "d", "title": "Done", "status": "done", "thread": "thread-d"},
+        ]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.selected = Some("a".into());
+        details(&mut app);
+        let listed: Vec<String> = page(&app)
+            .sections(app.box_of("a"))
+            .iter()
+            .map(|s| format!("{} {}", s.title, s.rows.iter().map(DetailRow::id).collect::<Vec<_>>().join(" ")))
+            .collect();
+        // A plan takes no seat: it lists in the dashed card while it works, and with the rest once it ended.
+        assert_eq!(listed, ["Threads w", "Outside the limit p", "Later f", "Routines r", "Recent old d"]);
+        assert!(app.bots["a"].work[2].start_card, "its start card waits");
+        let offers = Offers::default();
+        let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("p")), offers), ["↵ opens", "X stops"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("old")), offers), ["↵ opens", "D Drop"]);
+        // A plan that needs you opens its own thread, where its card is: not the bot's chat.
+        pick(&mut app, "p");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.task == "p"));
     }
 
     #[tokio::test]

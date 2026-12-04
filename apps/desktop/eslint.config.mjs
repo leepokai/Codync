@@ -28,6 +28,51 @@ const loadingRules = [
 ]
 // Packages only: the renderer's own modules (a components/Spinner.tsx) and skeleton libraries pass.
 const spinnerLibraries = { regex: '^(?![./])(.*(spinner|spinkit)|react-loading$|spin\\.js$|@mui/material/(Circular|Linear)Progress)', message: loading }
+// The shared components replace the browser's own controls and dialogs (CLAUDE.md, UI controls).
+const nativeControl = 'Use the shared components (src/renderer/components/): Dialog (Overlay.tsx) instead of alert / confirm / prompt or <dialog>, ChoicePicker / SegmentedChoice / DropdownMenu (Controls.tsx) instead of <select>.'
+const nativeControlRules = [
+  { selector: "JSXOpeningElement[name.name=/^(select|dialog|datalist)$/]", message: nativeControl },
+]
+// One codebase for macOS, Linux and Windows: the renderer asks the bridge, never the browser, which platform it runs on.
+const platformFork = 'Branch on window.codync.platform (src/shared/ipc.ts), or move the difference into the main process; never a fork of a view.'
+const platformNames = ['platform', 'userAgent', 'userAgentData']
+// What the whole renderer may not touch. A later block's no-restricted-* options replace these, so it spreads them in.
+const rendererGlobals = ['alert', 'confirm', 'prompt'].map((name) => ({ name, message: nativeControl }))
+const rendererProperties = [
+  ...['alert', 'confirm', 'prompt'].map((property) => ({ object: 'window', property, message: nativeControl })),
+  ...platformNames.map((property) => ({ object: 'navigator', property, message: platformFork })),
+  { object: 'process', property: 'platform', message: platformFork },
+]
+const rendererSyntax = [
+  ...emptyCatchRules,
+  // window.navigator.platform and globalThis.navigator.userAgent, which no-restricted-properties' `navigator` misses.
+  { selector: `MemberExpression[property.name=/^(${platformNames.join('|')})$/][object.property.name='navigator']`, message: platformFork },
+]
+// Libraries docs/guides/clean-code.md#modules rules out for the desktop: they break the platform look or the store design.
+const unwantedLibraries = [
+  { group: ['zustand', 'zustand/*'], message: 'State lives in the Observable models in src/renderer/store/, not Zustand.' },
+  { group: ['react-resizable-panels'], message: 'Split views size with the app\'s own layout (HStack / VStack and CSS); react-resizable-panels is not wanted on desktop.' },
+  { group: ['shadcn', 'shadcn/*', '@shadcn/*', 'shadcn-ui'], message: 'Use the shared components in src/renderer/components/; shadcn/ui is not wanted on desktop.' },
+]
+// Every disable says why after " -- ", so a silenced rule is a decision (docs/guides/clean-code.md#lint-rules).
+const local = {
+  rules: {
+    'disable-reason': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          Program() {
+            for (const comment of context.sourceCode.getAllComments()) {
+              if (/^\s*eslint-disable/.test(comment.value) && !/\s--\s*\S/.test(comment.value)) {
+                context.report({ loc: comment.loc, message: 'Say why this rule is off: end the comment with " -- <reason>".' })
+              }
+            }
+          },
+        }
+      },
+    },
+  },
+}
 const noFetch = 'Views and components hold no I/O: put the call in a store (src/renderer/store/) and render its state.'
 // A fixed sleep in an e2e spec waits for a state on time alone: long enough on this Mac, too short on a loaded CI runner.
 const fixedSleep = {
@@ -37,6 +82,10 @@ const fixedSleep = {
 
 export default defineConfig([
   { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
+  {
+    plugins: { local },
+    rules: { 'local/disable-reason': 'error' },
+  },
   {
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: { parser: tseslint.parser },
@@ -54,12 +103,6 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/renderer/**/*.tsx'],
-    rules: {
-      'no-restricted-syntax': ['error', ...emptyCatchRules, staticStyleRule, ...loadingRules],
-    },
-  },
-  {
     files: ['src/main/**/*.ts', 'src/preload/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ group: ['**/renderer/**'], message: 'The main process never imports renderer code: move what both need into src/shared/.' }] }],
@@ -68,14 +111,23 @@ export default defineConfig([
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' }, spinnerLibraries] }],
+      'no-restricted-imports': ['error', { patterns: [{ group: ['**/main/**', '**/preload/**'], message: 'The renderer reaches the main process only through the window.codync bridge (src/shared/ipc.ts); shared code goes in src/shared/.' }, spinnerLibraries, ...unwantedLibraries] }],
+      'no-restricted-globals': ['error', ...rendererGlobals],
+      'no-restricted-properties': ['error', ...rendererProperties],
+      'no-restricted-syntax': ['error', ...rendererSyntax],
+    },
+  },
+  {
+    files: ['src/renderer/**/*.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', ...rendererSyntax, staticStyleRule, ...loadingRules, ...nativeControlRules],
     },
   },
   {
     files: ['src/renderer/views/**/*.tsx', 'src/renderer/components/**/*.tsx'],
     rules: {
-      'no-restricted-globals': ['error', { name: 'fetch', message: noFetch }],
-      'no-restricted-properties': ['error', { object: 'window', property: 'fetch', message: noFetch }, { object: 'globalThis', property: 'fetch', message: noFetch }],
+      'no-restricted-globals': ['error', ...rendererGlobals, { name: 'fetch', message: noFetch }],
+      'no-restricted-properties': ['error', ...rendererProperties, { object: 'window', property: 'fetch', message: noFetch }, { object: 'globalThis', property: 'fetch', message: noFetch }],
     },
   },
 ])

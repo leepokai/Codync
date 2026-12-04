@@ -68,3 +68,32 @@ custom_rules:
     regex: '@unchecked\s+Sendable'
     message: "Make the type Sendable for real (an actor, a Mutex, value types): @unchecked hides data races from Swift 6's checks."
     severity: error
+  observable_object:
+    name: Combine observation
+    regex: '\bimport\s+Combine\b|\b(ObservableObject|Published|StateObject|ObservedObject|EnvironmentObject)\b'
+    match_kinds: [identifier, typeidentifier, attribute.builtin, attribute.id, keyword]
+    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in CLAUDE.md)."
+    severity: error
+  system_navigation_bar:
+    name: System navigation bar or toolbar
+    regex: '\.toolbar\b|\.navigationTitle\s*\(|\.navigationBar\w*\s*\(|\b(NavigationStack|NavigationView|ToolbarItem|ToolbarItemGroup)\b'
+    match_kinds: [identifier]
+    # The native-navigation screens docs/design/ui-conventions.md names (system Liquid Glass bars), the sheet chrome
+    # that hosts .codyncSheet's NavigationStack, and the share extension's root. A new one is added here, on purpose.
+    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadChatView|MarketplaceView|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotListView|RootView|ThreadsTab|WorkflowsTab|NewThreadView)\.swift$'
+    message: "Screens draw their own header: ScreenHeader (CodyncUI/Chrome.swift) or, in a sheet, ModalHeader (CodyncKit Design/). System bars and toolbars belong only to the native-navigation screens in docs/design/ui-conventions.md, listed in this rule's excluded."
+    severity: error
+  system_list:
+    name: System List or Form
+    regex: '(?:(?<![.\w])|(?<=SwiftUI\.))(?<!struct )(?<!enum )(?<!class )(List|Form)\s*[({]|\.(listStyle|formStyle)\s*\('
+    match_kinds: [identifier]
+    # The native List screens (system drag to reorder, searchable List, grouped Usage) in docs/design/ui-conventions.md.
+    excluded: '/(BotListView|UsageView|FolderPicker|FolderPage)\.swift$'
+    message: "Lay out rows with CardSection (CodyncKit Design/) in a ScrollView. A system List or Form is only for the native List screens in docs/design/ui-conventions.md, listed in this rule's excluded."
+    severity: error
+  disable_without_reason:
+    name: Disable without a reason
+    # A swiftlint:disable (on its own line or after code) on a file's first line or under a line that isn't a comment.
+    regex: '(?:\A|^(?![ \t]*//)[^\n]*\n)[^\n]*// swiftlint:disable'
+    message: "Say why on a comment line right above the swiftlint:disable (docs/guides/clean-code.md#lint-rules)."
+    severity: error

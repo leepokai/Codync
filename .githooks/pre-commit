@@ -17,6 +17,8 @@ fi
 touches() { printf '%s\n' "$staged_files" | grep -Eq "$1"; }
 
 repo=$(git rev-parse --show-toplevel)
+# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a second).
+node "$repo/tools/repo-lint.mjs" --staged
 # One snapshot and one build cache for the main checkout and all its worktrees, so a commit from a new worktree
 # builds warm; the lock keeps two commits from sharing them at once.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -195,10 +197,19 @@ fi
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
 if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
     staged_copy
-    echo "Checking the after-change plan, workflow routing, stop-port and the Bash guard..."
+    echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
     node "$snapshot/tools/after-change/plan-test.mjs"
     node "$snapshot/tools/stop-port-test.mjs"
     node "$snapshot/tools/hooks/bash-guard-test.mjs"
+    node "$snapshot/tools/hooks/edit-guard-test.mjs"
+fi
+
+# The repository lint and the commit message check run on every commit; their own checks run when they change.
+if touches '^tools/(repo-lint|commit-msg)'; then
+    staged_copy
+    echo "Checking the repository lint and the commit message check..."
+    node "$snapshot/tools/repo-lint-test.mjs"
+    node "$snapshot/tools/commit-msg-test.mjs"
 fi
 
 # No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.

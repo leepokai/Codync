@@ -76,13 +76,20 @@ pub async fn serve_helpers(screen: Arc<Screen>) {
             tracing::warn!(%error, "couldn't restrict the screen helper socket");
         }
     }
+    // Retried every second: one warn per failure streak, the retries at `debug`.
+    let mut failing = false;
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
+                failing = false;
                 tokio::spawn(run_link(screen.clone(), stream));
             }
             Err(error) => {
-                tracing::warn!(%error, "screen helper accept failed");
+                if std::mem::replace(&mut failing, true) {
+                    tracing::debug!(%error, "screen helper accept failed");
+                } else {
+                    tracing::warn!(%error, "screen helper accept failed");
+                }
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
@@ -334,8 +341,12 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
         match link.request("tune", params).await {
             Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
             Err(error) => {
-                tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session");
-                screen.tune_failed(&session, profile, previous);
+                let error = format!("{error:#}");
+                if screen.tune_failed(&session, profile, previous) {
+                    tracing::warn!(session, error, "couldn't tune the screen session");
+                } else {
+                    tracing::debug!(session, error, "couldn't tune the screen session");
+                }
             }
         }
     });

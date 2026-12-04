@@ -514,6 +514,11 @@ Read 2026-11-09 from their source:
 
 ## Architecture
 
+This section, Flows and Changes were written before bring your own cloud and Boat: where they name Fly,
+`HOME=/data`, Cloudflare Workflows, `cloud/src/fly.ts`/`instabox.ts` or `wake.ts`, the code now has synchronous create
+(`cloud/src/routes/cloud-computers.ts`), one provider `Driver` (`cloud/machines/src/`) and `cloud/src/relay-wake.ts`.
+The [cloud agent infra plan](cloud-agent-infra.md) rewrites them as it changes those parts.
+
 ```
             ┌──────────── Codync cloud Worker (cloud/, Cloudflare) ────────────┐
             │ accounts (Clerk) · cloud_machines (D1) · provisioning workflow   │
@@ -700,7 +705,8 @@ public.
 
 - InstaBox launched 2026-10-14; pricing and free-tier limits changed within its first week; sign-up is
   invite-only. Keep the seam thin and a second provider evaluated.
-- One provider account for all users: its suspension takes every cloud computer down.
+- ~~One provider account for all users~~: bring your own cloud replaced it; a provider suspending one user's account
+  takes only that user's cloud computers down.
 - InstaBox is US-only for now: fine for chat from Asia, slower for heavy terminal use. Fly has Tokyo and Singapore.
 - Fly resets the root disk on a cold start: anything a user installs outside `/data` disappears; point package managers' user prefixes at the volume and say so.
 - Wake latency is the product: measure it end to end before launch.

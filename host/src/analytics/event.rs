@@ -21,6 +21,8 @@ pub enum Event {
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
+    BotActorMissing,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -88,6 +90,10 @@ pub enum Event {
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
     /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
     Resend,
+    /// A turn failed while the computer was offline, so the chain didn't move on and it waits for the network
+    /// (`outcome`: `waiting`, with the `reason` the agent's error would have moved on for; `resent` once back online, with
+    /// `restsEnded`; `cancelled`): `agent::fallback::network`.
+    NetworkWait,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -134,6 +140,12 @@ pub enum Event {
     ChainLimitReached,
     /// The user continued a chain stopped at the handoff limit (`continueChain`).
     ChainContinued,
+    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
+    /// already left behind (#725), and was refused (`agent`).
+    BotMessageAfterTurn,
+    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `chat::team::requests::Full`, `agent`).
+    BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -203,6 +215,10 @@ pub enum Event {
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
+    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
+    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
+    /// ended, in minutes, or none if it reported none).
+    ThreadIdleReport,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -211,6 +227,9 @@ pub enum Event {
     ChatAsked,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
+    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
+    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    WorktreeRemoveFailed,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -316,6 +335,10 @@ pub enum Event {
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
+    /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
+    IslandCompositionReset,
+    /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
+    MessageCopied,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -326,6 +349,9 @@ pub enum Event {
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
     BotDragRefused,
+    /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
+    HiddenSectionToggled,
+    BotUnhidden,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -371,6 +397,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::BotActorMissing => "bot_actor_missing",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",
@@ -418,6 +445,7 @@ impl Event {
             Self::FallbackFlapped => "fallback_flapped",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
+            Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
@@ -445,6 +473,8 @@ impl Event {
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainLimitReached => "chain_limit_reached",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",
@@ -474,10 +504,12 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::ThreadIdleReport => "thread_idle_report",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",
             Self::WorktreeFillFailed => "worktree_fill_failed",
+            Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
@@ -541,12 +573,16 @@ impl Event {
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::WhatsNewShown => "whats_new_shown",
+            Self::IslandCompositionReset => "island_composition_reset",
+            Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::BotDragRefused => "bot_drag_refused",
+            Self::HiddenSectionToggled => "hidden_section_toggled",
+            Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

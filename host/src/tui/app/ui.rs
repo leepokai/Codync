@@ -502,6 +502,8 @@ pub enum Click {
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.
     Section(String),
+    /// The Hidden section's label: folds or unfolds it.
+    Hidden,
 }
 
 #[derive(Default)]

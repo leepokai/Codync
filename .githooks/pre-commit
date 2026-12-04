@@ -147,7 +147,9 @@ for dir in cloud relay discord private-relay; do
     fi
 done
 
-if touches '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames\.json)'; then
+# Markdown under apps/android/ (WhatsNew.md, the README) builds nothing.
+if printf '%s\n' "$staged_files" | grep -v '^apps/android/.*\.md$' |
+    grep -Eq '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames\.json)'; then
     # Gradle needs JDK 21: macOS finds it with java_home, elsewhere JAVA_HOME points at it.
     jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
     if [ -n "$jdk" ]; then
@@ -197,6 +199,14 @@ if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflow
     node "$snapshot/tools/after-change/plan-test.mjs"
     node "$snapshot/tools/stop-port-test.mjs"
     node "$snapshot/tools/hooks/bash-guard-test.mjs"
+fi
+
+# No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
+if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|tools/pr-security-scan\.py|\.claude/workflows/review-issue-pr\.js)'; then
+    staged_copy
+    echo "Checking the review-issue-pr tiers and workflow routing..."
+    node "$snapshot/tools/review-issue-pr/plan-test.mjs"
+    node "$snapshot/tools/review-issue-pr/workflow-test.mjs"
 fi
 
 if touches '^apps/screen-linux/'; then

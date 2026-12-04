@@ -12,7 +12,7 @@ import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
 import { Bubble } from './ChatRows'
 import { REWIND_ACTION, rewindItem } from './rewind'
-import { copyMessageText } from './use-image-actions'
+import { textCopyItem } from './use-image-actions'
 import './work.css'
 
 /**
@@ -78,7 +78,7 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={() => [{ title: 'Copy', icon: 'square.on.square', action: () => copyMessageText(entry) }, ...(rewind ? [rewindItem(rewind)] : [])]}>
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : [])]}>
           {entry.data.text}
         </Bubble>
       ) : null}

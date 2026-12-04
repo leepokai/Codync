@@ -7,9 +7,9 @@ use crate::store::{BotConfig, Entry, Store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// `skills`: the asked bot's skills on. `root`: the chat's uploads (`uploads::root`; a group's
+/// `skills`: what the asked bot's message may ask for (`market::Askable`). `root`: the chat's uploads (`uploads::root`; a group's
 /// own in a group). `data`: the message as saved in the chat (its text, who wrote it, its `{id, name}` attachments).
-pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -> String {
+pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path, data: &Value) -> String {
     let text = data["text"].as_str().unwrap_or_default();
     let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
     let asked = crate::market::expand_command(store, skills, text, crate::market::Words::of(data));
@@ -24,7 +24,10 @@ pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -
 /// (`BotConfig::plain`) has no `send_message`: it hears the words alone.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
-    let asked = of_message(&hub.store, &bot.skills, &uploads::root(bot), data);
+    // The agent's own skills count later in the user's message too: it reads their files first.
+    let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
+    let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills.found };
+    let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
     let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {

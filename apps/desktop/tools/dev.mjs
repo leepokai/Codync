@@ -192,6 +192,9 @@ async function sandbox() {
   // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
   // They are scripts: not on Windows.
   if (flags.cdp && !windows) hostEnv.CODYNC_PATH_FIRST = join(root, 'host/tests/fixtures/bin')
+  // --cdp: the host reads itself online by its own port, so a stand-in agent's failure never waits for this
+  // machine's network (host/src/agent/fallback/network.rs).
+  if (flags.cdp) hostEnv.CODYNC_NET_PROBE = `127.0.0.1:${port}`
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

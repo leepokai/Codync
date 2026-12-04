@@ -161,6 +161,63 @@ async fn a_resend_starts_from_the_top_of_the_chain_on_the_agent_that_recovered()
 }
 
 #[tokio::test]
+async fn a_fallback_that_needs_a_sign_in_waits_for_the_agent_above_it_not_for_the_user() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    // Online, an API the bot's own agent can't reach reads as an overload: it rests a minute, and the turn moves on.
+    std::fs::write(folder.join("primary.unreachable"), "").unwrap();
+    std::fs::write(folder.join("standin.signedout"), "").unwrap();
+
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
+    let line = wait_for(&host, &bot, "the switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "overloaded", "{line}");
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let card = wait_for(&host, &bot, "the sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
+    assert_eq!(card["data"]["connectionRequest"]["entryIds"], json!([]), "the card holds nothing: {card}");
+    assert!(waiting["data"]["resend"]["at"].as_i64().is_some(), "{waiting}");
+
+    // The bot's own agent recovers: the turn goes out again from the top of the chain, with no sign-in.
+    std::fs::remove_file(folder.join("primary.unreachable")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    wait_for(&host, &bot, "the back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    assert!(prompts(&host, &bot, "primary").last().unwrap().ends_with("Fix the build"));
+}
+
+#[tokio::test]
+async fn signing_in_to_the_fallback_sends_the_waiting_turn_at_once() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.unreachable"), "").unwrap();
+    // Only its text says it's about signing in: the turn stops there and waits for the agent above it.
+    std::fs::write(folder.join("standin.authtext"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let card = wait_for(&host, &bot, "the sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
+    assert_eq!(card["data"]["connectionRequest"]["entryIds"], json!([]), "the card holds nothing: {card}");
+
+    // A turn of Codex elsewhere means it's signed in: the waiting turn goes out now, not when the limit ends.
+    std::fs::remove_file(folder.join("standin.authtext")).unwrap();
+    let solo =
+        json!({"name": "Solo", "backend": "codex", "command": agent("helper"), "connectors": [], "notify": false});
+    let solo = host.call("createBot", solo).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.reply(&solo, "Hello").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "standin answered").await;
+    let sent = wait_for(&host, &bot, "the notice sent", |e| e["id"] == waiting["id"] && resend("sent")(e)).await;
+    assert_eq!(sent["data"]["resend"]["at"], waiting["data"]["resend"]["at"]);
+
+    // When the limit would have ended, nothing goes out a second time.
+    let before = (prompts(&host, &bot, "primary").len(), prompts(&host, &bot, "standin").len());
+    std::fs::remove_file(folder.join("primary.unreachable")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let after = (prompts(&host, &bot, "primary").len(), prompts(&host, &bot, "standin").len());
+    assert_eq!(after, before, "it isn't sent a second time");
+}
+
+#[tokio::test]
 async fn auto_resend_off_leaves_the_turn_failed() {
     let host = Host::start().await;
     assert_eq!(host.call("setAutoResend", json!({"enabled": false})).await["enabled"], false);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Network, NetworkComputer } from '@shared/network'
-import { BetaTag, Button } from '../../components/Controls'
+import { Button } from '../../components/Controls'
 import { Dialog, Sheet } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -86,10 +86,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
 
   return (
     <VStack gap={14}>
-      <HStack gap={6} className="settings-section-header">
+      <div className="settings-section-header">
         <Text as="h3" size="body" weight="semibold" tone="text">{heading ?? tr('Network')}</Text>
-        <BetaTag />
-      </HStack>
+      </div>
       {nets.map((net) => (
         <NetworkCard
           key={net.id}

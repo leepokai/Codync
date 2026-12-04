@@ -44,7 +44,7 @@ mod updates;
 pub use cmd::Cmd;
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
-pub use commands::listed as agent_commands;
+pub use commands::{NamedSkills, listed as agent_commands, listed_skills as agent_skills};
 pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
@@ -163,11 +163,14 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         cancel_deadline: None,
         exit_tail: None,
         agent_error: None,
+        agent_text: String::new(),
+        refusal_mentions_limit: false,
         restart_before_turn: false,
         restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
+        background_ended_at: None,
         relay: fallback::Relay::default(),
         prompt_id: None,
         rewinding: None,
@@ -213,7 +216,8 @@ pub(crate) struct Conn {
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
     servers: ServerWatch,
-    /// Sessions already created or loaded in this process, and when each was last used.
+    /// Sessions already created or loaded in this process, and when each was last used (or when work
+    /// its agent ran in the background last ended: `idle_from_now`).
     loaded: HashMap<String, Instant>,
     /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
@@ -407,6 +411,11 @@ struct Actor {
     exit_tail: Option<String>,
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
     agent_error: Option<String>,
+    /// The opening of the text the agent streamed this turn (`updates::AGENT_TEXT_KEPT`), so a refusal that opens
+    /// with a limit notice can be told from a real one.
+    agent_text: String,
+    /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
+    refusal_mentions_limit: bool,
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     restart_before_turn: bool,
@@ -419,6 +428,9 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
+    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
+    /// idle clock), for `thread_idle_report`'s `background` minutes.
+    background_ended_at: Option<Instant>,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
@@ -442,6 +454,7 @@ impl Actor {
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         // Updates sent before the prompt response are already queued; apply them first.
+        // That includes the text the refusal check below reads (`chat::oneshot` does the same).
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
                 // No agent ends a turn it waits on: a request queued here is for work after it.
@@ -454,6 +467,11 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
+        let text = std::mem::take(&mut self.agent_text);
+        let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
+        self.refusal_mentions_limit =
+            done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done

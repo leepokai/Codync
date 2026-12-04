@@ -50,8 +50,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A file a bot shared, as iOS `FileDownloadCard`: an image shows itself (tap for full size), a voice note plays, then its
- *  name and size, and a button to download (or cancel). One accessibility element: `<name>, <caption>` plus the actions.
- *  Holding it opens its message's `menu`; an image's copies the picture or its name. */
+ *  name and size, and a button to download it to the phone's Downloads (or cancel). One accessibility element:
+ *  `<name>, <caption>` plus the actions. Holding it opens its message's `menu`, with Share; an image's copies the picture
+ *  or its name. */
 @Composable internal fun FileDownloadCard(entry: Entry, file: SharedFile, menu: MessageMenu, state: AppState, store: AppStore) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -64,9 +65,11 @@ import kotlinx.coroutines.launch
     val caption = detail(file, download, player, translate)
     val play = { player?.let { scope.launch { it.toggle() } }; Unit }
     val save = { store.toggleFile(entry.id, entry.botId, file) }
+    val share = { store.shareFile(entry.id, entry.botId, file) }
     val view = if (file.showsAsImage) ({ viewing = true }) else null
     Column(Modifier.fillMaxWidth().contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }) {
-        menu.items(if (file.showsAsImage) imageCopyItems(store, file.imageSource(entry.id, store)) else listOf(textCopyItem(context, entry.text)))
+        menu.items((if (file.showsAsImage) imageCopyItems(store, file.imageSource(entry.id, store)) else listOf(textCopyItem(context, entry.text))) +
+            shareItems(busy, share))
     }.clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)
         .clearAndSetSemantics {
             contentDescription = "${file.name}, $caption"
@@ -74,6 +77,7 @@ import kotlinx.coroutines.launch
             customActions = listOfNotNull(
                 player?.let { audio -> CustomAccessibilityAction(translate(if (audio.phase == AudioPhase.Playing) "Pause" else "Play")) { play(); true } },
                 CustomAccessibilityAction(translate(if (busy) "Cancel download" else "Download")) { save(); true },
+                CustomAccessibilityAction(translate("Share")) { share(); true }.takeUnless { busy },
                 view?.let { open -> CustomAccessibilityAction(translate("View")) { open(); true } })
             onClick(label = when {
                 view != null -> translate("View")
@@ -149,18 +153,33 @@ internal fun clock(seconds: Double): String {
     return if (total >= 3600) "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60) else "%d:%02d".format(total / 60, total % 60)
 }
 
-/** A shared file's download button, on its card and in its viewer: downloads (again after a failure or a save), or cancels
- *  the download under way. In the image viewer (`inViewer`) its end is reported. */
+/** A shared file's download button, on its card and in its viewer: saves it to Downloads (again after a failure or a save),
+ *  or cancels the download under way. In the image viewer (`inViewer`) its end is reported. */
 @Composable internal fun DownloadButton(entry: Entry, file: SharedFile, state: AppState, store: AppStore, inViewer: Boolean = false) {
     val busy = state.fileDownloads[file.id] is FileDownloadState.Downloading
-    Box(Modifier.size(36.dp).plainButton { if (busy) store.cancelFile(file.id) else store.saveFile(entry.id, entry.botId, file, if (inViewer) ::reportViewerDownload else null) }
-        .semantics { contentDescription = (if (busy) "Cancel download " else "Download ") + file.name }, contentAlignment = Alignment.Center) {
-        Symbol(if (busy) "xmark" else "arrow.down.to.line", size = 20.dp, tint = Palette.text)
+    IconButton(translator()(if (busy) "Cancel download" else "Download") + " " + file.name, if (busy) "xmark" else "arrow.down.to.line",
+        tint = Palette.text) {
+        if (busy) store.cancelFile(file.id) else store.saveFile(entry.id, entry.botId, file, ended = if (inViewer) ::reportViewerDownload else null)
     }
 }
 
-/** How a download from the image viewer ended. */
-private fun reportViewerDownload(error: ImageError?) = Analytics.capture(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error))
+/** A shared file's share button in its viewer: downloads it into the share sheet. */
+@Composable internal fun ShareButton(entry: Entry, file: SharedFile, store: AppStore) {
+    IconButton(translator()("Share") + " " + file.name, "square.and.arrow.up", tint = Palette.text) { store.shareFile(entry.id, entry.botId, file) }
+}
+
+/** Download, or Cancel download while it runs, in a shared file's menu. */
+internal fun downloadItem(busy: Boolean, save: () -> Unit) =
+    MenuItem(if (busy) "Cancel download" else "Download", icon = if (busy) "xmark" else "arrow.down.to.line", action = save)
+
+/** Share, in a shared file's menu: downloads it into the share sheet (Download saves it to the phone). Not offered while the
+ *  file downloads, which a second action on it can't join. */
+internal fun shareItems(busy: Boolean, share: () -> Unit) =
+    if (busy) emptyList() else listOf(MenuItem("Share", icon = "square.and.arrow.up", action = share))
+
+/** How a download from the image viewer ended (any failure is a `transfer` there). */
+private fun reportViewerDownload(error: FileSaveError?) =
+    Analytics.capture(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error?.let { ImageError.Transfer }))
 
 /** A shared file's caption: a player failure, then how its download goes, then the sound's progress, then its size. */
 internal fun detail(file: SharedFile, download: FileDownloadState?, audio: SharedAudio? = null, tr: (String) -> String = { it }): String {
@@ -169,8 +188,8 @@ internal fun detail(file: SharedFile, download: FileDownloadState?, audio: Share
     val progress = audio?.takeIf { it.duration > 0.0 }?.let { "${clock(it.elapsed)} / ${clock(it.duration)}" }
     return when (download) {
         is FileDownloadState.Downloading -> tr("{received} of {size}").replace("{received}", formatBytes(download.received)).replace("{size}", size)
-        is FileDownloadState.Failed -> "${download.message} ${tr("Tap to retry.")}"
-        FileDownloadState.Saved -> progress?.let { "$it · ${tr("Downloaded")}" } ?: "$size · ${tr("Downloaded")}"
+        is FileDownloadState.Failed -> "${tr(download.message)} ${tr("Tap to retry.")}"
+        is FileDownloadState.Saved -> "${progress ?: size} · ${tr(if (download.to == FileDestination.Downloads) "Saved to Downloads" else "Downloaded")}"
         null -> progress ?: size
     }
 }

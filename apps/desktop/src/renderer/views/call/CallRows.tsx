@@ -7,13 +7,13 @@ import { Icon } from '../../components/Icon'
 import { ModalHeader } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { copyText } from '../../lib/image-clipboard'
 import { useFetched } from '../../lib/use-fetched'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { Bubble } from '../chat/ChatRows'
 import { callLength, relativeTime } from '../chat/chat-items'
 import { MarkdownText } from '../chat/Markdown'
+import { textCopyItem } from '../chat/use-image-actions'
 import '../chat/bot-conversation.css'
 import './call.css'
 
@@ -91,7 +91,7 @@ function CallHeader({ botId, line }: { botId: string; line: Entry }) {
 const opensExchange = (message: CallMessage, previous?: CallMessage) => message.speaker === 'user' && previous?.speaker !== 'user'
 
 function CallMessageRow({ message }: { message: CallMessage }) {
-  const copy = () => [{ title: 'Copy', icon: 'square.on.square', action: () => void copyText(message.text) }]
+  const copy = (selection: string) => [textCopyItem(message.text, selection)]
   switch (message.speaker) {
     case 'user':
       return (

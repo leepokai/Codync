@@ -3,6 +3,8 @@
 When a bot's agent can't answer (its usage ran out, it's rate limited or overloaded, signed out, or won't start), the
 next agent in the bot's list carries the same turn on, in the same chat, with the same memory, workspace and tools.
 The bot goes back to its own agent once that one recovers ([#184](https://github.com/leepokai/Codync/issues/184)).
+A failure while the computer is offline moves nothing: every agent would fail the same way, so the turn waits for the
+network and goes out again from the top of the chain ([the network](#the-network)).
 
 The chain is of **agents** (Claude Code → Codex → Gemini CLI). Within one login, a model whose own limit is used up
 gives way to the next model of that agent (Claude Code: Fable → Opus → Sonnet, Opus → Sonnet;
@@ -14,7 +16,7 @@ bot's setting; where a conversation **is** on it (its head, the step it runs on,
 conversation's own, the bot's chat or one thread.
 
 Code: `host/src/agent/fallback/` (the chain, `chain` (a head and the chain behind it), `login`, `reason`, `rest`,
-`resend`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
+`resend`, `network`, `carry`), `host/src/agent/bot/fallback.rs` (the actor's side; each agent's parked session in
 `fallback/park.rs`), `host/src/chat/chat_model.rs` (a pick in the bot's chat), `host/src/chat/work/thread_model.rs` (a
 pick in a thread), `host/src/chat/fallbacks.rs` (the bot's own tools), `codync_agent::models_chain` (each agent's
 models, in the order they stand in for each other).
@@ -42,7 +44,9 @@ What their issues taught, and the answer here:
   on going back, the agent in use in the bot's Settings, a cost note.
 - **A full context isn't a reason to switch.** All of them compact instead.
 - **Let the agent finish its own recovery.** → Codync acts only on the error the agent returns. The agents retry first
-  (Claude Code up to 10 times; Codex 4 requests and 5 streams, not 429s), so Codync never asks the same agent again.
+  (Claude Code up to 10 times; Codex 4 requests and 5 streams, not 429s), so Codync never asks the same agent again
+  in that turn. Offline is the exception ([the network](#the-network)): the turn goes to the same agent again once the
+  network is back.
 - **Carry the work, not just the prompt.** oh-my-openagent resent only the last message's text. → The next agent hears
   what the turn already did.
 
@@ -77,23 +81,51 @@ What their issues taught, and the answer here:
 ## When the bot moves on (`fallback::reason`)
 
 Read from the ACP answer: the JSON-RPC code, the adapter's category (Claude's `data.errorKind`; codex-acp's
-`data.codexErrorInfo`, kept as `usage_limit_exceeded`), the host's own `Failure`:
+`data.codexErrorInfo`, kept as `usage_limit_exceeded`; Mistral Vibe's exhausted allowance, read as the same), the
+host's own `Failure`:
 
 | Reason | How Codync knows | Rest |
 |---|---|---|
-| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded` | Until the reset the agent reported (`usage` windows at 100%); unknown: 1 h |
+| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` (a plain -31001 rate limit doesn't move the bot on; [mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the reset the agent reported (`usage` windows at 100%); unknown: 1 h |
 | `outOfCredits` | Claude `billing_error`, `account_on_hold` | 6 h |
-| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; codex-acp `rateLimitExceeded`, `serverOverloaded`; pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
+| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; codex-acp `rateLimitExceeded`, `serverOverloaded` (mapped, but codex-acp sends these as reply text today, so they never arrive: [codex-acp](../upstream-agents/codex-acp.md)); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
 | `notStarting` | `FailureKind::NotSetUp`, `Timeout`, `Exited` | 5 min |
 | `modelMissing` | `model_not_found`, or the agent refusing the step's model (`FailureKind::NoModel`) | None: it's the bot's setup, not the agent's. The bot skips that step until its settings change |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
 Stop, refusal, output or step limits, a routine's time limit, compactions and uncategorized internal errors don't move
-on. CodeBuddy's CLI (CodeBuddy Code, WorkBuddy) answers a failed prompt as a refusal with the error in
+on, and neither does any failure while the computer is offline ([the network](#the-network)).
+
+CodeBuddy's CLI (CodeBuddy Code, WorkBuddy) answers a failed prompt as a refusal with the error in
 `_meta["codebuddy.ai/errorMessage"]`: that one counts as the error it holds (`acp::codebuddy::prompt_result`), so a
-signed-out WorkBuddy moves on. codex-acp still sends its 429s and overloads as reply text ([codex-acp#647](https://github.com/agentclientprotocol/codex-acp/issues/647)),
+signed-out WorkBuddy moves on. A refusal whose streamed text opens with a quota notice (Antigravity's
+`Usage Limit Reached`, or another phrase in `acp::refusal`) counts as `usageLimit` in a bot's turn, and one that
+opens with a rate-limit notice (`Too many requests`) as `rateLimited`: the agent rests and the next one carries on. A
+background job (`chat::oneshot`: naming, dreaming, side questions) has no chain: it fails with that error instead of
+returning the notice as its reply. A refusal that only mentions a limit later stays a refusal. codex-acp still sends its 429s and overloads as reply text ([codex-acp#647](https://github.com/agentclientprotocol/codex-acp/issues/647)),
 so only its usage limit moves a Codex bot on today.
+
+### The network
+
+No agent says "offline": Claude's adapter answers a refused or unreachable API as `-32603` "API Error: Connection
+refused … (ECONNREFUSED)" with `errorKind: server_error` (an overload), and an agent that can't reach its sign-in
+server may say it's signed out. So before a failure moves on, the actor checks the network (`fallback::network`,
+`went_offline`): a TCP connection to `api.anthropic.com`, `chatgpt.com` or `1.1.1.1` on 443 (or to the proxy the agents go through, as `codync_agent::proxy::addresses` reads it:
+`HTTPS_PROXY`/`ALL_PROXY`, else macOS's system proxy; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
+(the test hosts point it at their own port, `fallback_network_e2e` at a closed one). It's skipped for what only the
+agent's account explains (a usage limit, credits, a rate limit, a missing model or mode) and for a failure that doesn't
+move on (no `Reason`): only an overload, a sign-in or a start failure may be the network's (`Reason::may_be_network`). Offline:
+
+- The chain stays where it is, nothing rests and no agent is marked tried, and no sign-in card is posted.
+- The failure notice says "This computer is offline, so no other agent was tried. Your messages go out again once it's
+  back online." with no `resend` (there is no time to show), and the turn waits (`fallback::resend::for_network`, `kv`
+  `fallback.resend.<bot>` with `since`, when the outage was found; armed again after a host restart).
+  A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
+  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline always waits.
+- Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
+  failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
+  conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
 
 **Rests** (`fallback::rest`, `kv` `rest.<login>`: the agent, a custom command's own, or the agent on a
 [login profile](login-profiles.md), `<agent>#profile-<id>`) are the computer's: once one
@@ -170,18 +202,22 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   when the session doesn't open there: the new session hears the recap and the line says "Context handed off". A
   bot's chat and a thread alike.
 - **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
-  answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). The turn's messages wait on the sign-in card
-  of the first agent it left signed out, and go out again once that agent is signed in. Otherwise, when every agent that
-  rests does so for a limit (usage, rate, overload) and **Resend when the limit resets** is on (the computer's setting,
+  answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). When every agent that rests, but for a
+  sign-in, does so for a limit (usage, rate, overload) and **Resend when the limit resets** is on (the computer's setting,
   `setAutoResend`, on by default), they wait for the earliest of those rests to end and go out again by themselves
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A later turn of the same chat
   that waits too takes in the earlier one's messages, sent first, and every notice of them follows the one resend. A
-  rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages or
-  notices remain, and goes out without the removed ones otherwise. No push.
-  A sign-in, credits or an agent that won't start need the user, so they never wait. A routine run's 1/5/15-minute
+  rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
+  for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
+  Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out (the last one's
+  when none), going out again once that agent is signed in: credits or an agent that won't start need the user too.
+  The same goes for a turn that moved down the chain and stopped on an agent that needs a sign-in with no category to
+  move on for (an agent that won't start signed out): when an agent above it rests for a limit, the card holds nothing
+  (`back_to_top`, `go_back_to_top_when_ready`) and the turn waits for that agent instead, so a fallback the user never signed
+  in to is never the end of the road while the head comes back by itself. A routine run's 1/5/15-minute
   retries still follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets
   `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not
   the bot's own. The agents a turn failed on are kept (`kv` `fallback.tried.<bot>`) only while it runs, so the same
@@ -323,8 +359,8 @@ All additive (no `minApp` change):
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}`.
 - Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback}`; `agent_returned {agent,
-  trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `resend {outcome: scheduled | sent |
-  cancelled}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
+  cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

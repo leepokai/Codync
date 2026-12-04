@@ -37,7 +37,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
   const redraw = (text: string, caret: Caret | null) => {
     const root = field.current
     if (!root || composing.current) return
-    const pieces = draftPieces(text, new Set(skills.keys()))
+    const pieces = draftPieces(text, skills)
     if (editorText(root) === text && drawnAs(root, pieces, skills)) return
     setIcons(drawPieces(root, pieces, skills))
     if (caret && root === root.ownerDocument.activeElement) selectOffsets(root, Math.min(caret.start, text.length), Math.min(caret.end, text.length))

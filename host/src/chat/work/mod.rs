@@ -484,8 +484,23 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 /// Thread `cfg`'s task waited on background work of its agent's, and the last of it (`name`) was stopped: its agent
 /// hears nothing of that, so a message from the host in its thread asks for its report (`Outcome::Waiting`).
 pub fn ask_report(hub: &Arc<Hub>, cfg: &BotConfig, name: &str) {
-    let data = json!({"text": prompts::report_after_stop(name), "from": "host"});
-    if let Err(error) = thread::post_to(hub, cfg, data) {
+    ask_for_report(hub, cfg, &prompts::report_after_stop(name));
+}
+
+/// Whether thread `cfg` still works on a task of its bot's.
+pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
+    task_of(store, cfg).is_some()
+}
+
+/// Thread `cfg`'s task still works, but its agent came to its idle stop with nothing left running: a message from the
+/// host in its thread asks for its report, so the task ends with one instead of being lost.
+pub fn ask_idle_report(hub: &Arc<Hub>, cfg: &BotConfig) {
+    ask_for_report(hub, cfg, &prompts::report_when_idle());
+}
+
+/// Posts `text`, which asks for thread `cfg`'s report, from the host in its thread.
+fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, text: &str) {
+    if let Err(error) = thread::post_to(hub, cfg, json!({"text": text, "from": "host"})) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
     }
 }

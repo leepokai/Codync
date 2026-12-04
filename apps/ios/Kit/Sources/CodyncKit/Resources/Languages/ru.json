@@ -100,7 +100,7 @@
   "Give each one a name and a project. They work on your computer while you're away.": "Дайте каждому имя и проект. Они работают на вашем компьютере, пока вас нет.",
   "Go to": "Перейти к",
   "Google": "Google",
-  "Hidden bots": "Скрытые боты",
+  "Hidden": "Скрытые",
   "Hide from list": "Скрыть из списка",
   "New session": "Новая сессия",
   "Start a new session?": "Начать новую сессию?",
@@ -139,6 +139,8 @@
   "Empty removes the section; its bots stay. A name in use merges them.": "Пустое поле удаляет раздел, его боты остаются. Название существующего раздела объединит их.",
   " Sections: {list}": " Разделы: {list}",
   "This bot isn't in a section": "Этот бот не в разделе",
+  "This bot isn't hidden": "Этот бот не скрыт",
+  "Unhide this bot first": "Сначала покажите этого бота",
   "Still connecting: try again in a moment.": "Всё ещё подключаемся: попробуйте через минуту.",
   "Update Codync on {host}: sections need {version} or newer.": "Обновите Codync на {host}: разделам нужна версия {version} или новее.",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "Обновите Codync на {host}: смена ведущего агента требует версии {version} или новее.",
@@ -2634,6 +2636,7 @@
   "Resend cancelled": "Повторная отправка отменена",
   "{from} reached its weekly limit; {to} carries on": "{from} исчерпал недельный лимит; продолжает {to}",
   "Waiting: resends at {time}": "Ожидание: повторная отправка в {time}",
+  "Waiting for the network to come back": "Ожидание восстановления сети",
   "Waiting for a usage limit to reset": "Ожидание сброса лимита",
   "Resend when the limit resets": "Отправлять снова после сброса лимита",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "Когда у всех агентов бота заканчивается лимит, сообщение ждёт и отправляется снова, как только сбросится первый лимит. Выкл.: пробуется агент, который восстановится первым.",
@@ -2697,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "Чат откачен; у папки нет версии того времени",
   "Rewound the chat; the folder couldn't go back": "Чат откачен; папку вернуть не удалось",
   "Rewound": "Откачено",
-  "Only your own messages can be rewound to": "Откатиться можно только к своим сообщениям"
+  "Only your own messages can be rewound to": "Откатиться можно только к своим сообщениям",
+  "Share": "Поделиться",
+  "Saved to Downloads": "Сохранено в «Загрузки»",
+  "Couldn't save the file to Downloads.": "Не удалось сохранить файл в «Загрузки».",
+  "Couldn't open the share sheet.": "Не удалось открыть меню «Поделиться»."
 }

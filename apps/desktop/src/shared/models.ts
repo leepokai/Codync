@@ -251,6 +251,8 @@ export interface AgentCommand {
   description: string
   /** What to type after the name, for a command that takes input. */
   hint?: string
+  /** One of the agent's skills whose `SKILL.md` the host found: it counts later in a message too. */
+  skill?: boolean
 }
 
 /** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */

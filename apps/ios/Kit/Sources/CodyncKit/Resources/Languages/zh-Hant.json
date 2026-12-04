@@ -100,7 +100,7 @@
   "Give each one a name and a project. They work on your computer while you're away.": "給每個 Bot 起名並指定專案。你不在時，它們在電腦上繼續工作。",
   "Go to": "前往",
   "Google": "Google",
-  "Hidden bots": "已隱藏的 Bot",
+  "Hidden": "已隱藏",
   "Hide from list": "從列表隱藏",
   "New session": "新會話",
   "Start a new session?": "開始新會話？",
@@ -139,6 +139,8 @@
   "Empty removes the section; its bots stay. A name in use merges them.": "留空會移除這個分組，裡面的 Bot 會保留。用已有的名稱會把兩個分組合併。",
   " Sections: {list}": "現有分組：{list}",
   "This bot isn't in a section": "這個 Bot 不在任何分組裡",
+  "This bot isn't hidden": "這個 Bot 沒有被隱藏",
+  "Unhide this bot first": "請先取消隱藏這個 Bot",
   "Still connecting: try again in a moment.": "還在連線中，請稍後再試。",
   "Update Codync on {host}: sections need {version} or newer.": "請在 {host} 上更新 Codync：分組需要 {version} 或更新的版本。",
   "Update Codync on {host}: changing the lead needs {version} or newer.": "請在 {host} 上更新 Codync：更換主助理需要 {version} 或更新的版本。",
@@ -2634,6 +2636,7 @@
   "Resend cancelled": "已取消自動重送",
   "{from} reached its weekly limit; {to} carries on": "{from} 已達週額度，改用 {to}",
   "Waiting: resends at {time}": "等待中：{time} 重送",
+  "Waiting for the network to come back": "等待網路恢復",
   "Waiting for a usage limit to reset": "等待用量重置",
   "Resend when the limit resets": "用量重置時自動重送",
   "When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.": "bot 的每個 agent 都用完用量時，訊息會等到最早的用量重置後自動重送。關閉時，會改試最早恢復的 agent。",
@@ -2697,5 +2700,9 @@
   "Rewound the chat; the folder has no version from then": "已回溯聊天；資料夾沒有那時的版本",
   "Rewound the chat; the folder couldn't go back": "已回溯聊天；資料夾無法還原",
   "Rewound": "已回溯",
-  "Only your own messages can be rewound to": "只能回溯到你自己的訊息"
+  "Only your own messages can be rewound to": "只能回溯到你自己的訊息",
+  "Share": "分享",
+  "Saved to Downloads": "已存到「下載」",
+  "Couldn't save the file to Downloads.": "無法將檔案存到「下載」。",
+  "Couldn't open the share sheet.": "無法開啟分享選單。"
 }

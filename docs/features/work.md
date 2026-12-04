@@ -35,8 +35,8 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 | Status | Meaning |
 | --- | --- |
 | `waiting` | In the box; no thread works on it |
-| `working` | A thread works on it |
-| `needsYou` | Its thread waits on an approval, a choice or its agent's [sign-in](#fallbacks-and-sign-in) (never saved: a working task reads so while its thread's card is open) |
+| `working` | A thread works on it (also while it waits for the network to come back: activity "Waiting for the network to come back", [offline](agent-fallback.md#the-network); it needs no one) |
+| `needsYou` | Its thread waits on an approval, a choice, its agent's [sign-in](#fallbacks-and-sign-in) or a usage limit to reset (never saved: a working task reads so while its thread's card is open) |
 | `done` | Finished; `result` is what its thread reported |
 | `failed` | It could not be finished; `result` says why |
 | `stopped` | The user or the bot stopped it |
@@ -468,6 +468,17 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs, and once the last of it ends the idle
+  stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be
+  hours past: Claude begins its own turn a moment after the work ends, and a stop in between left the task working
+  with nothing behind it until the hourly look failed it as lost (2026-12-03, two after-change workflows). A thread
+  that still reaches its idle stop with its task working (`work::works_on`) isn't stopped: a message from the host in
+  its thread asks for its report (`work::ask_idle_report`, `prompts::report_when_idle`), in the same agent and session
+  (`thread_idle_report`), unless its task waits on something else: a turn to go out again (a usage limit's reset, the
+  network) or a sign-in, when it stops as before.
+- **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
+  host takes it over
+  ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
   `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work
@@ -836,7 +847,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   whatever the user's `status.showUntrackedFiles` says), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
+  forced; one git refuses to remove stays, and is counted, `worktree_remove_failed`), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
   it ([dev servers](dev-servers.md)). Anything else that is still there is kept, with its branch, and the task's report to the chat names
   the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
   over once its thread's turn has ended; it reports nothing.
@@ -934,10 +945,12 @@ host from before kept tasks for `recall_task` in kv `work-past.<bot>`; they move
 a thread a task in the box still names staying where it is. Most of their threads were already gone: those tasks are
 only recalled, never listed.
 
-- **Kept for good by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to 3650,
-  `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days after it
-  last ended: the archived task, its parked thread bot with its transcript (`Hub::delete_bot`), its own folder (a
-  thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
+- **Deleted after 30 days by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to
+  3650, `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days
+  after it last ended (`DEFAULT_DAYS`, 30, while the kv has no choice; every choice is stored, 0 "keep forever" and 30
+  included, so a later default never overrides it; hosts before 2.57.3 stored "keep forever" as no key, so those got
+  the default too): the archived task, its parked thread bot with its
+  transcript (`Hub::delete_bot`), its own folder (a thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
   start, once a day and as the choice changes. The `threadKeepDays` event goes out after the deletion, as the choice
   changes and whenever the daily look deleted some, and apps list their older threads again on every one, the same
   number or not. Writing to a thread reopens it and its clock starts again when it ends.
@@ -953,7 +966,7 @@ only recalled, never listed.
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
-- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`),
+- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
   `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
 
 ## Wire
@@ -1001,7 +1014,7 @@ only recalled, never listed.
 - Bot: `sharedFolders` (`{<project path>: [<folder>]}`, `updateBot`; [filling a new worktree](#filling-a-new-worktree)).
   `hello.worktreeFill: true` on a host that fills new worktrees.
 - `hello.threadFolders: true`: a thread without a bot that names no `cwd` gets [a folder of its own](#threads-without-a-bot).
-- `hello.threadKeepDays` (0: never), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
+- `hello.threadKeepDays` (0: never, 30 until the user chooses), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
   `olderThreads {botId?, before?}` → `{threads: [task + botId], more}`: [older threads](#older-threads).
 - `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {mode}}}` →
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
@@ -1137,7 +1150,7 @@ aliases: the host sends and takes only the new names. What it had stored is read
   conversation again.
 - **Thread ids**: a new thread is `thread-<uuid>`. A thread started before the update keeps its id `task-<uuid>`
   (`store::is_thread_id` knows both), since its transcript, session and cards are keyed by it; it goes when its task
-  is deleted ([older threads](#older-threads): only as the user's `threadKeepDays` says, never by default).
+  is deleted ([older threads](#older-threads): as the computer's `threadKeepDays` says, 30 days after it last ended by default).
 
 ## In the apps
 
@@ -1231,7 +1244,10 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
 - Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
-  what [background work left running](#background-work-left-running) sees.
+  what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
+  its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
+  only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
+  after a request's reply is refused (#725, [bot collaboration](bot-collaboration.md)).
 - A worktree is a new checkout: what git ignores in the bot's folder (installed packages, build output, local env
   files) isn't in it, and removing an untouched one deletes what its thread left there ignored.
 - On Windows a worktree whose agent process is still in it can't be removed and stays (kept). A host that stops

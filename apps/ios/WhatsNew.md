@@ -9,12 +9,18 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.57.3
 ### zh-Hant
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
-
+- 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
+- 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後刪除（電腦啟動時和每日清理時）。之前選過「永久保留」的電腦也算沒選過；想全部留著，請到「電腦」裡把「刪除舊的 thread」再改成「永久保留」。
+- 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
+- An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
+- Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted after the update (when the computer starts and in its daily cleanup). A computer set to Keep forever before this version counts as never picked: to keep them all, set Delete old threads to Keep forever again under that computer in Computers.
+- Network, which lets bots on your different computers message each other, is out of beta.
 
 ## 2.57.2
 ### zh-Hant
+- 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。
 - 「壓縮對話」移到選擇模型畫面底部的正中間（快速模式和權限之間），bot 設定裡原本的那一列拿掉了，只剩這一個地方：可直接為這個 bot 設定對話在多大時壓縮（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如 400K）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
 - bot 設定裡的「顧問模式」改名為「Thread 設定」：打開後 thread 用自己的 agent、模型和備用執行，與聊天分開，功能不變。
 - 每週用量不用再找：「設定」分頁「顯示狀態」下方新增「用量上限」卡片，直接列出每個 agent 最緊的那個上限（多半是每週）和進度條，點一下看全部。所有面板左上角的關閉和右上角的動作按鈕改用 iOS 原生的玻璃按鈕。
@@ -42,8 +48,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 遠端螢幕打開鍵盤時，⌘ ⌥ ⌃ ⇧ 與方向鍵那一列會貼在鍵盤正上方，不再浮在畫面中間（直向和橫向都是）；直向時電腦畫面會完整顯示在這一列上方。有輸入框的對話框（例如重新命名電腦）也會置中在鍵盤上方，不再被推到最上面。
 - 修正：bot 詳情在有開發伺服器開了很多埠時，整頁會比螢幕還寬（標題被切掉、停止按鈕看不到）；點「專案」旁的 + 會讓 app 卡住。
 - 不在家時（透過 Cloudflare、Tailscale 或直接經網路）看電腦螢幕更順：以最長邊 1600 像素傳送，網路很慢時降到 1280，畫面不再一頓一頓；捲動也不會再被遺失的封包卡住。在同一個 Wi-Fi 下照樣是全解析度。
+- 網路斷線時，bot 和 thread 不再改用備援 agent（斷線時每個 agent 都一樣連不上），而是顯示「這台電腦離線了」並等網路恢復；網路回來後訊息自動重送，從清單第一個 agent（bot 自己的）開始。改用的備援需要登入、而前面的 agent 只是暫時達上限時，也會等前面的 agent 恢復後自動重送，不再卡在「需要你登入」。
+- 隱藏的 bot 改放在 Bots 列表底部的「已隱藏」區段（預設收合，標示數量），不再藏在管理電腦裡；點一下照常打開聊天，長按選「取消隱藏」就回到列表。
 
 ### en-US
+- Typing / in the middle of a message now also lists the agent's own installed skills (such as the ones in ~/.claude/skills); a picked one shows as a capsule in the box and the bot reads that skill first. Skills show as capsules anywhere in the box, Backspace removes one whole, and input methods such as Zhuyin keep working.
 - Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
 - Advisor mode in bot settings is now called Thread settings: turned on, threads run on an agent, model and fallbacks of their own, apart from the chat's. It works as before.
 - Weekly usage is easy to find: a Usage limits card under Show status on the Settings tab shows each agent's tightest limit (usually the weekly one) as a bar; tap it for every limit. Every sheet's Close (top left) and action buttons (top right) are now the native iOS glass buttons.
@@ -71,6 +80,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the remote screen, the ⌘ ⌥ ⌃ ⇧ and arrow key row now sits right above the keyboard instead of floating mid-screen, in portrait and landscape; in portrait the computer's screen shows in full above it. Dialogs with a text field (such as renaming a computer) now center above the keyboard instead of being pushed to the top.
 - Fixed: a bot's details page could get wider than the screen when one of its dev servers listened on many ports (headings cut off, Stop buttons out of reach), and tapping + next to Projects froze the app.
 - Remote screen is smoother away from home (through Cloudflare, over Tailscale or straight over the internet): it's sent at up to 1600 pixels on its longest side, 1280 on a very slow link, so it keeps moving instead of stuttering, and scrolling no longer waits behind a lost packet. On the same Wi-Fi it stays at full sharpness.
+- When your computer loses its network, a bot or thread no longer moves on to a fallback agent (every agent fails the same way offline): it says the computer is offline and waits, and once the network is back your messages go out again on the first agent of the list, the bot's own. A fallback that needs a sign-in while an agent above it only hit a limit no longer leaves the thread waiting on you: it goes back to that agent once it recovers.
+- Hidden bots now sit in a Hidden section at the bottom of the Bots list (folded, with a count) instead of Manage computers: tap one to open its chat, or touch and hold it and choose Unhide to bring it back.
 
 ## 2.56.0
 ### zh-Hant

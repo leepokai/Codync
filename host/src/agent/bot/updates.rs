@@ -88,6 +88,9 @@ impl Actor {
                     return;
                 }
                 self.unheard.clear();
+                if self.agent_text.len() < AGENT_TEXT_KEPT {
+                    self.agent_text.push_str(&text);
+                }
                 self.append(SegKind::Text, &text);
                 self.set_activity("Writing a reply…");
             }
@@ -465,4 +468,7 @@ impl Actor {
 }
 
 /// Told with a `send_message` refused in a room, request or routine turn, in case it came from earlier work.
+/// How much of a turn's opening text `Actor::agent_text` keeps: a limit notice opens the turn.
+const AGENT_TEXT_KEPT: usize = 1024;
+
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";

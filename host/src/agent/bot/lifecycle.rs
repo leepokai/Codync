@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// How long a thread's agent, or a bot's own agent whose cache life isn't known, sits unused before it stops. Coming
-/// back costs a relaunch plus reopening the session (seconds), so ordinary pauses in a chat stay warm.
+/// back costs a relaunch plus reopening the session (seconds), so ordinary pauses in a chat stay warm. Tests shorten it
+/// with `CODYNC_IDLE_STOP_SECS` ([`fixed_idle`]).
 const IDLE: Duration = Duration::from_mins(30);
 /// A bot's own agent whose reopened session reads the provider's cache stops this soon: the cache, not the process,
 /// carries the next message, so waiting longer holds the agent and its MCP servers for nothing.
@@ -38,11 +39,27 @@ enum AfterKeeper {
     Now,
 }
 
+/// [`IDLE`], or what `CODYNC_IDLE_STOP_SECS` sets for a test, which also looks every second ([`check_every`]).
+fn fixed_idle() -> Duration {
+    test_idle().unwrap_or(IDLE)
+}
+
+fn check_every() -> Duration {
+    test_idle().map_or(CHECK_EVERY, |_| Duration::from_secs(1))
+}
+
+fn test_idle() -> Option<Duration> {
+    static SET: std::sync::LazyLock<Option<Duration>> = std::sync::LazyLock::new(|| {
+        std::env::var("CODYNC_IDLE_STOP_SECS").ok().and_then(|s| s.parse().ok()).map(Duration::from_secs)
+    });
+    *SET
+}
+
 /// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache (`life`, when known), a
 /// thread's as before, since its task's end already stops it.
 fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheLife>) -> IdleStop {
     let (timer, after) = match (main, resume_reads_cache, life) {
-        (false, ..) | (true, false, None) => (IdleTimer::Fixed, IDLE),
+        (false, ..) | (true, false, None) => (IdleTimer::Fixed, fixed_idle()),
         (true, true, _) => (IdleTimer::ResumeWarm, RESUME_WARM),
         (true, false, Some(life)) => {
             (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.ms()).unwrap_or(0)) + PAST_CACHE)
@@ -106,7 +123,7 @@ impl Actor {
     /// running, queued or waiting on the user. A compaction due while idle goes first, and an agent with one still to
     /// come waits for it past its idle stop, so the compaction doesn't start it again.
     pub(super) async fn release_idle(&mut self) {
-        if self.idle_checked.elapsed() < CHECK_EVERY || !self.at_rest() {
+        if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
@@ -126,6 +143,9 @@ impl Actor {
         {
             return;
         }
+        if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
+            return self.ask_idle_report();
+        }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
             Release::Sessions(sessions) => {
@@ -134,6 +154,37 @@ impl Actor {
                 }
             }
             Release::Nothing => {}
+        }
+    }
+
+    /// A thread's agent came to its idle stop while its task still works: nothing it reports or runs detached is left,
+    /// and the turn it should have begun by itself to report never came. Stopping it would leave the task working with
+    /// nothing behind it (the hourly look would fail it as lost), so the thread is asked for its report instead, in
+    /// the same agent and session.
+    fn ask_idle_report(&self) {
+        let ended = self.background_ended_at.map(|at| at.elapsed().as_secs() / 60);
+        tracing::warn!(bot = %self.cfg.id, background_ended_minutes = ?ended, "a thread's task still works at its idle stop");
+        crate::analytics::thread_idle_report(&self.hub, &self.cfg.backend, ended);
+        crate::chat::work::ask_idle_report(&self.hub, &self.cfg);
+    }
+
+    /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
+    /// reset, the network) or a sign-in. Asking it for its report then would only fail again, or report work that
+    /// never ran.
+    fn held(&self) -> bool {
+        crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
+            || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
+    }
+
+    /// Work the agent ran in the background just ended (`background_tasks`): its idle stop counts from now, not from
+    /// its last turn's end, which may be long past. Else the stop would come at once, before the turn the agent begins
+    /// by itself to answer that work, and leave its task working with nothing behind it.
+    pub(super) fn idle_from_now(&mut self) {
+        let now = Instant::now();
+        self.background_ended_at = Some(now);
+        if let Some(conn) = self.conn.as_mut() {
+            conn.loaded.values_mut().for_each(|used| *used = now);
+            conn.started = now;
         }
     }
 

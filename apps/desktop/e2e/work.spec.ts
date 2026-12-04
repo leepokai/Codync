@@ -90,14 +90,14 @@ const section = (details: Locator, title: string) =>
 /** A task's row in a section. */
 const row = (details: Locator, title: string, task: string) => section(details, title).locator('.work-row[data-work-status]', { hasText: task })
 
+/** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
+const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })
+
 /** The thread the inspector shows in a tab, in the chat's form. */
 const threadPanel = (details: Locator) => details.locator('.thread-chat')
 
 /** The open thread's status, on top of its tab. */
 const threadStatus = (details: Locator) => threadPanel(details).locator('.thread-chat-status')
-
-/** The pane's shown tab: its own tab row only, not a tab choice inside the view it shows (Memory's scope). */
-const shownTab = (details: Locator) => details.getByRole('tablist', { name: 'Conversation details' }).getByRole('tab', { selected: true })
 
 /** Opens the thread of a task's row: a new tab of the pane, named by the task and shown, with no dialog. */
 async function openThread(details: Locator, taskRow: Locator) {
@@ -1097,7 +1097,7 @@ test('a held thread that ends its turn again while its background work runs stop
     botId = await openBot(page, name)
     await addWork(page, botId, 'Watch the CI', 'DETACH:again AGAIN')
 
-    const details = await openDetailsFromCapsule(page)
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Watch the CI')).toHaveAttribute('data-work-status', 'failed')
     await expect(page.locator('.transcript').first()).toContainText('still ran')
   } finally {

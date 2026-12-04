@@ -13,11 +13,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
 - 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
+- 每個 bot 可設定自動任務接續次數：預設 8 次、正整數或不限次數。停止與核准照常生效。
 ### en-US
-- Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
-- An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
-- Delete old threads defaults to After 30 days. To keep all threads, pick Keep forever in Computers (again, if set before).
-- Network (bots on your computers messaging each other) is out of beta.
+- Download saves shared files to Downloads/Codync. Long-press a file, or open its full-size picture, to Share.
+- An agent's skill at the start shows as a capsule and still goes as typed.
+- Delete old threads defaults to After 30 days. To keep all, pick Keep forever in Computers again.
+- Network for bots on your computers is out of beta.
+- Set Automatic task handoffs per bot: default 8, a positive count, or unlimited. Stop and approvals still apply.
 
 ## 2.57.2
 ### zh-Hant

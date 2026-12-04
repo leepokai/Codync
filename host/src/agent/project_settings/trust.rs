@@ -130,7 +130,7 @@ fn write(config: &Path, doc: &DocumentMut) -> Result<()> {
         && let Err(error) = std::fs::remove_file(&temp)
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %error, "couldn't remove a Codex config left half written");
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove a Codex config left half written");
     }
     written
 }

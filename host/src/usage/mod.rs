@@ -363,7 +363,7 @@ pub async fn refresh(hub: &Arc<Hub>) {
     });
     // Past the wait the reading carries on by itself.
     if let Ok(Err(error)) = tokio::time::timeout(REFRESH_WAIT, reading).await {
-        tracing::warn!(%error, "a usage refresh failed");
+        tracing::warn!(error = format!("{error:#}"), "a usage refresh failed");
     }
 }
 
@@ -379,7 +379,7 @@ async fn read_all(hub: &Arc<Hub>) {
 async fn readers(hub: &Arc<Hub>, pick: fn(&Hub) -> Vec<&'static Reader>) -> Vec<&'static Reader> {
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || pick(&hub)).await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't list the agents to read");
+        tracing::warn!(error = format!("{error:#}"), "couldn't list the agents to read");
         Vec::new()
     })
 }

@@ -55,7 +55,7 @@ pub(super) async fn fill(hub: &Arc<Hub>, bot: &str, folder: &str, worktree: &Wor
     let failed = tokio::task::spawn_blocking(move || place(&main, &new, &copies, &links, &exclude)).await;
     let failed = failed.unwrap_or_else(|error| vec![(Stage::Include, std::io::Error::other(error))]);
     for (stage, error) in failed {
-        tracing::warn!(worktree = worktree.path, ?stage, error = %error, "couldn't fill a new worktree");
+        tracing::warn!(worktree = worktree.path, ?stage, error = format!("{error:#}"), "couldn't fill a new worktree");
         let properties = serde_json::json!({"stage": stage});
         analytics::capture(hub, Event::WorktreeFillFailed, properties.as_object().cloned().unwrap_or_default());
     }

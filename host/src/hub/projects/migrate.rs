@@ -111,7 +111,7 @@ fn move_uploads(from: &Path, to: &Path) -> Result<()> {
         std::fs::rename(entry.path(), &target).context("moving an upload")?;
     }
     if let Err(error) = std::fs::remove_dir(from) {
-        tracing::info!(error = %error, "left the bot's old uploads folder");
+        tracing::info!(error = format!("{error:#}"), "left the bot's old uploads folder");
     }
     Ok(())
 }

@@ -58,7 +58,7 @@ pub async fn refresh_loop() {
         match fetch().await {
             Ok(v) => {
                 if let Err(error) = tokio::fs::write(cache_file(), v.to_string()).await {
-                    tracing::warn!(%error, "couldn't cache the ACP registry");
+                    tracing::warn!(error = format!("{error:#}"), "couldn't cache the ACP registry");
                 }
                 *CACHE.locked() = Some(v);
             }

@@ -81,7 +81,7 @@ async fn pump(mut from: impl AsyncRead + Unpin, writer: Arc<Mutex<Writer>>) {
 pub fn note(id: &str, text: &str) {
     let written = std::fs::create_dir_all(folder()).and_then(|()| std::fs::write(path(id), text));
     if let Err(error) = written {
-        tracing::debug!(%error, "couldn't write a dev server's log");
+        tracing::debug!(error = format!("{error:#}"), "couldn't write a dev server's log");
     }
 }
 
@@ -94,7 +94,7 @@ fn remove(file: &std::path::Path) {
     if let Err(error) = std::fs::remove_file(file)
         && error.kind() != ErrorKind::NotFound
     {
-        tracing::warn!(%error, file = %file.display(), "couldn't delete a dev server's log");
+        tracing::warn!(error = format!("{error:#}"), file = %file.display(), "couldn't delete a dev server's log");
     }
 }
 

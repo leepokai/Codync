@@ -246,7 +246,10 @@ impl Hub {
                 if let Err(error) = std::fs::remove_dir_all(&folder)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(error = %error, "couldn't remove a deleted bot's shared files or artifacts");
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "couldn't remove a deleted bot's shared files or artifacts"
+                    );
                 }
             }
         });

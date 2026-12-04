@@ -302,7 +302,7 @@ pub fn look_daily(hub: &Arc<Hub>) {
                 prune(&hub);
             });
             if let Err(error) = looked.await {
-                tracing::warn!(error = %error, "the daily look at old threads failed");
+                tracing::warn!(error = format!("{error:#}"), "the daily look at old threads failed");
             }
         }
     });

@@ -622,7 +622,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
 async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::warn!(%error, "can't listen for Ctrl-C");
+            tracing::warn!(error = format!("{error:#}"), "can't listen for Ctrl-C");
             std::future::pending::<()>().await;
         }
     };
@@ -633,7 +633,7 @@ async fn shutdown_signal() {
                 s.recv().await;
             }
             Err(error) => {
-                tracing::warn!(%error, "can't listen for SIGTERM");
+                tracing::warn!(error = format!("{error:#}"), "can't listen for SIGTERM");
                 std::future::pending::<()>().await;
             }
         }

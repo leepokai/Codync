@@ -320,7 +320,7 @@ impl Actor {
             && let Err(error) =
                 memory::mark_announced(&self.hub.store, self.cfg.owner(), &sid, &self.turn_memory_revision)
         {
-            tracing::warn!(%error, "could not acknowledge memory update notice");
+            tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
         }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {

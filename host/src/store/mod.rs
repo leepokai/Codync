@@ -48,7 +48,7 @@ pub fn now_ms() -> i64 {
 /// Logs a failed read and treats it as "nothing there" — for the read paths that feed
 /// best-effort details (previews, unread badges), where one bad query mustn't fail a request.
 fn logged<T>(what: &str, r: rusqlite::Result<T>) -> Option<T> {
-    r.map_err(|error| tracing::warn!(%error, what, "database read failed")).ok()
+    r.map_err(|error| tracing::warn!(error = format!("{error:#}"), what, "database read failed")).ok()
 }
 
 fn next_rev(c: &Connection) -> Result<i64> {

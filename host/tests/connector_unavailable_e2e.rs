@@ -6,6 +6,7 @@ use common::host::Host;
 use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 async fn connector(host: &Host, name: &str, command: &str, args: &[&str]) -> String {

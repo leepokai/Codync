@@ -180,7 +180,12 @@ public struct ChatView: View {
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
             }
-            .navigationDestination(item: $planThread) { ThreadChatView(botId: botId, task: $0) }
+            // The stack's root carries no store: the pushed thread gets this chat's.
+            .navigationDestination(item: $planThread) {
+                ThreadChatView(botId: botId, task: $0)
+                    .environment(model)
+                    .toolbar(.hidden, for: .tabBar)
+            }
     }
 
     /// Closes the details over the chat and brings the card `task` waits on into view, read from the computer first

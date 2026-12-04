@@ -159,7 +159,13 @@ struct ThreadChatView: View {
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
-            .navigationDestination(item: $linked) { ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails) }
+            // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
+            // `threadChat` gives it), and the tab bar stays hidden.
+            .navigationDestination(item: $linked) {
+                ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails)
+                    .environment(model)
+                    .toolbar(.hidden, for: .tabBar)
+            }
             .threadRename($renaming)
             .imageViewer($viewingImage)
             .rewindDialog($rewinding)

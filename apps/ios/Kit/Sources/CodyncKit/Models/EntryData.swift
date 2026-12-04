@@ -104,6 +104,15 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var task: TaskRef?
     /// user: the outside app that wrote it over MCP (host `work::external`).
     public var mcp: MCPSender?
+    /// notice in a bot's chat (`Planning · …`, `Working from plan · …`): the plan thread a tap opens, by its task id.
+    public var planThread: ThreadRef?
+    /// user: the first message of a plan thread opened from the chat, with the chat's last messages it opened with
+    /// (plain text), folded above the topic as "From the chat".
+    public var planContext: String?
+    /// notice in a plan thread (`Plan saved · v3 · …`): the version a tap opens.
+    public var planDoc: PlanVersion?
+    /// notice in a plan thread (`Working · … started`): the working threads it started (task ids).
+    public var planWork: [String]?
 
     /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
     /// words does a skill later in the text count (host `market::Words`).

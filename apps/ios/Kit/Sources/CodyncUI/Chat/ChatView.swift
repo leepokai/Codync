@@ -36,6 +36,8 @@ public struct ChatView: View {
     @State var findReveal = 0
     /// The card last brought into view from the bot's details, or the message a tapped quote quotes.
     @State var revealed: ConversationReveal?
+    /// The plan thread a `Planning · …` notice pushed over the chat.
+    @State var planThread: WorkTask?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var bot: Bot? { model.bots[botId] }
@@ -178,6 +180,7 @@ public struct ChatView: View {
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
             }
+            .navigationDestination(item: $planThread) { ThreadChatView(botId: botId, task: $0) }
     }
 
     /// Closes the details over the chat and brings the card `task` waits on into view, read from the computer first
@@ -248,7 +251,8 @@ public struct ChatView: View {
                         addFallback: { details = .fallbacks(of: e.data.author ?? e.botId) },
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
-                        openQuote: { showQuoted($0) })
+                        openQuote: { showQuoted($0) },
+                        openPlanThread: { planThread = model.task($0, of: botId) })
                     .equatable()
             }
         }

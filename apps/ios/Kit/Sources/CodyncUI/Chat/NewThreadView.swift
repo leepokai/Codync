@@ -5,7 +5,8 @@ import SwiftUI
 /// in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
 /// under it the chat's composer, its row holding the bot chip (the bots from `bots`, each on its own model, mode
 /// and folder, then **No bot**), the folder chip and the model chip (the model panel; without a bot, with its
-/// permission control). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
+/// permission control), then on a computer that has plan threads **Plan first**, which starts it as a plan thread (it
+/// reads and plans with the user, read only, before any work starts). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
 /// The folder chip lists the bot's projects (its default first) and its own folder, or without a bot a folder of its
 /// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
 /// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (with Thread
@@ -40,6 +41,9 @@ public struct NewThreadView: View {
     @State private var error: String?
     /// The thread it started, shown in this page's place.
     @State private var started: ThreadTarget?
+    /// Plan first: it starts as a plan thread.
+    @State private var planFirst = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One draft per computer for the new thread, whoever it's with.
     private static let draftKey = "thread/new"
@@ -159,6 +163,7 @@ public struct NewThreadView: View {
                 if let box = target {
                     folderMenu(box)
                     if with == nil, let plain { modelChip(plain) } else if let bot { botModelChip(bot.bot, on: box) }
+                    if box.startsPlans { planChip }
                 }
             }
         }
@@ -293,6 +298,28 @@ public struct NewThreadView: View {
         }
     }
 
+    /// Plan first, on or off: a chip that fills while on.
+    private var planChip: some View {
+        Button {
+            withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { planFirst.toggle() }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: SlashCommands.plan.icon).font(.system(size: 12))
+                Text(L10n.tr("Plan first"))
+            }
+            .font(.subheadline.weight(planFirst ? .medium : .regular))
+            .foregroundStyle(planFirst ? Palette.text : Palette.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background { if planFirst { Capsule().fill(Palette.bubbleUser) } }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(planFirst ? .isSelected : [])
+        .accessibilityIdentifier("thread-plan-first")
+    }
+
     /// Starts the thread; true once the computer took it. Its chat then takes this page's place.
     private func send(_ text: String) async -> Bool {
         let start: (store: BotStore, botId: String?, setup: ThreadSetup?)
@@ -306,7 +333,8 @@ public struct NewThreadView: View {
         error = nil
         let botId: String, taskId: String
         do {
-            (botId, taskId) = try await start.store.startThread(botId: start.botId, text: text, setup: start.setup)
+            (botId, taskId) = try await start.store.startThread(botId: start.botId, text: text, setup: start.setup,
+                                                                plan: planFirst && start.store.startsPlans)
         } catch {
             self.error = error.localizedDescription
             return false

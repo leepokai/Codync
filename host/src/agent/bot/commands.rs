@@ -8,10 +8,10 @@ use super::Actor;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
-use codync_agent::skill_files::PluginEntry;
+use codync_agent::skill_files::{self, PluginEntry};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Names Codync's own `/` list takes first: Fast mode, side questions, and the terminal's dev servers.
 const BUILT_IN: [&str; 3] = ["fast", "side", "servers"];
@@ -85,7 +85,7 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
 /// (`codync_agent::skill_files`). Blocking: it looks at the disk.
 pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
-    codync_agent::skill_files::find(agent, std::path::Path::new(&cfg.cwd), &home, name)
+    skill_files::find(agent, Path::new(&cfg.cwd), &home, name)
 }
 
 /// What [`remark_saved`] changed.
@@ -110,16 +110,31 @@ pub struct PluginNames {
     pub unknown: usize,
 }
 
+impl PluginNames {
+    fn count(&mut self, entry: Option<&PluginEntry>) {
+        match entry {
+            Some(PluginEntry::Skill(_)) => self.skills += 1,
+            Some(PluginEntry::Command) => self.commands += 1,
+            Some(PluginEntry::Unknown) => self.unknown += 1,
+            None => {}
+        }
+    }
+}
+
 /// Marks again which saved commands are skills Codync finds the file of, for the agent each list came from: a list
 /// keeps its marks from when it arrived, so one saved before a host knew to mark skills (or before a skill's file
 /// came or went) would otherwise wait for the bot's agent to start again. A list the bot's agent replaced meanwhile
 /// is left as it is. Blocking: it looks at the disk; run once as the host starts.
 pub fn remark_saved(store: &Store) -> Remarked {
+    dirs::home_dir().map(|home| remark_saved_in(store, &home)).unwrap_or_default()
+}
+
+/// [`remark_saved`] with the user's `home`.
+fn remark_saved_in(store: &Store, home: &Path) -> Remarked {
     let mut remarked = Remarked::default();
-    // Lists repeat the same names, and a plugin's are looked up in its index file: each name once per agent and folder.
+    // Lists repeat the same names: each looked up once per agent and folder, a plugin's once per agent.
     let mut found: HashMap<(String, String, String), bool> = HashMap::new();
-    let mut plugins = HashSet::new();
-    let home = dirs::home_dir();
+    let mut plugins: HashMap<(String, String), bool> = HashMap::new();
     for saved_key in store.kv_prefix(KEY_PREFIX) {
         let Some(id) = saved_key.strip_prefix(KEY_PREFIX) else { continue };
         let Some(text) = store.kv_get(&saved_key) else { continue };
@@ -131,18 +146,18 @@ pub fn remark_saved(store: &Store) -> Remarked {
         }
         let (mut marked, mut unmarked) = (0, 0);
         for c in &mut saved.commands {
-            let at = (saved.agent.clone(), bot.config.cwd.clone(), c.name.clone());
-            let skill = *found.entry(at).or_insert_with(|| skill_file(&bot.config, &saved.agent, &c.name).is_some());
-            if let Some(home) = &home
-                && plugins.insert((saved.agent.clone(), c.name.clone()))
-            {
-                match codync_agent::skill_files::plugin_entry(&saved.agent, home, &c.name) {
-                    Some(PluginEntry::Skill(_)) => remarked.plugin.skills += 1,
-                    Some(PluginEntry::Command) => remarked.plugin.commands += 1,
-                    Some(PluginEntry::Unknown) => remarked.plugin.unknown += 1,
-                    None => {}
-                }
-            }
+            let skill = if c.name.contains(':') {
+                *plugins.entry((saved.agent.clone(), c.name.clone())).or_insert_with(|| {
+                    let entry = skill_files::plugin_entry(&saved.agent, home, &c.name);
+                    remarked.plugin.count(entry.as_ref());
+                    matches!(entry, Some(PluginEntry::Skill(_)))
+                })
+            } else {
+                let at = (saved.agent.clone(), bot.config.cwd.clone(), c.name.clone());
+                *found.entry(at).or_insert_with(|| {
+                    skill_files::find(&saved.agent, Path::new(&bot.config.cwd), home, &c.name).is_some()
+                })
+            };
             marked += usize::from(skill && !c.skill);
             unmarked += usize::from(!skill && c.skill);
             c.skill = skill;
@@ -344,5 +359,32 @@ mod tests {
         assert_eq!(remark_saved(&hub.store), remarked(0, 1));
         assert_eq!(skills(&hub.store), Vec::<String>::new(), "its file deleted since");
         let _ = std::fs::remove_dir_all(&project);
+    }
+
+    #[test]
+    fn a_plugins_skill_in_a_saved_list_is_marked_and_each_plugin_name_counted_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let root = std::env::temp_dir().join(format!("codync-agent-plugins-{}", uuid::Uuid::new_v4()));
+        let (home, project) = (root.join("home"), root.join("project"));
+        let plugin = home.join(".codex/plugins/cache/market/tools/1.0.0");
+        std::fs::create_dir_all(plugin.join("skills/lint")).unwrap();
+        std::fs::write(plugin.join("skills/lint/SKILL.md"), "# Lint").unwrap();
+        std::fs::create_dir_all(plugin.join("commands")).unwrap();
+        std::fs::write(plugin.join("commands/deploy.md"), "# Deploy").unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let list = json!({"agent": "codex", "commands": [
+            {"name": "tools:lint"}, {"name": "tools:deploy"}, {"name": "tools:missing"}, {"name": "compact"},
+        ]});
+        for id in ["b", "c"] {
+            hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, id, &project.to_string_lossy())).unwrap();
+            hub.store.kv_set(&key(id), &list.to_string()).unwrap();
+        }
+        let remarked = remark_saved_in(&hub.store, &home);
+        assert_eq!(remarked.plugin, PluginNames { skills: 1, commands: 1, unknown: 1 }, "once per agent and name");
+        assert_eq!((remarked.marked, remarked.bots.len()), (2, 2));
+        let saved: Listed = serde_json::from_str(&hub.store.kv_get(&key("c")).unwrap()).unwrap();
+        let skills: Vec<_> = saved.commands.into_iter().filter(|c| c.skill).map(|c| c.name).collect();
+        assert_eq!(skills, ["tools:lint"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

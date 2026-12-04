@@ -86,6 +86,11 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.skillWords("/tidy", skills: SlashCommands.skills(in: all), later: false) == [0..<5], "typed in full")
     #expect(SlashCommands.wholeSkillDeleted(old: "/tidy", new: "/tid", skills: SlashCommands.skills(in: all), later: true)! == ("", 0))
     #expect(SlashCommands.chip("/tidy this", commands: all)?.rest == "this", "it leads its bubble as a chip")
+    let plugin = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"eli5:eli5","skill":true}]}"#)
+    let withPlugin = SlashCommands.list(for: plugin, query: "", skills: installed)
+    #expect(SlashCommands.skillWords("/eli5:eli5 this", skills: SlashCommands.skills(in: withPlugin), later: true) == [0..<10],
+            "a plugin's skill leads as one chip, name and all")
+    #expect(SlashCommands.chip("/eli5:eli5 this", commands: withPlugin)?.rest == "this")
     let older = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"tidy"}]}"#)
     #expect(SlashCommands.list(for: older, query: "", place: .midText, skills: installed).isEmpty, "a host that sends no `skill`")
 }

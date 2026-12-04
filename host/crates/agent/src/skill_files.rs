@@ -7,7 +7,7 @@
 //! ([`plugin_entry`]); skills the agent itself brings aren't found: their files are the agent's own business.
 
 use crate::project_config::{Category, ITEMS};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The skills folders under the user's home, per agent (the ids in [`crate::backends`]).
 const USER_DIRS: &[(&str, &str)] = &[("claude", ".claude/skills"), ("codex", ".codex/skills")];
@@ -70,36 +70,61 @@ pub enum PluginEntry {
 
 /// What `agent`'s `<plugin>:<name>` is, from where the agent installs its plugins under the user's `home`: Claude
 /// Code's `installed_plugins.json` (each install's `installPath`, shared by every login's config folder), Codex's
-/// `plugins/cache/<marketplace>/<plugin>/<version>`. `None` for a name that isn't a plugin's, or an agent without
-/// plugins Codync knows. Blocking: it looks at the disk.
+/// `plugins/cache/<marketplace>/<plugin>/<version>`. The first install folder that has the name decides, so other
+/// versions count only when the one in use lacks it. `None` for a name that isn't a plugin's, or an agent without
+/// plugins Codync knows. Blocking: it looks at the disk. (`host/src/agent/gear/plugins.rs` reads the same layouts
+/// for the plugins' list.)
 pub fn plugin_entry(agent: &str, home: &Path, name: &str) -> Option<PluginEntry> {
     let (plugin, item) = name.split_once(':')?;
     if !plain(plugin) || !plain(item) {
         return None;
     }
-    let installs = match agent {
-        "claude" => claude_installs(home, plugin),
-        "codex" => codex_installs(home, plugin),
+    let (installs, manifest) = match agent {
+        "claude" => (claude_installs(home, plugin), ".claude-plugin/plugin.json"),
+        "codex" => (codex_installs(home, plugin), ".codex-plugin/plugin.json"),
         _ => return None,
     };
     if installs.is_empty() {
         return None;
     }
-    let mut entry = PluginEntry::Unknown;
-    for dir in installs {
-        if dir.join("commands").join(format!("{item}.md")).is_file() {
-            return Some(PluginEntry::Command);
-        }
-        let file = dir.join("skills").join(item).join("SKILL.md");
-        if entry == PluginEntry::Unknown && file.is_file() {
-            entry = PluginEntry::Skill(file);
-        }
+    Some(installs.iter().find_map(|dir| entry_in(dir, manifest, item)).unwrap_or(PluginEntry::Unknown))
+}
+
+/// What `item` is in the plugin installed in `dir`, if the plugin has it: a command, or a skill in `skills/` or in a
+/// skills path its `manifest` declares (a folder of skills, or the skill's own folder).
+fn entry_in(dir: &Path, manifest: &str, item: &str) -> Option<PluginEntry> {
+    if dir.join("commands").join(format!("{item}.md")).is_file() {
+        return Some(PluginEntry::Command);
     }
-    Some(entry)
+    let declared = declared_skills(&dir.join(manifest));
+    let own = declared.iter().filter(|path| path.file_name().is_some_and(|n| n == item)).map(|path| dir.join(path));
+    let folders =
+        std::iter::once(PathBuf::from("skills")).chain(declared.iter().cloned()).map(|path| dir.join(path).join(item));
+    folders.chain(own).map(|folder| folder.join("SKILL.md")).find(|f| f.is_file()).map(PluginEntry::Skill)
+}
+
+/// The skills paths a plugin's manifest declares (`"skills"`: one or a list), each inside the plugin's folder.
+fn declared_skills(manifest: &Path) -> Vec<PathBuf> {
+    let Some(value) =
+        std::fs::read_to_string(manifest).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
+    let paths = match value.get("skills") {
+        Some(serde_json::Value::String(path)) => vec![path.as_str()],
+        Some(serde_json::Value::Array(paths)) => paths.iter().filter_map(serde_json::Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    paths.into_iter().map(PathBuf::from).filter(|path| inside(path)).collect()
+}
+
+/// A relative path that stays inside the folder it is joined to.
+fn inside(path: &Path) -> bool {
+    path.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// The folders Claude Code installed `plugin` in (any marketplace, any scope), each followed by the other versions
-/// beside it in the cache, newest name first: the index can still name a version the cache has replaced.
+/// beside it in the cache, newest first: the index can still name a version the cache has replaced.
 fn claude_installs(home: &Path, plugin: &str) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     for install in claude_indexed(home, plugin) {
@@ -135,17 +160,41 @@ fn claude_indexed(home: &Path, plugin: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The versions of `plugin` in Codex's plugin cache (any marketplace), newest name first.
+/// The versions of `plugin` in Codex's plugin cache, newest first, from the marketplaces `config.toml` enables it
+/// from before the others.
 fn codex_installs(home: &Path, plugin: &str) -> Vec<PathBuf> {
-    subdirs(&home.join(".codex/plugins/cache")).into_iter().flat_map(|market| subdirs(&market.join(plugin))).collect()
+    let enabled = codex_enabled(home, plugin);
+    let mut markets = subdirs(&home.join(".codex/plugins/cache"));
+    markets.sort_by_key(|market| !market.file_name().is_some_and(|m| enabled.iter().any(|e| e.as_str() == m)));
+    markets.into_iter().flat_map(|market| subdirs(&market.join(plugin))).collect()
 }
 
-/// The folders in `dir`, newest name first (versions).
+/// The marketplaces Codex's `config.toml` turns `plugin` on from (`[plugins."<plugin>@<marketplace>"]`, not
+/// `enabled = false`).
+fn codex_enabled(home: &Path, plugin: &str) -> Vec<String> {
+    let Some(doc) = std::fs::read_to_string(home.join(".codex/config.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
+    else {
+        return Vec::new();
+    };
+    let Some(plugins) = doc.get("plugins").and_then(toml_edit::Item::as_table_like) else { return Vec::new() };
+    plugins
+        .iter()
+        .filter(|(_, table)| table.get("enabled").and_then(toml_edit::Item::as_bool) != Some(false))
+        .filter_map(|(key, _)| key.split_once('@').filter(|(name, _)| *name == plugin).map(|(_, m)| m.to_owned()))
+        .collect()
+}
+
+/// The folders in `dir`, newest version first (numbers compared as numbers: 1.10.0 after 1.9.0).
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> =
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-    dirs.sort();
-    dirs.reverse();
+    let key = |path: &PathBuf| -> Vec<Result<u64, String>> {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        name.split('.').map(|part| part.parse().map_err(|_| part.to_owned())).collect()
+    };
+    dirs.sort_by_key(|dir| std::cmp::Reverse(key(dir)));
     dirs
 }
 
@@ -233,6 +282,46 @@ mod tests {
             "a version the index doesn't name yet"
         );
         assert_eq!(find("codex", &project, &home, "tools:lint"), Some(codex.join("SKILL.md")));
+
+        // A skills path the manifest declares: the skill's own folder, or a folder of skills; never outside.
+        let ux = root.join("cache/ux/ux-pro/2.0.1");
+        skill(&ux.join(".claude/skills/ux-pro"));
+        skill(&ux.join("extra/audit"));
+        skill(&root.join("cache/ux/outside"));
+        std::fs::create_dir_all(ux.join(".claude-plugin")).unwrap();
+        let manifest = serde_json::json!({"skills": ["./.claude/skills/ux-pro", "extra", "../../outside"]});
+        std::fs::write(ux.join(".claude-plugin/plugin.json"), manifest.to_string()).unwrap();
+        // An older version beside the one in use had `explain` as a command, the one in use has it as a skill.
+        let old = root.join("cache/community/eli5/0.9.0/commands");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("explain.md"), "# Command").unwrap();
+        std::fs::write(old.join("legacy.md"), "# Command").unwrap();
+        let index = serde_json::json!({"plugins": {
+            "eli5@community": [{"installPath": root.join("cache/community/eli5/1.2.0")}],
+            "ux-pro@ux": {"installPath": ux},
+        }});
+        std::fs::write(home.join(".claude/plugins/installed_plugins.json"), index.to_string()).unwrap();
+        assert_eq!(find("claude", &project, &home, "ux-pro:ux-pro"), Some(ux.join(".claude/skills/ux-pro/SKILL.md")));
+        assert_eq!(find("claude", &project, &home, "ux-pro:audit"), Some(ux.join("extra/audit/SKILL.md")));
+        assert_eq!(plugin_entry("claude", &home, "ux-pro:outside"), Some(PluginEntry::Unknown), "only inside");
+        assert_eq!(
+            find("claude", &project, &home, "eli5:explain"),
+            Some(newer.join("SKILL.md")),
+            "the one in use wins"
+        );
+        assert_eq!(plugin_entry("claude", &home, "eli5:legacy"), Some(PluginEntry::Command), "an older one fills in");
+
+        // Codex takes the marketplace its config turns the plugin on from, and the newest version in it.
+        let bundled = home.join(".codex/plugins/cache/bundled/tools");
+        skill(&bundled.join("1.9.0/skills/lint"));
+        skill(&bundled.join("1.10.0/skills/lint"));
+        assert_eq!(find("codex", &project, &home, "tools:lint"), Some(codex.join("SKILL.md")), "by name at first");
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            "[plugins.\"tools@market\"]\nenabled = false\n\n[plugins.\"tools@bundled\"]\nenabled = true\n",
+        )
+        .unwrap();
+        assert_eq!(find("codex", &project, &home, "tools:lint"), Some(bundled.join("1.10.0/skills/lint/SKILL.md")));
         assert_eq!(find("custom", &project, &home, "eli5:eli5"), None, "an agent without plugins Codync knows");
         let _ = std::fs::remove_dir_all(&root);
     }

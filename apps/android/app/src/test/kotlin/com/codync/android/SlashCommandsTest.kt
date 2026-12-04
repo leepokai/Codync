@@ -181,6 +181,10 @@ class SlashCommandsTest {
         assertEquals("typed in full", listOf(0 until 5), SlashCommands.skillWords("/tidy", chips, later = false))
         assertEquals("it leads its bubble as a chip", "this", SlashCommands.chip("/tidy this", all)?.rest)
         assertTrue("picking it fills it in", all.first { it.name == "tidy" }.fills)
+        val plugin = SlashCommands.list(bot.copy(agentCommands = listOf(AgentCommand("eli5:eli5", "Explain", skill = true))), "", skills)
+        assertEquals("a plugin's skill leads as one chip, name and all", listOf(0 until 10),
+            SlashCommands.skillWords("/eli5:eli5 this", SlashCommands.chipSkills(plugin), later = true))
+        assertEquals("this", SlashCommands.chip("/eli5:eli5 this", plugin)?.rest)
         assertEquals("a group has no agent commands", listOf("pdf"),
             SlashCommands.list(Bot("g", "Team", kind = "group", members = listOf("b"), agentCommands = bot.agentCommands), "", skills, listOf(bot),
                 place = SlashPlace.MidText).map { it.name })

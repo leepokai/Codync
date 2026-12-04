@@ -34,7 +34,7 @@ Give every reviewer the same absolute worktree, base commit, owned scope, change
 | Reviewer | Focus |
 | --- | --- |
 | Correctness | Concrete bugs, regressions, error handling, security, and compatibility with older hosts/clients; consult `docs/reference/compatibility.md`. |
-| Completeness | All affected clients, missing behavioral tests and release versions. Stale docs, the user manual and What's New are the Docs step's, not findings here. |
+| Completeness | All affected clients, missing behavioral tests and release versions. Stale docs, the user manual and What's New are the Docs step's, not findings here (a docs-only diff has no Docs step, so there they are findings). |
 | Refactor | Responsibility splits, large files that split cleanly, long functions, layer leaks, missed reuse, and applicable language conventions. Only suggestions worth their diff. |
 
 Each finding includes file, line when available, severity (`high`, `medium`, `low`), summary, concrete failure scenario (or cost of leaving a refactor), and suggested fix. Empty results are valid. Style preferences alone are not defects.

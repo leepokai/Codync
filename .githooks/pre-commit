@@ -23,7 +23,9 @@ node "$repo/tools/repo-lint.mjs" --staged
 # so a commit from a new worktree builds warm; the lock keeps two commits from sharing them at once. Every other
 # check reads a private copy of the staged tree, so it never waits behind another commit's host run.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-snapshot="$common_dir/precommit-snapshot"
+# Beside the build cache, in the main checkout's ignored host/target: not under .git, where cargo, listing a path
+# crate's files through git (host/vendor/noq-udp), takes .git for a bare repository and stops.
+snapshot="$(dirname "$common_dir")/host/target/precommit-snapshot"
 lock="$common_dir/precommit.lock"
 build_cache="$(dirname "$common_dir")/host/target/precommit"
 # cargo never deletes a build's files, and a version bump gives every workspace crate new ones; past this size the

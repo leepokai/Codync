@@ -169,7 +169,7 @@ and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `to
 `tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, so other agents' uncommitted edits in the same checkout neither break nor rescue a commit.
 The quick checks run first, each commit in a private copy of its staged tree, so they never wait for another commit. The host and Android
-builds run last, in a copy under `.git/precommit-snapshot` of the main checkout shared with its worktrees (only changed files are rewritten, so cargo and Gradle rebuild only what changed),
+builds run last, in a copy under `host/target/precommit-snapshot` of the main checkout (beside their build cache, not under `.git`, where cargo takes the folder for a bare repository) shared with its worktrees (only changed files are rewritten, so cargo and Gradle rebuild only what changed),
 one commit at a time under a lock; the host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. To keep them light:
 the host builds without debug info (a failing test still names its file and line; macOS keeps no object files beside the binaries), only the test
 binaries the commit runs are built, the cache is cleared once it passes 30 GB (cargo never deletes a build's files, and each version bump gives every

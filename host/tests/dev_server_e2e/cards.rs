@@ -1,4 +1,5 @@
-//! Starts under Ask, which wait on an approval card.
+//! Starts in a mode that may ask (anything but Bypass permissions, Full access, YOLO or Approve automatically),
+//! which wait on an approval card.
 
 use super::*;
 
@@ -22,7 +23,7 @@ async fn entry(host: &Host, bot: &str, found: impl Fn(&Value) -> bool) -> Value 
     let deadline = Instant::now() + Duration::from_secs(40);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| found(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| found(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "{bot}: {history}");
@@ -37,23 +38,23 @@ async fn through_card(host: &Host, bot: &str, command: &str, option: &str, check
         e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["title"] == "Start a dev server"
     })
     .await;
-    check(card["data"]["detail"].as_str().unwrap());
+    check(card["data"]["detail"].as_str().expect("detail is a string"));
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
     let reply =
         entry(host, bot, |e| e["kind"] == "agent" && e["data"]["final"] == true && e["turn"] == card["turn"]).await;
-    reply["data"]["text"].as_str().unwrap().to_owned()
+    reply["data"]["text"].as_str().expect("text is a string").to_owned()
 }
 
 async fn cards(host: &Host, bot: &str) -> usize {
     let history = host.call("history", json!({"botId": bot})).await;
-    history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "permission").count()
+    history["entries"].as_array().expect("entries is a list").iter().filter(|e| e["kind"] == "permission").count()
 }
 
 #[tokio::test]
 async fn under_ask_a_start_waits_for_its_card() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
 
     let denied = free_port();
     let reply = through_card(&host, &bot, &server_command(denied), "deny", |_| {}).await;
@@ -85,12 +86,12 @@ async fn under_ask_a_start_waits_for_its_card() {
 async fn a_server_nobody_allowed_gets_its_card_once_the_bot_is_under_ask() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "auto"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "approveAll"})).await;
     let port = free_port();
     let command = server_command(port);
     let started = start(&host, &bot, &command, "web").await;
     stop(&host, &bot, &started["id"], port).await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
 
     let reply = through_card(&host, &bot, &command, "deny", |_| {}).await;
     assert!(reply.starts_with("Refused: "), "{reply}");
@@ -110,14 +111,14 @@ async fn a_server_nobody_allowed_gets_its_card_once_the_bot_is_under_ask() {
 async fn pending_cards(host: &Host, bot: &str) -> Vec<Value> {
     let history = host.call("history", json!({"botId": bot})).await;
     let pending = |e: &&Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
-    history["entries"].as_array().unwrap().iter().filter(pending).cloned().collect()
+    history["entries"].as_array().expect("entries is a list").iter().filter(pending).cloned().collect()
 }
 
 #[tokio::test]
 async fn an_allow_that_finds_the_server_ended_brings_it_back() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Builder", "team_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "permission": "ask"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "ask"})).await;
     let port = free_port();
     let arguments = json!({"command": server_command(port), "name": "web"});
     let text = format!("CHAT_TWICE start_dev_server {arguments}");

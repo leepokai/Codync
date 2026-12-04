@@ -2,11 +2,6 @@
 //! (what it may change outside the user's own turn, and forgetting in it), dreaming, and how the instructions
 //! holding memory reach each kind of harness.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-#[allow(dead_code)]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::{
@@ -15,7 +10,12 @@ use std::{
 };
 
 fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"].as_array().unwrap().iter().map(|e| e["text"].as_str().unwrap().to_owned()).collect()
+    layer["entries"]
+        .as_array()
+        .expect("entries is a list")
+        .iter()
+        .map(|e| e["text"].as_str().expect("text is a string").to_owned())
+        .collect()
 }
 
 /// `count` MEMORY.md lines of `width` CJK characters each, told apart by a number.
@@ -48,7 +48,7 @@ async fn moves_old_memory_into_files_once() {
 
     let view = host.memory(&a).await;
     assert_eq!(texts(&view["bot"]), Vec::<String>::new());
-    assert_eq!(view["shared"], true, "a bot in its own workspace uses the shared layer");
+    assert_eq!(view["shared"], true, "a bot uses the shared layer unless the user turned it off");
     assert_eq!(texts(&view["yours"]), ["Time zone is Asia/Taipei"]);
     assert_eq!(view["yours"]["entries"][0]["author"], "user");
 
@@ -104,7 +104,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
 
     // In a turn the user started (the agent waits on an approval mid-turn), the bot changes and forgets lines.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false, "permission": "ask"});
+    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     host.write_memory(Some(&bot), "MEMORY.md", "- Has two cats\n- Likes tea\n");
     host.call("send", json!({"botId": bot, "text": "I quit tea, and forget my cats", "clientNonce": "asked-1"})).await;
@@ -149,7 +149,7 @@ async fn wait(host: &Host, bot: &str, matches: impl Fn(&Value) -> bool) -> Value
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| matches(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| matches(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "no such entry: {history}");
@@ -320,7 +320,8 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>") && prompts[1].contains("Plays the piano"), "{}", prompts[1]);
+    assert!(prompts[1].starts_with("<memory_update>\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
     assert!(!prompts[2].contains("<memory_update>"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 
@@ -347,6 +348,32 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     let prompts = host.prompts(&silent);
     assert!(!prompts[2].contains("<bot-profile>"), "a small fall isn't a compaction");
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
+}
+
+/// An agent stopped while idle takes its session up again with the instructions it had then: what the session heard
+/// since (a memory change, a new name) isn't told again each time.
+#[tokio::test]
+async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Reopens", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    host.write_memory(Some(&bot), "MEMORY.md", "- Plays the piano\n");
+    host.call("updateBot", json!({"id": bot, "name": "Reopens Again"})).await;
+    host.reply(&bot, "again").await;
+    let loads = host.requests(&bot, "session/load").len();
+    for _ in 0..2 {
+        host.restart(|_| {}).await;
+        host.reply(&bot, "after").await;
+    }
+    assert!(host.requests(&bot, "session/load").len() >= loads + 2, "each restart took the session up again");
+    let prompts = host.prompts(&bot);
+    let told = |what: &str| prompts.iter().filter(|p| p.contains(what)).count();
+    assert!(
+        prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
+        "{prompts:?}"
+    );
+    assert_eq!(told("<memory_update>"), 1, "{prompts:?}");
+    assert_eq!(told("<agent_profile_update>"), 1, "{prompts:?}");
 }
 
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still

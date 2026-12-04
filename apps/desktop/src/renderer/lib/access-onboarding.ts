@@ -1,8 +1,6 @@
-import type { ComputerAccessStep } from '../../shared/computer-access'
+import type { AccessPage, ComputerAccessStep } from '../../shared/computer-access'
 import type { ScreenState } from '../../shared/models'
-import { trNow } from './l10n.ts'
-
-export type AccessPage = 'helper' | 'capture' | 'input' | 'portal' | 'control' | 'star'
+import { trNow } from './tr-now.ts'
 
 export function accessPageReady(page: AccessPage, step: ComputerAccessStep, screen: ScreenState | null): boolean {
   if (!screen || step === 'host' || step === 'unavailable') return false
@@ -14,6 +12,16 @@ export function accessPageReady(page: AccessPage, step: ComputerAccessStep, scre
     case 'control': return step === 'ready'
     case 'star': return false
   }
+}
+
+/** Where setup picks up after the app reopened in the middle of it (System Settings' Quit & Reopen after a grant):
+ * the page it was on, or the first page after it still missing its permission. `null` until the helper has sent its
+ * status (its `platform`; Windows has no helper and is `ready` at once): it reads as connected before that, with
+ * every permission still missing. */
+export function resumedPage(pages: AccessPage[], saved: AccessPage, step: ComputerAccessStep, screen: ScreenState | null): AccessPage | null {
+  if (!screen || !['capture', 'input', 'portal', 'ready'].includes(step) || (step !== 'ready' && !screen.platform)) return null
+  const from = pages.indexOf(saved)
+  return pages.find((page, i) => i >= from && !accessPageReady(page, step, screen)) ?? saved
 }
 
 /** Only list permissions that can actually be granted on this desktop. */

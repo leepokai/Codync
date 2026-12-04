@@ -1,13 +1,13 @@
-import { useState } from 'react'
 import { Button, IconButton, SegmentedChoice } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
-import { accessPages, accessPageReady, type AccessPage } from '../../lib/access-onboarding'
+import { accessPages, accessPageReady } from '../../lib/access-onboarding'
 import { useStarAsk } from '../../lib/use-star-ask'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { AccessNotice } from './ComputerAccessView'
 import { AccessSteps } from './AccessSteps'
+import { useAccessPage } from './use-access-page'
 import { useComputerAccess } from './use-computer-access'
 import appIcon from '../../../../resources/icon.png'
 import './access-onboarding.css'
@@ -18,16 +18,20 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
   const tr = useTr()
   const star = useStarAsk()
   const pages = accessPages(window.codync.platform)
-  const [selection, setSelection] = useState<AccessPage>(pages[0]!.id)
+  const { selection, setSelection, clear } = useAccessPage(pages.map((page) => page.id), access.step, access.screen)
   const index = pages.findIndex((page) => page.id === selection)
   const ready = access.step === 'ready'
   useScreenViewed('computer_access')
 
   const finish = () => {
     star.answer(false)
+    clear()
     onContinue(ready)
   }
-  const back = index > 0 ? () => setSelection(pages[index - 1]!.id) : onBack
+  const back = index > 0 ? () => setSelection(pages[index - 1]!.id) : onBack && (() => {
+    clear()
+    onBack()
+  })
 
   return <section className="computer-access access-onboarding" aria-label={tr('Computer access setup')}>
     <div className="access-onboarding-content">

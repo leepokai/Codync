@@ -1,11 +1,12 @@
 //! TUI state and everything that changes it: host events, keys, mouse, replies.
 
 mod analytics;
-mod approvals;
 mod auto_order;
+mod auto_resend;
 mod bot;
 mod computer_name;
 mod credentials;
+mod double_esc;
 mod editor;
 mod events;
 mod exchange;
@@ -19,12 +20,19 @@ mod login_profiles;
 mod model;
 mod navigate;
 mod new_bot;
+mod on_fallback;
 mod overlay_keys;
 mod pair;
+mod permissions;
+mod project_files;
+mod project_groups;
+mod project_settings;
 mod projects;
 mod queue;
+mod rewind;
 mod roster;
 mod section_order;
+pub mod setups;
 mod slash;
 mod steps;
 mod thread_keep;
@@ -33,7 +41,6 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use approvals::parse_modes;
 pub use bot::{AgentModel, Bot, ModelOption, OwnMemory};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
@@ -41,6 +48,10 @@ pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
+pub use permissions::parse_modes;
+pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
+pub use project_groups::{Group, agent_summary};
+pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use slash::SlashAction;
@@ -53,8 +64,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, MAX_THREADS, Sections, Source, WorkStatus, WorkTask, can_cut_in, counts, shared_line, threads_at_once,
-    word,
+    Background, Folder, MAX_THREADS, Origin, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts,
+    is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -67,6 +78,17 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::manage::Shell;
 use super::net::Client;
 
+/// How long a failed read receipt waits before it is sent again.
+const READ_RETRY: Duration = Duration::from_secs(5);
+
+/// Where a chat's or thread's read receipt stands.
+#[derive(Clone, Copy)]
+enum Receipt {
+    Sent,
+    /// It failed; sent again from this time.
+    RetryAt(Instant),
+}
+
 #[derive(Clone)]
 struct PendingSend {
     text: String,
@@ -78,7 +100,6 @@ struct PendingSend {
 /// Whose model list it is: the agent and its login profile (`None`: the default login).
 pub type ModelKey = (String, Option<String>);
 
-#[allow(clippy::struct_excessive_bools, reason = "independent UI flags, not a state machine")]
 pub struct App {
     pub client: Client,
     pub(super) tx: UnboundedSender<Msg>,
@@ -99,6 +120,8 @@ pub struct App {
     pub screen: Value,
     /// This computer's network (`networkView`'s shape); null on hosts without one.
     pub network: Value,
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    pub agent_setups: Vec<Value>,
     /// The host's account and relay (`cloudStatus`, `cloud` events): null until the pair sheet asks.
     pub cloud: Value,
     /// Phones waiting for this computer to let them in (`pairingRequests`), oldest first.
@@ -114,6 +137,8 @@ pub struct App {
     pub drafts: HashMap<String, Editor>,
     /// The `/` list's highlighted row and the draft it was picked for.
     pub slash_pick: (String, usize),
+    /// The chat and draft Esc closed the `/` list on: it stays closed until that draft changes.
+    pub slash_closed: Option<(String, String)>,
     /// Files dropped on the composer (pasted paths), per draft like the text.
     pub files: HashMap<String, Vec<std::path::PathBuf>>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
@@ -143,6 +168,8 @@ pub struct App {
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
     pub reply: Option<String>,
+    /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
+    pub esc_at: Option<Instant>,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// Find in the open conversation (`/` or ^f).
@@ -151,6 +178,10 @@ pub struct App {
     pub unfolded: HashSet<String>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
+    /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
+    pub hidden_open: bool,
+    /// Agents folded on the project files sheet (`foldedProjectAgents` on the other clients); this run only.
+    pub folded_project_agents: HashSet<String>,
     /// Section order for this terminal session; the empty name is the unsectioned Bots group.
     pub section_order: Vec<String>,
     /// Voice calls' own messages, by call id (`callEntries`): the chat loaded here may not reach back to them.
@@ -168,8 +199,8 @@ pub struct App {
     pub modes: HashMap<ModelKey, Vec<codync_agent::modes::Mode>>,
     /// A setup terminal holding the screen.
     pub shell: Option<Shell>,
-    /// Chats marked read since their bot's unread count last changed.
-    reading: HashSet<String>,
+    /// Chats marked read since their bot's unread count last changed, and threads since their dot last changed.
+    reading: HashMap<String, Receipt>,
     history_busy: HashSet<String>,
     /// Permission cards whose answer is on its way, with the chosen option.
     pub answering: HashMap<String, String>,
@@ -184,6 +215,9 @@ pub struct App {
     pub analytics: Option<bool>,
     /// Whether a bot with a new message moves to the top of the roster (`None`: before `hello`, or an older host).
     pub auto_order: Option<bool>,
+    /// Whether a turn every agent rested for goes out again when a limit resets (`None`: before `hello`, or an older
+    /// host).
+    pub auto_resend: Option<bool>,
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
@@ -197,6 +231,12 @@ pub struct App {
     pub projects: bool,
     /// `hello.worktreeFill`: a git project's shared folders are linked into each new worktree (`sharedFolders`).
     pub worktree_fill: bool,
+    /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
+    pub unlimited_threads: bool,
+    /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
+    pub rename_threads: bool,
+    /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
+    pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -221,6 +261,7 @@ impl App {
             usage: Value::Null,
             screen: Value::Null,
             network: Value::Null,
+            agent_setups: vec![],
             cloud: Value::Null,
             pairing_requests: vec![],
             backends: vec![],
@@ -231,6 +272,7 @@ impl App {
             chat_page: false,
             drafts: HashMap::new(),
             slash_pick: (String::new(), 0),
+            slash_closed: None,
             files: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),
@@ -239,6 +281,7 @@ impl App {
             trace: TraceMode::Off,
             trace_turn: None,
             steps_open: None,
+            esc_at: None,
             compact: false,
             overlays: vec![],
             toasts: vec![],
@@ -254,6 +297,8 @@ impl App {
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
+            hidden_open: false,
+            folded_project_agents: HashSet::new(),
             section_order: Vec::new(),
             call_entries: HashMap::new(),
             thread_entries: super::manage::ThreadEntries::default(),
@@ -263,7 +308,7 @@ impl App {
             fast_mode: HashSet::new(),
             modes: HashMap::new(),
             shell: None,
-            reading: HashSet::new(),
+            reading: HashMap::new(),
             history_busy: HashSet::new(),
             answering: HashMap::new(),
             history_done: HashSet::new(),
@@ -272,12 +317,16 @@ impl App {
             hint: None,
             analytics: None,
             auto_order: None,
+            auto_resend: None,
             thread_keep_days: None,
             workflows: false,
             credentials_reset: false,
             routine_folder: false,
             projects: false,
             worktree_fill: false,
+            unlimited_threads: false,
+            rename_threads: false,
+            keeps_work: false,
             seen: analytics::Seen::default(),
         }
     }
@@ -345,8 +394,7 @@ impl App {
     /// task that needs you picks its card), else the newest.
     fn to_answer(&self, wanted: impl Fn(&Entry) -> bool) -> Option<&Entry> {
         let id = self.selected.as_ref()?;
-        let cards: Vec<&Entry> = self.lane(id).into_iter().filter(|e| e.pending() && wanted(e)).collect();
-        cards.iter().find(|e| self.pick.as_ref() == Some(&e.id)).or(cards.last()).copied()
+        card_to_answer(self.lane(id).into_iter().filter(|e| e.pending() && wanted(e)), self.pick.as_ref())
     }
 
     /// The card `task` waits on in `bot`'s chat (an approval, a choice, a sign-in): the newest one, or, when that is a
@@ -467,7 +515,7 @@ impl App {
         }
     }
 
-    /// Drops expired toasts and keeps the viewed bot marked read.
+    /// Drops expired toasts, keeps the viewed bot marked read and the shown thread's pull request fresh.
     pub fn tick(&mut self) {
         if self.selected.is_none()
             && let Some(id) = self.roster().first().map(|b| b.id.clone())
@@ -479,19 +527,50 @@ impl App {
         if self.hint.as_ref().is_some_and(|(_, until)| *until <= now) {
             self.hint = None;
         }
-        if self.chat_visible()
-            && self.term_focused
-            && let Some(b) = self.bot()
-            && b.unseen() > 0
-        {
-            let id = b.id.clone();
-            if self.reading.insert(id.clone()) {
-                self.call("markRead", json!({"botId": id}), After::Nothing);
-            }
+        if let Some(id) = self.chat_to_mark() {
+            self.mark_read(id);
+        }
+        if let Some(id) = self.thread_to_mark() {
+            self.mark_read(id);
         }
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }
+        self.refresh_shown_thread_pr();
+    }
+
+    /// The chat on screen, when it has replies the user hasn't seen.
+    fn chat_to_mark(&self) -> Option<String> {
+        let b = self.bot().filter(|b| self.chat_visible() && self.term_focused && b.unseen() > 0)?;
+        self.read_due(&b.id).then(|| b.id.clone())
+    }
+
+    /// The thread open on screen, when its row's dot is white or red: it is seen now (amber waits for the answer).
+    fn thread_to_mark(&self) -> Option<String> {
+        let Some(Overlay::Thread(sheet)) = self.overlays.last() else { return None };
+        let task = self.bots.get(&sheet.bot)?.work.iter().find(|t| t.id == sheet.task)?;
+        let news = task.dot.is_some_and(crate::hub::Dot::clears_on_open);
+        (self.term_focused && news && self.read_due(&sheet.thread)).then(|| sheet.thread.clone())
+    }
+
+    /// Whether `id` needs a receipt now: connected, and not sent already or failed too recently.
+    fn read_due(&self, id: &str) -> bool {
+        self.online
+            && match self.reading.get(id) {
+                None => true,
+                Some(Receipt::Sent) => false,
+                Some(Receipt::RetryAt(at)) => *at <= Instant::now(),
+            }
+    }
+
+    fn mark_read(&mut self, id: String) {
+        self.reading.insert(id.clone(), Receipt::Sent);
+        self.call("markRead", json!({"botId": id.clone()}), After::Read(id));
+    }
+
+    /// A receipt that failed is sent again after a pause, not on the next tick.
+    fn read_failed(&mut self, id: String) {
+        self.reading.insert(id, Receipt::RetryAt(Instant::now() + READ_RETRY));
     }
 
     fn load_history(&mut self) {
@@ -531,6 +610,21 @@ pub fn copy(text: &str) {
     let mut out = std::io::stdout();
     let _ = write!(out, "\x1b]52;c;{}\x07", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, text));
     let _ = out.flush();
+}
+
+/// The card among `cards` (oldest first) that the chat's keys answer: the picked one, else the newest.
+pub(in crate::tui) fn card_to_answer<'a>(
+    cards: impl IntoIterator<Item = &'a Entry>,
+    pick: Option<&String>,
+) -> Option<&'a Entry> {
+    let mut newest = None;
+    for e in cards {
+        if pick == Some(&e.id) {
+            return Some(e);
+        }
+        newest = Some(e);
+    }
+    newest
 }
 
 fn page(h: usize) -> isize {

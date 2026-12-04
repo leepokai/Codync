@@ -1,11 +1,6 @@
 //! Local routine lifecycle tests with real host processes and persistent fake ACP
 //! sessions. No paid provider is involved.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-#[allow(dead_code)]
-mod common;
-
 #[path = "routines_e2e/follow_ups.rs"]
 mod follow_ups;
 #[path = "routines_e2e/quiet.rs"]
@@ -35,10 +30,10 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-routines-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -56,9 +51,9 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = response.status();
-        let value: Value = response.json().await.unwrap();
+        let value: Value = response.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -83,13 +78,13 @@ impl Host {
         self.call(
             "createBot",
             json!({
-                "name": name, "backend": "custom", "permission": "ask", "notify": false,
+                "name": name, "backend": "custom", "notify": false,
                 "command": common::python_agent(&agent),
             }),
         )
         .await["bot"]["id"]
             .as_str()
-            .unwrap()
+            .expect("id is a string")
             .to_owned()
     }
     async fn save(&self, bot: &str, name: &str, instruction: &str, triggers: Value, timeout: u64) -> String {
@@ -99,7 +94,7 @@ impl Host {
         )
         .await["routine"]["id"]
             .as_str()
-            .unwrap()
+            .expect("id is a string")
             .to_owned()
     }
 
@@ -109,7 +104,7 @@ impl Host {
                 let listing = self.call("routines", json!({"botId":bot})).await;
                 if let Some(run) = listing["runs"]
                     .as_array()
-                    .unwrap()
+                    .expect("runs is a list")
                     .iter()
                     .find(|r| r["routineId"] == routine && r["status"] == status)
                 {
@@ -136,7 +131,7 @@ impl Host {
                 if let Some(e) = self
                     .agent_events(name)
                     .into_iter()
-                    .find(|e| e["event"] == event && e["text"].as_str().unwrap().contains(contains))
+                    .find(|e| e["event"] == event && e["text"].as_str().expect("text is a string").contains(contains))
                 {
                     return e;
                 }
@@ -154,7 +149,7 @@ impl Host {
 
 /// A bot's chat history.
 async fn entries(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId":bot})).await["entries"].as_array().unwrap().clone()
+    host.call("history", json!({"botId":bot})).await["entries"].as_array().expect("entries is a list").clone()
 }
 
 /// How many replies were posted in it.

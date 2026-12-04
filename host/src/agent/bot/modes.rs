@@ -1,18 +1,23 @@
 //! Keeps each live session in the bot's mode (`BotConfig::mode`, see `codync_agent::modes`): set once per session, and
-//! again after the user picks another (none: the mode the session opened in). The agent may leave it during the
-//! session (Plan, once the plan is approved; Auto, on a model without it), and that stands until the next session.
-//! Asked for Auto, an agent without it keeps its own mode and Codync asks about whatever it asks; a mode the agent
-//! lacks or refuses fails the turn instead. A fallback step without it runs in its freest mode that is no freer than
-//! the bot's (`Modes::stand_in`), with a notice; with none, or refused, the turn moves on to the bot's next agent.
+//! again after the user picks another, a running turn's session at once (none: the mode the session opened in). The
+//! agent may leave it during the session (Plan, once the plan is approved; Auto, on a model without it), and that
+//! stands until the next session.
+//! Asked for Auto, an agent without it keeps its own mode (one no freer than Auto) and Codync asks about whatever it
+//! asks. An agent that lacks the bot's mode runs in its freest mode that is no freer than it (`Modes::stand_in`), with
+//! a notice; with none, or refused, the turn doesn't start (on a fallback step, it moves on to the bot's next agent).
 //! A turn a network rule holds to a ceiling runs in a mode no freer than it (`sync_mode_under`), and the bot's own
 //! comes back before its next turn.
 
 use super::Actor;
 use super::fast_mode::Listing;
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
 use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use serde_json::{Value, json};
+use std::time::Duration;
+
+/// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
+const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
 /// The mode a network rule holds a turn to: `Allow` and `Deny` hold none (a denied sender gets no turn).
 fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
@@ -43,10 +48,9 @@ impl Actor {
         }
     }
 
-    /// Switches a live session to the bot's mode before its turn, once per session. A mode the agent lacks or
-    /// refuses fails the turn: the bot never works in a mode the user didn't pick, nor more freely than one they did.
-    /// A fallback step lacking it runs in its stand-in, with a notice; without one, or refused, it's a `ModeMissing`
-    /// failure, so the turn moves on to the next agent.
+    /// Switches a live session to the bot's mode before its turn, once per session. An agent lacking it runs in its
+    /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
+    /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
         if let Some(ceiling) = ceiling(self.hub.ceilings.access(&self.cfg.id)) {
             return self.sync_mode_under(sid, ceiling).await;
@@ -66,27 +70,32 @@ impl Actor {
                 return Ok(());
             }
             Switch::To(mode) => (mode.clone(), None),
-            Switch::Missing => {
-                let wanted = wanted.as_deref().unwrap_or_default();
-                let name = crate::agent::fallback::name(&self.cfg.backend);
-                let message = format!(
-                    "{name} doesn't have {wanted}, the mode this bot works in, so this turn didn't start. Pick \
-                     another under Permissions (Auto carries over to every agent that has one)."
-                );
-                if !on_fallback {
-                    bail!(message);
-                }
-                let Some(mode) = modes.and_then(|m| m.stand_in(wanted)) else {
-                    return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
-                };
+            Switch::StandIn(mode) => {
                 let notice = format!(
-                    "{name} doesn't have {wanted}, the mode this bot works in; it runs this bot as {} instead.",
+                    "{} doesn't have {}, the mode this bot works in; it runs this bot as {} instead.",
+                    crate::agent::fallback::name(&self.cfg.backend),
+                    wanted.as_deref().unwrap_or_default(),
                     mode.name
                 );
                 (mode.clone(), Some(notice))
             }
+            Switch::Missing => {
+                let message = format!(
+                    "{} doesn't have {}, the mode this bot works in, so this turn didn't start. Pick another under \
+                     Permissions (Auto carries over to every agent that has one).",
+                    crate::agent::fallback::name(&self.cfg.backend),
+                    wanted.as_deref().unwrap_or_default()
+                );
+                if on_fallback {
+                    return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
+                }
+                bail!(message);
+            }
         };
-        if let Err(e) = self.set_session_mode(sid, config, &mode).await {
+        let current = modes.and_then(|m| m.current.as_deref());
+        if current != Some(mode.id.as_str())
+            && let Err(e) = self.set_session_mode(sid, config, &mode).await
+        {
             let message = format!("Couldn't switch the agent to {}, the mode this bot works in", mode.name);
             // Refused on a fallback step: the next agent may have it.
             if on_fallback && crate::agent::fallback::reason::of(&e).is_none() {
@@ -124,23 +133,41 @@ impl Actor {
         }
     }
 
-    /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: the bot's Approvals only decide
-    /// what Codync does with the requests that reach it, and a freer mode sends fewer. The bot's own mode comes back
-    /// before its next turn. An agent with no such mode (or that lists none, so how freely it works can't be told)
-    /// doesn't take the turn.
+    /// A turn under a ceiling runs in a mode no freer than it, whatever the bot's: under a ceiling nothing is
+    /// approved for it, and a freer mode sends fewer requests to the user. The bot's own mode comes back
+    /// before its next turn. An agent with no such mode for Auto works under its asking mode instead (every request a
+    /// card); one without a mode careful enough for Ask either (or that lists none, so how freely it works can't be
+    /// told) doesn't take the turn: its current mode may approve tools by itself (Goose's `auto`).
     async fn sync_mode_under(&mut self, sid: &str, ceiling: Ceiling) -> Result<()> {
         let wanted = self.cfg.mode.clone();
         let Some(conn) = self.conn.as_mut() else { return Ok(()) };
         conn.mode_set.remove(sid);
-        let found = conn.modes.get_mut(sid).and_then(|m| Some((m.under(wanted.as_deref(), ceiling)?.clone(), m)));
-        let Some((mode, modes)) = found else {
-            let name = crate::agent::fallback::name(&self.cfg.backend);
+        let listed = conn.modes.get(sid);
+        let fits = listed.and_then(|m| m.under(wanted.as_deref(), ceiling)).cloned();
+        // Held to Auto without a mode for it: the agent's asking mode, never its current one, which may approve
+        // tools by itself.
+        let asks = match (&fits, ceiling) {
+            (None, Ceiling::Auto) => listed.and_then(|m| m.under(wanted.as_deref(), Ceiling::Ask)).cloned(),
+            _ => None,
+        };
+        let as_ask = asks.is_some();
+        let name = crate::agent::fallback::name(&self.cfg.backend);
+        let Some(mode) = fits.or(asks) else {
             crate::analytics::network_failed(&self.hub, crate::analytics::NetworkStage::Ceiling);
             bail!(
                 "{name} has no mode careful enough for what this computer's network rules allow the sender, so \
                  this bot didn't work on its message"
             );
         };
+        if as_ask {
+            self.notice(
+                &format!(
+                    "{name} has no mode careful enough for Auto, so every request in this turn is an approval card."
+                ),
+                super::NoticeStyle::Info,
+            );
+        }
+        let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) else { return Ok(()) };
         if modes.current.as_deref() == Some(mode.id.as_str()) {
             return Ok(());
         }
@@ -153,10 +180,20 @@ impl Actor {
             .map_err(|e| e.context(format!("Couldn't switch the agent to {}, so this turn didn't start", mode.name)))
     }
 
-    /// The user picked another mode: every live session switches before its next turn.
-    pub(super) fn mode_changed(&mut self) {
-        if let Some(conn) = self.conn.as_mut() {
-            conn.mode_set.clear();
+    /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
+    /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
+    /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
+    /// answer within [`MID_TURN_SWITCH`] (the actor, Stop and the turn's cards included, waits on it no longer; the
+    /// agent keeps running), is tried again before the next turn.
+    pub(super) async fn mode_changed(&mut self) {
+        let Some(conn) = self.conn.as_mut() else { return };
+        conn.mode_set.clear();
+        let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
+        let switched = tokio::time::timeout(MID_TURN_SWITCH, self.sync_mode(&sid)).await;
+        let switched = switched.unwrap_or_else(|_| Err(anyhow!("no answer within {}s", MID_TURN_SWITCH.as_secs())));
+        if let Err(error) = switched {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
+            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
     }
 }

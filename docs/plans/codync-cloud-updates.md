@@ -1,5 +1,9 @@
 # Codync Cloud: versions and updates
 
+**Not adopted** (owner, 2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
+(apps' versions in the cloud, `host_releases`, floors through `/v1/host/state`). The "Decision" below is this
+alternative's own proposal, kept as a record.
+
 Proposed 2026-10-24, part of [Codync Cloud](codync-cloud.md). How a cloud computer's host stays current, what
 happens when the user's phone or desktop app is older or newer than it, and what Codync does in an emergency.
 Self-hosted computers keep today's rules ([compatibility](../reference/compatibility.md)).

@@ -514,7 +514,7 @@
   font-size: 13px;
 }
 
-.workflow-add-menu { max-height: 400px; }
+.workflow-add-menu { max-height: min(400px, var(--anchored-room)); }
 
 .workflow-add-heading { padding: 8px 8px 2px; }
 
@@ -644,6 +644,7 @@
 
 .dialog-card.workflow-script-dialog {
   width: min(960px, calc(100vw - 48px));
+  max-width: none;
   max-height: calc(100vh - 48px);
 }
 .workflow-script {

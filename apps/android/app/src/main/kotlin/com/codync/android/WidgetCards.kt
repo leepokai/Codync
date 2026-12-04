@@ -39,6 +39,7 @@ import com.codync.android.core.UsageReport
 import com.codync.android.core.UsageWindow
 import com.codync.android.core.WidgetBot
 import com.codync.android.core.usageLimits
+import com.codync.android.core.windowTitle
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -62,12 +63,8 @@ internal val UsageProvider.logoRegistry: String get() = registry ?: if (id in li
 @Composable internal fun UsageProvider.widgetTint(): Color =
     if (id == "codex") (if (LocalDark.current) Color(0xFF70ACDC) else Color(0xFF326FAD)) else tint()
 
-/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label. */
-internal val UsageWindow.title: String get() = when {
-    label == "5-hour" -> "Session"
-    " · " in label -> label.substringAfter(" · ")
-    else -> label
-}
+/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label ([windowTitle]). */
+internal val UsageWindow.title: String get() = windowTitle(label)
 
 /** "resets 3h 20m" / "resets Sep 26 at 12pm", compact for widgets and cards (CodyncKit `resetsShort`). */
 internal fun UsageWindow.resetsShort(now: Long = System.currentTimeMillis()): String? {
@@ -133,7 +130,7 @@ internal fun until(at: Long, now: Long): String {
     Box(Modifier.size(size)) {
         if (original && logo != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null,
             Modifier.fillMaxSize().padding(size * 0.08f), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(provider.tint()))
-        else CharacterAvatar(if (provider.id == "codex") "hex" else "blob", "gray", size, if (full) "needsInput" else "idle", highlight = provider.tint())
+        else CharacterAvatar(if (provider.id == "codex") "hex" else "blob", "gray", size, if (full) "needsYou" else "idle", highlight = provider.tint())
         if (full) Box(Modifier.align(Alignment.TopEnd).offset(x = size * 0.12f, y = -size * 0.12f).size(size * 0.34f).clip(Capsule())
             .background(Palette.danger), contentAlignment = Alignment.Center) {
             Text("!", style = Type.system(size.value * 0.24f, FontWeight.Black), color = Color.White)
@@ -142,9 +139,9 @@ internal fun until(at: Long, now: Long): String {
 }
 
 /** Fine, separated ticks keep low and high usage legible without a heavy gauge. */
-@Composable internal fun UsageTicks(percent: Double, tint: Color, height: Dp) {
+@Composable internal fun UsageTicks(percent: Double, tint: Color, height: Dp, full: Color = Palette.danger) {
     val value = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
-    val color = if (value >= 90) Palette.danger else tint
+    val color = if (value >= 90) full else tint
     Canvas(Modifier.fillMaxWidth().height(height)) {
         val gap = 1.5.dp.toPx()
         val count = maxOf(1, (size.width / 4.dp.toPx()).toInt())
@@ -243,18 +240,18 @@ internal fun until(at: Long, now: Long): String {
 
 /** The state word the widgets show and its color: only what needs you (or failed) stands out. */
 @Composable internal fun widgetState(status: String): Pair<String, Color> = when (status) {
-    "needsInput" -> "Needs you" to Palette.attention
-    "error" -> "Failed" to Palette.danger
+    "needsYou" -> "Needs you" to Palette.attention
+    "failed" -> "Failed" to Palette.danger
     "working" -> "Working" to Palette.text
     else -> "Ready" to Palette.secondary
 }
 
-private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "working" -> 1; else -> 2 }
+private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working" -> 1; else -> 2 }
 
 /** Who needs you and who's still working: a count, then the bots in that order. */
 @Composable internal fun BotsWidgetCard(bots: List<WidgetBot>, activities: Map<String, String>, wide: Boolean, large: Boolean) {
     val ordered = bots.sortedBy(::rank)
-    val needs = bots.count { it.status == "needsInput" }
+    val needs = bots.count { it.status == "needsYou" }
     val working = bots.count { it.status == "working" }
     val count = if (needs > 0) needs else if (working > 0) working else bots.size
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
@@ -306,10 +303,10 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "worki
                 CharacterAvatar(bot.avatarShape, bot.avatarColor, 24.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(widgetName(bot), style = Type.system(11f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val activity = activities[bot.id]?.takeIf { bot.status == "working" || bot.status == "needsInput" }
+                    val activity = activities[bot.id]?.takeIf { bot.status == "working" || bot.status == "needsYou" }
                     if (activity != null) Text(tr(activity), style = Type.system(10f), color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(tr(label), style = Type.system(10f, if (bot.status == "needsInput") FontWeight.SemiBold else FontWeight.Normal), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(label), style = Type.system(10f, if (bot.status == "needsYou") FontWeight.SemiBold else FontWeight.Normal), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (bots.isEmpty()) Text("Create your first bot in Codync.", style = Type.system(12f), color = Palette.secondary)
@@ -328,7 +325,7 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "worki
                         CharacterAvatar(bot.avatarShape, bot.avatarColor, 30.dp, bot.status, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                         Text(widgetName(bot), style = Type.system(9f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (bot.status == "working" || bot.status == "error") Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(7.dp)
+                    if (bot.status == "working" || bot.status == "failed") Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(7.dp)
                         .clip(Capsule()).background(widgetState(bot.status).second))
                 }
             }
@@ -342,7 +339,7 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "worki
 
 /** Illustrative data only, for previews labelled as samples (the iOS gallery's). */
 internal object WidgetPreview {
-    val bots = listOf(WidgetBot("preview-review", "Reviewer", "needsInput", avatarColor = "green", avatarShape = "blob"),
+    val bots = listOf(WidgetBot("preview-review", "Reviewer", "needsYou", avatarColor = "green", avatarShape = "blob"),
         WidgetBot("preview-build", "Builder", "working", avatarColor = "orange", avatarShape = "squircle"),
         WidgetBot("preview-docs", "Docs", "idle", avatarColor = "gray", avatarShape = "hex"))
     val activities = mapOf("preview-review" to "Review changes", "preview-build" to "Running tests")

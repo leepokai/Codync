@@ -56,8 +56,9 @@ it has no pointer tooltip or link-opening action.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
   that bot's main chat, and that turn's reply is an ordinary message to the user.
-- The rules reach the agent twice: the MCP server's instructions, and the frozen instruction
-  snapshot (`chat/context.rs`).
+- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
+  `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
+  own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the main chat. A name set this
@@ -150,6 +151,14 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
   `ConversationList.swift`; desktop: `.row-in` in `chat.css`; reduced motion: a 0.12 s fade).
 - The list stays pinned to the bottom while the reader is there; scrolling up releases it and the
   round "Jump to latest" button brings it back. Sending always returns to the bottom.
+- On the phones, rows scroll under the glass composer, but while the list is pinned to the bottom
+  nothing shows under it: a row going in or growing (a reply streaming, a tool's working line) is
+  laid out there before the list moves up to it, so it rises from the composer's top edge instead
+  of showing through it (iPhone: `ConversationContainer`'s mask in
+  `ConversationCollectionView.swift`; Android: the clip in `ConversationList.kt`). Dragged or scrolled up,
+  rows show under the composer again; a jump back clips once it lands. The desktop's follower
+  moves to the end in the same frame as the growth (`ChatLog.tsx`'s `ResizeObserver`, before
+  paint), and the terminal draws nothing under its composer, so neither needs it.
 - Opening or closing the phone keyboard keeps a bottom-following chat on its latest message;
   reading older messages preserves that position. iPhone viewport updates do not count as user
   scrolling and wait for any active touch to finish before applying a deferred bottom follow.
@@ -161,7 +170,7 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - iPhone: earlier messages load when the top of the chat comes into view, so a short chat never
   shows a lasting spinner. Pulling down past the top sweeps in the `arrow.clockwise` symbol; letting
   go of a full sweep (`PullToRefresh.swift`) reconnects to the computer while the chat waits just
-  below the turning arrow, then eases back. A pull that isn't full refreshes nothing. The desktop
+  below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
   300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.

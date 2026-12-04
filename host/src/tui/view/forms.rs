@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, tilde};
+use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
 use super::super::l10n::tr;
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
@@ -13,6 +13,7 @@ use super::super::sheets::page_tabs;
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
 use super::chat::composer_lines;
 use super::overlay::input_line;
+use super::project_settings;
 use super::set_cursor;
 use super::style::{FACE, avatar, bot_color, face_style, theme};
 use super::time::{MONTHS, local, month_day};
@@ -42,10 +43,13 @@ fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
 }
 
-/// A compaction threshold as the apps name it: a choice, or the size as "120K".
-fn compaction_label(at: Threshold) -> String {
+/// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
+/// compacts at by the user's settings, after it ("Default · 400K").
+fn compaction_label(at: Threshold, own: Option<u64>) -> String {
     match at {
-        Threshold::Off => tr("Auto (default)").into_owned(),
+        Threshold::Off => {
+            own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
+        }
         Threshold::Early => tr("Early").into_owned(),
         Threshold::NearLimit => tr("Near the limit").into_owned(),
         Threshold::Tokens(n) => format!("{}K", n / 1000),
@@ -64,8 +68,15 @@ fn created_by(app: &App, id: &str) -> Option<String> {
 const FOOTER: u16 = 3;
 
 /// The rows a field's value takes.
-fn field_rows(field: Field) -> u16 {
-    if field == Field::Instructions { 3 } else { 1 }
+fn field_rows(app: &App, f: &Form, field: Field) -> u16 {
+    match field {
+        Field::Instructions => 3,
+        Field::ProjectSettings => {
+            let settings = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref());
+            1 + settings.map_or(0, |s| u(project_settings::detail_lines(app, s).len()))
+        }
+        _ => 1,
+    }
 }
 
 /// The line under the fields: why saving failed, else what the focused field does.
@@ -89,17 +100,14 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::SelfFallbacks => {
             tr("Let the bot change its fallbacks: it can set this list itself, for example when you ask it to.").into_owned()
         }
-        Field::Advisor => {
-            tr("The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.").into_owned()
+        Field::ThreadSettings => {
+            tr("Threads run on an agent, model and fallbacks of their own, apart from the chat's.").into_owned()
         }
         Field::ThreadFallbacks => {
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
-        Field::Approvals => {
-            let choice = app.approval(f);
-            [choice.note.unwrap_or_default(), tr(choice.detail).into_owned()].join(" ").trim().to_owned()
-        }
+        Field::Permissions => app.mode_choice(f).note.unwrap_or_default(),
         Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
         Field::Compaction => {
             let about = tr(
@@ -114,7 +122,15 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }
+        Field::SlowNearLimit => {
+            tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
+        }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
+        Field::ProjectSettings => [
+            tr("Live links: edits in the project apply here. Off removes the links; the project's files stay."),
+            tr("Enter lists the files"),
+        ]
+        .join(" · "),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -133,7 +149,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
 
 pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let t = theme();
-    let r = centered(area, 88, 42);
+    let r = centered(area, 91, 42);
     let title = app.bots.get(&f.bot_id).map_or_else(|| f.name.text.clone(), |b| b.name.clone());
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Settings);
@@ -146,17 +162,17 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         put(buf, inner.x + 1, inner.y + 9, 16, COLORS[f.color], t.secondary.patch(t.panel));
         put(buf, inner.x + 1, inner.y + 10, 16, SHAPES[f.shape], t.dim.patch(t.panel));
     }
-    let label_w = 20u16;
+    let label_w = 23u16;
     let vx = fx + label_w;
     let vw = inner.right().saturating_sub(vx);
     let mut y = inner.y + 1;
     let agent_name = app.agent_name(&f.backend);
-    // The form can outgrow the terminal: it starts as far down as keeps the focused field in sight.
+    // The form can outgrow the terminal: it starts as far down as keeps the focused field, all its rows, in sight.
     let room = inner.bottom().saturating_sub(FOOTER).saturating_sub(y);
     let shown = |field: &Field| app.field_shown(f, *field);
-    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(*x) + 1).sum::<u16>();
+    let height = |fields: &[Field]| fields.iter().filter(|x| shown(x)).map(|x| field_rows(app, f, *x) + 1).sum::<u16>();
     let mut first = 0;
-    while first < f.field && height(&FIELDS[first..f.field]) >= room {
+    while first < f.field && height(&FIELDS[first..=f.field]) > room + 1 {
         first += 1;
     }
     for (i, field) in FIELDS.iter().enumerate().skip(first).filter(|(_, field)| shown(field)) {
@@ -172,17 +188,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Fast => "Fast mode",
             Field::Fallbacks => "Fallbacks",
             Field::SelfFallbacks => "Bot edits",
-            Field::Advisor => "Advisor mode",
+            Field::ThreadSettings => "Thread settings",
             Field::ThreadAgent => "Threads' agent",
             Field::ThreadFallbacks => "Threads' fallbacks",
             Field::Projects => "Projects",
+            Field::ProjectSettings => "Project agent settings",
             Field::SharedFolders => "Shared folders",
             Field::WorktreeMode => "Worktree mode",
             Field::Folder if f.projects.is_some() => "Own folder",
             Field::Folder => "Workspace",
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
-            Field::Approvals => "Approvals",
+            Field::SlowNearLimit => "Slow down near usage limit",
+            Field::Permissions => "Permissions",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
             Field::Computer => "Use computer",
@@ -196,9 +214,10 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         };
         let label = tr(lab);
         put(buf, fx, y, label_w, &label, if active { t.bold } else { t.secondary }.patch(t.panel));
-        let rows = field_rows(*field);
+        let rows = field_rows(app, f, *field);
+        let bottom = inner.bottom().saturating_sub(FOOTER);
         if active {
-            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows), t.sel);
+            restyle(buf, Rect::new(vx.saturating_sub(1), y, vw + 1, rows.min(bottom.saturating_sub(y))), t.sel);
         }
         let text_field = |buf: &mut Buffer, e: &Editor, placeholder: &str, y: u16| {
             if e.text.is_empty() {
@@ -272,13 +291,19 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let mut x = vx;
                 for (j, o) in offered.iter().enumerate() {
                     let picked = f.model_options().and_then(|p| p.get(&o.id));
-                    let chosen = picked.or(o.default.as_ref());
-                    let name = chosen
-                        .map(|v| o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str()));
-                    let value = match (picked, name) {
-                        (None, Some(name)) => format!("default · {name}"),
-                        (_, Some(name)) => name.to_owned(),
-                        _ => "default".to_owned(),
+                    let value = if o.reasoning && !o.values.is_empty() {
+                        // The effort names the level in use, never "default".
+                        o.values[o.shown_level(picked.map(String::as_str))].1.clone()
+                    } else {
+                        let chosen = picked.or(o.default.as_ref());
+                        let name = chosen.map(|v| {
+                            o.values.iter().find(|(id, _)| id == v).map_or(v.as_str(), |(_, name)| name.as_str())
+                        });
+                        match (picked, name) {
+                            (None, Some(name)) => format!("default · {name}"),
+                            (_, Some(name)) => name.to_owned(),
+                            _ => "default".to_owned(),
+                        }
                     };
                     let item = format!("{} ‹{value}›", o.name);
                     let s = if active && j == f.sub { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
@@ -316,13 +341,21 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::Fallbacks | Field::ThreadFallbacks => {
                 let bot = app.bots.get(&f.bot_id);
-                // "In use" is the chat's step: Advisor mode's threads each run their own.
+                // "In use" is the chat's step: Thread settings' threads each run their own.
                 let chat = *field == Field::Fallbacks;
                 let list = if chat { &f.fallbacks } else { &f.thread_fallbacks };
                 let mut items: Vec<String> =
                     list.iter().enumerate().map(|(j, x)| super::fallbacks::step_item(app, bot, j, x, chat)).collect();
                 if list.len() < crate::agent::fallback::MAX_FALLBACKS {
-                    items.push("+ add".into());
+                    // The bot's own agent on another login first: it resumes the same session.
+                    let suggested = app.suggested_step(f).filter(|_| active);
+                    items.push(suggested.map_or_else(
+                        || "+ add".to_owned(),
+                        |step| {
+                            let label = super::fallbacks::step_label(app, &step);
+                            format!("+ add {label} · {}", tr("suggested · same session"))
+                        },
+                    ));
                 }
                 let mut x = vx;
                 for (j, item) in items.iter().enumerate() {
@@ -337,7 +370,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::SelfFallbacks => {
                 put(buf, vx, y, vw, switch(f.self_fallbacks), t.text.patch(base));
             }
-            Field::Advisor => {
+            Field::ThreadSettings => {
                 put(buf, vx, y, vw, switch(f.thread_agent.is_some()), t.text.patch(base));
             }
             Field::ThreadAgent => {
@@ -373,6 +406,18 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     && y + 1 < inner.bottom().saturating_sub(FOOTER)
                 {
                     put(buf, vx, y + 1, vw, &tilde(path, &app.home), t.dim.patch(t.panel));
+                }
+            }
+            Field::ProjectSettings => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref()) {
+                    put(buf, vx, y, vw, switch(project_settings::on(s)), t.text.patch(base));
+                    for (j, (line, style)) in project_settings::detail_lines(app, s).into_iter().enumerate() {
+                        let row = y + 1 + u(j);
+                        if row >= bottom {
+                            break;
+                        }
+                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
+                    }
                 }
             }
             Field::SharedFolders => {
@@ -444,19 +489,25 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 }
             }
             Field::MaxThreads => {
-                let n = f.max_threads.unwrap_or_default();
+                let n = match f.max_threads {
+                    Some(Threads::AtMost(n)) => n.to_string(),
+                    Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
+                    None => String::new(),
+                };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
+            }
+            Field::SlowNearLimit => {
+                put(buf, vx, y, vw, switch(f.slow_near_limit == Some(true)), t.text.patch(base));
             }
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
-            Field::Approvals => {
-                let label = app.approval(f).label;
-                put(buf, vx, y, vw, &format!("‹ {} ›", tr(&label)), t.text.patch(base));
+            Field::Permissions => {
+                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f).label), t.text.patch(base));
             }
             Field::Compaction => {
                 let (value, style) = match f.compaction {
-                    Some(at) => (format!("‹ {} ›", compaction_label(at)), t.text),
+                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.agent_compact_size)), t.text),
                     None => ("—".to_owned(), t.dim),
                 };
                 put(buf, vx, y, vw, &value, style.patch(base));
@@ -552,19 +603,21 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::ThreadAgent => "←→ agent · space model · c login profile · tab next",
         Field::Fast
         | Field::SelfFallbacks
-        | Field::Advisor
+        | Field::ThreadSettings
         | Field::MaxThreads
+        | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
         | Field::Color
         | Field::Shape
-        | Field::Approvals
+        | Field::Permissions
         | Field::Compaction
         | Field::Notify
         | Field::Computer
         | Field::Team
         | Field::Network
         | Field::Assistants => "←→ change · tab next field",
+        Field::ProjectSettings => "←→ change · ↵ files · tab next field",
         Field::Instructions => "⇧↵ new line · tab next field",
         Field::Name => "tab next field · ^s save",
     };
@@ -662,4 +715,17 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
         if on_bots { "↑↓ move · space pick · tab name" } else { "tab next field" },
         t.dim.patch(t.panel),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_shows_the_size_the_agent_compacts_at_on_its_own() {
+        // The words are translated (and other tests switch the language), the size isn't.
+        assert!(compaction_label(Threshold::Off, Some(400_000)).ends_with(" · 400K"));
+        assert!(!compaction_label(Threshold::Off, None).contains('·'));
+        assert_eq!(compaction_label(Threshold::Tokens(300_000), Some(400_000)), "300K");
+    }
 }

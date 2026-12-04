@@ -22,7 +22,7 @@ pub use catalog::HARNESSES;
 pub use install_info::install_info;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
-pub use search_path::{hydrate_path, on_path, which};
+pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};
 pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, note_prompt_refused,
     refresh_sign_in, run_cli, set_signed_in, signed_in,
@@ -201,10 +201,12 @@ pub async fn explain_exit(
     e: anyhow::Error,
     inbox: &mut tokio::sync::mpsc::UnboundedReceiver<acp::Incoming>,
 ) -> anyhow::Error {
-    match acp::exit_tail(&e, inbox).await.and_then(|tail| exit_reason(backend, &tail)) {
-        Some(why) => e.context(why),
-        None => e,
+    let Some(tail) = acp::exit_tail(&e, inbox).await else { return e };
+    let Some(why) = exit_reason(backend, &tail) else { return e };
+    if acp::first_session::lost_race(backend, &tail) {
+        return e.context(acp::Failure::new(acp::FailureKind::StartRace, why));
     }
+    e.context(why)
 }
 
 pub fn is_known(id: &str) -> bool {

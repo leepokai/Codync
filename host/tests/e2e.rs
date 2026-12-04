@@ -1,16 +1,12 @@
 //! End to end: a real `codync-host serve` driving a scripted ACP agent
 //! (`fake_agent.py`) through a full turn with an approval in the middle.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: failing loudly is the point
-
-mod common;
-
 #[path = "e2e/wire_shape.rs"]
 mod wire_shape;
 
 /// The host's wire crypto doubles as this test's device implementation.
 #[path = "../src/remote/crypto.rs"]
-#[allow(dead_code)]
+#[expect(dead_code, reason = "the test uses only the device side of the host's crypto")]
 mod crypto;
 
 use ed25519_dalek::SigningKey;
@@ -36,7 +32,9 @@ impl Drop for Host {
 
 /// A device certificate as the cloud signs it (`cloud/src/certificate.ts`), with the test host's trusted key.
 fn test_certificate(device_key: &str, user_id: &str) -> Value {
-    let exp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() + 60_000;
+    let exp =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is past 1970").as_millis()
+            + 60_000;
     let payload = json!({"v": 1, "deviceKey": device_key, "userId": user_id, "email": "kevin@example.com", "exp": exp})
         .to_string();
     let key = SigningKey::from_bytes(&common::TEST_CLOUD_SEED);
@@ -46,9 +44,9 @@ fn test_certificate(device_key: &str, user_id: &str) -> Value {
 
 async fn start_host() -> Host {
     let home = std::env::temp_dir().join(format!("codync-e2e-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&home).expect("create the test folder");
     let (child, base) = common::serve(&home).await;
-    let token = std::fs::read_to_string(home.join("token")).unwrap().trim().to_owned();
+    let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
     Host { child, base, token, home }
 }
 
@@ -60,9 +58,9 @@ impl Host {
             .json(&body)
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = res.status();
-        let v: Value = res.json().await.unwrap();
+        let v: Value = res.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method} failed: {v}");
         v
     }
@@ -72,7 +70,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             let h = self.call("history", json!({"botId": bot})).await;
-            if let Some(e) = h["entries"].as_array().unwrap().iter().rev().find(|e| pred(e)) {
+            if let Some(e) = h["entries"].as_array().expect("entries is a list").iter().rev().find(|e| pred(e)) {
                 return e.clone();
             }
             assert!(Instant::now() < deadline, "timed out; history: {h}");
@@ -154,7 +152,7 @@ async fn turn_with_approval_reaches_a_final_reply() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -175,8 +173,10 @@ async fn turn_with_approval_reaches_a_final_reply() {
     assert_eq!(
         shown(&card["data"], &card_keys),
         shown(
+            // The request leaves out the change; the tool call's own update named it.
             &json!({"title": "Edit a.txt", "toolKind": "edit", "command": "sed -i s/x/y/ a.txt", "detail": "",
-                "diffs": [], "status": "pending", "selected": null, "options": [
+                "diffs": [{"path": "a.txt", "added": 1, "removed": 1, "isNew": false, "startLine": 1,
+                    "patch": "-x\n+y\n"}], "status": "pending", "selected": null, "options": [
                     {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
                     {"optionId": "always", "name": "Always", "kind": "allow_always"},
                     {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}),
@@ -184,7 +184,7 @@ async fn turn_with_approval_reaches_a_final_reply() {
         )
     );
     let bots = common::snapshot(&host.base, &host.token).await;
-    assert_eq!(common::bot(&bots, &bot)["status"], "needsInput");
+    assert_eq!(common::bot(&bots, &bot)["status"], "needsYou");
 
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let reply = host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
@@ -239,7 +239,7 @@ async fn a_deleted_bots_card_leaves_the_groups_badge() {
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
     let asking = json!({
         "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-        "cwd": host.home.to_string_lossy(), "permission": "ask",
+        "cwd": host.home.to_string_lossy(),
     });
     let bot = host.call("createBot", asking).await["bot"]["id"].as_str().unwrap().to_owned();
     let group = host.call("createBot", json!({"name": "Group", "kind": "group", "members": [bot]})).await;
@@ -268,7 +268,7 @@ async fn sent_messages_are_the_reply() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "ask",
+                "cwd": host.home.to_string_lossy(),
             }),
         )
         .await["bot"]["id"]
@@ -364,7 +364,7 @@ impl Phone {
     /// Connects and completes the handshake, verifying the host against the pinned `sk`.
     async fn connect(host: &Host, key: &SigningKey, sk: &[u8; 32], pair: bool) -> Self {
         let url = format!("{}/channel?v=1", host.base.replace("http://", "ws://"));
-        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect the WebSocket");
         let cid = crypto::computer_id_raw(sk);
         let dk = key.verifying_key().to_bytes();
         let ek = x25519_dalek::StaticSecret::from(crypto::random::<32>());
@@ -373,19 +373,34 @@ impl Phone {
         let sig = crypto::sign(key, &crypto::hs1_input(&cid, &dk, &ek_pub, &n));
         let hello = json!({"t": "hello", "v": 1, "dk": crypto::b64(&dk), "ek": crypto::b64(&ek_pub),
             "n": crypto::b64(&n), "sig": crypto::b64(&sig), "pair": pair});
-        ws.send(hello.to_string().into()).await.unwrap();
-        let welcome: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        ws.send(hello.to_string().into()).await.expect("send on the WebSocket");
+        let welcome: Value = serde_json::from_str(
+            ws.next()
+                .await
+                .expect("the host answers")
+                .expect("read the welcome")
+                .to_text()
+                .expect("the welcome is text"),
+        )
+        .expect("valid JSON");
         assert_eq!(welcome["t"], "welcome", "{welcome}");
-        let ek_h: [u8; 32] = crypto::unb64_n(welcome["ek"].as_str().unwrap()).unwrap();
+        let ek_h: [u8; 32] = crypto::unb64_n(welcome["ek"].as_str().expect("ek is a string"))
+            .expect("the host's welcome is well formed");
         let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ek_h);
-        crypto::verify(sk, &th, &crypto::unb64_n(welcome["sig"].as_str().unwrap()).unwrap()).unwrap();
-        let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).unwrap(), &th);
+        crypto::verify(
+            sk,
+            &th,
+            &crypto::unb64_n(welcome["sig"].as_str().expect("sig is a string"))
+                .expect("the host's welcome is well formed"),
+        )
+        .expect("the host's welcome is well formed");
+        let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).expect("the key exchange succeeds"), &th);
         Self { ws, sealer: crypto::Sealer::new(keys.d2h), opener: crypto::Opener::new(keys.h2d, 16 << 20) }
     }
 
     async fn send(&mut self, v: Value) {
-        for f in self.sealer.seal(v.to_string().as_bytes()).unwrap() {
-            self.ws.send(f.to_string().into()).await.unwrap();
+        for f in self.sealer.seal(v.to_string().as_bytes()).expect("seal the frame") {
+            self.ws.send(f.to_string().into()).await.expect("send on the WebSocket");
         }
     }
 
@@ -393,11 +408,11 @@ impl Phone {
         use tokio_tungstenite::tungstenite::Message;
         loop {
             let msg = tokio::time::timeout(Duration::from_secs(20), self.ws.next()).await.expect("host answers");
-            match msg.unwrap().unwrap() {
+            match msg.expect("the stream stays open").expect("read the next WebSocket message") {
                 Message::Text(t) => {
-                    let f: Value = serde_json::from_str(t.as_str()).unwrap();
-                    if let Some(bytes) = self.opener.open(&f).unwrap() {
-                        return Frame::Inner(serde_json::from_slice(&bytes).unwrap());
+                    let f: Value = serde_json::from_str(t.as_str()).expect("valid JSON");
+                    if let Some(bytes) = self.opener.open(&f).expect("open the host's frame") {
+                        return Frame::Inner(serde_json::from_slice(&bytes).expect("valid JSON"));
                     }
                 }
                 Message::Close(c) => return Frame::Closed(c.map_or(1005, |c| c.code.into())),
@@ -426,7 +441,10 @@ impl Phone {
 }
 
 fn query_param(url: &str, name: &str) -> String {
-    url.split(['?', '&']).find_map(|p| p.strip_prefix(&format!("{name}="))).unwrap().to_owned()
+    url.split(['?', '&'])
+        .find_map(|p| p.strip_prefix(&format!("{name}=")))
+        .expect("the URL has the parameter")
+        .to_owned()
 }
 
 #[tokio::test]
@@ -479,7 +497,7 @@ async fn phone_pairs_and_chats_over_the_direct_channel() {
             "createBot",
             json!({
                 "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
-                "cwd": host.home.to_string_lossy(), "permission": "auto",
+                "cwd": host.home.to_string_lossy(), "mode": "approveAll",
             }),
         )
         .await["bot"]["id"]

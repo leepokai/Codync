@@ -108,7 +108,7 @@ internal val Entry.takesOwnWords: Boolean
                 }
             }
             Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
-                .background(Palette.text.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
                 style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))

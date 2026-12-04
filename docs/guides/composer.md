@@ -1,16 +1,22 @@
 # Composer behavior and regression checks
 
-The Electron composer restores the draft and layout behavior previously fixed in
-`080b602` (per-conversation drafts), `4c7a26d` (animated field growth), and `f0abd80`
-(Shift-Return). Drafts also survive restarting the client.
+The Electron composer keeps the draft behavior previously fixed in `080b602`
+(per-conversation drafts) and `f0abd80` (Shift-Return). Drafts also survive restarting
+the client.
 
 ## Text and keyboard
 
 - Desktop: Return sends; Shift-Return and Option/Alt-Return insert a newline.
   Confirming a CJK input-method candidate or holding Return does not send.
-- The field grows and shrinks from one to eight lines, then scrolls internally.
-  Window width and text-size changes remeasure wrapped text. The live textarea
-  remains mounted during measurement, preserving selection and composition.
+- The desktop field (`views/chat/ComposerField.tsx`) is a plain-text `contenteditable`
+  that CSS sizes from one to eight lines, then it scrolls internally; it steps a line at
+  a time, without a growth animation. The draft stays plain text: Shift-Return inserts a
+  `\n` into it rather than a block, a paste goes in as plain text, and copying or cutting
+  gives the draft's text. A `/<skill id>` word of a skill the bot has on draws as a chip
+  ([commands](../features/marketplace.md#commands)) that copies as its `/<id>`. Drawing a
+  chip replaces the element's children, which the browser's undo can't follow, so the
+  field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
+  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
 - Attachment rows, mention suggestions and the conversation inspector animate
@@ -36,9 +42,11 @@ ImageIO creates display-sized thumbnails off the main actor; the desktop app
 back to the filename chip, as do non-image files. Multiple attachments scroll
 horizontally and remain removable individually.
 
-On the iPhone a copied image goes in through **Paste** in the + menu; the
-composer never suggests the clipboard on its own, and focusing it does not read
-or attach clipboard contents. Picking a photo or image file uses the same preview.
+On the iPhone a copied image goes in through the field's own Paste (its edit
+menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
+whether the clipboard holds an image (`hasImages`, and `changeCount` while the
+field edits: no content read, no paste notice); it never suggests the clipboard
+on its own and attaches nothing until the user pastes. Picking a photo or image file uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 
@@ -96,6 +104,9 @@ as described in [development](development.md#component-checks). Regression tests
 cover exact-text restoration, independent destinations, selective clearing,
 retired stores, and send acknowledgements arriving after new text is entered.
 
+The desktop's `e2e/skill-chips.spec.ts` walks the `/` list mid-text, picking, stepping over
+and removing a chip, undo, Shift-Return and sending.
+
 For a host-free visual check using the actual Electron renderer components:
 
 ```sh
@@ -105,7 +116,7 @@ node tools/composer-check/serve.mjs
 ```
 
 The fixture never connects to the host or sends to a real bot. Check typing,
-Shift-Return, CJK composition, eight-line overflow, width changes, bot switching,
+chips, undo, Shift-Return, CJK composition, eight-line overflow, width changes, bot switching,
 replies (Toggle reply), reload restoration, offline sending, call/send/stop/interrupt changes,
 attachment removal, inspector opening/closing and Reduced Motion. The fixture's
 sent-message log and drafts are separate from real account data.

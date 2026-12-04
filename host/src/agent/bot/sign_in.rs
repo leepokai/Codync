@@ -1,7 +1,8 @@
 //! A turn its agent refused until the user signs in: the sign-in card that asks them to, in the chat they are in (a
 //! background thread's goes to its bot's chat, marked as its task's, with a line in the thread's own transcript), holding
 //! the turn's messages until they have. A thread's task isn't over then: it waits, needing the user, and goes on in
-//! the same thread once they've signed in.
+//! the same thread once they've signed in. [`Held`] names the other way a task goes on past its turn's end too: what
+//! the turn left running in the background (#634).
 
 use super::{Actor, NoticeStyle};
 use crate::agent::login_profiles::Login;
@@ -13,23 +14,33 @@ use crate::store::{Lane, now_ms};
 use serde_json::json;
 use std::time::Duration;
 
-/// What became of the messages of a turn that failed for a sign-in. A thread's task goes on with them, so the end of
-/// that turn doesn't end the task.
+/// Why a thread's task goes on past its turn's end: the messages of a turn that failed for a sign-in, held or sent
+/// again, or what the turn left running in the background.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Held {
     /// They went out again at once, to a new agent process.
     Again,
     /// A sign-in card holds them until the user signs in to agent `backend` (as the chat names it: `name`).
     SignIn { name: String, backend: String },
+    /// The turn ended while work it started in the background still ran: a message from the host asks the thread to
+    /// wait for it and report then, or one the user wrote takes the turn first (`work::finished`, #634).
+    Background,
+    /// Every agent of its chain rests: its messages go out again at `at` (ms), when the first one recovers
+    /// (`fallback::resend`), unless the user cancels it.
+    Resend { at: i64 },
+    /// It failed offline: its messages go out again once the computer is back online (`fallback::resend`).
+    Network,
 }
 
 impl Held {
-    /// What a thread whose task waits on this reads as its activity: the sign-in it needs. None once its messages went
-    /// out again.
+    /// What a thread whose task waits on this reads as its activity: the sign-in it needs (the network: what it waits
+    /// for, working on, `turn`). None once its messages went out again.
     pub(super) fn needs(&self) -> Option<String> {
         match self {
             Self::SignIn { name, .. } => Some(format!("Needs {name} sign-in")),
-            Self::Again => None,
+            Self::Resend { .. } => Some("Waiting for a usage limit to reset".into()),
+            Self::Network => Some("Waiting for the network to come back".into()),
+            Self::Again | Self::Background => None,
         }
     }
 }
@@ -40,7 +51,11 @@ impl Actor {
     /// A process older than the turn may hold a sign-in replaced since: a new one tries its messages first.
     pub(super) fn invite_sign_in(&mut self, e: &anyhow::Error) -> bool {
         let backend = self.cfg.backend.clone();
-        if codync_agent::backends::harness(&backend).is_none() || !codync_agent::acp::needs_sign_in(e) {
+        // Offline, a sign-in can't be told from the network failing: the turn waits for the network.
+        if self.relay.offline()
+            || codync_agent::backends::harness(&backend).is_none()
+            || !codync_agent::acp::needs_sign_in(e)
+        {
             return false;
         }
         // The process keeps the credentials it started with (Claude's revoked token).
@@ -57,6 +72,12 @@ impl Actor {
         }
         let login = Login::of(&self.hub.store, &self.cfg);
         self.note_signed_out(&login);
+        // An agent above this one recovers by itself: the turn goes back to the top then (its failure notice says
+        // when), and the card is there for whoever wants this agent too.
+        if self.go_back_to_top_when_ready() {
+            self.sign_in_card(&login, &[]);
+            return false;
+        }
         self.sign_in_card(&login, &held)
     }
 
@@ -93,7 +114,8 @@ impl Actor {
         let mark = crate::chat::work::mark(&self.hub.store, &self.cfg);
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
-            None => (self.cfg.id.as_str(), self.lane.clone()),
+            // A group reply thread asks in its room, as its bot.
+            None => (self.author(), self.lane.clone()),
         };
         if let Err(error) = agent_sign_in::invite(&self.hub, bot, &lane, login, entries, mark.as_ref()) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't ask to sign in");
@@ -110,12 +132,12 @@ impl Actor {
     }
 
     /// The turn is over: a thread's task ends with `outcome` (its last message is its report to its bot), unless it
-    /// goes on past a sign-in, which this returns (its message held for one, or sent again). The bot's own turns
-    /// always end.
+    /// goes on past a sign-in (its message held for one, or sent again) or waits on what it left running in the
+    /// background, which this returns. The bot's own turns always end.
     pub(super) fn end_task(&mut self, outcome: impl FnOnce() -> Outcome) -> Option<Held> {
         let held = self.relay.held.take().filter(|_| self.cfg.is_thread());
-        if held.is_none() {
-            self.turn_over(outcome());
+        if held.is_none() && self.turn_over(outcome()) {
+            return Some(Held::Background);
         }
         held
     }
@@ -130,7 +152,7 @@ impl Actor {
             let title = format!("{} needs you", self.cfg.name);
             push::notify(
                 &self.hub,
-                &chat.config,
+                &self.alert_target(chat.config),
                 None,
                 &title,
                 &held.needs().unwrap_or_default(),

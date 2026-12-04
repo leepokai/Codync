@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu } from '../../components/Overlay'
 import { Text } from '../../components/Text'
-import type { AppLanguage } from '../../lib/l10n'
+import type { AppLanguage } from '../../../shared/l10n'
 import { useAppLanguage, useTr } from '../../lib/use-language'
 import type { WorkflowVersion } from './workflow'
 

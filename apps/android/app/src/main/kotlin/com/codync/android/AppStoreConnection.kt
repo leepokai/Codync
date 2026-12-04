@@ -184,16 +184,21 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
             withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+            forgetSeenThreads(batch)
             refresh()
             receiveArtifacts(batch)
             receiveNetwork(batch)
+            receiveSetups(batch)
+            receiveModels(batch)
             receiveThreads(batch)
             batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
             batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
-            batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { showThreadKeepDays(it.days) }
+            batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
+            batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
+            batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
             receiveWorkflows(batch)
             hearCalls(batch)
-            acknowledgeVisible(readAfter(batch, state.value.readingChats))
+            acknowledgeVisible(readAfter(batch, reading))
             readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
             if (resync) throw Resync()
         }
@@ -243,7 +248,7 @@ private fun AppStore.noteHello(hello: JsonObject) {
     mutableState.update {
         val same = it.hello?.text("version") == hello.text("version")
         // Its older threads are read again from this hello's computer.
-        it.copy(hello = hello, unreadable = it.unreadable && same, hostUpdate = it.hostUpdate.takeIf { same }, olderThreads = null)
+        it.copy(hello = hello, unreadable = it.unreadable && same, hostUpdate = it.hostUpdate.takeIf { same }).droppingOlderThreads()
     }
     val offered = hello["workflows"]?.jsonPrimitive?.booleanOrNull == true
     if (!offered) {

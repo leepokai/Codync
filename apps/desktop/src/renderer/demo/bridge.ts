@@ -116,6 +116,7 @@ const bridge: CodyncBridge = {
     openBot() {},
     newBot() {},
     openApp() {},
+    track() {},
   },
   cloud: {
     request: async () => ({ ok: false, error: { status: 503, code: 'demo', message: DEMO_UNAVAILABLE } }),
@@ -129,10 +130,12 @@ const bridge: CodyncBridge = {
     onAttended: none,
     reportError() {},
     openExternal: (url) => void window.open(url, '_blank', 'noopener'),
+    // eslint-disable-next-line no-restricted-syntax -- the demo has nothing to report a refused copy to
     copy: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
     remoteKeyboard: none,
     pickFiles: async () => [],
     pickExport: async () => null,
+    saveExport: async () => null,
     readClipboardFiles: async () => [],
     setTraySummary() {},
     showWindow() {},
@@ -162,6 +165,7 @@ try {
   localStorage.setItem('githubStarAsk', JSON.stringify({ kind: 'done' }))
   localStorage.setItem('kofiAsk', JSON.stringify({ asked: 3, day: 0 }))
   localStorage.setItem('whatsNewSeen', JSON.stringify(version))
+// eslint-disable-next-line no-restricted-syntax -- the demo runs without storage too
 } catch {}
 
 // The dark palette everywhere (vite.demo.config.ts does the same for the CSS).

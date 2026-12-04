@@ -71,10 +71,44 @@ CI only tests `cloud/`; nothing deploys it. A change to `cloud/` (routes, bindin
 1. On its branch, it runs only on that worktree's local Worker ([which cloud](cloudflare-testing.md#which-cloud-a-change-is-tested-on)).
 2. Right after it is merged into `dev` and pushed: create what it needs in dev (R2 bucket, rate limit, secret, then the D1 migrations), `npm run deploy:dev` from a clean tree at `origin/dev` (the merged worktree right after its push: `git rev-parse HEAD` is `origin/dev` and `git status --porcelain -- cloud` prints nothing; never the shared main checkout, where other agents' uncommitted work would ship too), and check its routes on `dev-api.codync.dev`. `dev-api` then always runs what `dev` has, so every worktree that uses the dev cloud meets the code it was branched from. If that can't happen yet (a secret only the owner can make), say so when merging and deploy as soon as it can.
 3. Before a dev → main PR that changes `cloud/` merges: test the changed flows end to end against `dev-api.codync.dev` with the dev apps.
-4. Right after the merge into `main`, before or with the release tag: create the same bindings for main (`wrangler.toml` names them, e.g. `codync-icons` beside `codync-icons-dev`; keep R2 buckets private), apply migrations, `npm run deploy:main`.
-5. Check main: each new route on `api.codync.dev` answers (401 without credentials, not 404), and `npx wrangler deployments list` shows the new version.
+4. Right before the merge into `main`, from the release PR's gated head: create the same bindings for main (`wrangler.toml` names them, e.g. `codync-icons` beside `codync-icons-dev`; keep R2 buckets private), then `tools/release-deploy.py cloud --pr <n> --sha <gated head>` ([below](#the-deploy-script)) applies the migrations, runs `npm run deploy:main` and checks every route. Not after: the merge tags the release, and hosts update themselves within minutes. `release-pr` does this and merges only once the script exits 0.
+5. The script's checks are main's checks: each new route on `api.codync.dev` answers (401 without credentials, not the router's own 404, whose message is `no such route`; a handler's own 404 for the placeholder id counts as there), each old one as it did before the deploy, and `wrangler deployments status` shows the new version.
 
-Clients and host that call a new route must not reach users before `api.codync.dev` has it (step 4). In 2026-10, custom icons shipped in v2.33.2 while production cloud was days old and its R2 bucket missing, so every upload failed.
+Cloud changes are additive (new routes, new columns and tables, no route removed while a released host or app still calls it), so the new cloud serves the hosts and apps already out. The release relies on that: if the merge fails after the cloud deployed, the new cloud stays up and the merge is retried; it is rolled back only when the release is dropped and its cloud must not stay. A change that can't be additive needs its own plan with the maintainer before it reaches a release.
+
+Clients and host that call a new route must not reach users before `api.codync.dev` has it (step 4). In 2026-10, custom icons shipped in v2.33.2 while production cloud was days old and its R2 bucket missing, so every upload failed. In 2026-12, hosts auto-updated to 2.55.0, which needs the cloud to name the assistant app, before production ran that cloud, so every cloud assistant call was refused ([#741](https://github.com/leepokai/Codync/issues/741); the host counts those as `assistant_tool` `outcome: old_cloud`).
+
+## Releasing Worker changes
+
+Every merge into `main` deploys, right away, everything it changed that deploys, so production always runs what `main` has (owner's rule, 2026-11-27: `relay/` was missed in 2.54.0). `cloud/` goes out just before the merge instead ([above](#releasing-cloud-changes), step 4). For the others, the `release-pr` workflow does it after the merge, from its worktree at the merged `main` (never the shared checkout), for each target that differs between `main` before the merge (the merge commit's first parent) and the merge commit, so a release without a version bump, which gets no tag, counts too:
+
+| Target | Deploy | Check |
+|---|---|---|
+| `cloud/` | bindings, migrations, `npm run deploy:main` ([above](#releasing-cloud-changes)) | every route in `cloud/src/index.ts` on `api.codync.dev`: a new one answers (401, not 404), an old one as before, `/v1/health` 200 |
+| `relay/` (`codync-relay`) | `npm ci && npm run deploy` | `https://push.codync.dev/health` answers `{"ok":true}` |
+| `discord/` (`codync-discord`) | `npm ci && npm run deploy` | `https://discord.codync.dev/` answers 302 to Discord's sign-in |
+
+Each is one run of `tools/release-deploy.py <target>` ([below](#the-deploy-script)). A failed deploy or check stops the release there; a new version that breaks its check is rolled back to the version live before. Only `cloud/` has a dev env (`deploy:dev` after a merge into `dev`); `relay/` and `discord/` are one Worker each that dev shares, so a merge into `dev` deploys neither. `private-relay/` is self-hosted by whoever runs it: nothing deploys it.
+
+A target left failed, rolled back or undeployed (the run ends `merged_incomplete`) is deployed by hand right away: the next release diffs from its own merge, so it will not see that change again.
+
+## The deploy script
+
+`tools/release-deploy.py` makes every production Worker deploy of a release, the same steps each time; `release-pr` runs it and branches on its exit code, and its agents only read a failure. It prints progress on stderr and one JSON line on stdout (`status`, `production`: what production went through, `detail`, `sha`, `version`, `previous_version`, `migrations_pending`, `migrations_applied`, `restore_point`, `diff`, `routes`, `check`); the workflow reports `production` as it is.
+
+- `cloud --pr <n> --sha <gated head>`, before the merge: rechecks the gate with `tools/pr-gate.py` (the head is still that commit, CI passed, Greptile scored it 4/5 or more; it approves nothing, and waits up to a minute for a gate GitHub is still settling), checks that merging `origin/main` leaves `cloud/` as the head has it, detaches the worktree at the head and runs `npm ci`, notes the live version, probes every route in `cloud/src/index.ts` without credentials (it refuses when a route's pattern is one it can't fill with a path), takes a D1 restore point and applies the pending migrations (read from production's `d1_migrations`), runs `npm run deploy:main`, and probes again for up to 90 s.
+- `relay|discord --merge-commit <sha>`, after the merge: does nothing when that merge commit didn't change the folder; otherwise deploys `origin/main` the same way, checked by its fixed path.
+- Each deploy's version message is `release <sha>`, so the next run (and a dry run) diffs from the commit that is live. A new version that fails its checks is rolled back to the noted version, which is then checked again. Migrations are never rolled back (additive); the restore point is in the result.
+- `--dry-run` changes nothing in production and leaves the worktree on its branch: it prints the plan (the folder's diff from the live deploy, the migrations to apply, the routes added and removed) and exits as the real run's checks would before any change (0 or 1). Without a wrangler login it plans from git alone (`origin/main` as the live basis, migrations added since then). The first run of `release-pr` adds this plan to its `ready` result.
+
+| Exit | Status | Production |
+|---|---|---|
+| 0 | `deployed`, `not_changed`, `planned` | as planned |
+| 1 | `refused` | untouched: gate not ready, head moved, merge would change `cloud/`, a route it can't probe, dirty tree, `npm ci` failed, wrangler not signed in |
+| 2 | `failed` | the live Worker unchanged; migrations that applied stay |
+| 3 | `rolled_back` | the version live before is back and passes its checks |
+| 4 | `rollback_failed` | possibly broken: the rollback or its checks failed, or the live version couldn't be read after deploying; a person fixes it now |
+| 64 | | bad arguments |
 
 ## Secrets audit
 

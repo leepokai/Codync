@@ -1,0 +1,16 @@
+# Closes the model panel: on iPhone a swipe down from the sheet's grabber (not its list, whose pull reads the models
+# again; works with search open), Back on Android.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          from: "Sheet Grabber"
+          direction: DOWN
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back

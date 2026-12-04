@@ -108,11 +108,14 @@ public struct UsageTicks: View {
     let percent: Double
     let tint: Color
     let height: CGFloat
+    /// The color from 90% on.
+    let full: Color
 
-    public init(percent: Double, tint: Color, height: CGFloat = 16) {
+    public init(percent: Double, tint: Color, height: CGFloat = 16, full: Color = Palette.danger) {
         self.percent = percent
         self.tint = tint
         self.height = height
+        self.full = full
     }
 
     public var body: some View {
@@ -120,7 +123,7 @@ public struct UsageTicks: View {
             let count = max(1, Int(geometry.size.width / 4))
             let value = percent.isFinite ? min(100, max(0, percent)) : 0
             let filled = Int((Double(count) * value / 100).rounded())
-            let color = value >= 90 ? Palette.danger : tint
+            let color = value >= 90 ? full : tint
             HStack(spacing: 1.5) {
                 ForEach(0..<count, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1)
@@ -281,7 +284,7 @@ public extension Bot {
     /// The state word the widgets show and its color: only what needs you (or failed) stands out.
     var widgetState: (label: String, tint: Color) {
         if needsYouOutside { return ("Needs you", Palette.attention) }
-        if outsideStatus == "error" { return ("Failed", Palette.danger) }
+        if outsideStatus == "failed" { return ("Failed", Palette.danger) }
         if isBusyOutside { return ("Working", Palette.text) }
         return ("Ready", Palette.secondary)
     }
@@ -353,7 +356,7 @@ public struct BotsTeamCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
         .overlay(alignment: .topTrailing) {
-            if bot.isBusyOutside || bot.outsideStatus == "error" {
+            if bot.isBusyOutside || bot.outsideStatus == "failed" {
                 Circle().fill(bot.widgetState.tint).frame(width: 7, height: 7).padding(7)
             }
         }
@@ -365,7 +368,7 @@ public struct BotsTeamCard: View {
 public extension Bot {
     static var widgetPreview: [Bot] {
         let json = """
-        [{"id":"preview-review","name":"Reviewer","avatarShape":"blob","avatarColor":"green","backend":"claude","cwd":"/","status":"needsInput","activity":"Review changes","lastAt":3},
+        [{"id":"preview-review","name":"Reviewer","avatarShape":"blob","avatarColor":"green","backend":"claude","cwd":"/","status":"needsYou","activity":"Review changes","lastAt":3},
          {"id":"preview-build","name":"Builder","avatarShape":"squircle","avatarColor":"orange","backend":"codex","cwd":"/","status":"working","activity":"Running tests","lastAt":2},
          {"id":"preview-docs","name":"Docs","avatarShape":"hex","avatarColor":"gray","backend":"claude","cwd":"/","status":"idle","lastAt":1}]
         """

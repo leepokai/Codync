@@ -17,6 +17,7 @@ import { StoreContext, useApp } from '../../store/context'
 import { ComputerBadge } from '../ComputerBadge'
 import { PairingCode } from '../PairingCode'
 import { AuthorizedDevicesSection } from './AuthorizedDevicesSection'
+import { McpAccessSection } from './McpAccessSection'
 import { ResetSection } from './ResetSection'
 import { ComputersUsedSection } from './ComputersUsedSection'
 import { leavingRemovesText, withJoinRemoves } from '../../lib/account-copy'
@@ -283,6 +284,15 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
               />
             </ValueRow>
           ) : null,
+          // Hosts before it neither wait for a limit to reset nor send again.
+          online && store.autoResend !== undefined ? (
+            <Switch key="auto-resend" on={store.autoResend} onChange={(on) => void store.setAutoResend(on).catch((e: unknown) => store.setError(errorText(e)))}>
+              <span className="settings-stack">
+                <Text>{tr('Resend when the limit resets')}</Text>
+                <Text size="caption" tone="secondary">{tr('When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.')}</Text>
+              </span>
+            </Switch>
+          ) : null,
           // On macOS and Windows this computer's Codync is this app: its version and update are on the Updates page.
           // Kept while an update asked from here restarts the computer: its spinner says it's updating.
           (online || store.isUpdating) && store.hello && !(store === app.local && window.codync.platform !== 'linux')
@@ -296,6 +306,8 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
       ) : null}
 
       {nested ? null : <AuthorizedDevicesSection store={store} />}
+
+      {nested ? null : <McpAccessSection store={store} />}
 
       {store === app.local ? <ResetSection store={store} /> : null}
 

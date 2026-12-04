@@ -2,10 +2,6 @@
 //! can't steer, first in line behind other work, left for the next turn when the agent says so or refuses, or taken
 //! back. A turn that ends before the agent answers: `steer_turn_end_e2e`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use common::steer::{entries, entry, gone, idle, queue_behind_a_turn, status, turn_running};
 use common::{eventually, python_missing};
@@ -314,6 +310,9 @@ async fn a_message_the_agent_leaves_for_later_goes_before_other_work() {
     // The first turn outlasts the setup below even on a slow CI runner: a steer that only arrives after it ended
     // finds the routine's turn running, and the message rightly waits behind it.
     let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 15").await;
+    // Its routine runs as a turn of its chat, behind the message (a bot that manages the team): a run in a thread of
+    // its own starts beside the chat when the first turn ends, and which prompt went out first would be a race.
+    host.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
     turn_running(&host, &bot).await;
     let body = json!({"botId": bot, "name": "Other work", "instruction": "Other work", "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
     let routine = host.call("saveRoutine", body).await["routine"]["id"].clone();

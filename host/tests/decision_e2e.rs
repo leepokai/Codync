@@ -1,10 +1,6 @@
 //! A real host and its built-in `chat` MCP server, with a scripted agent: a bot asks the user to choose, the card waits
 //! like an approval card, and the user's press comes back to the bot as its answer and as their message.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -32,7 +28,7 @@ impl Host {
             .json(&body)
             .send()
             .await
-            .unwrap()
+            .expect("the request reaches the server")
     }
 
     async fn card(&self, bot: &str) -> Value {
@@ -43,7 +39,7 @@ impl Host {
         common::eventually("bot status", Duration::from_secs(20), async || {
             common::snapshot(&self.base, &self.token).await["bots"]
                 .as_array()
-                .unwrap()
+                .expect("bots is a list")
                 .iter()
                 .any(|b| b["id"] == bot && b["status"] == status)
         })
@@ -52,17 +48,17 @@ impl Host {
 
     fn prompts(&self) -> Vec<String> {
         std::fs::read_to_string(common::folder(&self.home, "Ada").join("prompts.jsonl"))
-            .unwrap()
+            .expect("read the file")
             .lines()
             .map(str::to_owned)
             .collect()
     }
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-decision-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -74,9 +70,9 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await
-            .unwrap();
+            .expect("the request reaches the server");
         let status = response.status();
-        let value: Value = response.json().await.unwrap();
+        let value: Value = response.json().await.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -86,13 +82,13 @@ impl Host {
         self.call(
             "createBot",
             json!({
-                "name": "Ada", "backend": "custom", "permission": "ask", "notify": false,
+                "name": "Ada", "backend": "custom", "notify": false,
                 "command": common::python_agent(&agent),
             }),
         )
         .await["bot"]["id"]
             .as_str()
-            .unwrap()
+            .expect("id is a string")
             .to_owned()
     }
 
@@ -100,8 +96,11 @@ impl Host {
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let history = self.call("history", json!({"botId": bot})).await;
-                if let Some(entry) =
-                    history["entries"].as_array().unwrap().iter().find(|e| e["kind"] == kind && predicate(e))
+                if let Some(entry) = history["entries"]
+                    .as_array()
+                    .expect("entries is a list")
+                    .iter()
+                    .find(|e| e["kind"] == kind && predicate(e))
                 {
                     return entry.clone();
                 }
@@ -130,7 +129,7 @@ async fn a_choice_card_answers_the_bot_and_becomes_the_users_message() {
     // It needs the user, as an approval card does, and its text stands in for it where no card is shown.
     let roster = common::snapshot(&host.base, &host.token).await;
     let listed = roster["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).unwrap();
-    assert_eq!(listed["status"], "needsInput", "{listed}");
+    assert_eq!(listed["status"], "needsYou", "{listed}");
     assert!(card["data"]["text"].as_str().unwrap().starts_with("Ship now or wait?"));
 
     // A press that names no option changes nothing; a real one is the bot's answer and the user's message.
@@ -198,7 +197,7 @@ async fn actual_chat_mcp_waits_more_than_thirty_seconds_for_the_choice() {
     host.call("send", json!({"botId":bot,"text":"ASK Delayed?|Now|Later"})).await;
     let card = host.card(&bot).await;
     tokio::time::sleep(Duration::from_secs(31)).await;
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     let result = host.call("respondDecision", json!({"entryId":card["id"],"option":"Later"})).await;
     assert_eq!(result["choice"], "Later");
     let done = host.wait_for(&bot, "agent", |e| e["data"]["final"] == true).await;
@@ -376,7 +375,7 @@ async fn answering_a_choice_keeps_an_unanswered_permission_in_needs_input() {
     let card = host.card(&bot).await;
     let permission = host.wait_for(&bot, "permission", |e| e["data"]["status"] == "pending").await;
     host.call("respondDecision", json!({"entryId":card["id"],"option":"Right"})).await;
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     host.call("respondPermission", json!({"entryId":permission["id"],"optionId":"allow"})).await;
     host.status(&bot, "idle").await;
     assert_eq!(host.prompts().len(), 1);
@@ -389,7 +388,7 @@ async fn a_card_outlives_its_270_second_call_and_a_later_press_becomes_the_next_
     host.call("send", json!({"botId":bot,"text":"ASK_HOLD Which?|Left|Right"})).await;
     let card = host.card(&bot).await;
     let started = std::time::Instant::now();
-    host.status(&bot, "needsInput").await;
+    host.status(&bot, "needsYou").await;
     // The call returns without an answer at its deadline; the card stays pending.
     common::eventually("the full choice deadline", Duration::from_secs(290), async || {
         common::snapshot(&host.base, &host.token).await["bots"]
@@ -425,7 +424,11 @@ async fn open_card(host: &Host, bot: &str, ask: &str) -> Value {
     let card = host.card(bot).await;
     common::eventually("the full choice deadline", Duration::from_secs(290), async || {
         let history = host.call("history", json!({"botId":bot})).await;
-        history["entries"].as_array().unwrap().iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+        history["entries"]
+            .as_array()
+            .expect("entries is a list")
+            .iter()
+            .any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
     })
     .await;
     host.status(bot, "idle").await;

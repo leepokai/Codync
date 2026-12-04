@@ -42,12 +42,12 @@ public struct BotRow: View {
                     Spacer(minLength: 8)
                     Text(RelativeTime.day(Date(milliseconds: bot.lastAt)))
                         .font(.subheadline)
-                        .foregroundStyle(bot.unread > 0 ? Palette.text : Palette.tertiary)
+                        .foregroundStyle(bot.dot != nil ? Palette.text : Palette.tertiary)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     preview
                     Spacer(minLength: 4)
-                    if bot.unread > 0 { UnreadBadge(count: bot.unread, waiting: bot.waiting > 0) }
+                    if let dot = bot.dot { NotificationDotView(dot) }
                 }
             }
         }
@@ -75,7 +75,7 @@ public struct BotRow: View {
         case .work:
             let work = WorkSections(bot.work)
             if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
-        case .lastMessage where bot.status == "error":
+        case .lastMessage where bot.status == "failed":
             line(MessagePreview.text(bot.lastMessage ?? "Something went wrong"), color: Palette.danger)
         case .lastMessage:
             line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
@@ -94,26 +94,5 @@ public struct BotRow: View {
 
     private func line(_ text: String, color: Color) -> some View {
         Text(text).font(.subheadline).foregroundStyle(color).lineLimit(1)
-    }
-}
-
-/// An unread count in an accent capsule: a bot's, or a folded section's. `waiting`: it counts a card waiting on
-/// the user, so it takes the needs-you colour of the avatar badge.
-public struct UnreadBadge: View {
-    let count: Int
-    let waiting: Bool
-
-    public init(count: Int, waiting: Bool) {
-        self.count = count
-        self.waiting = waiting
-    }
-
-    public var body: some View {
-        Text("\(count)")
-            .font(.caption2.bold())
-            .foregroundStyle(waiting ? Palette.onWarning : Palette.onAccent)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(waiting ? Palette.warning : Palette.accentFill, in: Capsule())
     }
 }

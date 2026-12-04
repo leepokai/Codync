@@ -79,13 +79,65 @@ extension BotStore {
 
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
     public func newSession(_ botId: String) { perform { try await $0.newSession(botId) } }
+
+    /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
+    public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+
+    /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
+    public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {
+        let point = try? await withLink {
+            try await $0.rewindPoint(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId)
+        }
+        return point ?? false
+    }
+
+    /// Takes the chat back to the user's `entry` (`rewind`): sync takes it and what followed out of every client, and
+    /// its text goes back to the message box, before an unsent draft. With `folder` the bot's folder goes back too; the
+    /// dialog says when it couldn't.
+    public func rewind(_ entry: Entry, folder: Bool, in thread: WorkThread?) {
+        let draftKey = thread?.draftKey ?? entry.botId
+        perform { client in
+            let done = try await client.rewind(botId: thread?.botId ?? entry.botId, entryId: entry.id,
+                                               taskId: thread?.taskId, folder: folder)
+            self.setComposerDraft(done.refilled(keeping: self.composerDraft(for: draftKey)), for: draftKey)
+            switch done.folder {
+            case .unavailable:
+                self.lastError = L10n.tr("The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.")
+            case .failed: self.lastError = L10n.tr("The chat was rewound, but the bot's folder couldn't go back.")
+            case .kept, .restored: break
+            }
+        }
+    }
     /// A call's audio is on: the lead speaks first, on the call (an older host, which has no lead, never gets this).
     public func callStarted(_ botId: String, call: String) {
         guard bots[botId]?.lead == true else { return }
         perform { try await $0.callStarted(botId, call: call) }
     }
-    /// The bot's own agent again, off the fallback it runs on.
-    public func switchBack(_ botId: String) { perform(replay: true) { try await $0.switchBack(botId) } }
+    /// The head of the chain again, off the fallback it runs on: the bot's own agent, or with `taskId` that thread's.
+    public func switchBack(_ botId: String, taskId: String? = nil) {
+        perform(replay: true) { try await $0.switchBack(botId, taskId: taskId) }
+    }
+
+    /// The scheduled resend (`Resend`) of `botId`'s chat doesn't go.
+    public func cancelResend(_ botId: String) { perform(replay: true) { try await $0.cancelResend(botId) } }
+
+    /// Whether a bot chat's message box picks with `setChatModel` (else it saves the bot); false before hello.
+    public var picksChatModel: Bool { hello?.chatModel == true }
+
+    /// The bot chat's message box pick (`setChatModel`); its answer is the bot as it is now. Not replayed: the next
+    /// pick sends its own.
+    public func setChatModel(_ botId: String, pick: ThreadPick) async throws {
+        let bot = try await withLink { try await $0.setChatModel(botId: botId, pick: pick) }
+        _ = putHostBot(bot)
+    }
+
+    /// Whether a thread the user picked an agent for can follow its bot again here; false before hello.
+    public var followsBot: Bool { hello?.threadFollow == true }
+
+    /// `botId`'s task `taskId` runs on its bot's agent, login and model again; sync brings its row with it.
+    public func followBot(_ botId: String, taskId: String) {
+        perform(replay: true) { try await $0.followBot(botId: botId, taskId: taskId) }
+    }
 
     // MARK: dev servers
 
@@ -193,8 +245,18 @@ extension BotStore {
         markRead(botId)
     }
 
-    /// The chat on screen is read; the host ignores it when nothing there is unread.
+    /// A thread on screen whose row turned white or red (it said something, it ended) is seen at once, as a chat on
+    /// screen is; amber waits for the answer.
+    func acknowledgeVisibleThreads(of bot: Bot) {
+        for task in bot.work where task.dot?.clearsOnOpen == true {
+            if let thread = task.thread { acknowledgeVisibleConversations(thread) }
+        }
+    }
+
+    /// The chat on screen is read, or the thread on screen (its thread bot's id) seen: a thread's white or red dot
+    /// goes here at once, as the host clears it on every device. The host ignores it when nothing there is new.
     public func markRead(_ botId: String) {
+        clearThreadDot(botId)
         // Entry events may arrive before the roster's unread count. The host is
         // authoritative and treats a redundant scoped acknowledgement as a no-op.
         Task {
@@ -218,7 +280,16 @@ extension BotStore {
     public func markAllRead(_ botId: String) {
         guard let bot = bots[botId], bot.unseen > 0 else { return }
         bots[botId]?.unread = bot.waiting
+        bots[botId]?.dot = .ofChat(unread: bot.waiting, waiting: bot.waiting)
         perform(replay: true) { try await $0.markRead(botId) }
+    }
+
+    /// The row of thread `thread` loses its white or red dot; an amber one stays until its card is answered.
+    private func clearThreadDot(_ thread: String) {
+        for (id, bot) in bots {
+            guard let i = bot.work.firstIndex(where: { $0.thread == thread }), bot.work[i].dot?.clearsOnOpen == true else { continue }
+            bots[id]?.work[i].dot = nil
+        }
     }
 
     public func setPinned(_ bot: Bot, _ pinned: Bool) {
@@ -234,6 +305,25 @@ extension BotStore {
         let show = { (lead: String?) in for id in self.bots.keys { self.bots[id]?.lead = id == lead } }
         show(bot.id)
         Task { await attempt(replay: true, undo: { show(before) }) { try await $0.setLead(bot.id) } }
+    }
+
+    /// Turns the bot's use of its default project's agent settings on or off from its settings; a refusal turns the
+    /// switch back.
+    public func setProjectSettings(_ bot: Bot, on: Bool) {
+        let before = bots[bot.id]?.projectSettings
+        bots[bot.id]?.projectSettings?.state = on ? .on : .off
+        Task {
+            await attempt(replay: true, undo: { self.bots[bot.id]?.projectSettings = before }) {
+                self.putHostBot(try await $0.setProjectSettings(bot.id, on: on))
+            }
+        }
+    }
+
+    /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
+    public func answerProjectSettings(_ entry: Entry, on: Bool) {
+        answer(entry, on ? "on" : "off") {
+            self.putHostBot(try await $0.setProjectSettings(entry.botId, on: on, via: "offer"))
+        }
     }
 
     public func setHidden(_ bot: Bot, _ hidden: Bool) {
@@ -328,6 +418,29 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
+    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
+    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
+    /// (the cache keeps no hello).
+    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+
+    /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
+    public func setBotThreadStatus(_ on: Bool) {
+        let before = hello?.botThreadStatus
+        hello?.botThreadStatus = on
+        Task { await attempt(replay: true, undo: { self.hello?.botThreadStatus = before }) { try await $0.setBotThreadStatus(on) } }
+    }
+
+    /// Whether a message every agent was out of usage for goes out again on its own once a limit resets: its switch
+    /// (on by default); nil where the computer has none (an older host) or before its hello.
+    public var autoResend: Bool? { hello.flatMap { $0.autoResend } }
+
+    /// *Resend when the limit resets*, kept by the computer for every device; a refusal puts back what it had.
+    public func setAutoResend(_ on: Bool) {
+        let before = hello?.autoResend
+        hello?.autoResend = on
+        Task { await attempt(replay: true, undo: { self.hello?.autoResend = before }) { try await $0.setAutoResend(on) } }
+    }
+
     /// How many days after a thread last finished this computer deletes it, 0 never; the older threads listed start
     /// over, as the computer deletes the ones past it.
     public func setThreadKeepDays(_ days: Int) {
@@ -349,28 +462,6 @@ extension BotStore {
     /// The user's name for this computer, empty for its hostname.
     public func setComputerName(_ name: String) {
         Task { await attempt { self.hello?.name = try await $0.setComputerName(name) } }
-    }
-
-    /// One place up (-1) or down (+1) among the bots it moves with (`isRosterPeer`: its band and, below the top, its section; VoiceOver).
-    public func move(_ botId: String, by offset: Int) {
-        guard let bot = bots[botId] else { return }
-        var peers = roster.filter { $0.isRosterPeer(of: bot) }.map(\.id)
-        guard let i = peers.firstIndex(of: botId), peers.indices.contains(i + offset) else { return }
-        peers.swapAt(i, i + offset)
-        drop(botId, in: peers)
-    }
-
-    /// A drop of `botId` where `order` (the rows on screen, top first) puts it among the bots it
-    /// moves with; every other bot keeps its place. Dropped among others (another section, the
-    /// pinned bots), it goes first or last of its own. Nothing moves unless `order` holds all of them.
-    public func drop(_ botId: String, in order: [String]) {
-        guard let bot = bots[botId] else { return }
-        let ids = roster.map(\.id)
-        let isPeer = { (id: String) in self.bots[id]?.isRosterPeer(of: bot) == true }
-        let placed = order.filter(isPeer)
-        guard Set(placed) == Set(ids.filter(isPeer)) else { return }
-        var next = placed.makeIterator()
-        reorder(ids.map { isPeer($0) ? next.next() ?? $0 : $0 })
     }
 
     // MARK: sections
@@ -438,14 +529,14 @@ extension BotStore {
         try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
     }
 
-    /// Has the bot's conversation open its details once it is on screen.
-    public func requestDetails(of botId: String) { detailsRequest = botId }
+    /// Has the bot's conversation open its details on `tab` once it is on screen.
+    public func requestDetails(of botId: String, on tab: DetailsTab = .details) { detailsRequest = (botId, tab) }
 
-    /// Consumed once, including when the conversation was already on screen.
-    func takeDetailsRequest(for botId: String) -> Bool {
-        guard detailsRequest == botId else { return false }
+    /// The page to open the details on. Consumed once, including when the conversation was already on screen.
+    func takeDetailsRequest(for botId: String) -> DetailsTab? {
+        guard let request = detailsRequest, request.botId == botId else { return nil }
         detailsRequest = nil
-        return true
+        return request.tab
     }
 
     /// Has the bot's conversation show the card `task` waits on once it is on screen.
@@ -490,8 +581,14 @@ extension BotStore {
         perform { try await $0.work("retryWork", botId: botId, taskId: task) }
     }
 
-    /// Starts a waiting task now in the place of the working task `insteadOf`.
-    public func workCutIn(_ botId: String, task: String, insteadOf: String) {
+    /// A task the usage guard holds starts now beside what runs, or waits first for a seat; nothing gives way to it.
+    public func workStartAnyway(_ botId: String, task: String) {
+        perform { try await $0.work("workStartAnyway", botId: botId, taskId: task) }
+    }
+
+    /// Starts a waiting task now in the place of the working task `insteadOf` (none: the host picks the one that
+    /// started last).
+    public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
     }
 
@@ -547,6 +644,13 @@ extension BotStore {
         usageOrderSending = nil
     }
 
+    /// Asks the computer to look a shown thread's pull request up again (it keeps to once a minute); a computer
+    /// from before pull requests doesn't know the call, and nothing changes.
+    public func refreshThreadPr(_ botId: String, thread: String) async -> ShownPull? {
+        guard !retired, let client else { return nil }
+        return try? await client.refreshThreadPr(botId: botId, threadId: thread)
+    }
+
     public func refreshUsage() async {
         guard !retired, let client else { return }
         if let u = try? await client.usage(refresh: true), !Task.isCancelled { setUsage(u) }
@@ -557,6 +661,43 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Renames one of the account's cloud assistants; the network is read again.
+    public func renameAssistant(_ clientId: String, name: String) async {
+        await attempt { client in
+            try await client.renameAssistant(clientId: clientId, name: name)
+            await refreshNetwork()
+        }
+    }
+
+    /// Forgets one of the account's cloud assistants; the network is read again.
+    public func forgetAssistant(_ clientId: String) async {
+        await attempt { client in
+            try await client.forgetAssistant(clientId: clientId)
+            await refreshNetwork()
+        }
+    }
+
+    /// Reads the apps given MCP access again (the sheet opening). A failure shows in the dialog and keeps the list.
+    public func loadMcpApps() async {
+        await attempt { try await readMcpApps($0) }
+    }
+
+    /// Its token stops working right away; the list is read again.
+    public func revokeMcpApp(_ id: String) async {
+        await attempt { client in
+            try await client.revokeMcpApp(id: id)
+            try await readMcpApps(client)
+        }
+    }
+
+    /// Only the newest read shows: one started before a revoke that answers after it never brings the app back.
+    private func readMcpApps(_ client: HostClient) async throws {
+        mcpAppsRead += 1
+        let read = mcpAppsRead
+        let apps = try await client.mcpApps().active
+        if read == mcpAppsRead { mcpApps = apps }
     }
 
     public func loadOlder(_ botId: String) async {

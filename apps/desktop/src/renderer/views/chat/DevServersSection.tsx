@@ -65,9 +65,9 @@ function Row({ bot, server, showLogs }: { bot: Bot; server: DevServer; showLogs:
   return (
     <HStack className="dev-server-row">
       <button className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
-        <Text grow truncate className="dev-server-name">{server.name}</Text>
+        <Text truncate className="dev-server-name">{server.name}</Text>
         {server.status === 'starting' ? <Spinner size={11} /> : null}
-        <Text tabular tone={server.status === 'failed' ? 'danger' : 'secondary'}>{tr(devServerValue(server))}</Text>
+        <Text tabular truncate tone={server.status === 'failed' ? 'danger' : 'secondary'}>{tr(devServerValue(server))}</Text>
       </button>
       <IconButton
         className="dev-server-more"

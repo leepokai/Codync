@@ -70,7 +70,7 @@ Nothing already in the copy is replaced: a folder Git tracks under the same name
 
 ## A thread without a bot
 
-A thread you start without a bot, with no folder picked, works in a folder of its own that Codync makes for it, inside `~/.codync/threads/`. On the desktop that is the first folder choice, **Own folder**. Like a bot's own folder, it gets [versions](#versions-of-a-bots-own-folder) before and after each turn when Git is installed, and never a copy. So threads without a bot don't share your home folder or write over each other. The folder goes with its task: when you drop the task, or when [Delete old threads](/docs/conversations#old-threads) deletes it (never, unless you pick a time). To keep what such a thread made, pick a project for it instead (**Browse other folders**).
+A thread you start without a bot, with no folder picked, works in a folder of its own that Codync makes for it, inside `~/.codync/threads/`. On the desktop, iPhone and Android that is the first folder choice, **Own folder**, and every app calls the folder **Own folder** wherever the thread shows where it works (copying the path still gives the real one). Grouped by folder in **Threads**, all these threads sit together under one **Own folder** group. Like a bot's own folder, it gets [versions](#versions-of-a-bots-own-folder) before and after each turn when Git is installed, and never a copy. So threads without a bot don't share your home folder or write over each other. The folder goes with its task: when you drop the task, or when [Delete old threads](/docs/conversations#old-threads) deletes it (never, unless you pick a time). To keep what such a thread made, pick a project for it instead (**Browse other folders**).
 
 ## What happens to the copies
 
@@ -78,9 +78,11 @@ When a thread ends, Codync looks at its copy:
 
 - **Nothing changed:** no changed or new files and no commits. The copy is removed, with its branch.
 - **Something changed:** the copy and its branch stay, and the bot tells you the branch and where the copy is.
+- **The thread merged it:** where your project's own instructions (its `CLAUDE.md` or `AGENTS.md`, say) or you ask for it, the thread merges its branch itself and its report says what it merged. It never merges in your own folder or moves the branch your folder has checked out: when that is the branch to merge into, the merge waits for you.
+- **The copy is gone:** the thread (as your project's instructions asked) or you removed it. The bot tells you its branch, which still holds its commits unless it was deleted. A task that goes on from that thread works in the project itself.
 - **You merged it since:** each time Codync starts on the computer (after an update, say), it looks at the copies it kept. One with no uncommitted changes whose commits are in your folder's branch is removed, with its branch.
 
-Codync never merges, rebases or deletes a branch that has work on it. Bringing the work in is yours to do, or the bot's when you ask it.
+Codync never merges, rebases or deletes a branch that has work on it. Bringing the work in is yours to do, or the bot's when you or your project's instructions ask it.
 
 ### Bring the work in yourself
 
@@ -104,7 +106,7 @@ Codync can keep versions and give threads their own copies only with Git. In bot
 
 A project may not be a Git repository. (A bot's own folder becomes one by itself once Git is installed.) Choose one of these:
 
-- **Keep to one at a time.** Set **Threads at once**, under **Workspace** in the bot's **Settings**, to 1. Further tasks wait their turn, except while a thread waits for you (an approval, a choice or a sign-in): then the next task starts in the same folder, and once you answer, both work there at once. To keep them apart even then, make the folder a repository. The number limits only the bot's own tasks: a thread you start yourself runs at once, beside them in the same folder, so to keep your own threads apart too, make the folder a repository.
+- **Keep to one at a time.** Set **Threads at once**, under **Workspace** in the bot's **Settings**, to 1. Further tasks wait their turn, also while a thread waits for you (an approval, a choice or a sign-in). Writing to a thread that had finished starts it again at once, beside a task that works in the same folder; to keep them apart even then, make the folder a repository. The number limits only the bot's own tasks: a thread you start yourself runs at once, beside them in the same folder, so to keep your own threads apart too, make the folder a repository.
 - **Make the folder a repository.** A copy starts from a commit, so the folder needs at least one:
 
 ```sh

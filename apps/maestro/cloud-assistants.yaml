@@ -1,0 +1,90 @@
+# The account's cloud assistant apps on a computer's Network sheet on the phones (docs/features/cloud-assistants.md):
+# each with its name, address and domain, and how many letters wait for it; one renamed and another forgotten from its
+# ⋯ menu. The host must already
+# hold the account's ChatGPT (chatgpt@cloud) and Claude (claude@cloud) apps, as the sandbox's own local cloud gives
+# them (apps/desktop/e2e/cloud-assistants.spec.ts seeds the same rows), with one letter waiting for ChatGPT (a bot's
+# message_bot to chatgpt@cloud); the script stops the flow when they're missing.
+# The phone must be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
+# apart from `welcome`. The flow renames and forgets on the account, so seed again before each phone, one at a time:
+#   maestro --device "<simulator udid or adb serial>" test --include-tags network \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - network
+---
+- runScript: cloud-assistants.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# `when` doesn't wait: first let the spinner give way to first-run setup or the tabs.
+- extendedWaitUntil:
+    visible: "(Connect a computer|Settings)"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
+- runFlow:
+    when:
+      visible: ".*Filter conversations.*"
+    commands:
+      - tapOn: ".*Filter conversations.*"
+- runFlow:
+    when:
+      notVisible: "Manage computers"
+    commands:
+      - tapOn: "(Computers|\\d+ connected)"
+- runFlow:
+    when:
+      visible: "Manage computers"
+    commands:
+      - tapOn: "Manage computers"
+- scrollUntilVisible:
+    element: "Network"
+    centerElement: true
+- tapOn: "Network"
+- extendedWaitUntil:
+    visible: "Agents"
+    timeout: 20000
+- scrollUntilVisible:
+    element: ".*claude@cloud · claude.ai.*"
+    centerElement: true
+- assertVisible: "Cloud assistants"
+- assertVisible: ".*chatgpt@cloud · chatgpt.com · 1 letter waiting.*"
+- takeScreenshot: cloud-assistants
+# Renamed: a new address on the account.
+- tapOn:
+    id: "network.assistant.claude"
+- tapOn: "Rename…"
+- assertVisible: "Rename assistant"
+- eraseText: 20
+- inputText: "Claude Phone"
+# The keyboard moves the dialog: let it go first, so the tap lands on Save.
+- hideKeyboard
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: ".*claude-phone@cloud · claude.ai.*"
+    timeout: 20000
+# Forgotten: off the account, and off the card.
+- tapOn:
+    id: "network.assistant.chatgpt"
+- tapOn: "Forget"
+- assertVisible: "Forget ChatGPT\\?"
+- tapOn: "Forget"
+- extendedWaitUntil:
+    notVisible: ".*chatgpt@cloud.*"
+    timeout: 20000
+- assertVisible: ".*claude-phone@cloud · claude.ai.*"

@@ -85,12 +85,11 @@ mod other {
     use std::path::Path;
     use std::sync::Arc;
 
-    #[allow(clippy::unnecessary_wraps, reason = "the same signature as the Unix version")]
+    #[expect(clippy::unnecessary_wraps, reason = "Windows stub: keeps the Unix version's signature")]
     pub fn serve(_dir: &Path, _daemon: Arc<Daemon>) -> Result<()> {
         Ok(())
     }
 
-    #[allow(clippy::unused_async, reason = "the same signature as the Unix version")]
     pub async fn ask(_dir: &Path, _words: &[String]) -> Result<String> {
         bail!("on Windows, type commands where codync-network runs")
     }

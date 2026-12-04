@@ -7,7 +7,6 @@ use std::io::IsTerminal as _;
 use std::time::Duration;
 
 #[derive(clap::Args)]
-#[allow(clippy::struct_excessive_bools, reason = "independent command-line flags")]
 pub struct CloudArgs {
     #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
     port: u16,

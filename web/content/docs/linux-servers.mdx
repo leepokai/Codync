@@ -36,7 +36,7 @@ codync-host status
 | `codync-host pair` | Shows a pairing QR code |
 | `codync-host tui` | Opens the terminal UI |
 | `codync-host send --bot <name> "…"` | Messages a bot from a script ([more](/docs/conversations#from-a-script)) |
-| `codync-host stop` | Stops the service and keeps its setup and data |
+| `codync-host stop` | Stops the service and keeps its setup and data. A bot that's working keeps working until the host is back, or stops about 10 minutes later; to stop it at once, tap Stop in the app first, or use `codync-host uninstall` |
 | `codync-host uninstall` | Removes the service and keeps your data in `~/.codync` |
 | `journalctl --user -u codync-host -f` | Follows the host's log |
 
@@ -109,7 +109,7 @@ codync-host devices revoke <key>     # removes one; it disconnects at once
 
 ## Limits on a headless server
 
-- **Remote screen and computer use need a display.** They work on a desktop session or a plain X server, a virtual one included (Xvfb, with `DISPLAY` set in the host's service environment). They turn on only while a display runs, so on a server without one they stay off and nothing else is affected. The screen helper needs glibc 2.39 or newer and GStreamer 1.22 or newer with the base, good and bad plugins; a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal. Codync Cloud computers get a display by themselves. See [Computer use](/docs/computer-use).
+- **Remote screen and computer use need a display.** They work on a desktop session or a plain X server, a virtual one included (Xvfb, with `DISPLAY` set in the host's service environment). They turn on only while a display runs, so on a server without one they stay off and nothing else is affected. The screen helper needs glibc 2.39 or newer and GStreamer 1.22 or newer with the base, good and bad plugins (plus the ugly plugins for the x264 encoder on a computer without a hardware H.264 encoder, and the libnice plugin: on Debian and Ubuntu, `gstreamer1.0-plugins-ugly` and `gstreamer1.0-nice`); a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal. Codync Cloud computers get a display by themselves. See [Computer use](/docs/computer-use).
 - **Saved secrets need a keyring.** Connector credentials, voice API keys and agent API keys are encrypted with a key kept in the Secret Service (for example GNOME Keyring). The host's user needs a session D-Bus and an unlocked Secret Service; without one, saving such a secret fails with an error, and new bots start with no connectors turned on. If the keyring is locked, the host shows its unlock prompt for a minute and then gives the same error; on a server nobody logs in to graphically, unlock the keyring yourself (for example `gnome-keyring-daemon --unlock`) or give it an empty password. Codync never falls back to storing them in plain text.
 - **No desktop app on the server itself.** The Linux desktop app needs a graphical session. Use the phone, the desktop app on another computer over SSH, or the terminal UI.
 - **Keeping the machine awake does nothing.** VMs don't sleep; if the host can't hold off sleep, it only logs a warning.

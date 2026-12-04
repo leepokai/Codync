@@ -247,6 +247,20 @@ fn an_api_key_profile_is_forgotten_while_the_vault_is_locked() {
 }
 
 #[test]
+fn a_folder_the_agent_runs_with_is_read_without_starting_it() {
+    let store = unlocked(&[("c1", "codex")]);
+    crate::market::vault::write(&store, "agent-env:codex", r#"{"CODEX_HOME":"/saved"}"#).expect("saved");
+    let value = |backend: &str, profile: Option<&str>| {
+        crate::agent::auth::launch_value(&store, backend, profile, "CODEX_HOME").expect("read")
+    };
+    let slot = crate::service::data_dir().join("login-profiles").join("codex").join("c1");
+    assert_eq!(value("codex", Some("c1")), Some(slot.to_string_lossy().into_owned()), "the profile's own folder");
+    assert!(!slot.exists(), "nothing made for it");
+    assert_eq!(value("codex", None).as_deref(), Some("/saved"), "the default login: the saved one");
+    assert_eq!(value("claude", Some("c1")), None, "another agent's profile sets nothing");
+}
+
+#[test]
 fn a_fallback_keeps_only_an_account_of_its_own_agent() {
     let store = store_with(&[("a1", "claude"), ("c1", "codex")]);
     let mut cfg: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "fallbacks": [
@@ -286,4 +300,14 @@ fn an_account_is_in_use_by_a_thread_that_works_on_it() {
     crate::chat::work::put_working_for_test(&store, "own", "thread-1");
     assert_eq!(users(&store, "a2").expect("bots"), ["Own"], "its agent runs on it until its task ends");
     assert_eq!(users(&store, "gone").expect("bots"), Vec::<String>::new(), "a thread that ended holds nothing");
+}
+
+#[test]
+fn a_slot_that_cant_be_set_up_reports_its_agent_and_why() {
+    let refused = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied)).context("linking");
+    let sent = crate::analytics::tests::queued(|hub| setup_failed(hub, "claude", &refused));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["event"], "login_profile_setup_failed");
+    assert_eq!(sent[0]["properties"]["agent"], "claude");
+    assert_eq!(sent[0]["properties"]["reason"], "permission");
 }

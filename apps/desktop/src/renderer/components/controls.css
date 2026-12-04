@@ -37,13 +37,8 @@
 }
 
 .spinner {
-  animation: spin 0.8s linear infinite;
+  display: inline-flex;
   flex: none;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .progress-ring {
@@ -62,9 +57,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
   .progress-ring-fill {
     transition: none;
   }
@@ -505,7 +497,7 @@
   transition: transform var(--layout);
 }
 
-/* A feature still in beta (Network, Codync Cloud): a quiet tag beside its title. */
+/* A feature still in beta: a quiet tag beside its title. */
 .beta-tag {
   padding: 1px 7px;
   border-radius: var(--radius-pill);

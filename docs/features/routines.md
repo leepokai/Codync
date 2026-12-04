@@ -28,12 +28,16 @@ A routine may name a folder its runs work in (`Routine::folder`, `folder` on the
 
 ## Apple setup interface
 
-The editor keeps task fields first (Name, Instruction, then Folder, on a host that has it: the folder's name, the x back to the bot's folder, the picker on tap), then a When to run type menu and its settings.
-Inputs use the shared palette with a visible filled surface. New recurring schedules
-default to Daily at 09:00 in the device's time zone; Custom takes a typed cron. The
-host describes the schedule and shows the next run. Run timeout is under an animated Run settings
-expansion. A fixed footer keeps Create routine / Save changes and inline errors
-visible while the form scrolls.
+The editor is three filled groups. The first holds the Name and Instruction (placeholders, no labels). When to run
+starts with a segmented Schedule / Webhook choice (plus the bot's own triggers, kept until replaced); a schedule
+adds its Repeat chips (Hourly, Daily, Weekdays, Weekly, Custom), only the rows that choice needs (minute, time,
+weekday chips, or a typed cron for Custom) and the Time zone row, which opens a searchable list. New recurring
+schedules default to Daily at 09:00 in the device's time zone. Under the group the host describes the schedule and
+shows the next run. Run settings holds the Folder row, on a host that has it (the folder's name, the x back to the
+bot's folder, the picker on tap), and the Timeout as a menu of durations (1 minute to 24 hours, keeping a routine's
+own other value). A saved webhook routine shows its URL and key as rows of the When to run group. A fixed footer
+keeps Create routine / Save changes and inline errors visible while the form scrolls. Layout details:
+[UI conventions](../design/ui-conventions.md).
 The layout uses the same light/dark tokens, type family and custom controls as the
 rest of Codync, with Reduce Motion support.
 
@@ -50,8 +54,9 @@ They reach only the bot's own routines, so every bot test-runs its own with
 [team manager](bot-collaboration.md#team-management)). A bot never
 runs another bot's routine: `run_routine` with an id that isn't its own fails
 with a hint to ask that bot with `message_bot` instead.
-The same setup guidance is included in newly rendered agent context and MCP
-initialization instructions.
+The same setup guidance is in the `routines` server's instructions, which keep what
+holds across its tools; how each trigger, run and retry works is in the `save_routine`,
+`run_routine` and `routine_webhook` descriptions.
 
 For chat setup, the bot should resolve the task, trigger and timezone from the
 conversation, asking only about missing or ambiguous details. It should check the
@@ -128,8 +133,9 @@ the bot's routines from it, so `save_progress` and `follow_up` work as before, a
 dropped while it waits, and tried again (the routine runs again) from the bot's Details; pausing or deleting the
 routine takes a waiting run out of the box. Stop in the chat doesn't cancel it.
 
-A bot with computer use or Manage the team on runs its routines in its chat instead, one at a time, since a thread
-has neither (`work::boxed`); the rest of this paragraph is that path. A run talks in the bot's chat: a
+A bot with computer use or Manage the team on still runs its routines in its chat instead, one at a time
+(`work::boxed`): its threads now have both, under the computer and team locks, but moving these runs to the box is
+its own change; the rest of this paragraph is that path. A run talks in the bot's chat: a
 "Routine · <name>" notice, then the run's trace and
 its reply, which is the result, all in the turn the notice takes when the run begins (a
 message sent meanwhile gets the next one). It runs in a fresh agent session of its own
@@ -153,7 +159,8 @@ cancels its pending work. Missed intervals coalesce rather than replaying a back
 
 Pending runs survive a restart. A run is claimed only when a thread takes it (in the chat: when it reaches the
 front of the bot's queue), using the latest saved instruction. A run in the box that a restart cut off goes on in
-its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
+its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
+([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
 lost the run, it becomes `interrupted` at once. Runs in the chat interrupted during
 execution become `recovering` and load their existing agent session. If the
 provider cannot load it, they become `interrupted` instead of replaying the task
@@ -185,8 +192,8 @@ host checks the run's turn (its thread's, for a run in the box) for a tool call 
   work again with that event, also for a paused test run, and takes the button off.
   Only a routine's latest such failure keeps its event (an older one's button goes),
   so failed webhook payloads can't pile up; deleting the routine (or its bot) drops the
-  event and the button. Retrying while a run of the routine is under way, or
-  16 wait, is refused (busy); a paused routine is refused until it's resumed.
+  event and the button. A retry while a run of the routine is under way queues behind
+  it; while 16 wait it is refused (busy); a paused routine is refused until it's resumed.
 
 Each run has a timeout (default one hour, configurable from 1 to 86400 seconds).
 A hung agent is terminated so subsequent work can proceed (a run in the box: its thread is stopped, and its process
@@ -232,11 +239,11 @@ the same checks (`host/src/routines/hooks.rs`); the protocol is
 - **Delivery**: `X-Delivery-Id`, `X-GitHub-Delivery` or `Idempotency-Key`
   deduplicates retries against retained run records. Bodies are limited to 64 KB.
   A paused routine refuses (`409`); a non-matching event is accepted and ignored.
-  A delivery while the routine's other runs are only queued (its bot is busy, or a
-  retry waits for its time) is queued as its own run; each runs once, in arrival
+  A delivery while a run of the routine is under way or its other runs are queued (its
+  bot is busy, or a retry waits for its time) is queued as its own run; each runs once, in arrival
   order, one at a time (a run in the box waits while another of its routine runs).
   The bot's Stop leaves queued deliveries, since the sender was already answered.
-  While a run of the routine has started, or `MAX_QUEUED` (16) runs of it wait, the local endpoint answers `409` and the cloud queue retries later
+  Only while `MAX_QUEUED` (16) runs of it wait does the local endpoint answer `409`, and the cloud queue retries later
   (30 s doubling to 15 min, for up to 72 h).
 - **Offline**: the cloud keeps public deliveries for up to 72 hours and hands them
   over one at a time once the host is back; the host acknowledges each.
@@ -259,7 +266,7 @@ All normal methods use the existing authenticated host API / authorized E2E chan
 | `saveRoutine` | `botId`, optional `id`, `name`, `instruction`, `schedule` form or `triggers`, optional `enabled`, `timeoutSeconds`, `folder` (a full path of an existing folder; null or empty clears it; omitted keeps it) |
 | `setRoutineEnabled` | `botId`, `id`, `enabled` |
 | `deleteRoutine` | `botId`, `id` |
-| `runRoutine` | `botId`, `id` (a waiting retry runs now instead) |
+| `runRoutine` | `botId`, `id` (a waiting retry runs now instead; while a run is under way the new one queues behind it, refused `busy` only while 16 wait) |
 | `retryRoutineRun` | `botId`, `runId` of a failed run whose notice offers a retry; returns the new `run` |
 | `routineWebhook` | `botId`, `id`, optional `rotate`; returns `url` (public or null), `localUrl`, `key`, `connected` |
 
@@ -365,7 +372,7 @@ stale responses, shows host errors and disables Save until the current draft is
 validated. Save sends the form to the host, which independently compiles and
 validates it again. Both direct trigger API calls and Bot MCP calls use the same
 host scheduler. Run timeout text is also parsed and validated by the host.
-The built-in agent instructions also select cron for recurring clock schedules.
+The `save_routine` description also selects cron for recurring clock schedules.
 
 Existing elapsed-duration intervals remain readable/editable without silently
 changing their execution times. An interval anchored to creation time cannot be

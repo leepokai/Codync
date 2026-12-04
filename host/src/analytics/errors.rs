@@ -318,9 +318,7 @@ mod tests {
         let sink = caught.clone();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            if let Ok(mut c) = sink.lock() {
-                c.push(Report::panic(info, Process::Tui));
-            }
+            sink.locked().push(Report::panic(info, Process::Tui));
         }));
         let secret = "/Users/kevin/secret.txt";
         let _ = std::panic::catch_unwind(|| panic!("literal"));
@@ -328,7 +326,7 @@ mod tests {
         let (len, index) = (1, 2);
         let _ = std::panic::catch_unwind(|| panic!("index out of bounds: the len is {len} but the index is {index}"));
         std::panic::set_hook(previous);
-        let mut reports = std::mem::take(&mut *caught.lock().expect("not poisoned"));
+        let mut reports = std::mem::take(&mut *caught.locked());
         // Other tests panic in parallel; only this file's panics are ours.
         reports.retain(|r| r.frames.first().and_then(|f| f.file.as_deref()) == Some(file!()));
         assert_eq!(reports.len(), 3);

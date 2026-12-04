@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { CardForm, CardSection, ChoiceList, IconButton, SegmentedChoice, Spinner } from '../../components/Controls'
+import { useState } from 'react'
+import { CardForm, CardSection, IconButton, SegmentedChoice, Spinner } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { useModel } from '../../lib/observable'
-import { VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
-import { errorText, market, needsSignIn, type InstalledConnector, type MarketConnector, type MarketInput } from './market-models'
-import { ErrorText, Field, WebLink } from './pieces'
+import { errorText, needsSignIn } from './market-models'
+import { ErrorText, Field } from './pieces'
 import { usePlugins } from './plugins'
 import { signInCode } from './sign-in-code'
 import { useTr } from '../../lib/use-language'
-import { fill } from '@shared/fill'
 
 /** A sign-in with a code (GitHub): the code to paste on its page, before the page opens. */
 export function SignInCodeDialog() {
@@ -24,122 +21,6 @@ export function SignInCodeDialog() {
       actions={[{ title: 'Copy and open', action: () => prompt.open() }]}
       onClose={() => prompt.close()}
     />
-  )
-}
-
-/**
- * `addsAtOnce`: opened by an Add, so a connector with nothing to fill in installs at once. Opened to
- * look at it, nothing installs until Add in the header.
- */
-export function InstallConnectorSheet({ item, requestId, addsAtOnce = true, done }: { item: MarketConnector; requestId?: string; addsAtOnce?: boolean; done: () => void }) {
-  const store = useStore()
-  const plugins = usePlugins(store)
-  const dismiss = useDismiss()
-  const [optionId, setOptionId] = useState(item.options[0]?.id ?? '')
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [installed, setInstalled] = useState<InstalledConnector | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const started = useRef(false)
-  const option = item.options.find((o) => o.id === optionId) ?? item.options[0]
-  const value = (input: MarketInput) => values[input.name] ?? ''
-  // After a try that failed, Add with nothing typed tries the connector it saved again.
-  const retrying = installed !== null && !Object.values(values).some((v) => v !== '')
-
-  const install = async () => {
-    if (!option) return
-    setSaving(true)
-    setError(null)
-    try {
-      const client = await store.ready()
-      // The host keeps the connector a try saved unless new values or another way to run it come in.
-      const c = await plugins.installConnector(item, option.id, values)
-      setInstalled(c)
-      setValues({})
-      // Cancelled: the sheet stays as it is.
-      if (needsSignIn(c) && !(await plugins.signIn(c.id))) {
-        setSaving(false)
-        return
-      }
-      if (requestId) await market.finishConnectionRequest(client, requestId, { connectorId: c.id })
-      else await market.verifyConnector(client, c.id)
-      await plugins.refresh()
-      done()
-      dismiss()
-    } catch (e) {
-      setError(errorText(e))
-    }
-    setSaving(false)
-  }
-
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    if (addsAtOnce && item.options.length === 1 && item.options[0].inputs.length === 0) void install()
-  }, [])
-
-  const tr = useTr()
-  const onHost = (template: string) => tr(template).replaceAll('{name}', store.hostName)
-  const missing = !option || option.inputs.some((i) => i.required && !(values[i.name] ?? i.default ?? ''))
-  return (
-    <SheetPage>
-      <ModalHeader
-        icon="point.3.connected.trianglepath.dotted"
-        title={tr(`Add connector`)}
-        trailing={saving ? <Spinner /> : <IconButton title="Add" icon="plus" disabled={missing && !retrying} onClick={() => void install()} />}
-      />
-      <CardForm>
-        <CardSection>
-          <VStack gap={6} className="market-card-header">
-            <Text size="title3" weight="semibold">{item.title}</Text>
-            {item.description ? <Text tone="secondary">{item.description}</Text> : null}
-            {item.website && URL.canParse(item.website) ? (
-              <WebLink title={item.website} url={item.website} className="small truncate" />
-            ) : null}
-          </VStack>
-        </CardSection>
-        {item.options.length > 1 ? (
-          <CardSection title="Runs">
-            <ChoiceList
-              selection={optionId}
-              onChange={setOptionId}
-              options={item.options.map((o) => ({
-                id: o.id,
-                label: o.kind === 'remote'
-                  ? tr('Hosted by {name}').replaceAll('{name}', item.title)
-                  : fill(tr('On {name} ({kind})'), { name: store.hostName, kind: o.kind }),
-              }))}
-            />
-          </CardSection>
-        ) : null}
-        {option ? (
-          <CardSection title="Setup" footer={onHost('Keys are saved on {name} only.')}>
-            {option.inputs.length === 0 ? (
-              <Text tone="secondary">
-                {option.kind === 'remote'
-                  ? tr('No keys needed here. If {name} wants you to sign in, its sign-in page opens next.').replaceAll('{name}', item.title)
-                  : tr(`No setup needed.`)}
-              </Text>
-            ) : null}
-            {option.inputs.map((input) => (
-              <VStack key={input.name} gap={4}>
-                <Field
-                  label={input.name}
-                  value={value(input)}
-                  secret={input.secret}
-                  placeholder={input.secret ? input.name : (input.default ?? input.placeholder ?? input.name)}
-                  onChange={(v) => setValues((old) => ({ ...old, [input.name]: v }))}
-                />
-                {input.description ? (
-                  <Text size="caption" tone="secondary">{input.description + (input.required ? '' : tr(' (optional)'))}</Text>
-                ) : null}
-              </VStack>
-            ))}
-          </CardSection>
-        ) : null}
-        {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
-      </CardForm>
-    </SheetPage>
   )
 }
 

@@ -37,6 +37,11 @@ pub(super) fn env(store: &Store, id: &str) -> Result<(Vec<(String, String)>, Gra
     Ok((env, grants))
 }
 
+/// Profile `id`'s variable `name`, as saved.
+pub(super) fn value(store: &Store, id: &str, name: &str) -> Result<Option<String>> {
+    auth::slot_value(store, &slot(id), name)
+}
+
 /// Forgets profile `id`'s variables.
 pub(super) fn forget(store: &Store, id: &str) -> Result<()> {
     auth::forget_env(store, &slot(id))

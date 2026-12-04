@@ -95,6 +95,18 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// The apps given MCP access here, as last read (`nil`: not read yet).
+    public internal(set) var mcpApps: [McpApp]?
+    /// The latest read of `mcpApps` started: an older one's reply is dropped.
+    @ObservationIgnored var mcpAppsRead = 0
+    /// The computer's installs, running on their own or just ended (`agentSetups`).
+    public internal(set) var agentSetups: [AgentSetup] = []
+    /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one
+    /// ends it when its terminal closes.
+    var runsSetups = false
+    /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
+    /// put away.
+    public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
     public internal(set) var installedSkills: [InstalledSkill] = []
@@ -105,14 +117,17 @@ public final class BotStore {
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
     var artifacts = ArtifactCache()
+    /// The agents' model lists this computer gave (`models(for:)`): a model panel opens on one at once.
+    private var modelLists: [AgentLogin: AgentModels] = [:]
     public var lastError: String?
     /// The open conversation (navigation path).
     public var selection: String?
     /// The remote screen viewer (iPhone); `codync://screen` opens it.
     public var screenRequest: ScreenRequest?
 
-    /// A bot whose details its conversation should open (from the view of all bots' work), consumed by it.
-    public internal(set) var detailsRequest: String?
+    /// A bot whose details its conversation should open (from the view of all bots' work), on which page, consumed
+    /// by it.
+    public internal(set) var detailsRequest: (botId: String, tab: DetailsTab)?
 
     /// A task whose card its bot's conversation should bring into view, consumed by it.
     public internal(set) var cardRequest: (botId: String, task: WorkTask)?
@@ -331,6 +346,19 @@ public final class BotStore {
         hello?.backends.first { $0.id == id }?.name ?? BackendInfo.name(id)
     }
 
+    /// "Claude Code (Work)": a login on a login profile, and the computer's own when `own` asks for it by name (two logins
+    /// of one agent).
+    func loginName(_ login: AgentLogin, own: Bool) -> String {
+        let backend = hello?.backends.first { $0.id == login.backend }
+        let agent = backendName(login.backend)
+        let profile = login.loginProfile.map { id in backend?.loginProfiles?.first { $0.id == id }?.name ?? L10n.tr("New login profile") }
+            ?? (own ? backend?.defaultLoginProfile?.name ?? L10n.tr("Default login profile") : nil)
+        return profile.map { "\(agent) (\($0))" } ?? agent
+    }
+
+    /// A fallback phrase in the app's language, its names put in after (a name holding " while " stays whole).
+    func filled(_ phrase: FallbackPhrase) -> String { L10n.fill(L10n.tr(phrase.key), phrase.values) }
+
     /// The ACP registry id an agent's logo is under.
     func agentRegistry(_ id: String) -> String {
         hello?.backends.first { $0.id == id }?.registry ?? id
@@ -351,7 +379,8 @@ public final class BotStore {
         loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
     }
 
-    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain }.sorted { $0.name < $1.name } }
+    /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.
+    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain } }
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 
@@ -371,6 +400,16 @@ public final class BotStore {
     /// Display name of an entry's author; `fallback` for one that isn't this computer's (a bot on another computer).
     public func authorName(_ id: String?, fallback: String? = nil) -> String {
         id.flatMap { bots[$0]?.name } ?? fallback ?? "A deleted bot"
+    }
+
+    /// The model list `login` offers as this computer gave it last.
+    func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
+
+    func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
+
+    /// An empty login profile is the default login.
+    private static func listed(_ login: AgentLogin) -> AgentLogin {
+        AgentLogin(backend: login.backend, loginProfile: login.loginProfile.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     func updateComputer(_ change: (inout Computer) -> Void) {

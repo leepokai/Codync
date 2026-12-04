@@ -47,7 +47,7 @@ Order and folded sections stay on this device; the iPhone and other computers ke
 independent orders even when signed in to the same account. Filtering a computer out
 does not discard its position. One selected computer gets no heading. Inside each computer,
 the lead bot comes first, then pinned rows, then foldable section headers in device-local order, initially sorted by name (name,
-bot count, and the unread total while folded; folded state saved on this device), then rows in no
+bot count, and while folded the highest [notification dot](../design/notification-dots.md) of what's inside, no count; folded state saved on this device), then rows in no
 section (under a "Bots" label when there are sections). A row's right-click menu has Move to
 section (not the lead's), a section header's has Rename section and Remove section (both only for
 a host at 2.32.0 or newer); a move or rename the host refuses is put back. Bots stay among their
@@ -61,7 +61,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
 
 ## Platform notes
 
-- **First-run computer access** uses a capsule with one permission per panel, the app icon above it, and directional transitions (disabled with Reduce Motion). GitHub Star is the optional final panel and shares its answer history with the invitation at the fifth prompt. macOS has three permission panels; Linux combines capture and input; Windows only shows control availability. Settings and the menu-bar setup keep their permission overview. iOS, Android and the terminal UI continue to show remote permission status and direct people to this desktop setup; they cannot request these desktop OS grants.
+- **First-run computer access** uses a capsule with one permission per panel, the app icon above it, and directional transitions (disabled with Reduce Motion). GitHub Star is the optional final panel and shares its answer history with the invitation at the fifth prompt. macOS has three permission panels; Linux combines capture and input; Windows only shows control availability. The page shown survives the app quitting and reopening (macOS's Quit & Reopen after a grant), moving past it once its permission is granted. Settings and the menu-bar setup keep their permission overview. iOS, Android and the terminal UI continue to show remote permission status and direct people to this desktop setup; they cannot request these desktop OS grants.
 
 - **Ko-fi invitation** (`views/KofiPrompt.tsx` on the `InviteSheet` the star ask shares, `lib/use-kofi-ask.ts`, rule in `lib/kofi-ask.ts`): a sheet at most three times per computer, at 3, 30 and 90 active days (days it sent a prompt on, voice calls and task threads included; counted from 2.49.2). Each one comes at the next opening of the chat window once its count is reached (the launch, or showing it again after it closed to the background; not coming back from behind another window), never in the one that reached it, and waits the days between its mark and the one before, counted from the last, so one that came late never brings the next one sooner. It counts once on screen, answered or not; *Support on Ko-fi* ends them, *Not now* (or Escape, or a click outside) leaves the next one waiting. An opening with a GitHub star ask due or What's new up leaves it for a later one, so one invitation comes at a time. The days follow KDE's yearly ask and the stores' three-a-year rating rule: after people have found value, then rarely. The terminal UI shows the same sheet at start, after What's new (`host/src/tui/app/kofi.rs`, state in `tui-kofi-invite`, days it sent a message on); esc closes it and its link opens in the terminal. Each client keeps its own state, like the star ask: it's a client's invitation, not host state. iOS and Android don't show it: App Store and Google Play rules on external tip links outside the US.
 - **Local host recovery** uses the Codync character: looking around and bobbing while starting,
@@ -145,7 +145,7 @@ npm run icons                       # macOS: SF Symbol masks
 npm run dev                         # main checkout: Codync Dev, separate host on 19223
                                     # linked worktree: a sandbox beside it (docs/guides/dev-app.md)
 CODYNC_PORT=19333 CODYNC_HOME=/path/to/home npm run dev   # against a manually run host
-npm run typecheck && npm test
+npm run typecheck && npm run lint && npm test
 ```
 
 UI checks: `CODYNC_HEADLESS=1` keeps every window off the screen (what `npm run dev -- --cdp` sets:
@@ -163,16 +163,16 @@ npm run dist:win:dev      # / dist:win:main, on Windows (builds the bundled host
 
 They write `resources/account-config.json` for that environment, and the Mac ones build the
 bundled host (`tools/native-host.mjs`, universal, through rustup's pinned toolchain) for the same
-one, so app and host always match, plus the Codync Screen helper (`tools/native-screen.mjs`).
+one, so app and host always match, plus the Codync Screen helper (`tools/native-screen.mjs`) and
+the on-device speech helper `codync-speech` (`tools/native-speech.mjs`, universal in both environments:
+it builds in seconds). Packaging stops if the bundled host or the speech helper is missing (`tools/verify-build.cjs`).
 `dist:mac:dev` builds only what this Mac runs: the app folder for its architecture
 (`dist/mac-arm64/Codync Dev.app` on Apple silicon), the host for that architecture in the faster
 `dev-app` profile, and signatures without Apple's timestamp server (only notarized builds need it;
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
 `dev-app`, since nothing they make ships (its macOS job keeps `release`, the profile its cache holds).
-Extra electron-builder flags go after `--`. The speech
-helper at the top of `electron-builder.yml` doesn't depend on the environment; place it first
-(the release workflow, `.github/workflows/release-desktop.yml`, shows how).
+Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds
 another team's certificate electron-builder would otherwise pick. When it is renewed, update the

@@ -1,8 +1,6 @@
 //! The lock around a sweep and a person's action, and the methods the API calls.
 
-#![allow(clippy::needless_pass_by_value)]
-
-use super::model::Graph;
+use super::model::{Graph, StepStatus};
 use super::outline::{self, EditMode};
 use super::run;
 use super::store::{self, Saved};
@@ -88,7 +86,7 @@ impl Workflows {
         };
         let id = store::create(&hub.store, title, graph, script, owner)?;
         self.changed();
-        emit(hub, "graph", &id, json!({}));
+        emit(hub, "graph", &id, &json!({}));
         detail(hub, &id, false)
     }
 
@@ -100,7 +98,7 @@ impl Workflows {
             }
             Saved::Ok { revision } => {
                 self.changed();
-                emit(hub, "graph", id, json!({}));
+                emit(hub, "graph", id, &json!({}));
                 let workflow = detail(hub, id, false)?["workflow"].clone();
                 Ok(json!({"ok": true, "revision": revision, "workflow": workflow}))
             }
@@ -117,16 +115,16 @@ impl Workflows {
         id: &str,
         base: i64,
         script: Option<&str>,
-        triggers: Option<Graph>,
+        triggers: Option<&Graph>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        match store::save_script(&hub.store, id, base, script, triggers.as_ref())? {
+        match store::save_script(&hub.store, id, base, script, triggers)? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
             Saved::Ok { revision } => {
                 self.changed();
-                emit(hub, "graph", id, json!({}));
+                emit(hub, "graph", id, &json!({}));
                 Ok(json!({"ok": true, "revision": revision, "workflow": detail(hub, id, false)?["workflow"]}))
             }
             Saved::Unchanged { revision } => {
@@ -139,7 +137,7 @@ impl Workflows {
         let _gate = self.gate.locked();
         store::set_enabled(&hub.store, id, enabled)?;
         self.changed();
-        emit(hub, "enabled", id, json!({"enabled": enabled}));
+        emit(hub, "enabled", id, &json!({"enabled": enabled}));
         hub.update_keep_awake();
         Ok(json!({"workflow": summary(hub, id)?}))
     }
@@ -147,7 +145,7 @@ impl Workflows {
     pub fn rename(&self, hub: &Hub, id: &str, title: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         store::rename(&hub.store, id, title)?;
-        emit(hub, "graph", id, json!({}));
+        emit(hub, "graph", id, &json!({}));
         Ok(json!({"workflow": summary(hub, id)?}))
     }
 
@@ -158,16 +156,8 @@ impl Workflows {
         }
         store::remove(&hub.store, id)?;
         self.changed();
-        emit(hub, "deleted", id, json!({}));
+        emit(hub, "deleted", id, &json!({}));
         Ok(json!({}))
-    }
-
-    #[allow(clippy::unused_self)]
-    pub fn start_run(&self, hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
-        // `run::start` takes the gate itself and drops it before a script replay.
-        let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
-        emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
-        Ok(detail)
     }
 
     pub fn stop_run(&self, hub: &Hub, run_id: &str) -> Result<Value> {
@@ -244,25 +234,18 @@ impl Workflows {
         run::run_solo(hub, id, node, request)
     }
 
+    pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
+        let _gate = self.gate.locked();
+        run::step_value(hub, step_id)
+    }
+
     pub fn stop_step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         run::stop_one(hub, step_id)?;
         Ok(json!({}))
     }
 
-    #[allow(clippy::unused_self)]
-    pub fn retry_step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
-        run::retry_one(hub, step_id)
-    }
-
-    pub fn finish(
-        &self,
-        hub: &Hub,
-        step_id: &str,
-        output: Option<String>,
-        error: Option<String>,
-        stopped: bool,
-    ) -> bool {
+    pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
         let settled = {
             let _gate = self.gate.locked();
             agent::settle(hub, step_id, output, error, stopped)
@@ -324,40 +307,45 @@ pub fn start(hub: &Arc<Hub>) {
             }
         }
     });
-    *hub.workflows.task.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(task);
+    *hub.workflows.task.locked() = Some(task);
 }
 
 fn decide_locked(hub: &Hub, step_id: &str, approved: bool) -> Result<Option<String>> {
     let now = now_ms();
-    let placed: Option<(Option<String>, String)> = hub.store.with_immediate(|tx| {
-        if approved {
-            tx.execute(
-                "UPDATE workflow_steps SET status = 'done', output = input, ended_at = ?2, updated_at = ?2 WHERE id = ?1 AND status = 'approval'",
-                params![step_id, now],
-            )?;
-        }
-        Ok(tx
-            .query_row("SELECT run_id, workflow_id FROM workflow_steps WHERE id = ?1", [step_id], |r| {
-                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+    let placed: Option<(Option<String>, String, Option<StepStatus>)> = hub.store.with_immediate(|tx| {
+        let Some((run_id, workflow, status)) = tx
+            .query_row("SELECT run_id, workflow_id, status FROM workflow_steps WHERE id = ?1", [step_id], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
             })
-            .optional()?)
-    })?;
-    let Some((run_id, workflow)) = placed else { bail!("This step was deleted") };
-    let Some(run_id) = run_id else {
-        if !approved {
-            hub.store.with_immediate(|tx| {
-                Ok(tx.execute(
-                    "UPDATE workflow_steps SET status = 'stopped', ended_at = ?2, updated_at = ?2 WHERE id = ?1 AND status = 'approval'",
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let status = StepStatus::parse(&status);
+        if status == Some(StepStatus::Approval) {
+            if approved {
+                tx.execute(
+                    "UPDATE workflow_steps SET status = 'done', output = input, ended_at = ?2, updated_at = ?2 WHERE id = ?1",
                     params![step_id, now],
-                )?)
-            })?;
+                )?;
+            } else if run_id.is_none() {
+                tx.execute(
+                    "UPDATE workflow_steps SET status = 'stopped', ended_at = ?2, updated_at = ?2 WHERE id = ?1",
+                    params![step_id, now],
+                )?;
+            }
         }
-        hub.emit_workflow(json!({
-            "type": "workflow", "change": "step",
-            "workflowId": workflow, "runId": Value::Null, "stepId": step_id,
-        }));
-        return Ok(None);
-    };
+        Ok(Some((run_id, workflow, status)))
+    })?;
+    let Some((run_id, workflow, status)) = placed else { bail!("This step was deleted") };
+    // Only a step still waiting takes an answer: a late one (a second device, a stale card) changes nothing, except
+    // that approving an approved step moves its run on again, so an approval whose follow-up failed can be resent.
+    let waiting = status == Some(StepStatus::Approval);
+    if !waiting || run_id.is_none() {
+        run::emit_step(hub, &workflow, run_id.as_deref(), step_id);
+    }
+    let resent = approved && status == Some(StepStatus::Done);
+    let Some(run_id) = run_id.filter(|_| waiting || resent) else { return Ok(None) };
     if !approved {
         stop_locked(hub, &run_id)?;
         return Ok(None);
@@ -398,23 +386,25 @@ fn recover(hub: &Arc<Hub>) -> Result<()> {
             run::dispatch_pushes(hub, &effects);
             let started = effects.agents.clone();
             run::dispatch_agents(hub, &run::Effects { agents: started.clone(), pushes: Vec::new() });
-            scripts.extend(resume_open(hub, &run_id, &started)?);
+            scripts.extend(resume_open(hub, Some(&run_id), &started)?);
         }
+        scripts.extend(resume_open(hub, None, &[])?);
         scripts
     };
     for run_id in scripts {
         super::script_run::replay(hub, &run_id)?;
-        for again in resume_open(hub, &run_id, &[])? {
+        for again in resume_open(hub, Some(&run_id), &[])? {
             super::script_run::replay(hub, &again)?;
         }
     }
     Ok(())
 }
 
-fn resume_open(hub: &Hub, run_id: &str, started: &[(String, String)]) -> Result<Vec<String>> {
+/// `run_id` None: the steps run on their own ("Run this step"), outside any run.
+fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) -> Result<Vec<String>> {
     let open = hub.store.with_immediate(|tx| {
         let mut st = tx.prepare(
-            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id = ?1 AND kind = 'agent' AND status = 'running'",
+            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id IS ?1 AND kind = 'agent' AND status = 'running'",
         )?;
         let rows = st
             .query_map([run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?
@@ -429,7 +419,7 @@ fn resume_open(hub: &Hub, run_id: &str, started: &[(String, String)]) -> Result<
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted".into()), false)
+            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
                 && let Some(run_id) = settled.replay
             {
                 replay.push(run_id);
@@ -441,7 +431,7 @@ fn resume_open(hub: &Hub, run_id: &str, started: &[(String, String)]) -> Result<
     Ok(replay)
 }
 
-fn emit(hub: &Hub, change: &str, workflow: &str, extra: Value) {
+fn emit(hub: &Hub, change: &str, workflow: &str, extra: &Value) {
     let mut body = json!({"type": "workflow", "change": change, "workflowId": workflow, "runId": Value::Null});
     if let (Some(obj), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
         for (key, value) in extra {
@@ -489,7 +479,7 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();
-            emit(hub, "graph", id, json!({}));
+            emit(hub, "graph", id, &json!({}));
             detail(hub, id, false)
         }
         Ok(Saved::Conflict | Saved::Unchanged { .. }) => bail!("This workflow was edited somewhere else"),
@@ -497,10 +487,18 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
     }
 }
 
+/// Starts a run by hand (the app, a tool, a team).
+pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    // `run::start` takes the gate itself and drops it before a script replay.
+    let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
+    emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
+    Ok(detail)
+}
+
 pub fn clear_bot(hub: &Hub, bot: &str) {
     if let Ok(ids) = store::clear_bot(&hub.store, bot) {
         for id in ids {
-            emit(hub, "graph", &id, json!({}));
+            emit(hub, "graph", &id, &json!({}));
         }
     }
 }

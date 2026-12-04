@@ -38,7 +38,7 @@ const questions: [string, string][] = [
   ],
   [
     "Can bots on different computers work together?",
-    "Yes. Put your computers in a private network (beta) and a bot on one can message a bot on another, which works on its own computer and answers. Computers connect peer to peer, through a relay that sees only encrypted traffic when they must, and each one decides which bots may message its bots.",
+    "Yes. Put your computers in a private network and a bot on one can message a bot on another, which works on its own computer and answers. Computers connect peer to peer, through a relay that sees only encrypted traffic when they must, and each one decides which bots may message its bots.",
   ],
   [
     "What happens when my agent runs out of usage?",

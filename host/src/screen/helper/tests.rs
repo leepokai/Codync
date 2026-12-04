@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 use super::*;
 use crate::screen::tests::retina;
 use crate::screen::viewer::{IceConfig, IceServer};

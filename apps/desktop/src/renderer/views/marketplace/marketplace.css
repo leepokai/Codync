@@ -515,3 +515,126 @@ textarea.market-field {
 .agent-brings-search {
   padding: 0 20px 12px;
 }
+
+/* An install (InstallSheet.tsx): the agent and how it stands, centered in the sheet while the log is folded; the log
+   takes the room once Details is open. */
+.install-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 24px 0;
+}
+.install-sheet.with-details {
+  justify-content: flex-start;
+  padding-top: 12px;
+}
+.install-summary {
+  width: 100%;
+}
+.install-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.install-status {
+  padding: 14px;
+  border-radius: var(--radius-l);
+  background: var(--field);
+}
+.install-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.install-latest {
+  margin-top: 4px;
+  max-width: 100%;
+}
+.install-command {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.install-details-bar {
+  min-height: 24px;
+}
+.install-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-xs);
+}
+.install-details-toggle:hover {
+  background: var(--field);
+}
+.install-chevron {
+  transition: transform 0.2s ease;
+}
+.install-chevron.open {
+  transform: rotate(90deg);
+}
+/* Folded, the log keeps its size out of sight, so the terminal keeps its columns and the whole output. */
+.install-log {
+  height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  transition: height 0.25s ease, padding 0.25s ease;
+}
+.install-sheet.with-details .install-log {
+  flex: 1;
+  height: auto;
+  min-height: 140px;
+  padding: 8px 10px;
+}
+.install-log .xterm {
+  height: 100%;
+}
+.install-log .xterm-viewport {
+  background: transparent !important;
+  scrollbar-width: none;
+}
+.install-log .setup-terminal-surface {
+  height: 100%;
+}
+.install-actions {
+  padding: 12px 24px 16px;
+}
+.setup-notice {
+  padding: 10px 10px 10px 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .install-chevron,
+  .install-log {
+    transition: none;
+  }
+}
+
+/* A connector's page (ConnectorDetail.tsx): the logo, name and what it does centered over the Connection card,
+   and its one action pinned at the bottom. */
+.connector-detail .card-form {
+  flex: 1;
+  min-height: 0;
+}
+.connector-hero {
+  padding: 4px 16px 0;
+  text-align: center;
+}
+.connector-hero-text {
+  max-width: 400px;
+}
+.connector-action {
+  padding: 12px 20px 20px;
+}
+.connector-action .styled-button {
+  min-width: 160px;
+  min-height: calc(40px * var(--scale));
+}

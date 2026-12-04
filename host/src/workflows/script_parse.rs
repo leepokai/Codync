@@ -1,13 +1,5 @@
 //! Parse a workflow script with boa and decide whether it is still a canvas.
 
-#![allow(
-    clippy::too_many_lines,
-    clippy::map_unwrap_or,
-    clippy::needless_pass_by_value,
-    clippy::similar_names,
-    clippy::enum_glob_use
-)]
-
 use super::{edge, field_map, json_str, node, order_edge};
 use crate::workflows::graph::BotState;
 use crate::workflows::limits::{
@@ -31,8 +23,6 @@ use std::collections::{HashMap, HashSet};
 
 pub struct Meta {
     pub name: String,
-    #[allow(dead_code)]
-    pub description: String,
     pub phases: Vec<String>,
 }
 
@@ -254,7 +244,7 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
     let mut column = 0.0;
     for step in steps {
         let reuse = step.hint.as_deref().and_then(|id| old.get(id)).filter(|n| n.kind == step.kind);
-        let id = reuse.map(|n| n.id.clone()).unwrap_or_else(crate::workflows::model::new_id);
+        let id = reuse.map_or_else(crate::workflows::model::new_id, |n| n.id.clone());
         let at = if let Some(node) = reuse {
             node.at
         } else {
@@ -677,7 +667,7 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
     if description.chars().count() > MAX_DESCRIPTION || phases.len() > MAX_PHASES {
         bail!("The workflow meta must be a literal");
     }
-    Ok(Meta { name, description, phases })
+    Ok(Meta { name, phases })
 }
 
 fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> {
@@ -727,30 +717,41 @@ fn function_body<'a>(module: &'a boa_ast::Module, interner: &Interner) -> Result
     found.ok_or_else(|| anyhow::anyhow!("This script couldn't be read"))
 }
 
-fn static_body(items: &[StatementListItem], interner: &Interner, hints: &[String]) -> Option<Vec<Step>> {
-    let mut steps = Vec::new();
-    let mut hint = 0usize;
-    let mut names = HashSet::new();
-    let mut gates = Vec::new();
-    let mut order = Order::default();
-    if !static_items(items, interner, hints, &mut hint, &mut names, &mut steps, None, &mut gates, &mut order) {
-        return None;
-    }
-    Some(steps)
+/// What the static parse carries through every recursive call: the source, the node ids to
+/// reuse, the names declared so far and the steps found.
+struct Walk<'a> {
+    interner: &'a Interner,
+    hints: &'a [String],
+    hint: usize,
+    names: HashSet<String>,
+    steps: Vec<Step>,
 }
 
-#[allow(clippy::too_many_arguments)]
+impl Walk<'_> {
+    fn take_hint(&mut self) -> Option<String> {
+        let id = self.hints.get(self.hint).cloned();
+        if id.is_some() {
+            self.hint += 1;
+        }
+        id
+    }
+}
+
+fn static_body(items: &[StatementListItem], interner: &Interner, hints: &[String]) -> Option<Vec<Step>> {
+    let mut walk = Walk { interner, hints, hint: 0, names: HashSet::new(), steps: Vec::new() };
+    let mut gates = Vec::new();
+    let mut order = Order::default();
+    static_items(&mut walk, items, None, &mut gates, &mut order).then_some(walk.steps)
+}
+
 fn static_items(
+    walk: &mut Walk<'_>,
     items: &[StatementListItem],
-    interner: &Interner,
-    hints: &[String],
-    hint: &mut usize,
-    names: &mut HashSet<String>,
-    steps: &mut Vec<Step>,
     branch: Option<Branch>,
     gates: &mut Vec<String>,
     order: &mut Order,
 ) -> bool {
+    let interner = walk.interner;
     for item in items {
         match item {
             StatementListItem::Declaration(Declaration::Lexical(LexicalDeclaration::Const(list))) => {
@@ -761,20 +762,20 @@ fn static_items(
                 let Binding::Identifier(id) = var.binding() else { return false };
                 let name = text(interner, id.sym());
                 let Some(init) = var.init() else { return false };
-                let id_hint = take_hint(hints, hint);
-                if !static_const(&name, init, interner, id_hint, names, steps, branch, gates, order) {
+                let id_hint = walk.take_hint();
+                if !static_const(walk, &name, init, id_hint, branch, gates, order) {
                     return false;
                 }
-                names.insert(name);
+                walk.names.insert(name);
             }
             StatementListItem::Statement(Statement::Expression(expr)) => {
-                let id_hint = take_hint(hints, hint);
-                if !static_effect(expr, interner, id_hint, names, steps, branch, gates, order) {
+                let id_hint = walk.take_hint();
+                if !static_effect(walk, expr, id_hint, branch, gates, order) {
                     return false;
                 }
             }
             StatementListItem::Statement(Statement::If(stmt)) => {
-                if !static_if(stmt, interner, hints, hint, names, steps, branch, gates, order) {
+                if !static_if(walk, stmt, branch, gates, order) {
                     return false;
                 }
             }
@@ -786,26 +787,16 @@ fn static_items(
     true
 }
 
-fn take_hint(hints: &[String], hint: &mut usize) -> Option<String> {
-    let id = hints.get(*hint).cloned();
-    if id.is_some() {
-        *hint += 1;
-    }
-    id
-}
-
-#[allow(clippy::too_many_arguments)]
 fn static_const(
+    walk: &mut Walk<'_>,
     name: &str,
     init: &Expression,
-    interner: &Interner,
     hint: Option<String>,
-    names: &HashSet<String>,
-    steps: &mut Vec<Step>,
     branch: Option<Branch>,
     gates: &mut Vec<String>,
     order: &mut Order,
 ) -> bool {
+    let interner = walk.interner;
     if let Some(text) = string_lit(init, interner) {
         // A prompt has no incoming branch. That shape stays on the script runner.
         if branch.is_some() {
@@ -819,7 +810,7 @@ fn static_const(
                 name: Some(name.to_owned()),
                 inputs: Vec::new(),
             },
-            steps,
+            &mut walk.steps,
             gates,
             order,
         );
@@ -831,7 +822,7 @@ fn static_const(
         return false;
     }
     let Some(bot) = string_lit(&call.args()[0], interner) else { return false };
-    let Some(text_in) = text_input(&call.args()[1], interner, names) else { return false };
+    let Some(text_in) = text_input(&call.args()[1], interner, &walk.names) else { return false };
     if call.args().get(2).is_some_and(|arg| !label_only(arg, interner)) {
         return false;
     }
@@ -848,7 +839,7 @@ fn static_const(
             name: Some(name.to_owned()),
             inputs,
         },
-        steps,
+        &mut walk.steps,
         gates,
         order,
     )
@@ -1023,17 +1014,15 @@ fn label_only(expr: &Expression, interner: &Interner) -> bool {
     key.literal().and_then(|sym| interner.resolve_expect(sym).utf8()) == Some("label")
 }
 
-#[allow(clippy::too_many_arguments)]
 fn static_effect(
+    walk: &mut Walk<'_>,
     expr: &Expression,
-    interner: &Interner,
     hint: Option<String>,
-    names: &HashSet<String>,
-    steps: &mut Vec<Step>,
     branch: Option<Branch>,
     gates: &mut Vec<String>,
     order: &mut Order,
 ) -> bool {
+    let interner = walk.interner;
     let Expression::Await(wait) = expr else { return false };
     let Expression::Call(call) = wait.target() else { return false };
     let Expression::Identifier(id) = call.function() else { return false };
@@ -1052,19 +1041,24 @@ fn static_effect(
                 name: None,
                 inputs,
             },
-            steps,
+            &mut walk.steps,
             gates,
             order,
         );
     }
     if name == "output" && call.args().len() == 1 {
-        let Some((target, bot, text_in)) = output_spec(&call.args()[0], interner, names) else { return false };
+        let Some((target, bot, text_in)) = output_spec(&call.args()[0], interner, &walk.names) else { return false };
         inputs.extend(text_in);
         let mut fields = field_map(&[("target", json_str(&target))]);
         if let Some(bot) = bot {
             fields.insert("botId".into(), json_str(&bot));
         }
-        return record(Step { hint, kind: NodeKind::Output, fields, name: None, inputs }, steps, gates, order);
+        return record(
+            Step { hint, kind: NodeKind::Output, fields, name: None, inputs },
+            &mut walk.steps,
+            gates,
+            order,
+        );
     }
     false
 }
@@ -1095,20 +1089,15 @@ fn output_spec(
     Some((target, bot, text_in?))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn static_if(
+    walk: &mut Walk<'_>,
     stmt: &If,
-    interner: &Interner,
-    hints: &[String],
-    hint: &mut usize,
-    names: &mut HashSet<String>,
-    steps: &mut Vec<Step>,
     branch: Option<Branch>,
     gates: &mut Vec<String>,
     order: &mut Order,
 ) -> bool {
-    let Some((probe, op, value)) = condition(stmt.cond(), interner, names) else { return false };
-    let id_hint = take_hint(hints, hint);
+    let Some((probe, op, value)) = condition(stmt.cond(), walk.interner, &walk.names) else { return false };
+    let id_hint = walk.take_hint();
     let mut inputs = vec![Input::Var(probe)];
     if let Some(branch) = branch {
         inputs.push(Input::Branch(branch));
@@ -1121,7 +1110,7 @@ fn static_if(
             name: None,
             inputs,
         },
-        steps,
+        &mut walk.steps,
         gates,
         order,
     ) {
@@ -1132,36 +1121,16 @@ fn static_if(
     let incoming = order.clone();
     let mut yes_gates = incoming_gates.clone();
     let mut yes_order = incoming.clone();
-    if !static_items(
-        yes.statement_list().statements(),
-        interner,
-        hints,
-        hint,
-        names,
-        steps,
-        Some(Branch::Yes),
-        &mut yes_gates,
-        &mut yes_order,
-    ) {
+    if !static_items(walk, yes.statement_list().statements(), Some(Branch::Yes), &mut yes_gates, &mut yes_order) {
         return false;
     }
     let mut no_gates = incoming_gates;
     let mut no_order = incoming.clone();
     let branched = match stmt.else_node() {
-        Some(Statement::Block(no)) => static_items(
-            no.statement_list().statements(),
-            interner,
-            hints,
-            hint,
-            names,
-            steps,
-            Some(Branch::No),
-            &mut no_gates,
-            &mut no_order,
-        ),
-        Some(Statement::If(inner)) => {
-            static_if(inner, interner, hints, hint, names, steps, Some(Branch::No), &mut no_gates, &mut no_order)
+        Some(Statement::Block(no)) => {
+            static_items(walk, no.statement_list().statements(), Some(Branch::No), &mut no_gates, &mut no_order)
         }
+        Some(Statement::If(inner)) => static_if(walk, inner, Some(Branch::No), &mut no_gates, &mut no_order),
         None => {
             no_gates.clone_from(&yes_gates);
             true

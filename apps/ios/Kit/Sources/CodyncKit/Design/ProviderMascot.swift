@@ -45,11 +45,7 @@ public extension UsageProvider {
 
 public extension UsageWindow {
     /// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label.
-    var title: String {
-        if label == "5-hour" { return "Session" }
-        if let model = label.split(separator: " · ").dropFirst().first { return String(model) }
-        return label
-    }
+    var title: String { Self.title(ofLabel: label) }
 
     /// "62% used": the share of the cap already spent, said so (a bare percent reads as what's left).
     var usedText: String {

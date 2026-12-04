@@ -3,11 +3,12 @@ import type { IslandBot, IslandPermission, IslandSummary } from '@shared/island'
 import { folderName, isGroup, isWorking, type Bot, type Entry } from '@shared/models'
 import { outsideStatus } from '@shared/work'
 import { useModels } from '../lib/observable'
-import { refKey, type AppModel, type RosterItem } from '../store/app-model'
+import { refKey } from '../lib/bot-ref'
+import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { botDetail } from './tray-summary'
 import { optionLabel, permissionHeadline, sortedOptions } from './chat/PermissionCard'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 /** Tool calls in the island's ticker. */
 const STEPS = 3
@@ -61,7 +62,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     steps: isWorking(bot)
       ? entries.filter((e) => e.kind === 'tool').slice(-STEPS).map((e) => ({ title: e.data.title || trNow('Use a tool'), kind: e.data.toolKind ?? 'other' }))
       : [],
-    error: bot.status === 'error' ? (lastError(entries) ?? null) : null,
+    error: bot.status === 'failed' ? (lastError(entries) ?? null) : null,
   }
 }
 

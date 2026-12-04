@@ -1,12 +1,10 @@
 package com.codync.android
 
 import android.content.Context
-import androidx.lifecycle.viewModelScope
 import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -47,44 +45,26 @@ fun AppStore.openWorkflows() {
     mutableState.update { it.copy(selectedBot = null, workflow = WorkflowRoute(), workflowMessage = null) }
 }
 
-/** Opens one workflow, and a run when [runId] is set. Clears the open chat. */
-fun AppStore.showWorkflow(id: String?, runId: String? = null) {
-    mutableState.update {
-        it.copy(selectedBot = null, workflow = if (id == null) WorkflowRoute() else WorkflowRoute(id, runId), workflowMessage = null)
-    }
+/** Opens one workflow, and a run when [runId] is set (or a step run on its own, [stepId]). Clears the open chat. */
+fun AppStore.showWorkflow(id: String?, runId: String? = null, stepId: String? = null) {
+    mutableState.update { it.copy(selectedBot = null, workflow = workflowRoute(id, runId, stepId), workflowMessage = null) }
+}
+
+/** Where a workflow opens: a step counts only outside a run (a step's push names its run, or only the step when it ran
+ *  on its own); blank ids are none. */
+internal fun workflowRoute(id: String?, runId: String?, stepId: String?): WorkflowRoute {
+    if (id == null) return WorkflowRoute()
+    val run = runId?.takeIf { it.isNotBlank() }
+    return WorkflowRoute(id, run, stepId?.takeIf { it.isNotBlank() && run == null })
 }
 
 fun AppStore.closeWorkflows() {
     mutableState.update { it.copy(workflow = null) }
 }
 
-/** A notification that names a workflow: leave the chat, land on Bots, open the workflow or its run. */
-fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runId: String?) {
-    linkJob?.cancel()
-    linkJob = viewModelScope.launch {
-        val completed = withTimeoutOrNull(30_000) {
-            val ready = activated()
-            val destination = try { BotDestination.parse(uri.toString(), BuildConfig.URL_SCHEME) }
-            catch (_: Exception) {
-                mutableState.update { it.copy(error = "This notification has an invalid destination.") }
-                return@withTimeoutOrNull true
-            }
-            if (destination.scope != ready.contextId) {
-                mutableState.update { it.copy(error = "Switch to the account used by this notification to open its bot.") }
-                return@withTimeoutOrNull true
-            }
-            val store = store(destination.computerId)
-            if (store == null) {
-                mutableState.update { it.copy(error = "This notification's computer is no longer paired here.") }
-                return@withTimeoutOrNull true
-            }
-            if (state.value.generation != ready.generation) return@withTimeoutOrNull true
-            focusWorkflows(destination.computerId, workflowId, runId?.takeIf { id -> id.isNotBlank() })
-            true
-        }
-        if (completed == null) mutableState.update { it.copy(error = "Couldn't open this notification yet. Reconnect and try again.") }
-    }
-}
+/** A notification that names a workflow: leave the chat, land on Bots, open the workflow, its run or a step run on its own. */
+fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runId: String?, stepId: String? = null) =
+    openNotification(uri) { destination -> focusWorkflows(destination.computerId, workflowId, runId, stepId) }
 
 internal suspend fun AppStore.refreshWorkflows() {
     if (state.value.hello?.get("workflows")?.jsonPrimitive?.booleanOrNull != true) return
@@ -148,6 +128,12 @@ internal suspend fun AppStore.workflowRuns(id: String, limit: Int, before: Workf
         if (before != null) put("before", buildJsonObject { put("startedAt", before.startedAt); put("id", before.id) })
     })
     return WireJson.decodeFromJsonElement(response)
+}
+
+/** One step run on its own, outside any run. */
+internal suspend fun AppStore.fetchWorkflowStep(stepId: String): WorkflowStep {
+    val response = ready().call("workflowStep", buildJsonObject { put("stepId", stepId) })
+    return WireJson.decodeFromJsonElement(response.jsonObject.getValue("step"))
 }
 
 internal suspend fun AppStore.fetchWorkflowRun(runId: String): WorkflowRunDetail {

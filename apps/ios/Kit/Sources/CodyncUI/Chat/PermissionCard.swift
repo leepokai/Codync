@@ -93,7 +93,7 @@ struct PermissionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Palette.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.top, 4)
             }
             WorkThreadLine(data: d)

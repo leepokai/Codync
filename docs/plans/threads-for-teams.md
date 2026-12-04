@@ -2,7 +2,8 @@
 
 Reply threads (Slack's "reply in thread") gave way to quote replies in 2.20.1: a reply is now a
 message in the chat that quotes the one it answers ([groups and replies](../features/groups-and-replies.md)).
-The team plan may bring threads back, so this page records what they were and where their code is.
+The team plan may bring threads back, so this page records what they were and where their code is. The word
+now names something else: a [thread](../features/work.md) is where a bot does a task away from its chat.
 
 ## Getting the code back
 
@@ -36,8 +37,9 @@ Threads plugged in where quote replies live now: host `store/model.rs` `Lane` an
 - **Summaries:** the host kept `data.thread = {count, lastAt, authors, unread}` on each root, which
   clients showed under it ("3 replies · 1 new").
 - **Routines** ran in a thread of their own (`routine-<run>`, the run's notice as root); the result
-  was copied into the main chat as `routine-result-<run>`. Runs now talk in the chat from their own
-  session (`routines::session_slot`).
+  was copied into the main chat as `routine-result-<run>`. Runs are now tasks a thread of the bot takes
+  ([other sources](../features/work.md#other-sources)), or, on a bot with computer use or Manage the
+  team, turns in the chat from a session of their own (`routines::session_slot`).
 - **Wire:** `send.threadId`, `thread {botId, rootId}`, `markRead.threadId`, entry `threadId`, bot
   `workingThread`, analytics `message_sent.in_thread` and the `thread` screen.
 

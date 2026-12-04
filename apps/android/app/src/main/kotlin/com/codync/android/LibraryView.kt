@@ -93,10 +93,15 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A file the bot shared: tapping downloads it to the share sheet, as its card in the chat does (again: cancels). */
+/** A file the bot shared: tapping saves it to Downloads, as its card in the chat does (again: cancels); holding offers
+ *  Download and Share. */
 @Composable private fun FileRow(item: LibraryItem.FileItem, botId: String, state: AppState, store: AppStore) {
     val download = state.fileDownloads[item.file.id]
-    LibraryRow(Modifier.plainButton { store.toggleFile(item.entryId, botId, item.file) },
+    val save = { store.toggleFile(item.entryId, botId, item.file) }
+    val busy = download is FileDownloadState.Downloading
+    LibraryRow(Modifier.contextActions(onClick = save) {
+        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(item.entryId, botId, item.file) }
+    },
         { Symbol(AttachmentIcon.symbol(item.file.name), size = 22.dp, tint = Palette.secondary) }) {
         NameAndDetail(item.file.name, detail(item.file, download, tr = translator()))
     }

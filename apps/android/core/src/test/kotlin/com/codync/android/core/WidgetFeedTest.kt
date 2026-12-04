@@ -7,7 +7,7 @@ class WidgetFeedTest {
     @Test fun attentionSortingExcludesDeletedAndHiddenBots() {
         val bots = listOf(Bot("idle", "Idle"), Bot("hidden", "Hidden", hidden = true),
             Bot("deleted", "Deleted", deleted = true), Bot("working", "Working", status = "working"),
-            Bot("approval", "Approval", status = "needsInput"))
+            Bot("approval", "Approval", status = "needsYou"))
         assertEquals(listOf("approval", "working", "idle"), widgetBots(mapOf("mac" to bots)).map { it.id })
     }
 
@@ -18,7 +18,7 @@ class WidgetFeedTest {
 
     @Test fun `every computer's bots share one order and keep the computer they live on`() {
         val bots = widgetBots(mapOf("mac" to listOf(Bot("a", "Mac idle"), Bot("b", "Mac working", status = "working")),
-            "linux" to listOf(Bot("a", "Linux approval", status = "needsInput"))))
+            "linux" to listOf(Bot("a", "Linux approval", status = "needsYou"))))
         assertEquals(listOf("linux/a", "mac/b", "mac/a"), bots.map { it.key })
         // The same bot ID on two computers stays two spots.
         assertEquals(listOf("mac/a", "linux/a", "mac/b", null), teamSlots(bots, listOf("mac/a", null, null, null)).map { it?.key })
@@ -37,7 +37,7 @@ class WidgetFeedTest {
     }
 
     @Test fun `team spots keep picks, skip deleted ones and fill the rest in feed order`() {
-        val bots = listOf(WidgetBot("a", "A", "needsInput"), WidgetBot("b", "B", "working"), WidgetBot("c", "C", "idle"))
+        val bots = listOf(WidgetBot("a", "A", "needsYou"), WidgetBot("b", "B", "working"), WidgetBot("c", "C", "idle"))
         assertEquals(listOf("c", "a", "b", null), teamSlots(bots, listOf("c", "gone", null, null)).map { it?.id })
         assertEquals(listOf("a", "b", "c", null), teamSlots(bots, emptyList()).map { it?.id })
     }
@@ -59,12 +59,12 @@ class WidgetFeedTest {
     }
 
     @Test fun `the most urgent bot is the first at work and nobody when all are quiet`() {
-        val bots = listOf(WidgetBot("a", "A", "needsInput"), WidgetBot("b", "B", "working"), WidgetBot("c", "C", "error"))
+        val bots = listOf(WidgetBot("a", "A", "needsYou"), WidgetBot("b", "B", "working"), WidgetBot("c", "C", "failed"))
         assertEquals("a", mostUrgentBot(bots)?.id)
         assertEquals("b", mostUrgentBot(bots.drop(1))?.id)
         assertNull(mostUrgentBot(bots.drop(2)))
         // Two bots that need you equally: the most recent, pinned or not (iOS `mostUrgent`).
-        val tie = listOf(WidgetBot("pinned", "P", "needsInput", lastAt = 1), WidgetBot("recent", "R", "needsInput", lastAt = 2))
+        val tie = listOf(WidgetBot("pinned", "P", "needsYou", lastAt = 1), WidgetBot("recent", "R", "needsYou", lastAt = 2))
         assertEquals("recent", mostUrgentBot(tie)?.id)
     }
 }

@@ -146,7 +146,6 @@ fn emit(hub: &Hub) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::Store;

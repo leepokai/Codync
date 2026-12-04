@@ -94,4 +94,76 @@ class NetworkTest {
         assertEquals(JsonPrimitive(false), body["reachableByAssistants"])
         assertFalse("not part of a template", "offeredToNetwork" in BotDraft.from(new).template())
     }
+
+    @Test fun `sessions read what the host says`() {
+        val read = NetworkView.decode(WireJson.parseToJsonElement("""
+            {"joined": false, "sessions": [
+              {"address": "billing-claude", "title": "Fix refunds", "kind": "claude-code", "registry": "claude-acp",
+               "tier": "pull", "state": "working", "runs": true, "older": false, "seen": 1},
+              {"address": "infra-codex", "kind": "someday", "tier": "later", "seen": 0, "older": true, "later": 1}]}
+        """))
+        assertTrue("sessions alone are worth showing", read.shown)
+        assertEquals(listOf(false, true), read.sessions.map { it.older })
+        assertTrue(read.sessions.first().runs)
+        assertEquals("Working", read.sessions.first().stateTitle)
+        assertNull(read.sessions.last().stateTitle)
+        assertNull("a tier this app doesn't know shows nothing", read.sessions.last().tierTitle)
+    }
+
+    @Test fun `access rules read leniently, by group, in the host's order`() {
+        val read = NetworkView.decode(WireJson.parseToJsonElement("""
+            {"joined": false, "accessRules": [
+              {"kind": "cloud", "levels": ["deny", "read", "ask", "auto", "allow"], "rows": [
+                {"from": "cloud:zUoJne5k", "to": "reviewer", "access": "read", "levels": ["deny", "read", "ask", "auto", "allow"],
+                 "label": "chatgpt@cloud", "toLabel": "Reviewer"},
+                {"from": "cloud:*", "to": "*", "access": "later", "levels": [], "label": null, "toLabel": null},
+                {"from": 5, "to": "*"},
+                "not a row"]},
+              {"kind": "someday", "rows": [{"from": "x", "to": "*", "access": "allow"}]},
+              {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto"},
+                {"from": "session:billing-claude", "to": "infra-codex", "access": "deny"}]},
+              {"kind": "app", "rows": [{"from": "app:a1", "to": "*", "access": "allow", "label": "Laptop agent"},
+                {"from": "app:b2", "to": "*", "access": "ask"}]},
+              {"rows": []},
+              {"kind": "computer", "network": "network", "name": "home", "levels": ["deny", "ask", "auto", "allow"], "defaultAccess": "auto",
+               "rows": [{"from": "lead@laptop", "to": "*", "access": "ask", "network": "network"}]}]}
+        """))
+        assertEquals(listOf("cloud", "session", "app", "computer"), read.accessRules.map { it.kind })
+        val lines = read.accessRules.map { group -> group.rows.map { "${it.describe { word -> word }}: ${it.levelName}" } }
+        assertEquals(listOf(
+            listOf("chatgpt@cloud → Reviewer: Read only", "Any assistant → any bot: Deny"),
+            listOf("Any session → any bot: Auto", "billing-claude → infra-codex: Deny"),
+            listOf("Laptop agent → any bot: Allow", "b2 → any bot: Ask for every request"),
+            listOf("lead@laptop → any bot: Ask for every request"),
+        ), lines)
+        assertEquals("the cloud, session and app rows in one card", 6, read.accessRules.ownRows().size)
+        assertTrue("the user's rules alone are worth showing", read.shown)
+        fun shown(json: String) = NetworkView.decode(WireJson.parseToJsonElement(json)).shown
+        val defaults = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "deny", "default": true}]},
+            {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto", "default": true}]}"""
+        assertFalse("the catch-alls at their defaults alone aren't", shown("""{"joined": false, "accessRules": [$defaults]}"""))
+        val denied = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "b1", "access": "deny"}]}"""
+        assertTrue("a bot's deny row alone is", shown("""{"joined": false, "accessRules": [$denied]}"""))
+        val app = """{"kind": "app", "rows": [{"from": "app:a1", "to": "*", "access": "auto"}]}"""
+        assertTrue("a token app alone is", shown("""{"joined": false, "accessRules": [$app]}"""))
+        // Each word is translated; names stay as they are.
+        assertEquals("任何助理 → Reviewer", read.accessRules[0].rows[1].copy(toLabel = "Reviewer", to = "r").describe { mapOf("Any assistant" to "任何助理")[it] ?: it })
+        // Hosts before the table send none, or something this app can't read: nothing new to show, and the view still reads.
+        assertEquals(emptyList<AccessGroup>(), NetworkView.decode(WireJson.parseToJsonElement("""{"joined": true}""")).accessRules)
+        val odd = NetworkView.decode(WireJson.parseToJsonElement("""{"joined": true, "accessRules": {"kind": "cloud"}}"""))
+        assertTrue(odd.joined && odd.accessRules.isEmpty())
+        assertTrue(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": true, "accessRules": null}""")).accessRules.isEmpty())
+    }
+
+    @Test fun `cloud assistants read what the host says`() {
+        val read = NetworkView.decode(WireJson.parseToJsonElement("""
+            {"joined": false, "cloudAssistants": [
+              {"clientId": "https://chatgpt.com/c.json", "address": "chatgpt", "label": "ChatGPT", "domain": "chatgpt.com", "lastSeenAt": 1, "unread": 3},
+              {"clientId": "zUoJne5k", "address": "assistant", "label": "Cloud assistant", "domain": null}]}
+        """))
+        assertTrue("the account's assistant apps alone are worth showing", read.shown)
+        assertEquals(listOf("chatgpt@cloud · chatgpt.com", "assistant@cloud"), read.cloudAssistants.map { it.detail })
+        assertEquals("a host before mailboxes sends no count", listOf(3, 0), read.cloudAssistants.map { it.unread })
+        assertFalse(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": false, "cloudAssistants": []}""")).shown)
+    }
 }

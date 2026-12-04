@@ -1,10 +1,6 @@
 //! Failed routine runs, through a real host and a fixture agent: one that failed before changing
 //! anything is tried again on its own; one that acted waits for the user's retry, with its event.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -15,19 +11,19 @@ async fn routine(host: &Host, name: &str, args: &str, instruction: &str, timeout
     let bot = host.fixture_bot(name, "routine_agent.py", args).await;
     let body = json!({"botId": bot, "name": name, "instruction": instruction, "triggers": [{"type": "webhook"}],
         "timeoutSeconds": timeout});
-    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned();
+    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().expect("id is a string").to_owned();
     (bot, id)
 }
 
 async fn deliver(host: &Host, bot: &str, routine: &str, text: &str) {
     let hook = host.call("routineWebhook", json!({"botId": bot, "id": routine})).await;
     let response = reqwest::Client::new()
-        .post(hook["localUrl"].as_str().unwrap())
-        .bearer_auth(hook["key"].as_str().unwrap())
+        .post(hook["localUrl"].as_str().expect("localUrl is a string"))
+        .bearer_auth(hook["key"].as_str().expect("key is a string"))
         .json(&json!({"text": text}))
         .send()
         .await
-        .unwrap();
+        .expect("the request reaches the server");
     assert!(response.status().is_success());
 }
 
@@ -36,7 +32,7 @@ async fn run(host: &Host, bot: &str, routine: &str, status: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let listing = host.call("routines", json!({"botId": bot})).await;
-        let runs = listing["runs"].as_array().unwrap();
+        let runs = listing["runs"].as_array().expect("runs is a list");
         if let Some(run) = runs.iter().find(|r| r["routineId"] == routine && r["status"] == status) {
             return run.clone();
         }
@@ -51,7 +47,9 @@ async fn outcome(host: &Host, bot: &str, id: &str) -> Value {
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
         let notice = format!("routine-result-{id}");
-        if let Some(e) = history["entries"].as_array().unwrap().iter().find(|e| e["id"] == notice.as_str()) {
+        if let Some(e) =
+            history["entries"].as_array().expect("entries is a list").iter().find(|e| e["id"] == notice.as_str())
+        {
             return e["data"].clone();
         }
         assert!(Instant::now() < deadline, "no outcome notice for {id}: {history}");
@@ -60,7 +58,8 @@ async fn outcome(host: &Host, bot: &str, id: &str) -> Value {
 }
 
 fn now_ms() -> i64 {
-    i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap()
+    i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970").as_millis())
+        .expect("milliseconds since 1970 fit in an i64")
 }
 
 #[tokio::test]

@@ -1,13 +1,12 @@
 //! Talking to a thread: the user writes to the thread that works, or worked, one of the bot's own tasks, as to a
 //! chat. The thread is a bot with an actor, so the message is a message in the thread's own chat: it waits behind a
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
-//! the first message, and reports again when that turn ends. The bot's chat passes words on to a task here too
-//! (`tell`). A routine's run and another bot's request take none: their result has an owner already.
+//! the first message, and reports again when that turn ends. A routine's run and another bot's request take none:
+//! their result has an owner already. The bot's chat talks to a thread in `tell`, with the pieces here.
 
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
-use crate::agent::bot::Cmd;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
@@ -88,10 +87,11 @@ pub(super) fn unheard(store: &Store, thread: &str) -> bool {
 /// `task`'s thread is closed for the task to start again (it gave way, or got a new brief): what the user wrote to
 /// its thread and no turn took yet goes with the task, as what they said since.
 pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
-    // What its chat passed on is with the task already (`tell`).
+    // What the host wrote there isn't the user's: what its chat passed on is with the task already (`tell`), and a
+    // thread's new session isn't asked to wait for what the old one left running (`work::hold`).
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
-    for entry in waiting(store, thread).into_iter().filter(|e| e.data["relay"] != true) {
+    for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host") {
         note(&mut task.notes, &carried(&entry.data));
     }
 }
@@ -114,7 +114,7 @@ pub fn written(data: &Value) -> String {
     }
 }
 
-fn note(notes: &mut Vec<String>, words: &str) {
+pub(super) fn note(notes: &mut Vec<String>, words: &str) {
     let words = words.trim();
     if !words.is_empty() && notes.last().map(String::as_str) != Some(words) {
         notes.push(words.to_owned());
@@ -124,24 +124,35 @@ fn note(notes: &mut Vec<String>, words: &str) {
 /// A task that ended works again, in the thread it had: under Threads, timed from now, counted against the bot's
 /// threads at once even past the ceiling (the user asked). Its worktree, if it was kept, is its folder again. A
 /// restart that cuts this turn off ends it: the work was done once, and isn't done again from its brief.
-fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
+pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
     task.started_at = Some(now_ms());
     task.ended_at = None;
     task.failure = None;
+    // A new round: its thread may be asked to wait for what it leaves running once again.
+    task.held = false;
     // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
     // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
     // the look until no message can come if that ever shows.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
-    } else if !Path::new(&thread.cwd).is_dir() {
-        // Its worktree had nothing in it and went: the folder a thread without one works in.
-        thread.cwd = task.folder(owner);
-        let _g = hub.emit_lock.locked();
-        hub.store.save_bot(thread)?;
+    } else {
+        back_to_folder(hub, task.folder(owner), thread)?;
     }
+    Ok(())
+}
+
+/// Moves `thread` to `folder` (its task's, the one a thread without a worktree works in) when the one it works in is
+/// gone (its worktree had nothing in it and went, or its thread removed it).
+pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
+    if Path::new(&thread.cwd).is_dir() {
+        return Ok(());
+    }
+    thread.cwd = folder;
+    let _g = hub.emit_lock.locked();
+    hub.store.save_bot(thread)?;
     Ok(())
 }
 
@@ -151,26 +162,69 @@ fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig)
 /// twice is one. Answers `{entry, reopened, queued}`: the message as the thread's transcript holds it, whether it
 /// reopened the task, and whether it waits behind a running turn (both null for a message sent before).
 pub fn message(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, uploads: &[String], nonce: &str) -> Result<Value> {
+    send(hub, bot, id, text, nonce, Author::User { uploads }, |_, _| Ok(()))
+}
+
+/// Who writes a message to a task's thread.
+#[derive(Clone, Copy)]
+pub(super) enum Author<'a> {
+    /// The user, with the files they uploaded to it.
+    User { uploads: &'a [String] },
+    /// An outside app (`external`), with no files: its words are marked as its own.
+    App(&'a super::external::StartedBy),
+}
+
+/// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written (an
+/// archived task's also before it leaves the archive).
+pub(super) fn send(
+    hub: &Arc<Hub>,
+    bot: &str,
+    id: &str,
+    text: &str,
+    nonce: &str,
+    author: Author,
+    check: impl Fn(&Task, &BotConfig) -> Result<()>,
+) -> Result<Value> {
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
-    // A thread that ended over a week ago is in the archive: it comes back to be written to.
-    super::archive::bring_back(hub, bot, id)?;
+    // A thread that ended over a week ago is in the archive: it comes back to be written to, once `check` lets the
+    // message through, so a refused one leaves it where it was.
+    super::archive::bring_back_if(hub, bot, id, |archived| check(archived, &owner))?;
     // Under the box's lock to the end: the task's end and the dispatcher's look at its thread come before all of
     // this or after it, so neither ends a thread a message is on its way to.
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
-        let ended = task.status.ended();
         let mut thread = thread_of(&hub.store, task)?;
-        if let Some(sent) = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n)) {
+        // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
+        // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
+        let sent = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n));
+        let kept = |e: &Entry| !matches!(author, Author::App(_)) || now_ms() - e.created_at <= super::external::KEPT_MS;
+        if let Some(sent) = sent.filter(kept) {
             return Ok((sent, None, None));
         }
+        check(task, &owner)?;
+        let ended = task.status.ended();
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
         if reopened {
-            reopen(hub, &owner, tasks::find(tasks, id)?, &mut thread)?;
+            let task = tasks::find(tasks, id)?;
+            reopen(hub, &owner, task, &mut thread)?;
+            // A thread the user started takes no seat.
+            let seated = task.source.seated();
+            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            if let Some(over) = over.filter(|_| seated) {
+                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+            }
         }
+        let uploads = match author {
+            Author::User { uploads } => uploads,
+            Author::App(_) => &[],
+        };
         let root = crate::chat::uploads::root(&thread);
         let attachments = crate::chat::uploads::resolve_all(&root, uploads)?;
-        let data = json!({"text": text, "clientNonce": nonce, "attachments": attachments});
+        let mut data = json!({"text": text, "clientNonce": nonce, "attachments": attachments});
+        if let Author::App(by) = author {
+            by.mark(&mut data, text);
+        }
         let (entry, queued) = post_to(hub, &thread, data)?;
         Ok((entry, Some(reopened), Some(queued)))
     })?;
@@ -187,52 +241,39 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     if !hub.has_actor(&thread.id) {
         hub.spawn_bot(thread.clone());
     }
-    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsInput);
+    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 
-/// Where words passed on to a task went (`tell`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Told {
-    /// With the waiting task, for its thread to read when it starts.
-    Waiting,
-    /// A message in the working task's thread; `queued`: it waits behind a running turn.
-    Working { queued: bool },
+/// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
+/// whether it was started here, for [`rest`] once that is done. Under the box's lock, as a message's check and start
+/// is, so the two never start it twice.
+pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
+    let _g = hub.work.boxes.locked();
+    if hub.has_actor(thread) {
+        return Ok(false);
+    }
+    let row = hub.store.bot(thread)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown thread"))?;
+    hub.spawn_bot(row.config);
+    Ok(true)
 }
 
-/// The bot passes `text` on to its task `id` (`tell_task`), which keeps it (`Task::relayed`) so a session that
-/// starts the task, or starts it again, reads it. A working task also gets it as a message in its thread from the chat
-/// (`from: host`, `relay`; every client quotes it there, as what the thread was told), which waits behind a running
-/// turn as the user's does and keeps the task going until it is taken. `now` hands it to that turn at its next step,
-/// or stops the turn for it where the agent takes no message mid-turn (`agent::bot::steer`).
-pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool) -> Result<Told> {
-    let (told, steer) = tasks::change(hub, bot, |tasks| {
-        let task = tasks::find(tasks, id)?;
-        writable(task)?;
-        match task.status {
-            Status::Waiting => {
-                note(&mut task.relayed, text);
-                Ok((Told::Waiting, None))
-            }
-            Status::Working => {
-                let thread = thread_of(&hub.store, task)?;
-                note(&mut task.relayed, text);
-                let (entry, queued) = post_to(hub, &thread, json!({"text": text, "from": "host", "relay": true}))?;
-                Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
-            }
-            _ => {
-                let why = format!(
-                    "\"{}\" has ended: its report came to you already. For more of that work, add a new task",
-                    task.title
-                );
-                Err(Refused::error("ended", why))
-            }
-        }
-    })?;
-    if let Some((thread, entry_id)) = steer {
-        hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
+/// Stops the actor [`wake`] started for `bot`'s `thread` again, as the dispatcher does when its task ends, unless a
+/// message reopened its task meanwhile (looked at under the box's lock, which `send` holds to the actor).
+pub fn rest(hub: &Hub, bot: &str, thread: &str) {
+    let _g = hub.work.boxes.locked();
+    if tasks::of_thread(&tasks::load(&hub.store, bot), thread).is_none() {
+        hub.stop_actor(thread);
     }
-    Ok(told)
+}
+
+/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
+pub(super) fn bots_own(task: &Task) -> Result<()> {
+    if task.source.is_user() {
+        let why = "that thread is one the user started: it's theirs to steer, not yours".to_owned();
+        return Err(Refused::error("users", why));
+    }
+    Ok(())
 }
 
 /// A turn of thread `cfg` begins for what the user wrote to its thread (`words`, each message's): the task's next
@@ -262,10 +303,20 @@ pub fn unhear(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     });
 }
 
-/// What a new session of thread `cfg` is told before the user's message, when the session that did its task can't
-/// be picked up: the task, what the user said about it and what it reported.
-pub fn picked_up(store: &Store, cfg: &BotConfig) -> Option<String> {
-    super::task_of(store, cfg).map(|task| prompts::picked_up(&task))
+/// What a new session of thread `cfg` is told before `writer`'s message, when the session that did its task can't
+/// be picked up: the task, what was said about it and what it reported.
+pub fn picked_up(store: &Store, cfg: &BotConfig, writer: prompts::Writer) -> Option<String> {
+    super::task_of(store, cfg).map(|task| prompts::picked_up(&task, writer))
+}
+
+/// What a new session of thread `cfg` is told before the task its bot handed on to it there ("in this same
+/// thread"), when the session that did the earlier one can't be picked up (its folder went, say): the earlier task.
+pub fn went_on(store: &Store, cfg: &BotConfig) -> Option<String> {
+    let tasks = tasks::load(store, cfg.thread_of.as_deref()?);
+    let task = tasks::of_thread(&tasks, &cfg.id).filter(|task| task.began && task.source == Source::Bot)?;
+    let on_thread = |i: &&Task| i.id != task.id && i.status.ended() && i.thread.as_deref() == Some(&cfg.id);
+    let earlier = tasks.iter().filter(on_thread).max_by_key(|i| i.ended_at)?;
+    Some(prompts::went_on(earlier))
 }
 
 #[cfg(test)]
@@ -340,13 +391,41 @@ mod tests {
         let hub = hub();
         let owner = bot("b1", "Mika", "/tmp");
         let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere/it/went") };
-        let mut task = task(&json!({"result": "All green.", "endedAt": 5, "startedAt": 1}));
+        let mut task = task(&json!({"result": "All green.", "endedAt": 5, "startedAt": 1, "held": true}));
         reopen(&hub, &owner, &mut task, &mut thread).expect("reopened");
         assert_eq!((task.status, task.ended_at, task.result.as_deref()), (Status::Working, None, None));
+        assert!(!task.held, "a new round may be asked to wait again");
         assert!(task.restarted, "cut off now, it ends: it isn't done again from its brief");
         assert_eq!(task.said.as_deref(), Some("All green."));
         assert!(task.started_at.is_some_and(|at| at > 1), "timed from now");
         assert_eq!(thread.cwd, "/tmp", "a folder that went is the bot's again");
+    }
+
+    #[test]
+    fn a_new_session_of_work_that_went_on_in_a_thread_hears_the_work_before_it() {
+        let hub = hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let earlier = task(&json!({"id": "i0", "title": "Merge it", "said": "Merged.", "endedAt": 5}));
+        let next = |more: &Value| {
+            let mut next = json!({"id": "i1", "title": "Ship it", "status": "working", "began": true});
+            next.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            task(&next)
+        };
+        let box_of = |tasks: Vec<Task>| {
+            tasks::change(&hub, "b1", |all| {
+                *all = tasks;
+                Ok(())
+            })
+            .expect("saved");
+        };
+        box_of(vec![earlier.clone(), next(&json!({}))]);
+        let told = went_on(&hub.store, &cfg).expect("the earlier work");
+        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        // A thread's first task, or one the user wrote to, has nothing before it to tell of.
+        box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
+        assert_eq!(went_on(&hub.store, &cfg), None);
+        box_of(vec![earlier, next(&json!({"source": {"kind": "user"}}))]);
+        assert_eq!(went_on(&hub.store, &cfg), None);
     }
 
     #[test]

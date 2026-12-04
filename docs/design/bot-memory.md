@@ -27,12 +27,12 @@ Built differently from the plan below, for now:
 - Search is a substring scan, not an FTS5 trigram index. Memory has a few hundred entries; the transcript scan
   took 0.6 s over 180k messages of one bot, so the index waits until a bot's search passes a second.
 - No proposals: since 2026-10-18 every bot writes memory at once, and nothing about memory shows in the chat.
-- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and group rooms
-  don't feed dreaming.
+- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and the user's
+  words in a group room feed each member's dreaming add-only (teammates' replies don't).
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
-- A memory notice carries the whole memory (1,600 tokens within the caps, up to twice that after the user's own
-  turns until dreaming tidies it) rather than a delta: a whole copy also replaces whatever an earlier notice said.
+- A memory notice is one line naming the files that changed, never their content: the bot reads them when they
+  matter, and a compaction renders the whole memory into its instructions again.
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
 - The host compacts only Claude and Codex ahead of time; other harnesses keep their own timing. Codex's
@@ -195,7 +195,7 @@ per CJK character, one per four Latin characters.
 
 | Layer | Folder | Default | Scope |
 |---|---|---|---|
-| **Yours** | `<data>/shared-memory/` | On for personal bots, off for project bots | Shared by all bots |
+| **Yours** | `<data>/shared-memory/` | On, unless the user turns it off for a bot | Shared by all bots |
 | **This bot** | `<data>/bots/<id>/bot-memory/` | Always on | One bot; wins over "yours" when they conflict |
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming
@@ -267,7 +267,7 @@ Source policy for dreaming:
 | Source | Can create memory |
 |---|---|
 | User text in the bot's own chat | Yes, through dreaming's audit |
-| User text in a group room | Not yet: rooms don't feed dreaming |
+| User text in a group room | Each member's dreaming reads it as the user's words, add-only; teammates' replies don't count |
 | Voice transcript | Like typed text until transcripts are marked |
 | Bot-to-bot requests, bot output, routines, webhooks, files, web pages | Never |
 
@@ -279,7 +279,8 @@ Source policy for dreaming:
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
-- It is skipped while subscription usage is above 75% of the window. Codex keeps the same 25% headroom with
+- It is skipped while the agent is near its usage limit (`usage::near_limit`; what counts:
+  [the usage guard](../features/work.md#the-usage-guard)). Codex keeps the same 25% headroom with
   `min_rate_limit_remaining_percent`.
 
 **How it runs.**
@@ -334,9 +335,11 @@ It stays byte-identical until compaction or a new session.
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
     them.
-- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message.
-  That covers edits on the computer, dreaming, and what other sessions or bots wrote; a change of the bot's that
-  was put back rides along with why.
+- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message:
+  one line naming the files that changed, never their content, which the bot reads when it matters (the whole
+  memory again cost ~540 tokens a change, and was mostly unchanged). That covers edits on the computer, dreaming,
+  and what other sessions or bots wrote; a change of the bot's that was put back rides along with why. A revision
+  that moved with no file the session sees changed says nothing.
   - Nothing is sent for what this session learned itself, because the bot already heard it.
 - **Ledger.** It records two numbers per session: the memory revision the opening contains, and the revision deltas
   have delivered up to.
@@ -440,6 +443,13 @@ default is Auto: the host stays out and the harness compacts on its own.
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
+
+A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
+Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
+and Near the limit leave the agent's own setting; a change restarts the agent before its next turn. Claude Code
+compacts somewhat before its window (it keeps room for the reply, about 33k by its code), so with a size its own
+compaction usually comes first and the host's end-of-turn one (and its dream flush) runs less often
+([how it is passed](../features/context-and-memory.md)).
 
 The 40k headroom is the compaction turn itself (its prompt and a summary of about 20k). Below 50k, the summary and
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and

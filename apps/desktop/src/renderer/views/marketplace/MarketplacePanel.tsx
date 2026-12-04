@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react'
 import type { Backend } from '@shared/models'
-import { VStack } from '../../components/Stack'
+import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AgentTile, NodeNotice } from './AgentSheet'
+import { SetupNotices } from './SetupNotices'
+import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
+import { useStore } from '../../store/context'
+import { Icon } from '../../components/Icon'
+import { ThinkingOrb } from '../../components/ThinkingOrb'
 import type { ConnectorCatalog } from './connector-catalog'
 import { EXTENSION_SECTIONS, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
@@ -26,11 +31,13 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   query: string
   needsNode: boolean
   onAddNode: () => void
-  onAgent: (backend: Backend) => void
+  /** `install`: open on its install's progress. */
+  onAgent: (backend: Backend, install?: boolean) => void
 }) {
   const tr = useTr()
   return (
     <>
+      <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
       {needsNode ? <NodeNotice onAdd={onAddNode} /> : null}
       <div className="market-panel-scroll scroll-edges fade-in">
         {agents.length === 0 ? (
@@ -45,12 +52,13 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
   )
 }
 
-export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onView }: {
+export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpen }: {
   catalog: ConnectorCatalog<MarketConnector>
   query: string
+  isAdded: (connector: MarketConnector) => boolean
   onAddConnector: () => void
-  onInstall: (connector: MarketConnector) => void
-  onView: (connector: MarketConnector) => void
+  /** Its page, where Connect is: neither the row nor its Add connects anything. */
+  onOpen: (connector: MarketConnector) => void
 }) {
   const tr = useTr()
   const rows = catalog.items.items
@@ -72,17 +80,20 @@ export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onV
         ) : (
           <>
             <ItemGrid>
-              {rows.map((c) => (
-                <MarketRow
-                  key={c.name}
-                  title={c.title}
-                  subtitle={c.description ?? c.name}
-                  added={c.installed}
-                  icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
-                  onAdd={() => onInstall(c)}
-                  onOpen={c.installed ? undefined : () => onView(c)}
-                />
-              ))}
+              {rows.map((c) => {
+                const added = isAdded(c)
+                return (
+                  <MarketRow
+                    key={c.name}
+                    title={c.title}
+                    subtitle={c.description ?? c.name}
+                    added={added}
+                    icon={<ServiceLogo website={c.website} name={c.title} registryName={c.name} />}
+                    onAdd={() => onOpen(c)}
+                    onOpen={() => onOpen(c)}
+                  />
+                )
+              })}
             </ItemGrid>
             {catalog.cursor !== null ? <LoadMoreRow cursor={catalog.cursor} failed={catalog.error !== null} onLoad={() => void catalog.loadMore()} /> : null}
           </>
@@ -92,11 +103,11 @@ export function ConnectorsPanel({ catalog, query, onAddConnector, onInstall, onV
   )
 }
 
-export function SkillsPanel({ skills, loading, query, installedSkillIds, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
+export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWriteSkill, onInstallSkill, onViewSkill }: {
   skills: MarketSkill[]
   loading: boolean
   query: string
-  installedSkillIds: string[]
+  isAdded: (skill: MarketSkill) => boolean
   busySkill: string | null
   onWriteSkill: () => void
   onInstallSkill: (skill: MarketSkill) => void
@@ -125,7 +136,7 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
                 key={s.source}
                 title={s.name}
                 subtitle={s.description}
-                added={s.installed || installedSkillIds.includes(s.source.toLowerCase())}
+                added={isAdded(s)}
                 busy={busySkill === s.source}
                 icon={<SkillGlyph />}
                 onAdd={() => onInstallSkill(s)}
@@ -141,17 +152,26 @@ export function SkillsPanel({ skills, loading, query, installedSkillIds, busySki
 
 function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void }) {
   const tr = useTr()
-  const status = backend.installed !== true && backend.curated === true ? 'Not installed'
+  const store = useStore()
+  const install = setupFor(store.agentSetups, backend.id, 'install')
+  // A failed run says so until the agent is there after all.
+  const status = (isLive(install) || backend.installed !== true ? setupStatus(install) : null)
+    ?? (backend.installed !== true && backend.curated === true ? 'Not installed'
     : backend.node === 'missing' ? 'Needs Node.js'
     : backend.installed !== true ? 'Sets up on first use'
     : backend.signedIn === false ? 'Not signed in'
-    : 'Installed'
+    : 'Installed')
   return (
     <button className="agent-card" title={backend.name} onClick={onClick}>
       <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
       <VStack as="span" align="flex-start" gap={3} shrink>
         <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
-        <Text size="caption" tone="secondary" truncate className="agent-card-line">{tr(status)}</Text>
+        <HStack as="span" gap={5} className="agent-card-line">
+          {install?.state === 'running' ? <ThinkingOrb size={11} color="var(--secondary)" />
+            : install?.state === 'needsInput' ? <Icon name="exclamationmark.bubble.fill" size={10} color="var(--attention)" />
+            : null}
+          <Text size="caption" tone="secondary" truncate>{tr(status)}</Text>
+        </HStack>
       </VStack>
     </button>
   )

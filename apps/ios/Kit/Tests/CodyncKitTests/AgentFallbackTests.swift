@@ -44,10 +44,10 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     // Nothing the host doesn't have is sent back.
     let body = try updateBody(BotDraft(older))
     #expect(body["fallbacks"] == nil && body["selfFallbacks"] == nil)
-    // Nor Advisor mode.
+    // Nor Thread settings.
     #expect(older.threadAgent == nil && older.threadFallbacks == nil)
     #expect(body["threadAgent"] == nil && body["threadFallbacks"] == nil)
-    // An agent it can't read leaves Advisor mode unknown, so saving never turns it off.
+    // An agent it can't read leaves Thread settings unknown, so saving never turns it off.
     let unreadable = try bot(#"{"id":"b","threadAgent":{"model":7},"threadFallbacks":[]}"#)
     #expect(unreadable.threadAgent == nil && unreadable.threadFallbacks == nil)
     let odd = try bot(#"{"id":"b","fallbacks":"x","agentStep":{"step":"one"},"resting":[1]}"#)
@@ -67,6 +67,9 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     let manual = try entry(#"{"text":"Context handoff pending: Claude Code → Codex (Work)","style":"info","agentSwitch":{"from":"claude","to":"codex","back":false,"reason":null,"resetsAt":null,"carried":null,"manual":true,"state":"pending","fromName":"Claude Code","toName":"Codex (Work)"}}"#)
     let change = try #require(manual.data.agentSwitch)
     #expect(change.manual == true && change.state == .pending && change.fromName == "Claude Code" && change.toName == "Codex (Work)")
+    let same = try entry(#"{"text":"Same session: Claude Code → Claude Code (Work)","style":"info","agentSwitch":{"from":"claude","to":"claude","manual":true,"state":"switched","resumed":true}}"#)
+    #expect(same.data.agentSwitch?.resumed == true && same.data.agentSwitch?.state == .switched)
+    #expect(change.resumed == nil)
     #expect(try entry(#"{"text":"x","agentSwitch":{"manual":true,"state":"later"}}"#).data.agentSwitch?.state == nil)
     #expect(try entry(#"{"text":"x","agentSwitch":{"to":7,"newer":[1]}}"#).data.agentSwitch?.to == nil)
     #expect(try entry(#"{"text":"Usage limit","style":"error","addFallback":true}"#).data.addFallback == true)
@@ -86,13 +89,13 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     #expect(edited.rebased(from: base, onto: fresh).fallbacks == fresh.fallbacks)
 }
 
-@Test func advisorModeStartsTheThreadsOnTheBotsOwnAgentAndChainAndAnotherThreadsAgentDropsItsLoginFromTheirs() throws {
+@Test func threadSettingsStartTheThreadsOnTheBotsOwnAgentAndChainAndAnotherThreadsAgentDropsItsLoginFromTheirs() throws {
     let codex = BotFallback(backend: "codex")
     let draft = BotDraft(try bot(#"{"id":"b","backend":"claude","model":"opus","fallbacks":[{"backend":"codex","model":null}],"threadAgent":null,"threadFallbacks":[]}"#))
     #expect(draft.threadAgent == nil && draft.threadFallbacks == [])
-    #expect(try updateBody(draft)["threadAgent"] is NSNull, "a host with Advisor mode: off is sent as null")
+    #expect(try updateBody(draft)["threadAgent"] is NSNull, "a host with Thread settings: off is sent as null")
     var on = draft
-    on.setAdvisor(true, backends: [])
+    on.setThreadSettings(true, backends: [])
     #expect(on.threadAgent == BotFallback(backend: "claude", model: "opus") && on.threadFallbacks == [codex])
     var moved = on
     moved.setThreadAgent(AgentLogin(backend: "codex"))
@@ -105,12 +108,12 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     #expect((body["threadAgent"] as? [String: Any])?["backend"] as? String == "codex")
     #expect((body["threadFallbacks"] as? [Any])?.isEmpty == true)
     var off = moved
-    off.setAdvisor(false, backends: [])
+    off.setThreadSettings(false, backends: [])
     #expect(off.threadAgent == nil && off.threadFallbacks == [])
     let gemini = try JSONDecoder().decode(Backend.self, from: Data(#"{"id":"gemini","name":"Gemini","available":true,"command":"gemini","installHint":""}"#.utf8))
     var custom = draft
     custom.backend = "custom"
-    custom.setAdvisor(true, backends: [gemini])
+    custom.setThreadSettings(true, backends: [gemini])
     #expect(custom.threadAgent?.backend == "gemini" && custom.threadFallbacks == [], "the picker has no custom command")
 }
 
@@ -191,11 +194,14 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
         try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1},"resting":[{"agent":"claude","until":\#(soon),"reason":"\#(reason)"}]}"#)
     }
     let clock = RelativeTime.clock(Date(milliseconds: soon))
-    #expect(try resting("usageLimit").stepBanner(name) == "Using codex until claude resets at \(clock)")
+    #expect(try resting("usageLimit").stepBanner(name) == "Using codex: claude reached its usage limit, resets \(clock)")
     for reason in ["signedOut", "rateLimited", "outOfCredits", "overloaded", "notStarting"] {
         #expect(try resting(reason).stepBanner(name)?.contains("resets") == false, "\(reason)")
     }
     #expect(try resting("signedOut").stepBanner(name) == "Using codex while claude is signed out")
+    // The same words as the message box's status row, the recovered line too.
+    let back = try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1,"headBack":true}}"#)
+    #expect(back.stepBanner(name) == "claude has recovered; your next message goes back to it")
 }
 
 @Test func everyBannerTheHostCanCauseIsTranslated() throws {
@@ -249,10 +255,13 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     // Signed-out a2 only while it's the one picked; a profile without a name is a new one.
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map(\.name)
         == ["Claude Code · Default login profile", "Claude Code · New login profile", "Claude Code · New login profile"])
+    // The agent and the login apart, for a title over a subtitle.
+    #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "codex")).map { [$0.agent, $0.account] }
+        == [["Claude Code", "Default login profile"], ["Claude Code", "New login profile"], ["Claude Code", "New login profile"]])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude", loginProfile: "a2")).map(\.login.loginProfile) == [nil, "a1", "a2", "a3"])
     #expect(claude.loginSeats(label: "Claude Code", on: AgentLogin(backend: "claude"), logins: ["a3"]).map(\.login) == [AgentLogin(backend: "claude", loginProfile: "a3")])
     // Without login profiles, just the agent.
-    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), name: "Codex")])
+    #expect(codex.loginSeats(label: "Codex", on: AgentLogin(backend: "claude")) == [LoginSeat(login: AgentLogin(backend: "codex"), agent: "Codex")])
 }
 
 @Test func aChatsBoxLeavesOutADefaultLoginWaitingOnASignIn() throws {
@@ -287,4 +296,84 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     draft.fallbacks = [BotFallback(backend: "codex"), BotFallback(backend: "codex", loginProfile: "a1"), BotFallback(backend: "gemini")]
     draft.setAgent(AgentLogin(backend: "codex"))
     #expect(draft.fallbacks?.map(\.login) == [AgentLogin(backend: "codex", loginProfile: "a1"), AgentLogin(backend: "gemini")])
+}
+
+@Test func aChatOnAFallbackRunsThatStepAndKnowsWhenItsOwnRecovered() throws {
+    let own = try bot(#"{"id":"b","backend":"claude","model":"opus","modelOptions":{"effort":"high"}}"#)
+    #expect(own.chatPick == ThreadPick(login: AgentLogin(backend: "claude"), model: ThreadSetup.Model(id: "opus", options: ["effort": "high"])))
+    #expect(own.fallbackRun == nil)
+    let onStep = try bot("""
+    {"id":"b","backend":"claude","model":"opus","fallbacks":[{"backend":"codex","loginProfile":"w","model":"gpt-5.5"}],
+     "agentStep":{"step":1,"agent":"codex","loginProfile":"w","model":"gpt-5.5","modelOptions":{"effort":"low"},"since":1,"reason":"usageLimit","headBack":true}}
+    """)
+    // The message box shows (and picks from) what actually runs.
+    #expect(onStep.chatPick == ThreadPick(login: AgentLogin(backend: "codex", loginProfile: "w"),
+                                          model: ThreadSetup.Model(id: "gpt-5.5", options: ["effort": "low"])))
+    #expect(onStep.runningAgent == "codex")
+    #expect(onStep.fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"), headBack: true))
+    // An older host's step: no settings, never recovered.
+    let older = try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1}}"#)
+    #expect(older.agentStep?.modelOptions == [:] && older.agentStep?.headBack == false)
+}
+
+@Test func theStatusRowSaysWhyAndWhenTheHeadComesBack() {
+    let soon = Date.now.addingTimeInterval(3600)
+    let ms = Int64(soon.timeIntervalSince1970 * 1000)
+    let name = { (login: AgentLogin, _: Bool) in login.backend }
+    let english = { (phrase: FallbackPhrase) in L10n.fill(phrase.key, phrase.values) }
+    let on = AgentLogin(backend: "codex"), head = AgentLogin(backend: "claude")
+    let limit = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "usageLimit"))
+    #expect(english(limit.status(name: name)) == "Using codex: claude reached its usage limit, resets \(RelativeTime.clock(soon))")
+    let signedOut = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "signedOut"))
+    #expect(english(signedOut.status(name: name)) == "Using codex while claude is signed out")
+    // Recovered: the host says so, or the rest it named is over.
+    let back = FallbackRun(on: on, head: head, headBack: true)
+    #expect(english(back.status(name: name)) == "claude has recovered; your next message goes back to it")
+    let over = FallbackRun(on: on, head: head, headRest: HeadRest(until: 1, reason: "usageLimit"))
+    #expect(over.status(name: name) == back.status(name: name))
+    #expect(english(FallbackRun(on: on, head: head).status(name: name)) == "Using codex while claude can't answer")
+}
+
+@Test func aModelRestingOnItsOwnLeavesTheLoginRunning() throws {
+    let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    let b = try bot("""
+    {"id":"b","backend":"claude","resting":[{"agent":"claude","until":\(soon),"reason":"usageLimit","model":"opus"}]}
+    """)
+    let claude = AgentLogin(backend: "claude")
+    #expect(b.rest(of: claude) == nil)
+    #expect(b.resting.rest(of: claude, model: "claude-opus-4-5")?.model == "opus")
+    #expect(b.resting.rest(of: claude, model: "claude-sonnet-4-5") == nil)
+    #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: "claude-opus-4-5") == nil)
+    #expect(b.resting.rest(of: claude, model: nil) == nil)
+}
+
+@Test func resendAndModelFallbackNoticesDecodeLeniently() throws {
+    func entry(_ data: String) throws -> Entry {
+        try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","turn":1,"createdAt":0,"updatedAt":0,"data":\#(data)}"#.utf8))
+    }
+    let at = Date.now.addingTimeInterval(3600)
+    let ms = Int64(at.timeIntervalSince1970 * 1000)
+    let pending = try entry(#"{"text":"x","resend":{"at":\#(ms),"state":"pending"}}"#)
+    #expect(pending.data.resend == Resend(at: ms, state: .pending))
+    #expect(pending.data.resend?.line { $0 } == "Will resend at \(RelativeTime.clock(at))")
+    #expect(try entry(#"{"resend":{"at":\#(ms),"state":"cancelled"}}"#).data.resend?.line { $0 } == "Resend cancelled")
+    // A state a newer host adds still reads, without Cancel; one with no time shows as a plain notice.
+    #expect(try entry(#"{"resend":{"at":\#(ms),"state":"later"}}"#).data.resend?.state == nil)
+    #expect(try entry(#"{"resend":{"state":"pending"}}"#).data.resend?.line() == nil)
+    #expect(try entry(#"{"resend":7}"#).data.resend?.at == nil)
+    let model = try entry(#"{"modelFallback":{"agent":"claude","from":"Fable","to":"Opus","resetsAt":1}}"#)
+    #expect(model.data.modelFallback?.line { $0 } == "Fable reached its weekly limit; Opus carries on")
+    #expect(try entry(#"{"modelFallback":{"from":"Fable"}}"#).data.modelFallback?.line() == nil)
+}
+
+@Test func theOwnAgentsOtherSignedInLoginsAreSuggestedFirst() throws {
+    let agent = try JSONDecoder().decode(Backend.self, from: Data("""
+    {"id":"claude","name":"Claude Code","available":true,"command":"claude","installHint":"","signedIn":true,
+     "loginProfiles":[{"id":"w","name":"Work","signedIn":true},{"id":"x","name":"Old","signedIn":false}]}
+    """.utf8))
+    #expect(agent.suggestedLogins(taken: [AgentLogin(backend: "claude")]) == ["w"])
+    #expect(agent.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]) == [nil])
+    var signedOut = agent
+    signedOut.signedIn = false
+    #expect(signedOut.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]).isEmpty)
 }

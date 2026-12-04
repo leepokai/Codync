@@ -1,0 +1,63 @@
+# Rewind to here in a message's touch-and-hold menu on the phones: it asks first, then the message and its reply leave
+# the chat (and the host) and the message's text comes back to the message box (docs/features/rewind.md). The phone must
+# already be signed in or paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); run it
+# apart from `welcome`, whose clearState undoes the pairing:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags rewind \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - rewind
+onFlowComplete:
+  - runScript:
+      file: rewind.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: rewind.js
+- runScript:
+    file: rewind.js
+    env:
+      SAY: rw-one
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# A bot made a moment ago can take a while to reach the phone's list.
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+- tapOn: ${output.bot.name}
+- runScript:
+    file: rewind.js
+    env:
+      SAY: rw-two
+- extendedWaitUntil:
+    visible: "mode .* · rw-two"
+    timeout: 30000
+- longPressOn: "rw-two"
+- tapOn: "Rewind to here"
+- assertVisible: "Rewind to this message?"
+- assertVisible: ".*Messages to other bots, tasks, routines and files made since stay.*"
+- takeScreenshot: rewind-dialog
+- tapOn: "Rewind"
+- extendedWaitUntil:
+    notVisible: "mode .* · rw-two"
+    timeout: 15000
+# Its text is back in the message box.
+- assertVisible: "rw-two"
+- takeScreenshot: rewind-refilled
+- runScript:
+    file: rewind.js
+    env:
+      CHECK: "true"

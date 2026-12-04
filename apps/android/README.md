@@ -13,7 +13,7 @@ Use JDK 21, Android SDK 37 and Build Tools 37.0.0. Set `JAVA_HOME` and
 
 ```sh
 cd apps/android
-./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+./gradlew :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ./gradlew :app:assembleRelease
 adb install -r -d app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -82,7 +82,7 @@ buffers candidates until the answer is installed, and keeps established media
 running through a brief signaling disconnect. Older hosts and helpers continue
 using complete SDP.
 
-The roster shows activity, previews, unread counts, groups, pin/hide actions and sections
+The roster shows activity, previews, notification dots, groups, pin/hide actions and sections
 (Move to section in a bot's menu; tap a section's header to fold it on this phone, touch and hold it to rename or remove it; bots in none sit under a "Bots" label);
 touch and hold a bot, then move it, to reorder within its section (the order syncs through the host). Cached bots remain readable offline and are labeled as saved. An
 unreachable computer is distinguished from an empty online roster. Chat supports
@@ -197,5 +197,6 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | WebRTC (webrtc-sdk) | 125.6422.07 | [webrtc-sdk/android](https://github.com/webrtc-sdk/webrtc), BSD-3-Clause; remote screen video and input channels, OpenAI Realtime voice |
 | Kyant backdrop / shapes | 2.0.1 / 1.2.1 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0; glass blur, lens and highlight (RenderEffect API 31+, RuntimeShader API 33+), continuous-corner shapes |
 | Inter | 4.x variable | [Inter](https://rsms.me/inter/), OFL-1.1; the app's type face in `design/src/main/res/font` |
+| Octicons (`pull_*` drawables) | upstream SVGs | [Octicons](https://github.com/primer/octicons), MIT; a thread's pull request glyphs (see NOTICE) |
 | Material Symbols Rounded | upstream SVGs | [Material Design Icons](https://github.com/google/material-design-icons), Apache-2.0; vector stand-ins for SF Symbols |
 | esbuild (asset regeneration only) | 0.28.2 | [esbuild](https://esbuild.github.io/api/#target), MIT; transforms newer syntax for older WebViews, never included as an APK binary |

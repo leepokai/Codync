@@ -7,17 +7,19 @@
 // local cloud (the default on a branch that changes cloud/: local-cloud.mjs), --cdp opens the
 // DevTools protocol on the sandbox port + 10000, gives the host the stand-in agent CLIs and keeps
 // the app's windows off the screen (--headed shows them), --onboarding shows the welcome flow (a
-// sandbox starts past it), --list shows every sandbox, --prune deletes the ones whose worktree is
-// gone (and their Clerk test accounts and iPhone simulators).
+// sandbox starts past it), --list shows every sandbox (and Clerk test accounts no sandbox here owns),
+// --prune deletes the ones whose worktree is gone with their Clerk test accounts and iPhone simulators,
+// then those ownerless accounts, and exits 1 unless every account is gone (prune.mjs).
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { deleteTestAccount, mintTicket, secretKey } from './dev-account.mjs'
+import { deleteTestAccount, deleteUser, listUsers, mintTicket } from './dev-account.mjs'
+import { pruneOrphanAccounts, pruneSandboxes } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
 import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
 
@@ -31,9 +33,11 @@ const { values: flags } = parseArgs({
   },
 })
 
-/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its environment to every agent it runs. */
+/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its
+ *  environment to every agent it runs. So does the login profile mark of an agent this was started from
+ *  (`CODYNC_AGENT_ACCOUNT`): passed on, the sandbox's agents on their default login would take it for a profile's. */
 function childEnv() {
-  const { CODYNC_CLERK_SECRET_KEY: _key, ...env } = process.env
+  const { CODYNC_CLERK_SECRET_KEY: _key, CODYNC_AGENT_ACCOUNT: _profile, ...env } = process.env
   return env
 }
 
@@ -67,7 +71,7 @@ const isFree = async (port) => (await bindable(port)) && !(await answers(port))
 
 async function firstFreePort() {
   for (const port of sandboxPorts(sandboxes().map((s) => s.port))) if (await isFree(port)) return port
-  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune')
+  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune (it needs CODYNC_CLERK_SECRET_KEY; without it delete the ~/.codync-dev-<name> folders and their Codync <name> simulators by hand)')
 }
 
 /** The host this worktree's code builds (or `CODYNC_HOST_BIN`), compiled for Codync Dev. */
@@ -129,33 +133,23 @@ function simulatorHint(name) {
   return `xcrun simctl create "${sandboxSimulator(name)}" "iPhone 17"`
 }
 
-/** For a prune step's `.catch`: the error, saying what stays. */
-const notDeleted = (what) => (e) => {
-  throw new Error(`${what} wasn't deleted (${e.message})`)
-}
-
+/** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
 async function listAndPrune() {
-  for (const s of sandboxes()) {
-    const running = await answers(s.port)
-    const gone = !existsSync(s.worktree)
-    if (flags.prune && gone && !running) {
-      let account = false
-      let simulator = false
-      try {
-        account = await deleteTestAccount(s.name).catch(notDeleted('its Clerk test account'))
-        simulator = await deleteSimulators(s.name).catch(notDeleted('its simulator'))
-      } catch (e) {
-        // The sandbox folder is how a later --prune finds the account and the simulator again.
-        console.error(`Kept the sandbox ${s.name}: ${e.message}. Fix that, then run --prune again.`)
-        continue
-      }
-      rmSync(s.home, { recursive: true, force: true })
-      const extras = [account && 'its Clerk test account', simulator && `its simulator "${sandboxSimulator(s.name)}"`].filter(Boolean)
-      console.log(`Deleted the sandbox ${s.name} (${s.home})${extras.map((e) => ` and ${e}`).join('')}`)
-      if (!account && !secretKey()) console.log(`  Without CODYNC_CLERK_SECRET_KEY its Clerk test account stays; delete ${s.name}'s sandbox-*+clerk_test user in the Clerk dashboard.`)
-    } else if (flags.list) {
-      console.log(`${s.name.padEnd(28)} ${String(s.port).padEnd(6)} ${(running ? 'running' : 'stopped').padEnd(8)} ${s.worktree}${gone ? ' (gone)' : ''}`)
-    }
+  const all = await Promise.all(sandboxes().map(async (s) => ({ ...s, running: await answers(s.port), gone: !existsSync(s.worktree) })))
+  if (flags.list) {
+    for (const s of all) console.log(`${s.name.padEnd(28)} ${String(s.port).padEnd(6)} ${(s.running ? 'running' : 'stopped').padEnd(8)} ${s.worktree}${s.gone ? ' (gone)' : ''}`)
+  }
+  const out = { log: console.log, error: console.error }
+  let ok = true
+  if (flags.prune) {
+    const remove = (home) => rmSync(home, { recursive: true, force: true })
+    ok = await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })
+  }
+  // After the prune, so the accounts of sandboxes it kept still have their folder.
+  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
+  if (flags.prune && !(ok && accounts)) {
+    console.error('The cleanup is not done: a sandbox is only cleaned up once its Clerk test account is deleted.')
+    process.exitCode = 1
   }
 }
 
@@ -194,9 +188,13 @@ async function sandbox() {
   cloud = await sandboxCloud({ mode, root, home, port }).catch((e) => fail(`Local cloud: ${e.message}`))
   // CODYNC_VAULT: the credential key goes with the sandbox folder, so Keychain neither keeps it nor asks about it.
   const hostEnv = { ...childEnv(), CODYNC_HOME: home, CODYNC_VAULT: 'folder', ...cloud.hostEnv }
-  // --cdp: the stand-in agent CLIs come first on PATH, so the specs sign no real agent in
-  // (host/tests/fixtures/bin/README.md). They are scripts: not on Windows.
-  if (flags.cdp && !windows) hostEnv.PATH = [join(root, 'host/tests/fixtures/bin'), hostEnv.PATH].join(delimiter)
+  // --cdp: the stand-in agent CLIs lead the host's search path, ahead of the login shell's too
+  // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
+  // They are scripts: not on Windows.
+  if (flags.cdp && !windows) hostEnv.CODYNC_PATH_FIRST = join(root, 'host/tests/fixtures/bin')
+  // --cdp: the host reads itself online by its own port, so a stand-in agent's failure never waits for this
+  // machine's network (host/src/agent/fallback/network.rs).
+  if (flags.cdp) hostEnv.CODYNC_NET_PROBE = `127.0.0.1:${port}`
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

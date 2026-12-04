@@ -16,7 +16,7 @@ class ConversationTest {
         assertFalse(bot.copy(status = "idle").isWorking("b"))
         // Anywhere, for the messages waiting in its own chat.
         assertTrue(bot.copy(workingChat = "group").isWorking)
-        assertTrue(bot.copy(status = "needsInput").isWorking)
+        assertTrue(bot.copy(status = "needsYou").isWorking)
         assertFalse(bot.copy(status = "idle").isWorking)
     }
 

@@ -266,7 +266,7 @@ async fn routine_hook(
     }
     let headers =
         headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
-    hub.routines.receive(&hub, &id, &headers, &body).map(Json).map_err(hook_error)
+    hub.routines.receive(&hub, &id, &headers, &body).map(Json).map_err(ApiError::from)
 }
 
 async fn workflow_hook(
@@ -281,18 +281,19 @@ async fn workflow_hook(
     }
     let headers =
         headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
-    crate::workflows::receive_hook(&hub, &id, &headers, &body).map(Json).map_err(hook_error)
+    crate::workflows::receive_hook(&hub, &id, &headers, &body).map(Json).map_err(ApiError::from)
 }
 
-#[allow(clippy::needless_pass_by_value)]
-fn hook_error(error: crate::routines::hooks::Refused) -> ApiError {
-    use crate::routines::hooks::Refused;
-    let status = match error {
-        Refused::Unauthorized => StatusCode::UNAUTHORIZED,
-        Refused::Paused | Refused::Busy => StatusCode::CONFLICT,
-        Refused::Invalid(_) => StatusCode::BAD_REQUEST,
-    };
-    ApiError(status, error.to_string())
+impl From<crate::routines::hooks::Refused> for ApiError {
+    fn from(error: crate::routines::hooks::Refused) -> Self {
+        use crate::routines::hooks::Refused;
+        let status = match error {
+            Refused::Unauthorized => StatusCode::UNAUTHORIZED,
+            Refused::Paused | Refused::Busy => StatusCode::CONFLICT,
+            Refused::Invalid(_) => StatusCode::BAD_REQUEST,
+        };
+        Self(status, error.to_string())
+    }
 }
 
 #[cfg(test)]

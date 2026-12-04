@@ -19,7 +19,8 @@ import { WorkflowCanvas } from './WorkflowCanvas'
 import { WorkflowHud } from './WorkflowHud'
 import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
-import type { BotRef, RosterItem } from '../../store/app-model'
+import type { BotRef } from '../../lib/bot-ref'
+import type { RosterItem } from '../../store/app-model'
 import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
 import './workflows.css'
 
@@ -209,6 +210,11 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     setRuns((current) => upsertRun(current, run))
     sync(selected, dirtyRef.current)
   }, [store.workflowRun])
+
+  useEffect(() => {
+    const step = store.workflowSoloStep
+    if (step) setSolo((current) => current.map((item) => (item.id === step.id ? step : item)))
+  }, [store.workflowSoloStep])
 
   useEffect(() => () => store.setWorkflowSession(null), [store])
 

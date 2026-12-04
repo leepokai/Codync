@@ -51,8 +51,8 @@ test('a bot waiting on an approval card keeps its amber dot until the card is an
 
     // Answered (the reply read in its open chat), the dot goes.
     await row.click()
-    await page.locator('.permission-card').getByRole('button', { name: 'Deny' }).click()
-    await expect(page.locator('.request-line').last()).toContainText('Denied') // folded to its quiet line
+    await page.locator('.permission-card').getByRole('button', { name: 'Reject' }).click()
+    await expect(page.locator('.request-line').last()).toContainText('Reject') // folded to its quiet line
     await page.locator('.roster-row', { hasText: other }).click()
     await expect(row.locator('[data-dot]')).toHaveCount(0)
   } finally {

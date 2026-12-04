@@ -42,6 +42,7 @@ onFlowComplete:
 - assertVisible: "Always"
 - assertNotVisible: "允许一次"
 - tapOn: "Reject"
-# Settled, the card shows the answer picked, in the agent's words.
-- assertVisible: "Reject"
+# Settled (the options gone), the card shows the answer picked, in the agent's words.
 - assertNotVisible: "Allow"
+- assertVisible: "Reject"
+- assertNotVisible: "已拒绝"

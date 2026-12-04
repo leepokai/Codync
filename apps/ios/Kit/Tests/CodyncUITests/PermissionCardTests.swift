@@ -24,16 +24,16 @@ import Testing
     }
 
     @Test func optionsReadAsTheAgentNamedThem() {
-        #expect(options.map(PermissionCard.optionLabel) == [
+        #expect(options.map(Request.optionLabel) == [
             "Yes", "Always allow `create_issue`", "Always allow for all sessions", "No", L10n.tr("Never"),
         ])
     }
 
     @Test func settledCardShowsTheChosenOptionsName() {
-        #expect(PermissionCard.outcome(answered("session")) == "Always allow `create_issue`")
-        #expect(PermissionCard.outcome(answered("once")) == "Yes")
-        #expect(PermissionCard.outcome(answered("never")) == L10n.tr("Never allowed"))
-        #expect(PermissionCard.outcome(answered("gone")) == L10n.tr("Answered"))
+        #expect(Request.outcome(answered("session")) == "Always allow `create_issue`")
+        #expect(Request.outcome(answered("once")) == "Yes")
+        #expect(Request.outcome(answered("never")) == L10n.tr("Never allowed"))
+        #expect(Request.outcome(answered("gone")) == L10n.tr("Answered"))
     }
 
     @Test func settledRunsFoldOnlyForTheSameNamedOption() {

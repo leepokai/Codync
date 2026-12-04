@@ -16,32 +16,31 @@ use crate::chat::decision::{Answers, Status};
 /// `create_issue`"); Codync's standard label for its kind, in the app's language, only when the name is blank.
 fn option_label(name: &str, kind: &str) -> String {
     native_or(name, || match kind {
-        "allow_once" => "Allow once",
-        "allow_always" => "Always allow",
-        "reject_once" => "Deny",
-        "reject_always" => "Never",
-        _ => "",
+        "allow_once" => Some("Allow once"),
+        "allow_always" => Some("Always allow"),
+        "reject_once" => Some("Deny"),
+        "reject_always" => Some("Never"),
+        _ => None,
     })
 }
 
 /// What a decided card says was answered: the chosen option's own name, or Codync's outcome words when it has none.
 fn outcome_label(name: &str, kind: &str) -> String {
     native_or(name, || match kind {
-        "allow_once" => "Allowed once",
-        "allow_always" => "Always allowed",
-        "reject_once" => "Denied",
-        "reject_always" => "Never allowed",
-        _ => "Answered",
+        "allow_once" => Some("Allowed once"),
+        "allow_always" => Some("Always allowed"),
+        "reject_once" => Some("Denied"),
+        "reject_always" => Some("Never allowed"),
+        _ => Some("Answered"),
     })
 }
 
-fn native_or(name: &str, standard: impl FnOnce() -> &'static str) -> String {
+fn native_or(name: &str, standard: impl FnOnce() -> Option<&'static str>) -> String {
     let name = name.trim();
     if !name.is_empty() {
         return name.to_owned();
     }
-    let label = standard();
-    if label.is_empty() { String::new() } else { tr(label).into_owned() }
+    standard().map(|label| tr(label).into_owned()).unwrap_or_default()
 }
 
 /// Keys printed on approval buttons: y / a / n for the usual kinds, digits otherwise.

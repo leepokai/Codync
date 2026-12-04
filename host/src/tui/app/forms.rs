@@ -233,7 +233,8 @@ impl App {
                             f.model_options = Default::default();
                             f.login_profile = None;
                             let own = crate::store::Fallback { backend: f.backend.clone(), ..Default::default() };
-                            f.fallbacks.retain(|x| !super::fallbacks::same_step(x, &own));
+                            f.fallbacks =
+                                crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.fallbacks), &own);
                             self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }

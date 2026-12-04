@@ -68,11 +68,17 @@ impl Actor {
             if weekly { "reached its weekly limit" } else { reason.map_or("can't answer right now", Reason::phrase) };
         let resets = rested.filter(|r| r.reason == Reason::UsageLimit).map(|r| r.until);
         let when = resets.map(|t| format!(" (resets in {})", carry::in_words(t - now))).unwrap_or_default();
-        self.notice_data(json!({
-            "text": format!("{from_name} {why}; {to_name} carries on{when}."),
-            "style": NoticeStyle::Info,
-            "modelFallback": {"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets},
-        }));
+        let text = format!("{from_name} {why}; {to_name} carries on{when}.");
+        // The apps word `modelFallback` as a weekly limit: any other reason goes as the text alone.
+        self.notice_data(if weekly {
+            json!({
+                "text": text,
+                "style": NoticeStyle::Info,
+                "modelFallback": {"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets},
+            })
+        } else {
+            json!({"text": text, "style": NoticeStyle::Info})
+        });
         crate::analytics::model_fell_back(&self.hub, backend, &from_key, &rest::model_key(backend, to));
     }
 

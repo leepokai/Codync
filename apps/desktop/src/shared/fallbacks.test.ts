@@ -74,8 +74,11 @@ test('one login comes again in the chain on another model', () => {
   const head = { backend: 'claude', loginProfile: null, model: 'opus' }
   const choices = addChoices([claude, codex], head, [head])
   assert.deepEqual(choices.map((c) => [c.step.backend, c.step.loginProfile, c.step.model, c.suggested]), [['claude', null, null, false], ['codex', null, null, false]])
-  // Codex is in the chain already: it comes again too.
-  assert.deepEqual(addChoices([claude, codex], head, [head, { backend: 'codex' }]).map((c) => c.step.backend), ['claude', 'codex'])
+  // Codex is in the chain already on its default model, its only login: + doesn't offer it again (the host would drop it).
+  assert.deepEqual(addChoices([claude, codex], head, [head, { backend: 'codex' }]).map((c) => c.step.backend), ['claude'])
+  // Nor the head's own login while the head is on the agent's default: another model is picked in the row.
+  const onDefault = { backend: 'claude', loginProfile: null, model: null }
+  assert.deepEqual(addChoices([claude, codex], onDefault, [onDefault]).map((c) => c.step.backend), ['codex'])
   // Making the bot's own agent that of a fallback drops it; of a chain from one model to another on a login, only the
   // one that is now the same step.
   const draft = draftOf(normalizeBot({ id: 'b', backend: 'codex', model: null, fallbacks: [{ backend: 'claude', model: 'sonnet', modelOptions: {} }, { backend: 'claude', model: null, modelOptions: {} }] }))

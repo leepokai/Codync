@@ -31,13 +31,23 @@ pub fn step_command(chain: &BotConfig, backend: &str, profile: Option<&str>) -> 
 /// on `head`'s login, other than one there on another model when the chain has that login more than once
 /// (`model_step`). For a head that is `chain`'s own step, its fallbacks.
 pub fn behind(head: &BotConfig, chain: &BotConfig) -> Vec<Fallback> {
-    let (login, key) = (super::login::of(head), super::key_of(head));
-    let on_login = (0..super::steps(chain)).filter(|&s| super::login(chain, s) == login).count();
-    let model_step = |f: &Fallback| on_login > 1 && key != super::step_key(&login, f.model.as_deref());
-    std::iter::once(own_step(chain))
-        .chain(chain.fallbacks.iter().cloned())
-        .filter(|f| step_login(f) != login || model_step(f))
-        .collect()
+    let steps = std::iter::once(own_step(chain)).chain(chain.fallbacks.iter().cloned()).collect();
+    behind_on(steps, &super::login::of(head), &super::key_of(head))
+}
+
+/// `steps` behind a head now on `head` (a step of its own, as the apps' forms pick one): `behind`'s rule.
+pub fn behind_step(steps: Vec<Fallback>, head: &Fallback) -> Vec<Fallback> {
+    let login = step_login(head);
+    let key = super::step_key(&login, head.model.as_deref());
+    behind_on(steps, &login, &key)
+}
+
+/// `steps` but the ones on `login`, other than one there on another model than `key`'s while `steps` has `login` more
+/// than once.
+fn behind_on(steps: Vec<Fallback>, login: &str, key: &str) -> Vec<Fallback> {
+    let on_login = steps.iter().filter(|f| step_login(f) == login).count();
+    let model_step = |f: &Fallback| on_login > 1 && key != super::step_key(login, f.model.as_deref());
+    steps.into_iter().filter(|f| step_login(f) != login || model_step(f)).collect()
 }
 
 /// Puts `thread` on the chain behind its head (`behind`), from `chain`, the chain its bot gives its threads

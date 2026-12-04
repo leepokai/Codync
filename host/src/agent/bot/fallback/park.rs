@@ -116,17 +116,22 @@ impl Actor {
         self.hub.set_runtime(&bot, |r| r.agent_step = on);
     }
 
-    /// After a settings change (`old` before it): forgets the parked sessions of agents whose step changed or left the
-    /// chain.
+    /// After a settings change (`old` before it): forgets the parked sessions of logins none of whose steps is still in
+    /// the chain as it was (one login's steps share its session).
     pub(super) fn forget_changed(&self, old: &BotConfig) {
-        for step in 0..fallback::steps(old) {
-            let login = fallback::login(old, step);
-            let same = fallback::step_of(&self.base, &fallback::key(old, step)).is_some_and(|s| {
+        let same = |step: usize| {
+            fallback::step_of(&self.base, &fallback::key(old, step)).is_some_and(|s| {
                 let (a, b) = (fallback::effective(old, step), fallback::effective(&self.base, s));
                 (a.command, a.model, a.model_options) == (b.command, b.model, b.model_options)
-            });
-            if !same && login != fallback::login::of(&self.cfg) {
-                let forgot = self.hub.store.kv_delete(&parked_key(&self.base.id, &login));
+            })
+        };
+        let (mut kept, mut changed) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for step in 0..fallback::steps(old) {
+            if same(step) { &mut kept } else { &mut changed }.insert(fallback::login(old, step));
+        }
+        for login in changed.difference(&kept) {
+            if *login != fallback::login::of(&self.cfg) {
+                let forgot = self.hub.store.kv_delete(&parked_key(&self.base.id, login));
                 logged(&self.base.id, "forget a parked session", forgot);
             }
         }

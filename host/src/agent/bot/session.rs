@@ -291,6 +291,8 @@ impl Actor {
             (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid).await?),
             _ => None,
         };
+        // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
+        let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
         if let Some(sid) = current {
             let prompt_current =
@@ -324,7 +326,6 @@ impl Actor {
                     // A resumed session can come back on the agent's last-used model (Cursor
                     // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
                     // another model, that one, even when the answer lists none.
-                    let moved = std::mem::take(&mut self.model_moved);
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,

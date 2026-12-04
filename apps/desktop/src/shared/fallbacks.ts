@@ -70,7 +70,7 @@ export interface AddChoice { step: Fallback; suggested: boolean }
 /** What the fallback editor's + offers: first the head's agent on its other signed-in logins the chain (`taken`) doesn't
  *  have, each on the head's model; then the head's own login again, on another model (the agent's default, for the user
  *  to pick: a plan that counts each model's usage apart, Opus then Sonnet); then every other installed agent, on its
- *  first login the chain doesn't have. */
+ *  first login the chain doesn't have. None the chain has already. */
 export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[]): AddChoice[] {
   const own = backends.find((b) => b.id === head.backend)
   // The computer's own login of the agent is offered only while it's signed in.
@@ -78,7 +78,8 @@ export function addChoices(backends: Backend[], head: Step & { modelOptions?: Re
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
   const again = own && head.backend !== 'custom' ? [{ step: { backend: head.backend, loginProfile: head.loginProfile ?? null, model: null, modelOptions: {} }, suggested: false }] : []
   const others = backends.filter((b) => b.id !== head.backend && b.available).map((b) => ({ step: stepOn(b, taken), suggested: false }))
-  return [...suggested, ...again, ...others]
+  // A step the chain has already (the head's own login on its own model, an agent with no login left) the host would drop.
+  return [...suggested, ...again, ...others].filter((c) => !taken.some((t) => sameStep(t, c.step)))
 }
 
 /** The agent a bot runs on right now: its fallback's while it's on one. */

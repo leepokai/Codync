@@ -282,9 +282,12 @@ async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_pass
     // The big model's limit, which the agent doesn't say is the model's or the login's: the small one on the same login
     // carries on, in the same session.
     host.reply(&bot, "Fix the build").await;
-    let line = wait_for(&host, &bot, "the model line", |e| e["data"]["modelFallback"].is_object()).await;
-    let change = &line["data"]["modelFallback"];
-    assert_eq!((change["from"].as_str(), change["to"].as_str()), (Some("big"), Some("small")), "{line}");
+    // Not a weekly limit: the line goes as text alone, which the apps show as it is.
+    let line = wait_for(&host, &bot, "the model line", |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.starts_with("big ") && t.contains("; small carries on"))
+    })
+    .await;
+    assert!(line["data"]["modelFallback"].is_null(), "{line}");
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
     assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
     let opened = requests(&host, &bot, "primary", "session/new").len();

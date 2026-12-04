@@ -113,7 +113,7 @@ impl App {
         let i = agents.iter().position(|a| *a == agent.backend).unwrap_or(0);
         let backend = agents[cycle(i, d, agents.len())].clone();
         let head = Fallback { backend: backend.clone(), ..Fallback::default() };
-        f.thread_fallbacks.retain(|x| !same_step(x, &head));
+        f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&backend, None);
         f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
     }
@@ -136,7 +136,7 @@ impl App {
         let i = logins.iter().position(|l| *l == agent.login_profile).unwrap_or(0);
         agent.login_profile.clone_from(&logins[cycle(i, 1, logins.len())]);
         let head = agent.clone();
-        f.thread_fallbacks.retain(|x| !same_step(x, &head));
+        f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&head.backend, head.login_profile.as_deref());
     }
 
@@ -189,13 +189,6 @@ impl App {
         let login_profile = self.unused_logins(f, &backend).into_iter().next().unwrap_or_default();
         Fallback { backend, login_profile, ..Fallback::default() }
     }
-}
-
-/// Whether two steps are the same: the same agent and login, on the same model (none, empty and `default` are the
-/// agent's default), as the host tells them apart (`fallback::step_key`).
-pub(super) fn same_step(a: &Fallback, b: &Fallback) -> bool {
-    let model = |f: &Fallback| f.model.clone().filter(|m| !m.is_empty() && m != "default");
-    (&a.backend, &a.login_profile, model(a)) == (&b.backend, &b.login_profile, model(b))
 }
 
 /// Whether the focused field is Thread settings' Threads' fallbacks, not the bot's own.

@@ -59,9 +59,14 @@ struct FallbackList: View {
     private var choices: [Backend] { model.hello?.backends ?? [] }
 
     /// The chain's own login again, for another model on it (a plan that counts each model's usage apart): + offers it
-    /// after the suggested logins. Nil for a custom command.
+    /// after the suggested logins. Nil for a custom command, or while the chain has that login on the agent's default
+    /// model already (the host would drop the step): another model is then picked in a new row.
     private var again: LoginSeat? {
-        guard head.backend != "custom", let agent = choices.first(where: { $0.id == head.backend }) else { return nil }
+        let headModel = (threads ? draft.threadAgent.map(\.model) : nil) ?? draft.model
+        let step = BotFallback(backend: head.backend, loginProfile: head.loginProfile)
+        let chain = [BotFallback(backend: head.backend, loginProfile: head.loginProfile, model: headModel, modelOptions: [:])] + fallbacks
+        guard head.backend != "custom", !chain.contains(where: step.sameStep),
+              let agent = choices.first(where: { $0.id == head.backend }) else { return nil }
         return model.loginSeats([agent], on: head) { _ in [head.loginProfile] }.first
     }
 

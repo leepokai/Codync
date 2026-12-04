@@ -27,6 +27,18 @@ class SlashCommandsTest {
         assertTrue(SlashCommands.list(Bot("g", "Team", kind = "group"), "", skills).isEmpty())
     }
 
+    @Test fun `plan is listed beside side, only in a bot's own chat on a host with plan threads`() {
+        val bot = Bot("b", "Bot")
+        assertTrue("an older host doesn't get it", SlashCommands.list(bot, "", emptyList()).none { it.name == "plan" })
+        assertNull(SlashCommands.builtIn(bot, "/plan"))
+        val listed = SlashCommands.list(bot, "", emptyList(), planThreads = true).map { it.name }.filter { it != "fast" }
+        assertEquals(listOf("side", "plan"), listed)
+        assertTrue("a bare /plan fills in the topic", SlashCommands.builtIn(bot, "/plan", planThreads = true)!!.fills)
+        assertEquals(listOf("plan"), SlashCommands.list(bot, "pl", emptyList(), planThreads = true).map { it.name })
+        assertTrue("a group opens none", SlashCommands.list(Bot("g", "Team", kind = "group"), "", emptyList(), planThreads = true).none { it.name == "plan" })
+        assertTrue("no skill mid-text", SlashCommands.list(bot, "pl", emptyList(), place = SlashPlace.MidText, planThreads = true).isEmpty())
+    }
+
     /** The trigger in [marked], whose `|` is the caret. */
     private fun trigger(marked: String) = SlashTrigger.at(marked.replace("|", ""), marked.indexOf('|'))
 

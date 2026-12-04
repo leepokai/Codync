@@ -158,7 +158,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val members = bot.memberBots(state.bots)
     // The `/partial` at the caret: the whole draft lists every command, mid-text only the skills.
     val slash = text.slashTrigger()
-    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, hostVersion, it.place) }.orEmpty()
+    // A plan thread opens from a bot's own chat, on a host that has them.
+    val planThreads = state.planThreads && bot.kind != "group"
+    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, hostVersion, it.place, planThreads) }.orEmpty()
     // Starting a command: list the computer's skills again, once each time a `/` opens the list.
     val startingCommand = slash?.query?.isEmpty() == true
     LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
@@ -167,6 +169,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         members.filter { query.isEmpty() || it.name.contains(query, true) }
     }.orEmpty()
     fun clear() = show("")
+    // The + menu's Plan: `/plan ` in the box, to write the topic after (not in an artifact's box).
+    val fillPlan: (() -> Unit)? = if (planThreads && about == null) { { show("/plan "); focus.requestFocus() } } else null
     fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
     /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
     fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")
@@ -182,7 +186,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         dictation.stop()
         // The box now, not as composed: a send after dictation has the transcript too.
         val message = current()
-        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion) else null
+        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion, planThreads) else null
         if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
     }
     // The composition current when the transcript arrives: a reply cancelled while it transcribes stays cancelled.
@@ -211,7 +215,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         }
         DraftFiles(files, store, draftKey)
         ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, chips = { SlashCommands.skillWords(it, chipSkills, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
-            leading = { AddFilesButton(store, draftKey, enabled = !queuing) }, accessory = {
+            leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
             DictationButton(dictation, state, store, 34.dp, { current() }) { change -> show(change(current())) }
@@ -273,8 +277,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     }
 } }
 
-/** A box's +, a light circle as the mic's capsule: photos, files, or the files the clipboard holds, added to draft [draftKey]. */
-@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean) {
+/** A box's +, a light circle as the mic's capsule: photos, files, or the files the clipboard holds, added to draft [draftKey];
+ *  then, in a bot's chat on a host with plan threads, Plan ([plan], which fills in `/plan `). */
+@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean, plan: (() -> Unit)? = null) {
     val clipboard = LocalClipboard.current
     val clips = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val scope = rememberCoroutineScope()
@@ -293,6 +298,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             val uris = if (data == null) emptyList() else (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri?.takeIf { uri -> uri.scheme == "content" } }
             store.importDraftFiles(draftKey, uris, PasteFrom.Menu)
         } })
+        plan?.let { add(MenuItem("Plan", icon = "list.bullet.clipboard", action = it)) }
     } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
         Symbol("plus", size = 20.dp, tint = Palette.text)
     }

@@ -139,15 +139,16 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   compaction, and once a day for the time review, which rewrites a dated line whose date has passed, once), it
   reads the bot's chat since its bookmark on the bot's own harness (Claude: Haiku, no tools, none of the user's
   settings but the `env` of the login's `settings.json`, where a gateway's address and token may be; behind a
-  gateway, which may serve no Haiku, the bot's model or the one those settings name, `chat::oneshot`, #772) and proposes lines to
+  gateway (`ANTHROPIC_BASE_URL` in that env or the launch env, not Codync's own keeper), which may serve no Haiku,
+  the bot's model or the one those settings name, `chat::oneshot`, #772) and proposes lines to
   add to and take out of `MEMORY.md` and lines to append to notes. Each change must quote what the user typed:
   pasted text (the apps send `pasted`), fenced code, quoted lines and forwarded messages don't count, nor do bare
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  **Failures** back off from five minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
+  **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
   cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
-  carries the backoff across a host restart, moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
+  carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
   (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`.
   **Tidying:** when a `MEMORY.md` the bot sees is nine-tenths full (`codync_mem::dream::full`), a run moves its
   detail word for word into the notes of their topics (`moveOut`), a topic's lines together, the user's lines too,

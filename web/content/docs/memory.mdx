@@ -67,7 +67,7 @@ Between chats, the bot tidies its memory from your own words. This is called dre
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
 - **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
 
-Dreaming runs in a session of its own, away from the chat, on the bot's own agent (with Claude Code, on Haiku with no tools), so it counts toward that agent's usage. It waits while your plan's usage is above 75%.
+Dreaming runs in a session of its own, away from the chat, on the bot's own agent (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. It waits while your plan's usage is above 75%.
 
 The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
 

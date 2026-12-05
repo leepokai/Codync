@@ -321,7 +321,7 @@ fn a_resumed_claude_session_numbers_its_next_compaction_after_the_transcripts() 
 #[test]
 fn a_codex_file_change_carries_its_files_and_diff() {
     let item = json!({"type": "fileChange", "id": "f1", "status": "completed", "changes": [
-        {"path": "/w/a.rs", "kind": {"type": "update"}, "diff": "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n"},
+        {"path": "/w/a.rs", "kind": {"type": "update"}, "diff": "--- a/w/a.rs\n+++ b/w/a.rs\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+---\n"},
         {"path": "/w/b.rs", "kind": {"type": "add"}, "diff": "fresh\n"}]});
     let events =
         codex_events([json!({"method": "item/completed", "params": {"threadId": "t", "item": item}})].into_iter());
@@ -333,7 +333,7 @@ fn a_codex_file_change_carries_its_files_and_diff() {
             ToolContent::Diff {
                 path: "/w/a.rs".to_owned(),
                 old_text: "keep\nold".to_owned(),
-                new_text: "keep\nnew".to_owned()
+                new_text: "keep\nnew\n---".to_owned()
             },
             ToolContent::Diff { path: "/w/b.rs".to_owned(), old_text: String::new(), new_text: "fresh\n".to_owned() },
         ])

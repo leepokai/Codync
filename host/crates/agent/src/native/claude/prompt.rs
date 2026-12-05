@@ -38,7 +38,7 @@ fn projects_dir() -> Option<PathBuf> {
 }
 
 /// The transcript of session `id`: in the folder of `cwd` first, else wherever Claude Code filed it.
-pub fn transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
+fn find_transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
     let projects = projects_dir()?;
     let file = format!("{id}.jsonl");
     let own = projects.join(folder_name(cwd)).join(&file);
@@ -48,9 +48,15 @@ pub fn transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
     std::fs::read_dir(&projects).ok()?.flatten().map(|d| d.path().join(&file)).find(|p| p.is_file())
 }
 
+/// Session `id`'s transcript ([`find_transcript`]), looked up off the async runtime: it may list every project folder.
+pub async fn transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
+    let (id, cwd) = (id.to_owned(), cwd.to_owned());
+    tokio::task::spawn_blocking(move || find_transcript(&id, &cwd)).await.ok().flatten()
+}
+
 /// How many compactions session `id`'s transcript holds (its `compact_boundary` lines); 0 for a new session.
 pub async fn compactions(id: &str, cwd: &Path) -> u32 {
-    let Some(path) = transcript(id, cwd) else { return 0 };
+    let Some(path) = transcript(id, cwd).await else { return 0 };
     let Ok(text) = tokio::fs::read_to_string(&path).await else { return 0 };
     let count = text.lines().filter(|l| l.contains("\"compact_boundary\"")).count();
     u32::try_from(count).unwrap_or(u32::MAX)

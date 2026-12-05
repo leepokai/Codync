@@ -111,7 +111,7 @@ impl Session {
 
     /// Sends the session's saved conversation as updates, as `session/load` does before it answers.
     pub async fn replay(&self, cwd: &Path) {
-        let Some(path) = super::prompt::transcript(&self.id, cwd) else { return };
+        let Some(path) = super::prompt::transcript(&self.id, cwd).await else { return };
         let Ok(text) = tokio::fs::read_to_string(&path).await else { return };
         let mut reader = Reader::new();
         for line in super::prompt::replay_lines(&text) {

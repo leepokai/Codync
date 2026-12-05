@@ -186,8 +186,17 @@ fn sides(diff: &str) -> (String, String) {
     if !marked {
         return (String::new(), diff.to_owned());
     }
+    // File headers (`diff`, `---`, `+++`) come before a file's first hunk; inside one, `+---` is an added line.
+    let mut in_hunk = false;
     for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") || line.starts_with("diff ") {
+        if line.starts_with("@@") {
+            in_hunk = true;
+            continue;
+        }
+        if line.starts_with("diff ") {
+            in_hunk = false;
+        }
+        if !in_hunk {
             continue;
         }
         match line.split_at_checked(1) {

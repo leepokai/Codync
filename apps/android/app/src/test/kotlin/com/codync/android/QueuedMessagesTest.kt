@@ -1,12 +1,16 @@
 package com.codync.android
 
+import com.codync.android.core.Bot
+import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.HostError
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
+import com.codync.android.core.WireJson
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -110,5 +114,52 @@ class QueuedMessagesTest {
         val entries = listOf(user("waiting", 2, "queued", nonce = "n"))
         val pending = listOf(PendingSend("n", "bot", "waiting", 1))
         assertEquals(emptyList<ChatItem>(), chatItems(entries, pending, busy = true).filterNot { it is ChatItem.Separator })
+    }
+
+    @Test fun `a queued placeholder carrying a stored stub opens onto the text the chat's reader gives`() {
+        val body = "Read this before sending.\n" + "detail ".repeat(40)
+        val stored = user("waiting", 2, "queued", nonce = "n-waiting").let { row ->
+            row.copy(data = buildJsonObject {
+                put("text", body)
+                put("status", "queued")
+                put("clientNonce", "n-waiting")
+            })
+        }
+        val payload = WireJson.encodeToString(stored)
+        val stub = stored.copy(data = buildJsonObject {
+            put("text", storedStubText(payload.length.toLong()))
+            put("status", "queued")
+            put("storedOnly", true)
+            put("clientNonce", "n-waiting")
+        })
+        assertTrue(stub.opensQueuedStoredMessage())
+        // The row opens through the sheet's own reader (StoredMessages), so that is the one this checks.
+        assertEquals(body, storedTextOfPayload(payload, stub.id, complete = true))
+        // Only a queued stored stub with a row to read offers the open.
+        assertFalse(user("waiting", 2, "queued").opensQueuedStoredMessage())
+        assertFalse(stub.copy(id = "").opensQueuedStoredMessage())
+        assertFalse(stub.copy(botId = "").opensQueuedStoredMessage())
+        // A row that is unreadable or blank says so instead of opening an empty sheet.
+        assertTrue(runCatching { storedTextOfPayload("{", stub.id, complete = true) }.isFailure)
+        assertTrue(runCatching {
+            storedTextOfPayload(WireJson.encodeToString(stored.copy(data = buildJsonObject {
+                put("text", "   ")
+                put("status", "queued")
+            })), stub.id, complete = true)
+        }.isFailure)
+    }
+
+    @Test fun `a stubbed reply stays in the chat unless its row says it is not final`() {
+        // A stub that lost `final` cannot be placed, so it stays a chat row; one that says it is not final is the bot's
+        // narration, which the working indicator shows instead.
+        fun stub(seq: Long, final: Boolean?) = Entry("e-$seq", seq, "a", rev = 1, kind = "agent", data = buildJsonObject {
+            put("text", STORED_STUB_ID)
+            put("storedChars", 40_000L)
+            put("storedOnly", true)
+            final?.let { put("final", it) }
+        })
+        val state = AppState(Computer("fixture", "Studio", "fixture"),
+            entries = listOf(stub(1, null), stub(2, false), stub(3, true)))
+        assertEquals(listOf("e-1", "e-3"), state.chatEntries(Bot("a")).map { it.id })
     }
 }

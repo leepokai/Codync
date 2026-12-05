@@ -98,7 +98,7 @@ fn post(url: String, body: Value) {
                 }
             }
             Ok(r) => tracing::warn!(%url, status = %r.status(), "relay rejected push"),
-            Err(error) => tracing::warn!(%url, %error, "relay unreachable"),
+            Err(error) => tracing::warn!(%url, error = format!("{error:#}"), "relay unreachable"),
         }
     });
 }

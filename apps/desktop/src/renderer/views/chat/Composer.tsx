@@ -14,7 +14,7 @@ import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
 import { analytics } from '../../store/analytics'
 import { ComposerField } from './ComposerField'
-import { replaceOffsets } from './chip-editor'
+import { replaceOffsets } from './capsule-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
@@ -23,7 +23,7 @@ import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
 import { mentionSuggestions, returnMentions, withMention } from './mentions'
-import { builtInCommand, capsules as capsulesOf, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
+import { builtInCommand, capsules as capsulesOf, chatCommands, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
 import { commandInsert, removedCapsule, slashTrigger, type Caret } from './command-capsules'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
@@ -136,10 +136,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
   const hostVersion = store.hostVersion?.version
   const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
-  // A side question, a new session and a plan are the bot's own, run from its chat: a thread offers skills and its agent's commands.
-  const chatCommands = allCommands.filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
-  const capsules = capsulesOf(chatCommands, hostVersion)
-  const commands = trigger === null ? [] : offeredAt(matching(chatCommands, trigger.query), trigger.place, hostVersion)
+  const offered = chatCommands(allCommands, !!thread)
+  const capsules = capsulesOf(offered, hostVersion)
+  const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place, hostVersion)
 
   const run = (command: SlashCommand) => {
     if (!bot) return

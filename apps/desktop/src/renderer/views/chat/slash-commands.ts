@@ -50,9 +50,12 @@ const SOURCE_ICON: Record<AgentCommandSource, string> = {
   mcp: 'point.3.connected.trianglepath.dotted',
 }
 
-/** Where one of the agent's commands comes from: the host's `source`, or, from a host older than it, its `skill` mark. */
+/**
+ * Where one of the agent's commands comes from: the host's `source`, or, from a host older than it (or a newer one's
+ * source this app doesn't know), its `skill` mark.
+ */
 function sourceOf(command: AgentCommand): AgentCommandSource {
-  return command.source ?? (command.skill ? 'skill' : 'command')
+  return command.source && command.source in SOURCE_ICON ? command.source : command.skill ? 'skill' : 'command'
 }
 
 /** The bot's built-in commands; a group has none. `planThreads`: the host's `hello.planThreads`. Fast mode isn't one:
@@ -92,6 +95,14 @@ export function slashCommands(bot: Bot | null, query: string, installedSkills: {
     .map((s): SlashCommand => ({ name: s.id, icon: 'book.pages', title: s.name, detail: s.description, action: { kind: 'skill', id: s.id } }))
   const all = [...builtIn(bot, hostVersion, planThreads), ...skills, ...(bot.kind === 'group' ? [] : agentCommands(bot))]
   return matching(all, query)
+}
+
+/**
+ * The commands a chat offers: all of them, except in a thread, where Codync's own (`/side`, `/new`, `/plan`) don't run
+ * (they are the bot's own chat's), so it offers only skills and its agent's commands.
+ */
+export function chatCommands(commands: SlashCommand[], inThread: boolean): SlashCommand[] {
+  return inThread ? commands.filter((c) => c.action.kind === 'skill' || c.action.kind === 'agent') : commands
 }
 
 /** The commands whose name (or, for Codync's, title: an agent command's is its agent's name) holds `query`. */

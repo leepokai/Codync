@@ -69,6 +69,7 @@ test('taking a capsule out says where it stood', () => {
   assert.equal(removedCapsule('/pdf merge', 'merge', skills), 'start')
   assert.equal(removedCapsule('merge /pdf now', 'merge  now', skills), 'text')
   assert.equal(removedCapsule('/pdf merge', '/pdf merges', skills), null)
+  assert.equal(removedCapsule('/pdf', '/pdf-', skills), null, 'typing on past a name takes nothing out')
 })
 
 const text = (t: string): NodeLike => ({ nodeType: 3, nodeName: '#text', textContent: t, childNodes: [] })

@@ -87,8 +87,12 @@ export function draftPieces(draft: string, capsules: Capsules): DraftPiece[] {
   return pieces
 }
 
-/** Where a capsule the edit from `before` to `after` took out stood, if it took one out. */
+/**
+ * Where a capsule the edit from `before` to `after` took out stood, if it took one out. Only a shorter draft counts:
+ * typing on past a name (`/plan` to `/plan-`) unmakes its capsule without taking anything out.
+ */
 export function removedCapsule(before: string, after: string, capsules: Capsules): 'start' | 'text' | null {
+  if (after.length >= before.length) return null
   const was = draftPieces(before, capsules), now = draftPieces(after, capsules)
   const count = (pieces: DraftPiece[]) => pieces.filter((p) => p.kind === 'capsule').length
   if (count(now) >= count(was)) return null

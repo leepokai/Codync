@@ -1,9 +1,13 @@
+import { createContext, useContext } from 'react'
 import { useStore } from '../../store/context'
 import { usePlugins } from '../marketplace/plugins'
 import { isGroup } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { capsuleShows, sentPieces } from './command-capsules'
-import { capsules as capsulesOf, slashCommands } from './slash-commands'
+import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-commands'
+
+/** Whether the messages below are a thread's, where only skills and the agent's commands act (`chatCommands`). */
+export const InThread = createContext(false)
 
 /**
  * A sent message's text with each `/<name>` that acts there drawn as the composer's capsule (its source's symbol and
@@ -13,11 +17,12 @@ import { capsules as capsulesOf, slashCommands } from './slash-commands'
  */
 export function CommandText({ botId, text, written }: { botId: string; text: string; written: boolean }) {
   const store = useStore()
+  const inThread = useContext(InThread)
   const plugins = usePlugins(store)
   const bot = store.bots.get(botId) ?? null
   const members = bot && isGroup(bot) ? store.members(bot) : []
   const hostVersion = store.hostVersion?.version
-  const capsules = capsulesOf(slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads), hostVersion)
+  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads), inThread), hostVersion)
   return (
     <span data-find-text>
       {sentPieces(text, capsules, written).map((piece, i) => {

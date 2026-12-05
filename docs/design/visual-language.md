@@ -114,7 +114,7 @@ two cards next to each other read as one family:
 
 Every `/` command shows as a **capsule** (a `field` pill: its source's symbol and its name; no line) wherever it
 acts: in the `/` list's row icon, in the message box and in a sent bubble, the same symbol in all three and on every
-client. A capsule means "this does something here", so it is drawn where the command acts: any command leading the
+client (on the phones the box and a skill later in a bubble draw only the fill: see below). A capsule means "this does something here", so it is drawn where the command acts: any command leading the
 message, and a skill (Codync's, or the agent's own with `skill`) anywhere. The one exception: a command that only runs
 at the start (`/plan`, an agent's `/compact`) written later in the text stays plain text. Rules and behavior:
 [commands](../features/marketplace.md#commands).
@@ -133,7 +133,9 @@ The symbol says where the command comes from. The host decides an agent command'
 
 A host older than `source` sends none: a command marked `skill` then counts as `skill`, any other as `command`. The
 terminal has no symbols: its capsule is the word in the chip style, and its `/` list names the source in words
-(Codync, skill, plugin, MCP, the agent's name for its commands).
+(Codync, skill, plugin, MCP, the agent's name for its commands). The phones keep their box the platform's own text
+field, so there a capsule is the `field` fill behind the `/<name>` text with no symbol, as is a skill later in a sent
+bubble; only a bubble's leading capsule shows the symbol ([command capsule](../features/marketplace.md#commands)).
 
 ## Review
 

@@ -27,6 +27,7 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
     { name: 'vercel:deploy', description: '', source: 'plugin' as const },
     { name: 'mcp:github:fix', description: '', source: 'mcp' as const },
     { name: 'tidy', description: '', skill: true },
+    { name: 'later', description: '', source: 'hook' as never },
   ]
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], agentCommands })
   const all = slashCommands(bot, '', installed, [], undefined, true)
@@ -42,6 +43,7 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
     ['vercel:deploy', 'puzzlepiece.extension', 'start'],
     ['mcp:github:fix', 'point.3.connected.trianglepath.dotted', 'start'],
     ['tidy', 'doc.text', 'agentSkill'],
+    ['later', 'terminal', 'start'],
   ])
   assert.deepEqual(all.filter((c) => c.icon === capsules(all).get(c.name)?.icon).length, all.length, 'the list row shows the capsule\'s symbol')
   assert.equal(capsules(all).get('plan')?.title, 'Plan')

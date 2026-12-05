@@ -234,13 +234,13 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CommandCapsule(leading.command, Modifier.alignByBaseline())
             val lead = text.length - leading.rest.length
-            if (leading.rest.isNotEmpty()) Text(skillMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
+            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
 
 /** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
-@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
     val fill = Palette.field
     return buildAnnotatedString {
         append(text)

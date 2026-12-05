@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
@@ -31,20 +32,6 @@ pub struct AgentCommand {
     /// One of the agent's skills the host hands over by file: it counts later in a message too.
     pub skill: bool,
     pub source: CommandSource,
-}
-
-/// Where one of the agent's commands comes from (`agentCommands[].source`), which its `/` row names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CommandSource {
-    /// The agent's own command.
-    Command,
-    /// One of the agent's skills Codync found the file of.
-    Skill,
-    /// A plugin's skill or command (`<plugin>:<name>`).
-    Plugin,
-    /// An MCP server's prompt (`mcp:<server>:<prompt>`).
-    Mcp,
 }
 
 #[derive(Clone, Debug)]

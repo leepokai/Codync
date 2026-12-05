@@ -9,7 +9,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::{After, App, Bot, CommandSource, Editor};
+use super::{After, App, Bot, Editor};
+use crate::agent::bot::CommandSource;
 use crate::analytics::reported::{ChipPlace, Reported};
 
 /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
@@ -43,8 +44,8 @@ pub enum SlashAction {
 }
 
 /// A command's `/<name>` leading the draft: one piece the caret stays off and Backspace takes whole.
-pub struct Chip<'a> {
-    /// `/<name>`, the chip.
+pub struct LeadingCapsule<'a> {
+    /// `/<name>`, the capsule.
     pub head: &'a str,
     /// What follows it, its space first.
     pub rest: &'a str,
@@ -231,25 +232,26 @@ impl App {
         pieces
     }
 
-    /// The command leading the draft as one chip: its `/<name>` and then the space the list fills in (`/name` alone is
-    /// still being written, and `/name` and a new line is no chip).
-    fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
+    /// The command leading the draft as one capsule: its `/<name>` and then the space the list fills in (`/name` alone is
+    /// still being written, and `/name` and a new line is no capsule).
+    fn leading_capsule<'a>(&self, text: &'a str) -> Option<LeadingCapsule<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && self.all_commands().iter().any(|c| c.name == name)).then_some(Chip { head, rest })
+        (rest.starts_with(' ') && self.all_commands().iter().any(|c| c.name == name))
+            .then_some(LeadingCapsule { head, rest })
     }
 
-    /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
+    /// A key that deletes back from right after the draft's leading capsule (Backspace, ^H and the word and line cuts) takes the
     /// whole command out, leaving what was typed after it; Backspace or ^H at the end of a capsule's `/<name>` later in
-    /// the text takes that whole word (the desktop's chip goes the same way). Returns whether it did.
-    pub(super) fn chip_key(&mut self, k: KeyEvent) -> bool {
+    /// the text takes that whole word (the desktop's capsule goes the same way). Returns whether it did.
+    pub(super) fn capsule_key(&mut self, k: KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let backspace = k.code == KeyCode::Backspace || ctrl && k.code == KeyCode::Char('h');
         if !(backspace || ctrl && matches!(k.code, KeyCode::Char('w' | 'u'))) {
             return false;
         }
         let draft = self.draft();
-        let edited = match self.draft_chip(&draft.text) {
+        let edited = match self.leading_capsule(&draft.text) {
             Some(chip) if draft.cursor == chip.head.len() + 1 => {
                 Some((ChipPlace::Start, Editor { text: chip.rest[1..].to_owned(), cursor: 0 }))
             }
@@ -276,10 +278,10 @@ impl App {
         true
     }
 
-    /// The caret stays after the chip: the command is one piece, not text to edit inside.
-    pub(super) fn keep_off_chip(&mut self) {
+    /// The caret stays after the leading capsule: the command is one piece, not text to edit inside.
+    pub(super) fn keep_off_capsule(&mut self) {
         let draft = self.draft();
-        let Some(chip) = self.draft_chip(&draft.text) else { return };
+        let Some(chip) = self.leading_capsule(&draft.text) else { return };
         if draft.cursor <= chip.head.len()
             && let Some(e) = self.selected.clone().and_then(|key| self.drafts.get_mut(&key))
         {
@@ -611,15 +613,15 @@ mod tests {
             [(true, "/eli5:eli5"), (false, " this")],
             "a plugin's skill leads as one chip, name and all"
         );
-        assert_eq!(app.draft_chip("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip");
+        assert_eq!(app.leading_capsule("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip");
         app.drafts.insert("b".into(), super::Editor { text: "/eli5".into(), cursor: 5 });
-        assert!(app.chip_key(key(KeyCode::Backspace)), "typed in full, Backspace takes it whole");
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "typed in full, Backspace takes it whole");
         assert_eq!(app.draft().text, "");
         app.drafts.insert("b".into(), super::Editor { text: "/eli5 x".into(), cursor: 6 });
-        assert!(app.chip_key(key(KeyCode::Backspace)), "right after the chip and its space");
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "right after the chip and its space");
         assert_eq!(app.draft().text, "x");
         app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
-        assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace takes it whole");
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "Backspace takes it whole");
         assert_eq!(app.draft().text, "explain ");
     }
 
@@ -661,14 +663,14 @@ mod tests {
         let mut app = app_with(
             &json!({"id": "b", "name": "Bot", "skills": ["pdf"], "fastModeSupport": "offered", "agentCommands": commands}),
         );
-        let head = |text| app.draft_chip(text).map(|c| c.head);
+        let head = |text| app.leading_capsule(text).map(|c| c.head);
         assert_eq!(head("/pdf merge"), Some("/pdf"));
         assert_eq!(head("/gstack x"), Some("/gstack"), "an agent's own command is a capsule leading the box");
         assert_eq!(head("/side why"), Some("/side"), "so is a side question");
         assert_eq!(head("/fast "), None, "no command by that name");
         assert_eq!(head("/pd merge"), None);
         assert_eq!(head("/pdf\nmerge"), None, "only the space the list fills in");
-        assert!(app.draft_chip("/pdf").is_none(), "only once its space is typed");
+        assert!(app.leading_capsule("/pdf").is_none(), "only once its space is typed");
 
         let skills = |app: &super::App, text, words| -> Vec<String> {
             app.capsule_pieces(text, words).into_iter().filter(|p| p.0).map(|p| p.1.to_owned()).collect()
@@ -691,27 +693,27 @@ mod tests {
 
         app.drafts.insert("b".into(), super::Editor::with("/pdf ab"));
         app.drafts.get_mut("b").expect("the draft").cursor = 2;
-        app.keep_off_chip();
+        app.keep_off_capsule();
         assert_eq!(app.draft().cursor, 5, "the caret can't sit inside the chip");
-        assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace right after it");
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "Backspace right after it");
         assert_eq!(app.draft().text, "ab", "the words after it stay");
-        assert!(!app.chip_key(key(KeyCode::Backspace)), "no chip left");
+        assert!(!app.capsule_key(key(KeyCode::Backspace)), "no chip left");
 
         // ^H, which many terminals send for Backspace, does the same.
         app.drafts.insert("b".into(), super::Editor::with("/pdf ab"));
         app.drafts.get_mut("b").expect("the draft").cursor = 5;
-        assert!(app.chip_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)));
+        assert!(app.capsule_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)));
         assert_eq!(app.draft().text, "ab");
 
         // Later in the text, Backspace at the end of a skill's word takes the word.
         app.drafts.insert("b".into(), super::Editor::with("merge /pdf now"));
         app.drafts.get_mut("b").expect("the draft").cursor = 10;
-        assert!(app.chip_key(key(KeyCode::Backspace)));
+        assert!(app.capsule_key(key(KeyCode::Backspace)));
         assert_eq!((app.draft().text.as_str(), app.draft().cursor), ("merge  now", 6));
         app.drafts.insert("b".into(), super::Editor::with("see a/pdf /pd"));
         for cursor in [9, 13] {
             app.drafts.get_mut("b").expect("the draft").cursor = cursor;
-            assert!(!app.chip_key(key(KeyCode::Backspace)), "inside a word, or not a skill");
+            assert!(!app.capsule_key(key(KeyCode::Backspace)), "inside a word, or not a skill");
         }
     }
 

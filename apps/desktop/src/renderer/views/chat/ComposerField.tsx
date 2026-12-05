@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { createPortal } from 'react-dom'
 import { Icon } from '../../components/Icon'
 import { analytics } from '../../store/analytics'
-import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets, type IconSlot } from './chip-editor'
+import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets, type IconSlot } from './capsule-editor'
 import { EditHistory, type Snapshot } from './composer-history'
 import { composerEnter, pageUpFindsChatScrollable } from './composer-keyboard'
 import { draftPieces, type Capsules, type Caret } from './command-capsules'

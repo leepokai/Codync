@@ -14,7 +14,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 
 /**
- * The commands in a composer's text drawn as capsules (desktop `chip-editor.ts`, iOS `CommandCapsules`): each `/<name>` word where
+ * The commands in a composer's text drawn as capsules (desktop `capsule-editor.ts`, iOS `CommandCapsules`): each `/<name>` word where
  * its command acts on the capsule's fill, behind the text. Only drawn, so the text, the caret, input methods, dictation, spell check and paste stay the
  * field's own and the draft stays as typed. Give the field [scroll] and [layout] (its `onTextLayout`), and its decorator's box
  * [drawn], which holds only the field at its top left.

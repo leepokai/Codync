@@ -14,7 +14,7 @@ export function editorText(root: HTMLElement): string {
   return nodesText(root.childNodes as unknown as ArrayLike<NodeLike>)
 }
 
-/** Whether the element already holds exactly `pieces`, drawn the way `drawPieces` draws them with `skills`. */
+/** Whether the element already holds exactly `pieces`, drawn the way `drawPieces` draws them with `capsules`. */
 export function drawnAs(root: HTMLElement, pieces: DraftPiece[], capsules: Capsules): boolean {
   const nodes = [...root.childNodes]
   const tail = pieces.at(-1)?.kind === 'text' && pieces.at(-1)!.text.endsWith('\n')

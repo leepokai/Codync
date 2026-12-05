@@ -16,6 +16,7 @@ import { useScreenViewed } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { BotTemplateView } from '../bots/BotTemplateView'
+import { InThread } from './CommandText'
 import { ArtifactView } from '../library/ArtifactView'
 import { WindowBarSlots } from '../WindowBar'
 import { closeView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
@@ -207,6 +208,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   )
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation" ref={root} inert={covered}>
@@ -316,5 +318,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
+    </InThread.Provider>
   )
 }

@@ -25,6 +25,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 遠端螢幕和語音通話的 WebRTC 連線改用後量子加密（DTLS 1.3 + X25519MLKEM768），今天被錄下的畫面和通話內容，未來的量子電腦也解不開。
 - 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
+- 需要你處理的 thread（等核准、選擇、登入，或等用量上限重置後重新傳送）在 bot 詳細資料裡點下去，現在會打開那個 thread，卡片就在裡面；之前等用量重置的 thread 點了沒反應。
 ### en-US
 - Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
@@ -42,6 +43,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bot settings have a new Limits section holding every brake Codync used to apply on its own, each a switch that is off by default, with its number adjustable once on: Near usage limit (slow down, pause bot-to-bot work, hold background work; 50% to 95%) and Work without you (waiting requests, tasks and follow-ups, follow-ups in a row, queued routine runs, bots and routines it creates, watchdog wake-ups). A group's settings have Limits too (rounds, replies), and Network has Limit session wake-ups.
 - Remote screen and voice call WebRTC connections now use post-quantum encryption (DTLS 1.3 with X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 - Tapping the top of the screen in a chat (the status bar, or near the chat's title) no longer jumps back to the oldest message: the chat stays where you are.
+- A thread that needs you (an approval, a choice, a sign-in, or a resend waiting for a usage limit to reset) now opens when you tap it in a bot's details, with its card inside; one waiting for a limit used to do nothing.
 
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
 ## 2.57.2

@@ -288,7 +288,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
   box rows, with the rows' own actions. No `Free` rows, Later, Routines or Recent there. A row that needs you opens
-  the chat at its card (terminal: the chat, scrolled to its end); the sheet closes when nothing is live or waiting.
+  its thread, where its card waits (one without a thread: the chat at its card; terminal: the chat with that card
+  picked); the sheet closes when nothing is live or waiting.
   Terminal: `E` from the roster (listed in the keys sheet only while there is work; with none it says `No
   work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.

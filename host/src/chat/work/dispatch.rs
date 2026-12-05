@@ -1,7 +1,7 @@
 //! The dispatcher: which waiting task a thread takes next, which thread ends, and why a task still waits.
 
 use super::sources::{self, Begin};
-use super::tasks::{self, Setup, Source, Status, Task};
+use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::{self, Place, Worktree};
 use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
@@ -352,7 +352,15 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     tasks.retain(|i| i.status != Status::Waiting || !sources::withdrawn(hub, i));
     let capacity = capacity(hub, cfg, tasks, over);
     let seated = tasks::in_seats(tasks);
-    let standings = standings(tasks, &capacity, |thread| thread_state(hub, thread, over), |task| held(hub, task));
+    let standings = {
+        let all: &[Task] = tasks;
+        standings(
+            all,
+            &capacity,
+            |thread| thread_state(hub, thread, over),
+            |task| held(hub, task) || super::plan::held(all, task),
+        )
+    };
     for (id, standing) in standings {
         if standing == Standing::Wait(Wait::Usage)
             && let Some(task) = tasks.iter_mut().find(|i| i.id == id && !i.usage_held)
@@ -411,6 +419,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.join.push((thread, task.clone()));
         } else {
             let mut thread = thread_bot(cfg, task);
+            super::plan::prepare_thread(&mut thread, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));
@@ -492,6 +501,10 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             // An outside app's words are marked as its own (`external`).
             Source::User => files.map(|files| {
                 let mut message = json!({"text": task.brief, "attachments": files});
+                // A plan opened from the chat shows the messages it opened with, folded, above its topic.
+                if let Some(context) = task.context.as_ref().filter(|_| task.kind == Kind::Plan) {
+                    message["planContext"] = context.clone().into();
+                }
                 if let Some(by) = &task.started_by {
                     by.mark(&mut message, &task.brief);
                 }

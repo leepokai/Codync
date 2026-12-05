@@ -4,7 +4,7 @@ import CodyncKit
 struct SlashCommand: Identifiable, Equatable {
     /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row); `skill`, one of
     /// its skills (`AgentCommand.skill`) the host hands to the agent later in the text too.
-    enum Action: Hashable { case fast, side, newSession, skill(String), agent(name: String, agent: String, skill: Bool) }
+    enum Action: Hashable { case fast, side, newSession, plan, skill(String), agent(name: String, agent: String, skill: Bool) }
 
     /// What follows the `/`.
     let name: String
@@ -21,7 +21,7 @@ struct SlashCommand: Identifiable, Equatable {
     var isSkill: Bool {
         switch action {
         case .skill, .agent(_, _, skill: true): true
-        case .fast, .side, .newSession, .agent: false
+        case .fast, .side, .newSession, .plan, .agent: false
         }
     }
 
@@ -94,11 +94,11 @@ enum SlashCommands {
 
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
-    /// `hostVersion` is the computer's host's.
+    /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
     /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
     /// message's start.
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
+                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
@@ -115,7 +115,7 @@ enum SlashCommands {
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
         }
-        return (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches) + agent
+        return (builtIn(bot, members: members, hostVersion: hostVersion, plans: plans) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -131,9 +131,9 @@ enum SlashCommands {
     }
 
     /// A draft that is just a built-in command (`/fast`): sending it runs the command.
-    static func builtIn(for bot: Bot?, members: [Bot] = [], draft: String, hostVersion: String? = nil) -> SlashCommand? {
+    static func builtIn(for bot: Bot?, members: [Bot] = [], draft: String, hostVersion: String? = nil, plans: Bool = false) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
+        return builtIn(bot, members: members, hostVersion: hostVersion, plans: plans).first { $0.name == name }
     }
 
     /// `/<id> rest` (or just `/<id>`) for one of the skills in `commands`: drawn as one chip leading a sent bubble,
@@ -196,7 +196,7 @@ enum SlashCommands {
     @MainActor static func all(for botId: String, in model: BotStore) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version)
+                    hostVersion: model.hostVersion?.version, plans: model.startsPlans)
     }
 
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
@@ -214,9 +214,9 @@ enum SlashCommands {
         !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
     }
 
-    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question and a new
-    /// session.
-    private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {
+    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question, a new
+    /// session and, on a computer that has them (`plans`), a plan thread.
+    private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?, plans: Bool) -> [SlashCommand] {
         if bot.isGroup {
             let group = GroupFastMode(members)
             return group.members.isEmpty ? [] : [fast(group.detail, group.state)]
@@ -234,8 +234,14 @@ enum SlashCommands {
                             detail: "Start over with a fresh context; the messages above stay in the chat",
                             warning: false, action: .newSession)]
             : []
-        return own + side + newSession
+        // A host command too: a thread that plans with the user, read only, before any work starts.
+        return own + side + newSession + (plans ? [plan] : [])
     }
+
+    /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.
+    static let plan = SlashCommand(name: "plan", icon: "list.bullet.clipboard", title: "Plan",
+                                   detail: "Plan it in a read-only thread before any work starts",
+                                   warning: false, action: .plan)
 
     private static func fast(_ detail: String, _ state: Bot.FastModeState) -> SlashCommand {
         SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: detail, warning: state == .refused, action: .fast)

@@ -10,6 +10,7 @@ import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
 import { botStatus, usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
+import { isPlan, planFieldsOf, type PlanFields } from './plans.ts'
 
 /** The six words for work, the same on the wire and in every client. */
 export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' | 'stopped'
@@ -64,8 +65,8 @@ export interface WorkSource {
   id: string | null
 }
 
-/** One piece of work in a bot's box (`bot.work`). */
-export interface WorkTask {
+/** One piece of work in a bot's box (`bot.work`); a plan thread's, or one started from a plan, says so (`PlanFields`). */
+export interface WorkTask extends PlanFields {
   id: string
   title: string
   status: WorkStatus
@@ -281,7 +282,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -321,6 +322,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...planOf(t.plan),
           ...(t.pinned === true ? { pinned: true } : {}),
           ...fallbackOf(t.fallback),
+          ...planFieldsOf(t as Record<string, unknown>),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
           // One this app doesn't know (a newer host's) is left out: the row says what it did before.
@@ -465,13 +467,15 @@ export interface ThreadGroup<T> {
 }
 
 /**
- * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
+ * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the plan threads (`plans`, whatever the grouping; one whose start card waits is under Needs you), then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
  * the order the computers come), then the rest. `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', byActivity = false, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
+  /** The plan threads that don't need the user, left out of every other section. */
+  plans: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   /** Grouped by status: each status group below Needs you with rows, in `STATUS_GROUPS`' order. */
   byStatus: { group: StatusGroup; rows: ThreadRowOf<T>[] }[]
@@ -485,7 +489,8 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
   const asks = (r: ThreadRowOf<T>) => r.task.status === 'needsYou' && r.shown
   const needsYou = rows.filter(asks).sort(newest)
-  const rest = rows.filter((r) => !asks(r)).sort(newest)
+  const plans = rows.filter((r) => !asks(r) && isPlan(r.task)).sort(newest)
+  const rest = rows.filter((r) => !asks(r) && !isPlan(r.task)).sort(newest)
   const groups = new Map<string, ThreadGroup<T>>()
   const recent: ThreadRowOf<T>[] = []
   const byStatus = STATUS_GROUPS.map((group) => ({ group, rows: grouping === 'status' ? rest.filter((r) => threadStatusGroup(r) === group) : [] }))
@@ -507,7 +512,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
-  return { needsYou, groups: byBot, byStatus, recent }
+  return { needsYou, plans, groups: byBot, byStatus, recent }
 }
 
 /** How a bot stands outside its chat, as the host says it (`bot.outside`); null from a host before it. */

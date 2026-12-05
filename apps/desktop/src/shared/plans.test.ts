@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { holdText, isNoPlanYet, normalizePlanText, planLinks } from './plans.ts'
+import { normalizeWork, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
+
+const same = (text: string) => text
+const row = (id: string, change: Record<string, unknown> = {}) => normalizeWork([{ id, title: `Title ${id}`, status: 'working', origin: 'user', ...change }])[0]!
+
+test('a plan row reads its kind, latest plan, links, hold and start card; a part that does not read is left out', () => {
+  const plan = row('p', { kind: 'plan', planDoc: { version: 3, title: 'Auth', savedAt: 9 }, started: ['w1', 7, 'w2'], hold: 'gate', startCard: true })
+  assert.deepEqual([plan.kind, plan.planDoc, plan.started, plan.hold, plan.startCard], ['plan', { version: 3, title: 'Auth', savedAt: 9 }, ['w1', 'w2'], 'gate', true])
+  const working = row('w1', { fromPlan: { task: 'p', version: 2 } })
+  assert.deepEqual([working.kind, working.fromPlan], [undefined, { task: 'p', version: 2 }])
+  // An older host's row, and a kind or hold this app doesn't know, read as ordinary work.
+  const odd = row('o', { kind: 'routine', hold: 'sandbox', planDoc: { title: 'no version' }, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
+  for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard']) assert.equal(key in odd, false, key)
+  assert.equal('kind' in row('plain'), false)
+})
+
+test("a plan's links name its working threads, a working thread's its plan; one no longer in the list is left out", () => {
+  const work = [row('p', { kind: 'plan', started: ['w1', 'gone'] }), row('w1', { title: 'Build it', fromPlan: { task: 'p', version: 2 } })]
+  assert.deepEqual(planLinks(work[0]!, work, same), [{ taskId: 'w1', text: 'Working · Build it' }])
+  assert.deepEqual(planLinks(work[1]!, work, same), [{ taskId: 'p', text: 'From plan · Title p · v2' }])
+  assert.deepEqual(planLinks(work[1]!, [work[1]!], same), [])
+  assert.deepEqual(planLinks(row('x'), work, same), [])
+})
+
+test('the read-only line explains each hold, the agent mode when the host names none', () => {
+  assert.match(holdText('gate'), /Codync answers every request/)
+  assert.match(holdText('copy'), /throwaway copy/)
+  assert.equal(holdText(undefined), holdText('mode'))
+})
+
+test('readPlan reads its version and versions; before the first save it is an empty state', () => {
+  const read = normalizePlanText({ version: 2, title: 'Two', text: '# Two', savedAt: 5, versions: [{ version: 2, title: 'Two', savedAt: 5 }, { version: 1, title: 'One', savedAt: 1 }, { title: 'bad' }] })
+  assert.deepEqual([read.version, read.text, read.versions.map((v) => v.version)], [2, '# Two', [2, 1]])
+  assert.deepEqual(normalizePlanText({ version: 1, title: 'One', text: 'x' }).versions.map((v) => v.version), [1], 'at least the one shown')
+  assert.equal(isNoPlanYet('no plan saved yet'), true)
+  assert.equal(isNoPlanYet('Error: No plan saved yet'), true)
+  assert.equal(isNoPlanYet('connection lost'), false)
+})
+
+test('the Threads page lists plans in their own section under Needs you, whatever the grouping, and nowhere else', () => {
+  const at = (id: string, status: WorkStatus, createdAt: number, change: Record<string, unknown> = {}): WorkTask => row(id, { status, createdAt, folder: '/w/other', ...change })
+  const roster = [{ ref: 'code', bot: { name: 'Code', cwd: '/w/code', work: [
+    at('t', 'working', 1),
+    at('p1', 'working', 2, { kind: 'plan' }),
+    at('p2', 'done', 4, { kind: 'plan' }),
+    at('p3', 'needsYou', 3, { kind: 'plan', startCard: true }),
+  ] } }]
+  for (const grouping of ['folder', 'bot', 'computer', 'status', 'none'] satisfies ThreadGrouping[]) {
+    const all = threadSections(roster, grouping, (of) => of.ref)
+    const elsewhere = [...all.groups.flatMap((g) => g.rows), ...all.byStatus.flatMap((g) => g.rows), ...all.recent].map((r) => r.task.id)
+    assert.deepEqual(all.needsYou.map((r) => r.task.id), ['p3'], `${grouping}: a plan whose start card waits is under Needs you`)
+    assert.deepEqual(all.plans.map((r) => r.task.id), ['p2', 'p1'], `${grouping}: newest first`)
+    assert.deepEqual(elsewhere, ['t'], `${grouping}: plans in no other section`)
+  }
+})
+
+test("a bot's Details lists a working plan in the dashed Outside the limit card: it takes no seat", () => {
+  const work = normalizeWork([
+    { id: 't', title: 't', status: 'working', thread: 'thread-t', seat: true },
+    { id: 'p', title: 'p', status: 'working', thread: 'thread-p', kind: 'plan', seat: false },
+  ])
+  const sections = workSections(work, 2)
+  assert.deepEqual(sections.threads.map((t) => t.id), ['t'])
+  assert.deepEqual(sections.outside.map((t) => t.id), ['p'])
+  assert.equal(sections.inUse, 1)
+})

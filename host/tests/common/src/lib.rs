@@ -57,6 +57,8 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             // And reads itself as online, so an agent's failure never depends on the machine's network
             // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
             .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
+            // And keeps a plan thread's throwaway copies with `home`, out of the computer's cache folder.
+            .env("CODYNC_PLAN_COPIES", home.join("plan-copies"))
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))

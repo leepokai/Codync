@@ -30,6 +30,7 @@ import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, UserSwitchNotice } from './HandoffNotice'
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
+import { PlanThreadNotice } from './PlanNotice'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -330,6 +331,7 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
     default:
       if (entry.data.continueChain) return <ContinueChainNotice entry={entry} text={text} />
       if (entry.data.projectSettings) return <ProjectSettingsOffer entry={entry} text={text} />
+      if (entry.data.planThread) return <PlanThreadNotice entry={entry} text={text} />
       return <Text as="div" size="footnote" tone="secondary" className="chat-notice">{text}</Text>
   }
 }

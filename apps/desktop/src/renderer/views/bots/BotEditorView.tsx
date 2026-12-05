@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { restLine, restOf, withBackend, withThreadSettings } from '@shared/fallbacks'
-import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
+import { draftOf, isGroup, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STEP } from '@shared/work'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
@@ -302,8 +302,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         {saved ? <UsageBrakes draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
-          {/* From a host that has it: a paused bot answers nothing and spends nothing until it is resumed. */}
-          {saved && store.hasBotPause ? (
+          {/* From a host that has it, and not for a group: a group has no agent to pause. Putting
+              `paused` on its draft is refused, so the rest of the profile would not save. The row menu hides it too. */}
+          {saved && store.hasBotPause && !isGroup(saved) ? (
             <SwitchRow
               title="Paused"
               detail="It answers nothing and spends nothing until you resume it: new messages are refused, and its queued routine runs are cancelled."

@@ -324,7 +324,7 @@ internal fun AppStore.setHopReview(on: Boolean) {
     command("setHopReview", buildJsonObject { put("enabled", on) }, "hopReview", onFailure = { showHopReview(!on) })
 }
 
-/** Hop-limit review as the computer has it: switched here, or its `hopReview` event. */
+/** Hop review as the computer has it: switched here, or its `hopReview` event. */
 internal fun AppStore.showHopReview(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("hopReview" to JsonPrimitive(on)))) } ?: state }
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */

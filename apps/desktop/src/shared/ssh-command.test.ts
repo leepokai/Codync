@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { infoArguments, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import { PQ_KEX, infoArguments, kexOptions, listsPqKex, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
 import type { SSHProfile } from './ssh.ts'
 
 // Remap absolute installation directories into an isolated filesystem fixture. Run the
@@ -182,4 +182,27 @@ test('each copy of the app clears only its own leftover tunnels', () => {
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev-feat-x'), dev)
   assert.doesNotMatch(tunnel('/Users/me/xcodync-dev'), dev)
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev'), new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync-dev-feat-x')))
+})
+
+test('ML-KEM goes first only when this ssh lists it', () => {
+  assert.equal(listsPqKex('curve25519-sha256\nsntrup761x25519-sha512\nmlkem768x25519-sha256\n'), true)
+  assert.equal(listsPqKex('curve25519-sha256\r\nmlkem768nistp256-sha256\r\n'), false)
+  assert.deepEqual(kexOptions(false), [])
+  for (const args of [tunnelArguments(profile, 19333, '/Users/me', undefined, false), infoArguments(profile, '/Users/me')]) {
+    assert.ok(!args.some((a) => a.startsWith('KexAlgorithms=')), args.join(' '))
+  }
+})
+
+test('the PQ key exchange leads every connection, ahead of the system config', { skip: process.platform === 'win32' }, () => {
+  const ssh = spawnSync('/usr/bin/ssh', ['-Q', 'kex'], { encoding: 'utf8' })
+  if (!listsPqKex(ssh.stdout)) return
+  withConfig('auto', (config, home) => {
+    for (const args of [tunnelArguments(profile, 19333, home, undefined, true), infoArguments(profile, home, '.codync', undefined, 'posix', true)]) {
+      const kex = resolved(config, args).get('kexalgorithms')?.split(',')
+      assert.deepEqual(kex?.slice(0, 2), [PQ_KEX, 'sntrup761x25519-sha512@openssh.com'])
+    }
+  })
+  // The option sits after `-N -T`, so this copy still recognizes its own leftover tunnels.
+  const tunnel = ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', '/Users/me/.codync', true)].join(' ')
+  assert.match(tunnel, new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync')))
 })

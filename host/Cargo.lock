@@ -994,6 +994,8 @@ dependencies = [
  "getrandom 0.4.3",
  "iroh",
  "n0-watcher",
+ "noq-proto",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",

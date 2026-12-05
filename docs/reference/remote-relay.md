@@ -17,7 +17,7 @@ Every key agreement in this protocol (channel handshake, mailbox, push) is **X-W
 | D5 | **Computer ID 由 host 簽章公鑰推導**：`computerId = b64url(SHA-256(hostSignPub)[0..16])`。不由雲端分配。 | 自我驗證、離線可得、無法被搶註；DO 名稱可直接推導。代價：換 host 金鑰 = 新 computer（見 §3.5）。 |
 | D6 | 帳號 → Computers → Bots：`AccountStore`（`[ComputerID: BotStore]`），`BotReference = accountId + computerId + botId`。 | 依帳號與電腦隔離狀態。 |
 | D7 | 共用 bearer token（`~/.codync/token`）**只接受 loopback 連線**（桌面 App 本機、SSH tunnel、statusline、MCP、TUI）。手機與其他遠端 client 一律走 E2E channel。 | 移除「一個 token 開所有手機」的舊模型；不留相容路徑。 |
-| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
+| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。本機 `ssh -Q kex` 有 `mlkem768x25519-sha256` 時，通道與指令都加 `-o KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`（後量子 kex 在前，蓋過 macOS `crypto.conf` 的 P-256；[accounts and SSH](../guides/accounts-and-ssh.md)）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
 | D10 | **推播內容也加密**：host 以裝置註冊的 X-Wing push key 封裝通知標題／內文（§6.7），APNs 只帶通用文字 + `mutable-content`，iOS Notification Service Extension 解開。Live Activity 只推狀態 enum，不推自由文字。 | 決策 2：Cloudflare（`relay/`）只看得到密文。 |
 
 **審查後的取捨（rev 2）**：
@@ -627,4 +627,12 @@ The following implemented clarifications take precedence over the original contr
 - Copying `identity.json` creates competing connections for one computer identity; replacing host keys requires pairing again.
 - Revocation is enforced locally even when cloud synchronization fails; pending cloud revocations are retried.
 - Direct `ws://` still encrypts channel content, but exposes connection metadata to the local network.
+- **Post-quantum (recorded today, opened later)**: the transports around the channel use hybrid ML-KEM key exchange:
+  TLS to Cloudflare (`api`, `dev-api`, `mcp`, `push`, the relay WebSocket) from the host (rustls `prefer-post-quantum`:
+  `X25519MLKEM768` in the first ClientHello, no HelloRetryRequest), the desktop app (Electron's Node TLS), the iPhone
+  (iOS 26 URLSession) and Android (the app's own Conscrypt, `PostQuantumTls.kt`, installed as the first security
+  provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
+  (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md)).
+  The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are still classical X25519: on
+  direct `ws://` and inside Cloudflare that layer is the only one, and so is screen media's DTLS (upstream WebRTC).
 - Mailbox retention is bounded and is not cloud transcript storage. Phone-native SSH and team sharing are outside this contract. Screen media uses the separate short-lived TURN flow in [Remote screen](../features/remote-screen.md).

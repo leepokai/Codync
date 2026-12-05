@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
-import { keyscanArguments, orphanTunnelPattern, ownsWindowsTunnel, presentedKeyArguments, type WindowsProcess } from './ssh-command.ts'
+import { keyscanArguments, listsPqKex, orphanTunnelPattern, ownsWindowsTunnel, presentedKeyArguments, type WindowsProcess } from './ssh-command.ts'
 import type { Resolved } from './ssh-parse.ts'
 
 const systemRoot = process.env.SystemRoot ?? 'C:\\Windows'
@@ -25,6 +25,11 @@ export function missingTools(): string | null {
   if ([SSH, KEYGEN, KEYSCAN].every((tool) => existsSync(tool))) return null
   return process.platform === 'win32' ? 'Install OpenSSH Client in Windows Settings → Optional features, then connect again.' : 'Install OpenSSH, then connect again.'
 }
+
+let pqKex: Promise<boolean> | undefined
+
+/** Whether this computer's ssh has the ML-KEM key exchange (`kexOptions`): asked once per run of the app. */
+export const sshHasPqKex = () => (pqKex ??= run(SSH, ['-Q', 'kex']).then((r) => r.status === 0 && listsPqKex(r.stdout)))
 
 /** The last thing the tool said, for showing next to an error. */
 export const lastLine = (text: string) => text.split(/\r?\n/).filter(Boolean).pop() ?? ''

@@ -4,7 +4,8 @@ The user's computers join private networks, and a bot on one messages a bot on a
 computer already do ([bot collaboration](bot-collaboration.md)). A computer can be in several networks (`home`,
 `work`), each kept apart ([several networks](#several-networks)). The network is the `codync-network` crate
 (`host/crates/network`, its own [README](../../host/crates/network/README.md)): peer to peer over QUIC
-([iroh](https://iroh.computer)), with no Codync server involved. It is off until the user creates or joins a network.
+([iroh](https://iroh.computer)), with no Codync server involved. Two computers agree on the hybrid post-quantum key
+exchange `X25519MLKEM768` (a computer on a host from before 2.58.0 falls back to classical X25519 with it). It is off until the user creates or joins a network.
 Why it is built this way, the options weighed and what comes next: [design](../design/codync-network.md).
 
 ## Set it up

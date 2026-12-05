@@ -9,7 +9,7 @@ import { dataDir } from './host-controller'
 import { isWindowsShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
 import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
 import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, parseInfo, usesProxy } from './ssh-parse'
-import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, sshListens } from './ssh-process'
+import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, sshHasPqKex, lastLine, missingTools, run, scanHostKeys, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
@@ -66,7 +66,7 @@ class SSHComputers {
   private pendingKeys = new Map<string, string[]>()
   /** Installed here, but the host stops at logout until the user enables linger with sudo. */
   private needsLinger = new Set<string>()
-  private shells = new RemoteShells((p) => run(SSH, probeArguments(p, home, dataDir)))
+  private shells = new RemoteShells(async (p) => run(SSH, probeArguments(p, home, dataDir, await sshHasPqKex())))
 
   /** `reportStale`: a cancelled attempt reached a status it no longer owns (`ssh_step_after_disconnect`). */
   constructor(private file: string, private emit: (s: SSHState) => void, private reportStale: () => void) {
@@ -174,7 +174,7 @@ class SSHComputers {
     this.needsLinger.delete(id)
     for (const step of installSteps) {
       this.setStatus(id, { kind: 'installing', step: step.title })
-      const result = await run(SSH, installArguments(profile, step.kind, home, dataDir), undefined, step.timeout)
+      const result = await run(SSH, installArguments(profile, step.kind, home, dataDir, await sshHasPqKex()), undefined, step.timeout)
       // Disconnected meanwhile; the remote step finishes on its own.
       if (token.cancelled) return
       if (result.status !== 0) {
@@ -247,7 +247,7 @@ class SSHComputers {
     show({ kind: 'connecting', step: 'Signing in…' })
     const shell = await this.shells.of(profile, token)
     if (token.cancelled) return idle
-    const result = await run(SSH, infoArguments(profile, home, identity.dataFolder, dataDir, shell))
+    const result = await run(SSH, infoArguments(profile, home, identity.dataFolder, dataDir, shell, await sshHasPqKex()))
     if (token.cancelled) return idle
     if (result.status === 255) {
       if (authRefused(result.stderr)) return stop({ kind: 'failed', message: signInRefused(profile) })
@@ -284,7 +284,7 @@ class SSHComputers {
       const port = await freeLocalPort()
       if (port === null) return { kind: 'retry', message: sshMessage('No free local port for the tunnel.') }
       show({ kind: 'connecting', step: 'Opening the tunnel…' })
-      const tunnel = this.startTunnel(profile, port)
+      const tunnel = this.startTunnel(profile, port, await sshHasPqKex())
       if (!tunnel) return stop({ kind: 'failed', message: sshMessage("Couldn't start ssh.") })
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
@@ -349,12 +349,12 @@ class SSHComputers {
   }
 
   /** ssh's stderr is read as it arrives: left unread, the pipe fills and ssh blocks mid-write, freezing the tunnel. */
-  private startTunnel(profile: SSHProfile, localPort: number) {
+  private startTunnel(profile: SSHProfile, localPort: number, pqKex: boolean) {
     let text = ''
     let done = false
     let child: ChildProcess
     try {
-      child = spawn(SSH, tunnelArguments(profile, localPort, home, dataDir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+      child = spawn(SSH, tunnelArguments(profile, localPort, home, dataDir, pqKex), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     } catch {
       return null
     }

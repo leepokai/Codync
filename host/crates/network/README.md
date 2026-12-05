@@ -131,6 +131,9 @@ aren't built in together (rustls then can't pick a provider by itself):
 codync-network = { version = "0.5", default-features = false, features = ["tls-aws-lc-rs"] }
 ```
 
+Only aws-lc-rs has the hybrid post-quantum key exchange: with `tls-aws-lc-rs` computers agree on `X25519MLKEM768`,
+with ring on classical X25519.
+
 ## Try it
 
 Start the node on each computer and keep it running (a terminal, or a login service):

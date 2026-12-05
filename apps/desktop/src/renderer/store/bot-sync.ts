@@ -303,7 +303,7 @@ export class BotSync extends BotMirror {
         // A run that ended while this app was away is no news: only changes seen live are.
         this.resyncAgentSetups(event.agentSetups ?? [])
         this.runsSetups = event.agentSetups !== null
-        if (this.hello) this.hello = { ...this.hello, workflows: event.workflows }
+        if (this.hello) this.hello = { ...this.hello, workflows: event.workflows, botPause: event.botPause ?? this.hello.botPause }
         if (event.workflows) void this.reloadWorkflowMirror()
         else this.workflows = []
         if (event.rev < this.rev) this.rev = 0

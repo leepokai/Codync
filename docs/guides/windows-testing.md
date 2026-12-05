@@ -9,8 +9,12 @@ check and stop it as soon as the check is done.
 Host CI runs `cargo nextest run --workspace --profile ci` (in two runs, below) on every OS (`host/.config/nextest.toml`):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
-reported as FLAKY instead of failing the run: fix it rather than lean on the retry. The tests that wait out a
-deadline (the 270-second choice cards, a minute) run in a nextest run of their own beside the rest
+reported as FLAKY instead of failing the run: fix it rather than lean on the retry.
+Two time budgets make tests that pass on a Mac flaky here: a routine's limit also covers session
+setup and an agent stopped by CUT_OFF is started again by the next run, so a test that retries
+under a 1–2 s limit has no headroom; and a bot-to-bot chain in a bot's box starts a fresh agent
+process per hop, so a chain test needs a minute of wait, not 20 s.
+The tests that wait out a deadline (the 270-second choice cards, a minute) run in a nextest run of their own beside the rest
 (profiles `ci-deadline` and `ci-rest`), so they sleep through it without holding a core's slot.
 
 Desktop release CI builds x64 on `windows-latest` and ARM64 on `windows-11-arm`, then smoke-tests

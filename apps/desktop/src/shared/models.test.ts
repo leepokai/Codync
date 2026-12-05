@@ -18,6 +18,15 @@ test('a bot keeps its Fast mode through the settings draft', () => {
   assert.equal(draftOf(bot).fastMode, true)
 })
 
+test('a group profile draft leaves pause out, and a bot draft still sends it', () => {
+  for (const paused of [false, true]) {
+    const wire = JSON.parse(JSON.stringify(draftOf(normalizeBot({ id: 'g', kind: 'group', name: 'Crew', paused })))) as Record<string, unknown>
+    assert.equal('paused' in wire, false)
+  }
+  assert.equal(draftOf(normalizeBot({ id: 'b', paused: false })).paused, false)
+  assert.equal(draftOf(normalizeBot({ id: 'b', paused: true })).paused, true)
+})
+
 test('a bot without a section, or with a cleared one, has none', () => {
   assert.equal(normalizeBot({ id: 'b', section: 'Work' }).section, 'Work')
   assert.equal(normalizeBot({ id: 'b' }).section, undefined)

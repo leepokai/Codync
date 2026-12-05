@@ -191,7 +191,18 @@ fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
         let lane = Lane::main(&entry.bot_id);
-        hub.send_cmd(&row.config.id, Cmd::Send { lane, entry_id: entry.id, text: prompt })?;
+        // The owner's generation, read once, as `hand_on` does. A thread has no pause generation of its own.
+        let arrived = hub.pause.generation(row.config.owner());
+        hub.send_cmd(
+            &row.config.id,
+            Cmd::Send {
+                lane,
+                entry_id: entry.id,
+                text: prompt,
+                arrived_epoch: arrived.epoch,
+                arrived_blocked: arrived.blocked,
+            },
+        )?;
     }
     if matches!(pending.until, Until::Time { .. }) {
         crate::analytics::resend(hub, crate::analytics::Resend::Sent);

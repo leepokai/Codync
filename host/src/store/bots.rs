@@ -20,7 +20,7 @@ fn parse_bot((id, cfg, rev, deleted, session_id, read_rev): RawBot) -> Option<Bo
     match serde_json::from_str(&cfg) {
         Ok(config) => Some(BotRow { config, rev, deleted, session_id, read_rev }),
         Err(error) => {
-            tracing::warn!(bot = %id, %error, "skipping unreadable bot config");
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "skipping unreadable bot config");
             None
         }
     }
@@ -294,6 +294,7 @@ mod tests {
             plain: false,
             plan: false,
             workflow: None,
+            paused: false,
             section: None,
             notify: None,
             projects: vec![],

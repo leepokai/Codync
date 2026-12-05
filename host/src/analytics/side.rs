@@ -14,6 +14,8 @@ pub enum SideOutcome {
     Unsupported,
     /// The agent failed or ran out of time.
     Failed,
+    /// The bot is paused: nothing was spent, and the question was not answered.
+    Paused,
 }
 
 /// A `/side` question started: the agent that will answer it, never the question.

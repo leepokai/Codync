@@ -242,7 +242,12 @@ pub(super) fn send(
 /// it waits behind a running turn.
 pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<(Entry, bool)> {
     if !hub.has_actor(&thread.id) {
-        hub.spawn_bot(thread.clone());
+        // The pair is read here, at the instant the actor starts, under the box's lock and without the pause
+        // transition: every caller is on a task's thread, whose pair is its owner's pause flag and no runs
+        // (`startup_flag`, as in `dispatch::begin`). `update_bot` holds that transition before this box
+        // (`work::paused`), so taking it here would deadlock the two; a bot's own actor is started by `spawn_bot`,
+        // not from a box.
+        hub.spawn_bot_with(thread.clone(), crate::agent::bot::startup_flag(hub, thread));
     }
     let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
@@ -257,7 +262,10 @@ pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
         return Ok(false);
     }
     let row = hub.store.bot(thread)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown thread"))?;
-    hub.spawn_bot(row.config);
+    // The box is already held. `spawn_bot` takes the pause transition, and `update_bot` holds that
+    // transition and then this box (`work::paused`). A thread has no runs, so the flag alone is the pair.
+    let cfg = row.config;
+    hub.spawn_bot_with(cfg.clone(), crate::agent::bot::startup_flag(hub, &cfg));
     Ok(true)
 }
 
@@ -441,6 +449,76 @@ mod tests {
         let task = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!(task.told.len(), TOLD_KEPT, "the newest are kept");
         assert_eq!((task.told[0].as_str(), task.notes[0].as_str()), ("word 1", "word 0"));
+    }
+
+    /// A pause in flight holds the transition from its flag's save through the box it clears (`update_bot`), while a
+    /// message holds the box from its task's change to the actor it starts: taken in that order, either waits for the
+    /// other for good (`#572`). The pair is therefore read under the box, without the transition.
+    #[tokio::test]
+    async fn a_message_that_starts_a_thread_never_waits_for_the_pause_transition() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
+        // A pause's transition, held in another thread: `update_bot` keeps it from its flag's save through its
+        // cleanup, so a message that took it under the box would wait for this holder as long as it holds.
+        let (acquired, held) = std::sync::mpsc::channel();
+        let (release, parked) = std::sync::mpsc::channel();
+        let holder = {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                let _transition = hub.pause.transition();
+                acquired.send(()).expect("the test waits for the transition");
+                let _ = parked.recv();
+            })
+        };
+        held.recv().expect("the transition is held");
+        let writing = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || message(&hub, "b1", "i1", "hello", &[], "n1").is_ok())
+        };
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(5), writing)
+            .await
+            .expect("a message starts its thread while a pause holds the transition")
+            .expect("a message");
+        release.send(()).expect("the holder lets go");
+        holder.join().expect("the holder");
+        assert!(sent, "the message went to the thread");
+        assert!(hub.has_actor("thread-1"), "it started the thread's actor");
+    }
+
+    /// A rewind wakes a finished thread under the box lock. That start must not take the pause transition:
+    /// `update_bot` already holds it and then takes the box.
+    #[tokio::test]
+    async fn a_rewind_wakes_a_thread_while_a_pause_holds_the_transition() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let (acquired, held) = std::sync::mpsc::channel();
+        let (release, parked) = std::sync::mpsc::channel();
+        let holder = {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                let _transition = hub.pause.transition();
+                acquired.send(()).expect("the test waits for the transition");
+                let _ = parked.recv();
+            })
+        };
+        held.recv().expect("the transition is held");
+        let waking = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || wake(&hub, "thread-1").expect("woken"))
+        };
+        let started = tokio::time::timeout(std::time::Duration::from_secs(5), waking)
+            .await
+            .expect("a rewind's wake does not wait for the pause transition")
+            .expect("the wake task");
+        release.send(()).expect("the holder lets go");
+        holder.join().expect("the holder");
+        assert!(started, "the finished thread's actor was started");
+        assert!(hub.has_actor("thread-1"));
     }
 
     #[test]

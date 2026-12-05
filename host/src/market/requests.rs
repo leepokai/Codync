@@ -258,7 +258,20 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, note: String) -> Result<Value> 
         &json!({"text":note,"status":"queued","from":"host"}),
     )?;
     if added {
-        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text: note })?;
+        // The reply thread answers the card. It has no pause generation of its own, so the
+        // arrival is read on the owning bot, the same way a thread message is in `hand_on`.
+        let to = resumed(hub, e, &bot)?;
+        let arrived = hub.pause.generation(&bot);
+        hub.send_cmd(
+            &to,
+            Cmd::Send {
+                lane,
+                entry_id: ack.id,
+                text: note,
+                arrived_epoch: arrived.epoch,
+                arrived_blocked: arrived.blocked,
+            },
+        )?;
     }
     Ok(json!({"entry":entry}))
 }
@@ -358,6 +371,54 @@ pub(super) mod tests {
         assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
         let synced = hub.store.bot(&thread).unwrap().unwrap().config;
         assert!(synced.connectors.contains(&"fixture".to_owned()), "its reply thread goes on with the connector");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Completing a group card while the member is paused must refuse the resume, not leave it queued.
+    #[tokio::test]
+    async fn a_group_card_finished_while_its_bot_is_paused_is_refused() {
+        let (hub, dir) = fixture();
+        let group = hub
+            .create_bot(
+                serde_json::from_value(json!({"id":"","kind":"group","name":"Crew","members":["bot"]})).unwrap(),
+            )
+            .unwrap();
+        let group = group["id"].as_str().unwrap().to_owned();
+        let member = hub.store.bot("bot").unwrap().unwrap().config;
+        let (thread, ..) = crate::chat::group::thread::sync(&hub, &group, &member).unwrap();
+        hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
+        let r = call(
+            &hub,
+            &thread,
+            "request_secret",
+            &json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect the test service"}),
+        )
+        .await
+        .unwrap();
+        let id = r["requestId"].as_str().unwrap();
+        hub.update_bot(&json!({"id":"bot","paused":true})).unwrap();
+        assert!(hub.pause.generation("bot").blocked, "the owning bot is paused");
+        assert!(!hub.pause.generation(&thread).blocked, "a reply thread has no pause generation of its own");
+        finish(&hub, &json!({"entryId":id,"value":"test-private-key"})).await.unwrap();
+        let ack = format!("connection-ack-{id}");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut status = String::new();
+        while std::time::Instant::now() < deadline {
+            status =
+                hub.store.entry(&ack).and_then(|e| e.data["status"].as_str().map(str::to_owned)).unwrap_or_default();
+            if status == "cancelled" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            status, "cancelled",
+            "work that arrived while the owner was paused is refused, not run after resume"
+        );
+        assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
+        let history = serde_json::to_string(&hub.store.history(&group, i64::MAX, 100).unwrap()).unwrap();
+        assert!(!history.contains("test-private-key"));
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

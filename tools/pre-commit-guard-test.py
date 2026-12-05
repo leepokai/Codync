@@ -452,6 +452,103 @@ def run_acquire(repo, path, timeout):
         cwd=repo, env=env, text=True, capture_output=True, timeout=timeout)
 
 
+def host_key_command():
+    """The host cache key, taken from the hook so this test fails if that call drops a path."""
+    text = HOOK.read_text()
+    marker = "host_key=$(precommit_check_key"
+    start = text.index(marker)
+    open_at = text.index("$(", start)
+    depth = 0
+    for index, char in enumerate(text[open_at:], open_at):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_at + 2:index]
+    raise AssertionError("the host cache key command is not closed")
+
+
+def cloud_tools_file_busts_the_host_cache(base):
+    repo = init_repo(base / "cloud-tools")
+    host_file = repo / "host" / "src" / "a.rs"
+    cloud_file = repo / "cloud" / "src" / "routes" / "assistant-tools.ts"
+    host_file.parent.mkdir(parents=True)
+    cloud_file.parent.mkdir(parents=True)
+    host_file.write_text("fn a() {}\n")
+    cloud_file.write_text("export const tools = ['read']\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "base")
+    command = host_key_command()
+    assert "cloud/src/routes/assistant-tools.ts" in command
+    names = "host/src/a.rs\ncloud/src/routes/assistant-tools.ts"
+
+    def key():
+        return sh(
+            repo,
+            f'staged_files="$NAMES"\n. "$GUARD"\nprecommit_check_key {command}',
+            {"NAMES": names},
+        ).stdout.strip()
+
+    first = key()
+    stored = sh(
+        repo,
+        '. "$GUARD"\nprecommit_cache_store host "$KEY"\nif precommit_cache_hit host "$KEY"; then echo HIT; else echo MISS; fi',
+        {"KEY": first},
+    ).stdout.strip()
+    assert stored == "HIT", stored
+
+    cloud_file.write_text("export const tools = ['read', 'write']\n")
+    git(repo, "add", "cloud/src/routes/assistant-tools.ts")
+    second = key()
+    assert first != second, "the host key ignored a change to cloud/src/routes/assistant-tools.ts"
+    reused = sh(
+        repo,
+        '. "$GUARD"\nif precommit_cache_hit host "$KEY"; then echo HIT; else echo MISS; fi',
+        {"KEY": second},
+    ).stdout.strip()
+    assert reused == "MISS", "a changed cloud tool list reused the host check's last success"
+
+
+def check_does_not_keep_the_queue_lock(base):
+    repo = init_repo(base / "orphan-check")
+    child_pid = base / "child.pid"
+    script = base / "run-check.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '. "$GUARD"\n'
+        "precommit_queue_acquire\n"
+        "precommit_finish kept deadbeef sh -c 'trap \"\" HUP; echo $$ > \"$CHILD\"; exec sleep 60'\n"
+    )
+    script.chmod(0o755)
+    env = without_git_env()
+    env["GUARD"] = str(GUARD)
+    env["CHILD"] = str(child_pid)
+    proc = subprocess.Popen(
+        ["sh", str(script)], cwd=repo, env=env, start_new_session=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        wait_for(lambda: child_pid.is_file(), "the check did not start")
+        child = int(child_pid.read_text().strip())
+        lock = lock_file(repo)
+        wait_for(lambda: lock_busy(lock), "the hook did not take the queue lock")
+        os.kill(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+        proc = None
+        assert alive(child), "the check died with the hook"
+        wait_for(lambda: not lock_busy(lock), "the surviving check kept the queue lock", seconds=5)
+    finally:
+        if proc is not None and proc.poll() is None:
+            os.kill(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=5)
+        if child_pid.is_file():
+            try:
+                os.kill(int(child_pid.read_text().strip()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 def lock_helper_must_start(base):
     repo = init_repo(base / "helper")
     # An empty directory, not /bin. On Linux /bin is often /usr/bin, which still contains perl.
@@ -483,6 +580,8 @@ def main():
         hook_cache(base)
         wider_diff_reruns(base)
         lock_helper_must_start(base)
+        cloud_tools_file_busts_the_host_cache(base)
+        check_does_not_keep_the_queue_lock(base)
         queue_cases(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)

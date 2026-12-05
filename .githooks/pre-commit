@@ -390,13 +390,16 @@ run_host() {
 }
 
 # The builds last, in the shared snapshot under the lock.
-if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vectors\\.json|$shared_text)"; then
+# assistant-tools.ts is the cloud copy of the host's tools. the_cloud_connector_lists_the_same_worker_tools
+# reads it, so a change to that file alone runs these checks, and its bytes are part of the cache key.
+if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vectors\\.json|cloud/src/routes/assistant-tools\\.ts|$shared_text)"; then
     if ! cargo nextest --version >/dev/null 2>&1; then
         echo "The host checks run their tests with cargo-nextest, as CI does: cargo install cargo-nextest --locked"
         exit 1
     fi
     host_key=$(precommit_check_key "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace --profile precommit" \
         host packaging/updates docs/reference/fixtures/remote-relay-vectors.json \
+        cloud/src/routes/assistant-tools.ts \
         apps/ios/Kit/Sources/CodyncKit/Resources/Languages apps/ios/Kit/Sources/CodyncUI/Resources/Announcements)
     if ! precommit_reuse host "$host_key" "the host (cargo fmt, clippy, test)"; then
         shared_copy

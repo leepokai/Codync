@@ -11,19 +11,21 @@ import org.conscrypt.Conscrypt
  */
 internal object PostQuantumTls {
     /** Why it couldn't be installed (the exception's type, never its message); null when it runs. */
-    var failure: String? = null
-        private set
+    private var failure: String? = null
 
     /** Once per process, before anything opens a connection. A phone whose ABI can't load it keeps the system's TLS. */
     fun install() {
         try {
             Security.insertProviderAt(Conscrypt.newProvider(), 1)
-        } catch (e: UnsatisfiedLinkError) {
+        } catch (e: LinkageError) {
             fail(e)
         } catch (e: RuntimeException) {
             fail(e)
         }
     }
+
+    /** The failure to report (main thread), handed out once per process so a recreated activity doesn't count it again. */
+    fun takeFailure(): String? = failure.also { failure = null }
 
     private fun fail(e: Throwable) {
         failure = e.javaClass.simpleName.ifEmpty { "Error" }

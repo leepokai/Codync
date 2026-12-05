@@ -6,8 +6,9 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
-import { infoArguments, tunnelArguments } from '../src/main/ssh-command.ts'
-import { run, SSH, sshListens } from '../src/main/ssh-process.ts'
+import { infoArguments, pqKexAlgorithms, resolveArguments, tunnelArguments } from '../src/main/ssh-command.ts'
+import { parseConfig } from '../src/main/ssh-parse.ts'
+import { run, SSH, sshHasPqKex, sshListens } from '../src/main/ssh-process.ts'
 
 const host = process.argv[2]
 if (!host || host.startsWith('-') || !/^[A-Za-z0-9._-]+$/.test(host)) {
@@ -90,7 +91,10 @@ async function verifyEvents(base, token) {
   }
 }
 
-const result = await run(SSH, infoArguments(profile, homedir()))
+const config = await run(SSH, resolveArguments(profile))
+const kex = pqKexAlgorithms(await sshHasPqKex(), config.status === 0 ? parseConfig(config.stdout)?.kexAlgorithms ?? null : null)
+
+const result = await run(SSH, infoArguments(profile, homedir(), kex))
 assert.equal(result.status, 0, result.stderr)
 const info = JSON.parse(result.stdout)
 assert.equal(info.running, true)
@@ -99,7 +103,7 @@ console.log(`PASS remote discovery: host version ${info.version}`)
 for (let round = 1; round <= 2; round++) {
   const { server, port } = await listeningServer()
   await close(server)
-  const child = spawn(SSH, tunnelArguments(profile, port, homedir()), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+  const child = spawn(SSH, tunnelArguments(profile, port, homedir(), kex), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
   children.add(child)
   let error = ''
   child.stderr.on('data', (data) => { error = (error + data).slice(-4096) })
@@ -140,7 +144,7 @@ for (let round = 1; round <= 2; round++) {
 
 const { server, port } = await listeningServer()
 try {
-  const collision = await run(SSH, tunnelArguments(profile, port, homedir()))
+  const collision = await run(SSH, tunnelArguments(profile, port, homedir(), kex))
   assert.notEqual(collision.status, 0)
   assert.match(collision.stderr, /Address already in use|cannot listen to port/)
   assert.equal(server.listening, true)

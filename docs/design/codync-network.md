@@ -82,11 +82,13 @@ rustls has no default provider and the relay connection panicked (found in end-t
 also installs the aws-lc-rs provider, so a `--workspace` build (where the crate's default `tls-ring` comes back)
 works too. The crate keeps ring as its own default (`tls-ring`, `tls-aws-lc-rs` features).
 
-`tls-aws-lc-rs` also turns on rustls' `prefer-post-quantum` (the host's own rustls has it too), so the first
-ClientHello carries an `X25519MLKEM768` key share and two computers agree on it; without it rustls lists ML-KEM last
-and two rustls peers settled on classical X25519, which a recorder on the path (an iroh relay included) could open
-once quantum computers can. `tests/post_quantum.rs` checks the negotiated group. ring has no ML-KEM, so the crate's
-`tls-ring` default stays classical. A newer and an older computer still connect, on X25519.
+`tls-aws-lc-rs` also turns on rustls' `prefer-post-quantum` (the host's own rustls has it too), and `node/endpoint.rs`
+passes `aws_lc_rs::default_provider()` directly to `Endpoint::builder()`, so the first ClientHello carries an
+`X25519MLKEM768` key share and two computers agree on it even when both TLS features are compiled in; without it rustls
+lists ML-KEM last and two rustls peers settled on classical X25519, which a recorder on the path (an iroh relay
+included) could open once quantum computers can. `computers_agree_on_ml_kem` in `node/endpoint.rs` checks the negotiated
+group. ring has no ML-KEM, so the crate's `tls-ring` default stays classical. A newer and an older computer still
+connect, on X25519.
 
 The host builds a patched `noq-udp` (iroh's UDP layer, `host/vendor/noq-udp`, through `[patch.crates-io]`): macOS
 ignored the IPv4 source address noq-udp 1.4 set, so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on

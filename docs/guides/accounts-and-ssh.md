@@ -289,12 +289,14 @@ path match this app. It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
 
 Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the
-post-quantum key exchanges first, `-o KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`,
-when the local `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9+; asked once per run of the app,
-`sshHasPqKex`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts classical
-`ecdh-sha2-nistp256` first, so without it a Mac's tunnel was P-256 even to a server with ML-KEM. Windows' built-in
-OpenSSH and older Linux ones don't list it and keep their own order (an unknown name would make ssh refuse to start);
-a server without ML-KEM gets the next exchange both sides have.
+post-quantum key exchanges (`mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`) ahead of the host's
+`ssh -G`-resolved `KexAlgorithms` (falling back to `^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` only
+when nothing was resolved) whenever the local `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9+; asked once per
+run of the app, `sshHasPqKex`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts
+classical `ecdh-sha2-nistp256` first, so without it a Mac's tunnel was P-256 even to a server with ML-KEM; carrying the
+host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server.
+Windows' built-in OpenSSH and older Linux ones don't list it and keep their own order (an unknown name would make ssh
+refuse to start); a server without ML-KEM gets the next exchange both sides have.
 
 The remote shell decides the command lines. Before asking for the identity, the app sends one probe,
 `echo %OS% $env:OS`, that `cmd.exe`, PowerShell and a POSIX shell all accept and answer differently

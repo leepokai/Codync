@@ -733,6 +733,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
+        let adapter = self.conn.as_ref().and_then(|c| c.sessions.name.as_deref());
         let end = TurnEnd {
             outcome,
             stop_reason,
@@ -743,6 +744,7 @@ impl Actor {
             context_bytes,
             reminders,
             refusal_mentions_limit,
+            adapter,
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }

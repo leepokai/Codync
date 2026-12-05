@@ -461,13 +461,19 @@ export async function frames(page: Page, count = 1) {
   }), count)
 }
 
-/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones
- * aside). One cancelled on the way (its `finished` rejects with an AbortError) is over too. */
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside).
+ * One cancelled on the way (a slide that starts again from where it is) rejects its `finished` with an AbortError: the
+ * one that took its place is waited for next. */
 export async function animationsDone(locator: Locator) {
-  await locator.evaluateAll((all) => Promise.all(all
-    .flatMap((el) => el.getAnimations({ subtree: true }))
-    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-    .map((a) => a.finished.catch(() => undefined))))
+  await locator.evaluateAll(async (all) => {
+    for (;;) {
+      const running = all
+        .flatMap((el) => el.getAnimations({ subtree: true }))
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
+      if (running.length === 0) return
+      await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
+    }
+  })
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's

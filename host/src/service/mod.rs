@@ -94,6 +94,21 @@ fn wait_for_host_exit() -> Result<()> {
     }
 }
 
+/// Once this host's own service has stopped, `port` must be free: another program on it (another
+/// user's Codync host, say) leaves the new service failing to start while `install` said it was started.
+/// Loopback is tried too: every local client dials it, and on macOS a wildcard bind succeeds beside a
+/// listener on `127.0.0.1` alone.
+fn ensure_port_free(port: u16) -> Result<()> {
+    for addr in [bind::load()?, std::net::Ipv4Addr::LOCALHOST.into()] {
+        std::net::TcpListener::bind((addr, port)).map_err(|e| {
+            anyhow::anyhow!(
+                "port {port} is taken by another program ({e}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
+            )
+        })?;
+    }
+    Ok(())
+}
+
 pub const DEFAULT_PORT: u16 = crate::environment::Environment::current().port();
 /// Marker between our command and a wrapped user status line.
 const STATUSLINE_MARK: &str = " statusline --";
@@ -379,6 +394,15 @@ mod tests {
 
     fn read(f: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn install_refuses_a_port_another_program_holds() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(ensure_port_free(port).unwrap_err().to_string().contains("--port"));
+        drop(held);
+        ensure_port_free(port).unwrap();
     }
 
     #[test]

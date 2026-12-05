@@ -15,6 +15,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
+    /// on the same port; once per host run.
+    LocalTokenRejected,
     /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
     /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).
     LoginPathUnreadable,
@@ -439,6 +442,7 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::BotActorMissing => "bot_actor_missing",

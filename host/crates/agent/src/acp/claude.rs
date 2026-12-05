@@ -1,5 +1,5 @@
-//! claude-agent-acp's own `_meta`: what a session passes to the Claude Agent SDK, and the extension that reports the
-//! work Claude runs in the background.
+//! Claude's own `_meta`: what a session passes to Claude Code through Codync's adapter ([`crate::native`]), and the
+//! extension that reports the work Claude runs in the background.
 
 use serde_json::{Value, json};
 

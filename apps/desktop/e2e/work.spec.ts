@@ -1001,7 +1001,9 @@ test('near the usage limit a task waits saying why, starts anyway, and the gear 
     const guard = details.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
     await expect(guard).toHaveAttribute('aria-checked', 'true')
     await guard.click()
-    await expect.poll(async () => (await statuses(page, botId!))['Third job']).toBe('working')
+    // It starts: no longer waiting. Saving Settings put the bot on Claude Code itself (only a custom agent keeps a
+    // command), which the sandbox may not have, so how its thread goes on is no part of this.
+    await expect.poll(async () => (await statuses(page, botId!))['Third job']).not.toBe('waiting')
   } finally {
     await claudeStatusline(5)
     await cleanUp(page, botId)

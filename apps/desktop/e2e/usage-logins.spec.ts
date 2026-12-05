@@ -1,7 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { api, attach, claudeStatusline, dropLoginProfile, openPage, sandbox, withUsageShown } from './sandbox.ts'
+import { api, attach, claudeStatusline, dropLoginProfile, hostStore, openPage, withUsageShown } from './sandbox.ts'
 
 type Window = { id: string; percent: number }
 type Provider = { id: string; windows: Window[]; loginProfiles?: { id: string; name: string; windows: Window[] }[] }
@@ -9,14 +7,11 @@ type Usage = { providers: Provider[]; services: { id: string; shown: boolean }[]
 
 /** Marks a login profile signed in, in the sandbox host's own store: no agent is signed in for the test. */
 function markSignedIn(id: string) {
-  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
-  try {
+  hostStore((db) => {
     const row = db.prepare("SELECT v FROM kv WHERE k = 'login-profiles'").get() as { v: string }
     const profiles = (JSON.parse(row.v) as { id: string; signedIn: boolean }[]).map((p) => (p.id === id ? { ...p, signedIn: true } : p))
     db.prepare("UPDATE kv SET v = ? WHERE k = 'login-profiles'").run(JSON.stringify(profiles))
-  } finally {
-    db.close()
-  }
+  })
 }
 
 async function openUsage(page: Page) {

@@ -18,9 +18,10 @@
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const root = resolve(import.meta.dirname, '..')
@@ -108,8 +109,9 @@ function running(pid) {
 }
 
 /**
- * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one (over an hour, its worktree gone,
- * or the runner that took it gone: a run killed by `timeout` never reaches its `finally`) is taken over.
+ * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
+ * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
+ * hour old. Returns its release, which removes the lock only while it is still this run's.
  */
 function lock() {
   const dir = `/private/tmp/claude-${userInfo().uid}/maestro.lock`
@@ -117,14 +119,18 @@ function lock() {
   if (existsSync(dir)) {
     const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
     const pid = existsSync(join(dir, 'pid')) ? Number(readFileSync(join(dir, 'pid'), 'utf8')) : 0
-    const stale = Date.now() - statSync(dir).mtimeMs > 3_600_000 || (owner && !existsSync(owner)) || (pid > 0 && !running(pid))
+    const alive = pid > 0 ? running(pid) : Date.now() - statSync(dir).mtimeMs <= 3_600_000
+    const stale = (owner && !existsSync(owner)) || !alive
     if (!stale) throw new Error(`Another Maestro run holds ${dir} (${owner || 'no owner'}): wait for it.`)
     rmSync(dir, { recursive: true, force: true })
   }
   mkdirSync(dir)
   writeFileSync(join(dir, 'owner'), root)
   writeFileSync(join(dir, 'pid'), String(process.pid))
-  return () => rmSync(dir, { recursive: true, force: true })
+  const pidFile = join(dir, 'pid')
+  return () => {
+    if (existsSync(pidFile) && readFileSync(pidFile, 'utf8') === String(process.pid)) rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 function main() {
@@ -169,7 +175,7 @@ function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     main()
   } catch (error) {

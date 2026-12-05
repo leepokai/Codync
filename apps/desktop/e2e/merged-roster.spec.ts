@@ -17,7 +17,6 @@ async function select(page: Page, label: string) {
   await expect(row).toHaveAttribute('aria-current', 'true')
 }
 
-
 test('with Group by computer off, a bot drags between another computer\'s bots and stays there', async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()

@@ -25,7 +25,6 @@ const placed = (page: Page) => page.locator('[data-section-computer] .roster-lab
   return { rows, headings }
 })
 
-
 test('Group by status puts the bots under counted headings, drags them only within theirs and keeps the order the user made', async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()

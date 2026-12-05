@@ -73,6 +73,12 @@ onFlowComplete:
     timeout: 10000
 # Text still pastes as text and attaches nothing: copy a word typed in the field, clear it, paste it back.
 - inputText: "pastedword"
+# Android's keyboard suggests the word too: with it up, the long press can land on the suggestion, which selects nothing.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - longPressOn: "pastedword"
 - tapOn: "Select All"
 - tapOn: "Copy"

@@ -1,7 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { api, d1, sandbox } from './sandbox.ts'
+import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
 
@@ -52,13 +50,13 @@ const changeRev = (event: { type: string; rev?: number; bot?: { rev: number }; e
 /** Whether the sandbox host has a bot or entry change after `rev`: its catch-up from `rev` (the events it sends at once,
  * then nothing while nothing changes) holds one. */
 async function botChangeAfter(rev: number) {
-  const { home, port } = sandbox()
+  const { port } = sandbox()
   const stop = new AbortController()
   const quiet = setTimeout(() => stop.abort(), 1500)
   let text = ''
   try {
     const res = await fetch(`http://127.0.0.1:${port}/events?since=${rev}`, {
-      headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` }, signal: stop.signal,
+      headers: hostAuth(), signal: stop.signal,
     })
     const decoder = new TextDecoder()
     for await (const chunk of res.body ?? []) text += decoder.decode(chunk as Uint8Array, { stream: true })

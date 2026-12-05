@@ -51,15 +51,28 @@ export function sandbox() {
   return { name, home, port, cdp: port + 10000, headless }
 }
 
+/** The sandbox host's bearer header, for its loopback API. */
+export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
+
+/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. */
+export function hostStore<T>(run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
+  try {
+    return run(db)
+  } finally {
+    db.close()
+  }
+}
+
 /** Claude Code's status line on the sandbox host, for `loginProfile`'s session or the default login's: what its
  * five-hour (and weekly) windows have used, for an hour more. */
 export async function claudeStatusline(fiveHour: number, weekly?: number, loginProfile?: string | null) {
-  const { home, port } = sandbox()
+  const { port } = sandbox()
   const resets_at = Math.floor(Date.now() / 1000) + 3600
   const rate_limits = { five_hour: { used_percentage: fiveHour, resets_at }, ...(weekly === undefined ? {} : { seven_day: { used_percentage: weekly, resets_at } }) }
   const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline${loginProfile ? `?loginProfile=${loginProfile}` : ''}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
+    headers: hostAuth(),
     body: JSON.stringify({ rate_limits }),
   })
   expect(res.status).toBe(204)
@@ -72,18 +85,10 @@ export async function claudeStatusline(fiveHour: number, weekly?: number, loginP
  */
 export async function withUsageShown(page: Page, id: string, shown: boolean) {
   const key = `usage.shown.${id}`
-  const kv = (run: (db: DatabaseSync) => unknown) => {
-    const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
-    try {
-      return run(db)
-    } finally {
-      db.close()
-    }
-  }
-  const before = kv((db) => (db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string } | undefined)?.v ?? null) as string | null
+  const before = hostStore((db) => (db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string } | undefined)?.v ?? null)
   await api(page, 'setUsageShown', { id, shown })
   return async () => {
-    if (before === null) kv((db) => db.prepare('DELETE FROM kv WHERE k = ?').run(key))
+    if (before === null) hostStore((db) => db.prepare('DELETE FROM kv WHERE k = ?').run(key))
     else await api(page, 'setUsageShown', { id, shown: before === '1' })
     // A refresh lists the agents again, from the choice now in the store.
     await api(page, 'usage', { refresh: true })

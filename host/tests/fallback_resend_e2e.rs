@@ -330,3 +330,25 @@ async fn a_pick_in_the_chats_box_is_the_bots_own_and_brings_it_back_from_a_fallb
     let models = requests(&host, &bot, "primary", "session/set_model");
     assert_eq!(models.last().unwrap()["params"]["modelId"], "bigger", "{models:?}");
 }
+
+#[tokio::test]
+async fn a_pick_of_a_fallback_on_a_command_runs_on_that_command() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+
+    // The fallback's agent picked as the bot's own: it runs on the step's command, not on the computer's own Codex, and
+    // the agent it ran on goes behind it with its own command.
+    let pick = json!({"botId": bot, "backend": "codex", "loginProfile": null, "model": {"id": "gpt"}});
+    let saved = host.call("setChatModel", pick).await["bot"].clone();
+    assert_eq!(
+        (saved["backend"].as_str(), saved["command"].as_str()),
+        (Some("codex"), Some(agent("standin").as_str())),
+        "{saved}"
+    );
+    let behind = &saved["fallbacks"][0];
+    assert_eq!(
+        (behind["backend"].as_str(), behind["command"].as_str()),
+        (Some("custom"), Some(agent("primary").as_str())),
+        "{saved}"
+    );
+}

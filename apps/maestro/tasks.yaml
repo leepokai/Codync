@@ -292,6 +292,7 @@ onFlowComplete:
     element: "Details"
     direction: UP
     timeout: 60000
+    waitToSettleTimeoutMs: 300
 - tapOn: "Details"
 - extendedWaitUntil:
     visible: "1 / 2"

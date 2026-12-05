@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
-import com.codync.android.core.TaskKind
 import com.codync.android.core.MERGED
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
@@ -131,7 +130,7 @@ internal data object NewThreadRoute : ThreadsRoute
         when (page) {
             is ThreadRef -> ThreadPage(page, roster, accounts, openLinked = { bot, task ->
                 val stack = listOfNotNull(open as? ThreadRef) + linked
-                linked = planLinkOpened(bot, task, stack, pushed(stack, page.copy(taskId = task))).drop(1)
+                linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
             }, back = back)
             NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
             else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
@@ -140,20 +139,6 @@ internal data object NewThreadRoute : ThreadsRoute
 }
 
 private data object ThreadsPage
-
-/**
- * [stack] with [page] pushed on top, as a plan link pushes the thread it names; a page [stack] already holds is gone back to
- * instead (a plan's working thread linking back to the plan), so no page is in the stack twice.
- */
-internal fun <T> pushed(stack: List<T>, page: T): List<T> =
-    stack.indexOf(page).let { at -> if (at >= 0) stack.take(at + 1) else stack + page }
-
-/** [bot]'s plan link to task [taskId] opened [stack] into [next] (`plan_link_opened`): stacked when it grew. */
-internal fun <T> planLinkOpened(bot: Bot, taskId: String, stack: List<T>, next: List<T>): List<T> {
-    val to = if (bot.work.firstOrNull { it.id == taskId }?.kind == TaskKind.Plan) PlanLink.Plan else PlanLink.Working
-    Analytics.capture(AnalyticsEvent.PlanLinkOpened(to, stacked = next.size > stack.size))
-    return next
-}
 
 /** A thread chat pushed over the list, with its bot's details over it on demand (the desktop's panel). */
 @Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, openLinked: (Bot, String) -> Unit, back: () -> Unit) {

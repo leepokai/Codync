@@ -99,7 +99,7 @@ private sealed interface DetailsPage {
         when (page) {
             // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
             is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { threads = emptyList(); tab = it.tab },
-                openArtifact = openArtifact, openThread = { threads = planLinkOpened(bot, it, threads, pushed(threads, it)) }, back = back)
+                openArtifact = openArtifact, openThread = { threads = openPlanLink(bot, it, threads, it) }, back = back)
             DetailsPage.Root -> Box(Modifier.fillMaxSize().background(Palette.background)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {

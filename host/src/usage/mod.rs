@@ -391,19 +391,18 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
     let mut readings: FuturesUnordered<BoxFuture<'_, ()>> = FuturesUnordered::new();
     let default_logins = default_logins_read();
     for reader in readers {
-        readings.push(Box::pin(async move {
-            if !default_logins {
-                return;
-            }
-            let reading = match (reader.read)(hub).await {
-                Outcome::Read(windows) => Reading::All(windows),
-                // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
-                Outcome::Skipped => return,
-                Outcome::Failed if usage::busy(reader.id) => return,
-                Outcome::Failed => Reading::Unknown,
-            };
-            hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
-        }));
+        if default_logins {
+            readings.push(Box::pin(async move {
+                let reading = match (reader.read)(hub).await {
+                    Outcome::Read(windows) => Reading::All(windows),
+                    // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
+                    Outcome::Skipped => return,
+                    Outcome::Failed if usage::busy(reader.id) => return,
+                    Outcome::Failed => Reading::Unknown,
+                };
+                hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
+            }));
+        }
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
                 let reading = read_profile(hub, reader, &profile).await.map_or(Reading::Unknown, Reading::All);

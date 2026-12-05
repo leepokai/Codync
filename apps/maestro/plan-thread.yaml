@@ -70,8 +70,16 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "From plan · Login PLAN:save PLAN:propose · v1"
     timeout: 10000
+# Back from the working thread lands on the plan it opened from, and Back again on the Threads list.
 - runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
 - runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: ".*Login PLAN:save PLAN:propose.*"
+    timeout: 10000
+- assertNotVisible: "Planning · read only"
 # In the bot's chat: + → Plan fills in `/plan `, and the notice opens the plan thread it opened.
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}

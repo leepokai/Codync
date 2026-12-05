@@ -1,10 +1,13 @@
 import { expect, type Page } from '@playwright/test'
-import { api } from './sandbox.ts'
+import { api, d1 } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
 
 type Store = { computer: { id: string }; hostName: string; rev: number; bots: Map<string, { id: string; name: string; lead?: boolean; createdAt: number }> }
-type App = { computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void }
+type App = {
+  computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void
+  cloud: { keepInOtherAccount(store: Store): void; reconsiderMove(): void }
+}
 export const other = 'e2e-other-computer'
 
 /** Gives the page `window.e2eApp()`: the app model, from the React context provider that holds it. */
@@ -69,4 +72,37 @@ export async function standIn(page: Page, on: boolean) {
     }
     app.changed()
   }, [on, other] as const)
+}
+
+/** Answers the app's "Move this computer to your account?" prompt: Keep it there (`on`), or forgets that answer. */
+async function keepOut(page: Page, on: boolean) {
+  await exposeApp(page)
+  await page.evaluate((on) => {
+    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
+    if (!app?.local) throw new Error('No app model with a local computer.')
+    if (on) app.cloud.keepInOtherAccount(app.local)
+    else app.cloud.reconsiderMove()
+  }, on)
+}
+
+/**
+ * Puts the sandbox's computer in `user`'s account on its local cloud (the spec reconnects the host when it's ready to),
+ * and returns what puts it back in the account it was in. A signed-in sandbox app asks to move the computer back
+ * meanwhile: that prompt is answered Keep it there, or it covers the window, and left in the other account it covers
+ * every later spec too.
+ */
+export async function moveComputerTo(page: Page, user: string): Promise<{ restore: () => Promise<void> }> {
+  const [computer] = d1('SELECT id, owner_user_id AS owner, claimed_at AS claimed FROM computers LIMIT 1') as { id: string; owner: string | null; claimed: number | null }[]
+  const { id, owner, claimed } = computer!
+  await keepOut(page, true)
+  d1(`INSERT OR IGNORE INTO accounts(user_id, email, created_at) VALUES ('${user}', NULL, ${Date.now()});
+    UPDATE computers SET owner_user_id = '${user}', claimed_at = ${Date.now()} WHERE id = '${id}'`)
+  const restore = async () => {
+    d1(`UPDATE computers SET owner_user_id = ${owner === null ? 'NULL' : `'${owner}'`}, claimed_at = ${claimed ?? 'NULL'} WHERE id = '${id}'`)
+    await api(page, 'setCloud', { enabled: false })
+    await api(page, 'setCloud', { enabled: true })
+    await expect.poll(async () => (await api<{ owner?: { userId: string } | null }>(page, 'cloudStatus', {})).owner?.userId ?? null, { timeout: 30_000 }).toBe(owner)
+    await keepOut(page, false)
+  }
+  return { restore }
 }

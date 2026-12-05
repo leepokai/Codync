@@ -51,11 +51,8 @@ impl App {
             KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if matches!(g.field, GroupField::Limit(_)) => {
                 let GroupField::Limit(key) = g.field else { unreachable!("matched above") };
                 if let Some(l) = g.limits.get_mut(&key) {
-                    *l = match (k.code, l.on) {
-                        (KeyCode::Char(' '), _) => crate::store::Limit { on: !l.on, ..*l },
-                        (code, true) => super::stepped(key.scale(), *l, if code == KeyCode::Left { -1 } else { 1 }),
-                        (_, false) => *l,
-                    };
+                    let d = if k.code == KeyCode::Left { -1 } else { 1 };
+                    *l = super::pressed(key.scale(), *l, k.code == KeyCode::Char(' '), d);
                 }
             }
             KeyCode::Char(' ') if g.field == GroupField::Bots => {

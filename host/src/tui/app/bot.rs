@@ -514,9 +514,18 @@ fn parse_limits(v: &Value) -> BTreeMap<LimitKey, Limit> {
 
 /// `limit` a step of `scale` up or down, within it.
 #[must_use]
-pub fn stepped(scale: Scale, limit: Limit, d: isize) -> Limit {
+fn stepped(scale: Scale, limit: Limit, d: isize) -> Limit {
     let at = if d < 0 { limit.at.saturating_sub(scale.step) } else { limit.at.saturating_add(scale.step) };
     Limit { at: at.clamp(scale.min, scale.max), ..limit }
+}
+
+/// A key on a limit's row: `toggle` turns it on or off, otherwise `d` steps its number while it's on.
+pub fn pressed(scale: Scale, limit: Limit, toggle: bool, d: isize) -> Limit {
+    match (toggle, limit.on) {
+        (true, _) => Limit { on: !limit.on, ..limit },
+        (false, true) => stepped(scale, limit, d),
+        (false, false) => limit,
+    }
 }
 
 #[cfg(test)]

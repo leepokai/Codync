@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use super::{
     After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES,
-    Threads, Toggle, cycle, merge_toggles, stepped,
+    Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -283,11 +283,7 @@ impl App {
                     // A limit the same way: space on or off, ←→ its number while it's on.
                     Field::Limit(key) => {
                         if let Some(l) = f.limits.get_mut(&key) {
-                            *l = match (space, l.on) {
-                                (true, _) => crate::store::Limit { on: !l.on, ..*l },
-                                (false, true) => stepped(key.scale(), *l, d),
-                                (false, false) => *l,
-                            };
+                            *l = pressed(key.scale(), *l, space, d);
                         }
                     }
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),

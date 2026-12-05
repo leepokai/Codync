@@ -351,12 +351,12 @@ impl App {
             // The session wake-up limit: u on or off, - + its number while it's on.
             KeyCode::Char(c @ ('u' | '-' | '+' | '=')) if n.session_wakes().is_some() => {
                 let Some(l) = n.session_wakes() else { return Some(Overlay::Network(n)) };
-                let next = match (c, l.on) {
-                    ('u', _) => crate::store::Limit { on: !l.on, ..l },
-                    ('-', true) => super::super::app::stepped(crate::network::sessions::WAKES, l, -1),
-                    (_, true) => super::super::app::stepped(crate::network::sessions::WAKES, l, 1),
-                    _ => l,
-                };
+                let next = super::super::app::pressed(
+                    crate::network::sessions::WAKES,
+                    l,
+                    c == 'u',
+                    if c == '-' { -1 } else { 1 },
+                );
                 if next != l {
                     if let Some(view) = &mut n.view {
                         view["sessionWakes"] = json!(next);

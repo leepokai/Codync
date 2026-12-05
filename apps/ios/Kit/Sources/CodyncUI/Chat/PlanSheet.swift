@@ -20,6 +20,8 @@ struct PlanSheet: View {
     /// The version picked in the menu; nil for the one `target` names.
     @State private var picked: Int?
     @State private var state = LoadState.loading
+    /// Bumped by Try again, to read the plan once more.
+    @State private var attempt = 0
 
     enum LoadState {
         case loading, loaded(PlanText), noPlan, failed(String)
@@ -40,7 +42,7 @@ struct PlanSheet: View {
         }
         .background(Palette.background)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: stateKey)
-        .task(id: asked) { await load(asked) }
+        .task(id: [asked, attempt]) { await load(asked) }
     }
 
     private var title: String {
@@ -79,12 +81,20 @@ struct PlanSheet: View {
                 .foregroundStyle(Palette.tertiary)
                 .padding(.top, 40)
         case let .failed(error):
-            Text(L10n.tr(error))
-                .font(.footnote)
-                .foregroundStyle(Palette.danger)
-                .textSelection(.enabled)
-                .padding(.horizontal, 20)
-                .padding(.top, 40)
+            VStack(spacing: 8) {
+                Text(L10n.tr(error))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.danger)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+                Button(L10n.tr("Try again")) {
+                    state = .loading
+                    attempt += 1
+                }
+                .buttonStyle(.secondary)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 40)
         }
     }
 
@@ -101,7 +111,7 @@ struct PlanSheet: View {
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
         }
-        .accessibilityLabel(L10n.tr("Version"))
+        .accessibilityLabel(L10n.tr("Versions"))
         .accessibilityValue(plan.doc.label)
         .accessibilityIdentifier("plan-versions")
     }

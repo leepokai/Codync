@@ -129,7 +129,7 @@ fn plan_of_card(hub: &Hub, card: &Entry) -> Result<(String, Task)> {
 /// The start card answered with `choice`: work starts from the version it names, or it ends as not yet. The card
 /// closes only once the work started: if it can't, it stays open and the error says why.
 fn answer_start(hub: &Arc<Hub>, bot: &str, task: &Task, card: &Entry, choice: &str) -> Result<Value> {
-    ensure!(task.start_card.as_deref() == Some(card.id.as_str()), "that card is no longer open");
+    claim(hub, bot, &task.id, Some(&card.id), None)?;
     if choice == NOT_YET {
         close(hub, bot, &task.id, card, Some(choice));
         captured(hub, Answer::NotYet);
@@ -141,10 +141,26 @@ fn answer_start(hub: &Arc<Hub>, bot: &str, task: &Task, card: &Entry, choice: &s
     } else {
         serde_json::from_value(card.data["planStart"]["parts"].clone()).unwrap_or_default()
     };
-    start_work(hub, bot, task, version, &parts, StartedBy::Card)?;
+    if let Err(error) = start_work(hub, bot, task, version, &parts, StartedBy::Card) {
+        if let Err(restore) = claim(hub, bot, &task.id, None, Some(&card.id)) {
+            tracing::warn!(task = task.id, error = format!("{restore:#}"), "couldn't reopen a plan's start card");
+        }
+        return Err(error);
+    }
     close(hub, bot, &task.id, card, Some(choice));
     captured(hub, Answer::Started);
     Ok(json!({"choice": choice}))
+}
+
+/// Moves plan `task_id`'s open start card from `from` to `to` in one change, so of two answers at once only the
+/// first goes on (`to: None` takes the card; a failed start puts it back).
+fn claim(hub: &Hub, bot: &str, task_id: &str, from: Option<&str>, to: Option<&str>) -> Result<()> {
+    tasks::change(hub, bot, |tasks| {
+        let task = tasks::find(tasks, task_id)?;
+        ensure!(task.start_card.as_deref() == from, "that card is no longer open");
+        task.start_card = to.map(str::to_owned);
+        Ok(())
+    })
 }
 
 /// The bot's open card answered: the plan thread opens on a yes, with the chat's last messages and the bot's brief.

@@ -26,7 +26,7 @@ use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::{Context as _, Result, anyhow, ensure};
 use codync_agent::readonly::{self, Hold};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 pub use prompts::PLAN as PROMPT;
@@ -145,6 +145,14 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ..Task::waiting(&title, brief, None, None, 0)
     };
     let folder = task.existing_folder(&cfg)?;
+    // The gate denies every path in Codync's data folder, so a thread held in place there couldn't read its own files.
+    if hold.in_place() && classify::may_name_data_folder(&folder) {
+        return Err(refuse(
+            hub,
+            Refused::Invalid,
+            "This agent plans in place, and this bot's folder is inside Codync's own data folder: give it a project folder to plan in.",
+        ));
+    }
     if !hold.in_place() {
         let copied = copy::make(&folder, &task.id).with_context(|| format!("copying {folder} for the plan thread"))?;
         task.copy_of = Some(folder);
@@ -268,34 +276,39 @@ pub fn instructions(store: &Store, cfg: &BotConfig) -> Option<String> {
 
 /// What a plan's or a working task's row adds on the wire: `kind`, the latest plan (`planDoc`), the links between
 /// them (`started`, `fromPlan`), how its agent is held (`hold`) and, on a copy, the user's folder it plans for.
-pub(super) fn put_row(store: &Store, task: &Task, row: &mut Value) {
+pub(super) fn row_fields(store: &Store, task: &Task) -> Map<String, Value> {
+    let mut row = Map::new();
     if let Some(from) = &task.from_plan {
-        row["fromPlan"] = json!({"task": from.task, "version": from.version});
+        row.insert("fromPlan".into(), json!({"task": from.task, "version": from.version}));
     }
     if task.kind != Kind::Plan {
-        return;
+        return row;
     }
-    row["kind"] = "plan".into();
+    row.insert("kind".into(), "plan".into());
     if !task.started.is_empty() {
-        row["started"] = json!(task.started);
+        row.insert("started".into(), json!(task.started));
     }
     if let Some(original) = &task.copy_of {
-        row["folder"] = original.clone().into();
-        row["hold"] = json!(Hold::Copy);
+        row.insert("folder".into(), original.clone().into());
+        row.insert("hold".into(), json!(Hold::Copy));
     }
     if let Some(thread) = task.thread.as_deref() {
         if task.copy_of.is_none()
             && let Some(row_cfg) = store.bot(thread).ok().flatten()
         {
-            row["hold"] = json!(readonly::hold(&row_cfg.config.backend));
+            row.insert("hold".into(), json!(readonly::hold(&row_cfg.config.backend)));
         }
         if let Ok(Some(plan)) = store.plan(thread, None) {
-            row["planDoc"] = json!({"version": plan.version, "title": plan.title, "savedAt": plan.saved_at});
+            row.insert(
+                "planDoc".into(),
+                json!({"version": plan.version, "title": plan.title, "savedAt": plan.saved_at}),
+            );
         }
     }
     if task.start_card.is_some() {
-        row["startCard"] = true.into();
+        row.insert("startCard".into(), true.into());
     }
+    row
 }
 
 /// A message the user writes to plan `task_id` of `bot` (`thread::message`): `/start` starts work from the latest plan

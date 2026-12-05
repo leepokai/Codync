@@ -125,7 +125,7 @@ private sealed interface PlanReading {
         ModalHeader({
             Text(plan?.title?.ifEmpty { null } ?: tr("Plan"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }) {
-            if (plan != null && plan.versions.isNotEmpty()) PlanVersionMenu(plan) { shown = it }
+            if (plan != null && plan.versions.size > 1) PlanVersionMenu(plan) { shown = it }
         }
         Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             when (val now = reading) {

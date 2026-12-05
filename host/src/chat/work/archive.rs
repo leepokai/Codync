@@ -301,10 +301,9 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let runs_on = on.as_ref().map(|on| on.agent.clone());
-            let mut plan = Value::Null;
-            super::plan::put_row(&hub.store, &task, &mut plan);
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
-            if let (Value::Object(plan), Some(fields)) = (plan, row.as_object_mut()) {
+            if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again

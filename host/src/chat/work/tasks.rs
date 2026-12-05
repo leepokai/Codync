@@ -765,10 +765,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
             let status = super::plan::needs_you(&task, status);
-            let mut plan = Value::Null;
-            super::plan::put_row(&hub.store, &task, &mut plan);
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
-            if let (Value::Object(plan), Some(fields)) = (plan, row.as_object_mut()) {
+            if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {

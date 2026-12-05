@@ -106,7 +106,7 @@ fn check_stage(words: &[String]) -> Result<(), Refusal> {
     if !LISTED.contains(&name.as_str()) {
         return Err(Refusal::NotListed);
     }
-    if words.iter().any(|w| may_name_data_folder(w)) {
+    if words.iter().any(|w| may_name_data_folder(w)) || walks_above_data_folder(name, args) {
         return Err(Refusal::DataFolder);
     }
     if name == "git" {
@@ -119,9 +119,40 @@ fn check_stage(words: &[String]) -> Result<(), Refusal> {
 }
 
 /// Whether `path` names Codync's own data folder (`~/.codync`, `~/.codync-dev`…), or may once the shell expands a
-/// glob in a hidden component (`~/.cod*`, `~/.cody[n]c`).
+/// glob in a hidden component (`~/.cod*`, `~/.cody[n]c`; a glob never matches a leading dot) or a brace anywhere
+/// (`~/{.cod,}ync`).
 pub fn may_name_data_folder(path: &str) -> bool {
-    path.contains(".codync") || path.split('/').any(|part| part.starts_with('.') && part.contains(['*', '?', '[', '{']))
+    let braces = |part: &str| part.contains('{') && (part.contains(',') || part.contains(".."));
+    path.contains(".codync")
+        || path.split('/').any(|part| (part.starts_with('.') && part.contains(['*', '?', '[', '{'])) || braces(part))
+}
+
+/// Whether recursive command `name` with `args` would walk a folder holding Codync's data folder (the home folder or
+/// one above it), where it reaches the data folder with no word naming it (`grep -r --include=token '' ~`).
+fn walks_above_data_folder(name: &str, args: &[String]) -> bool {
+    let recursive = match name {
+        "rg" | "find" | "fd" | "tree" | "du" => true,
+        "grep" | "ls" => args.iter().any(|a| {
+            a.starts_with("--recursive")
+                || a.starts_with("--dereference-recursive")
+                || (!a.starts_with("--") && a.strip_prefix('-').is_some_and(|c| c.contains(['r', 'R'])))
+        }),
+        _ => false,
+    };
+    recursive && args.iter().filter(|a| !a.starts_with('-')).any(|a| holds_data_folder(a))
+}
+
+/// Whether path word `word` is a folder that holds the data folder or the home folder it normally sits in (`/`,
+/// `/Users`, `~`, `~/`, the home folder spelled out).
+fn holds_data_folder(word: &str) -> bool {
+    let home = crate::service::home();
+    let spelled = match word.strip_prefix('~') {
+        Some(rest) => format!("{}{rest}", home.display()),
+        None => word.to_owned(),
+    };
+    let path = std::path::Path::new(spelled.trim_end_matches('/'));
+    spelled.starts_with('/')
+        && (path.as_os_str().is_empty() || home.starts_with(path) || crate::service::data_dir().starts_with(path))
 }
 
 /// Whether long option `--name` (or `--name=value`) is `refused` or an abbreviation of it, which getopt accepts.
@@ -133,9 +164,10 @@ fn abbreviates(arg: &str, refused: &str) -> bool {
 /// Whether `args` of command `name` hold a flag that writes, runs another program or never ends.
 fn refused_flag(name: &str, args: &[String]) -> bool {
     let (long, short): (&[&str], &str) = match name {
-        "rg" => (&["--pre", "--pre-glob", "--search-zip"], "z"),
+        "rg" => (&["--pre", "--pre-glob", "--search-zip", "--hostname-bin"], "z"),
         "sort" => (&["--output", "--compress-program"], "o"),
-        "tree" => (&[], "o"),
+        // `-R` reruns tree with `-o 00Tree.html` in every folder.
+        "tree" => (&[], "oR"),
         "tail" => (&["--follow"], "fF"),
         "file" => (&["--compile"], "C"),
         "find" => {
@@ -156,9 +188,9 @@ fn refused_flag(name: &str, args: &[String]) -> bool {
     })
 }
 
-/// How many of `args` aren't flags.
+/// How many of `args` aren't flags (`-`, standard input, counts: `uniq - out` writes `out`).
 fn positionals(args: &[String]) -> usize {
-    args.iter().filter(|a| !a.starts_with('-')).count()
+    args.iter().filter(|a| *a == "-" || !a.starts_with('-')).count()
 }
 
 /// `git` with a subcommand that reads, and no option that writes or runs something.
@@ -291,6 +323,10 @@ mod tests {
             "tree -o out",
             "file -C",
             "uniq in out",
+            "echo x | uniq - out",
+            "rg --hostname-bin ./x --hyperlink-format 'file://{host}{path}' foo",
+            "rg --hostname=./x foo",
+            "tree -R",
         ] {
             let refused = readonly_command(command);
             assert!(matches!(refused, Err(Refusal::Flag | Refusal::NotListed)), "{command}: {refused:?}");
@@ -305,5 +341,11 @@ mod tests {
         assert_eq!(readonly_command("cat ~/.cody[n]c/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/.cod*/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/.{codync,x}/token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("cat ~/{.cod,}ync/token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("grep -rh '' --include=token ~"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("rg --hidden -g token '' ~/"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("find / -name token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("grep -rn TODO src"), Ok(()));
+        assert_eq!(readonly_command("ls ~"), Ok(()));
     }
 }

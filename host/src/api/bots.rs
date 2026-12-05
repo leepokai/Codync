@@ -270,13 +270,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let hub = hub.clone();
             tokio::task::spawn_blocking(move || work::archive::older(&hub, only.as_deref(), before)).await??
         }
-        // A thread's transcript, for its details: no chat an app holds has it.
         // A plan thread's plan: the latest, or `version`, with every version listed.
         "readPlan" => {
             let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
             let (hub, version) = (hub.clone(), b["version"].as_i64());
             tokio::task::spawn_blocking(move || work::plan::read(&hub.store, &bot, &task, version)).await??
         }
+        // A thread's transcript, for its details: no chat an app holds has it.
         "threadEntries" => work::entries(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?, 500)?,
         // An app shows a thread: its pull request is looked up again (at most once a minute), and comes in its
         // `work[].pr` and in the answer (`{pr}`), which is how an older thread, past `work`, gets it.

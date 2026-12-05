@@ -278,7 +278,7 @@ pub(crate) async fn hook(hub: &Hub, kind: AgentKind, id: &str, ask: HookAsk<'_>)
         if let Some(letter) = hooked.newest {
             let wake = if ask.tier == Tier::Push {
                 let limit = crate::network::sessions::wake_limit(&hub.store);
-                sessions.may_wake(&key, &letter, limit.on.then(|| usize::try_from(limit.at).unwrap_or(usize::MAX)))
+                sessions.may_wake(&key, &letter, limit.count())
             } else {
                 Wake::Allowed
             };

@@ -2762,7 +2762,7 @@
   "Limit queued routine runs": "대기 중 루틴 실행 제한",
   "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.": "이만큼의 실행이 시작을 기다리는 동안 이 봇의 루틴은 새 실행을 거절합니다. 웹훅은 나중에 다시 시도합니다.",
   "Limit bots it creates": "만드는 봇 제한",
-  "With Manage team on, the bot can't create more bots while this many it made are still there.": "팀 관리가 켜져 있으면 봇이 만든 봇이 이만큼 남아 있는 동안 더 만들 수 없습니다.",
+  "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.": "팀 관리가 켜져 있으면 이 봇이나 이 봇이 만든 봇들이 만든 봇이 이만큼 남아 있는 동안 더 만들 수 없습니다.",
   "Limit routines per change": "변경당 루틴 제한",
   "With Manage team on, one change by the bot saves at most this many routines.": "팀 관리가 켜져 있으면 봇의 변경 한 번에 루틴을 이만큼까지만 저장합니다.",
   "Space out watchdog wake-ups": "워치독 깨우기 간격 두기",

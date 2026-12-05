@@ -67,7 +67,7 @@ pub fn wake_limit(store: &Store) -> Limit {
 /// `setSessionWakes`: the user's limit on a session's wakes by push, refused off [`WAKES`]' scale.
 pub fn set_wake_limit(store: &Store, limit: Limit) -> Result<()> {
     let Scale { min, max, step, .. } = WAKES;
-    if !(min..=max).contains(&limit.at) || !limit.at.is_multiple_of(step) {
+    if !WAKES.holds(limit.at) {
         bail!("at is {min} to {max} in steps of {step}");
     }
     store.kv_set(KV_WAKES, &serde_json::to_string(&limit)?)

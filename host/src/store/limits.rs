@@ -76,8 +76,33 @@ impl LimitKey {
         Scale { min, max, step, default }
     }
 
-    fn wire(self) -> String {
-        serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+    /// Its name on the wire (`limits.<name>`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BackgroundNearLimit => "backgroundNearLimit",
+            Self::WaitingRequests => "waitingRequests",
+            Self::WaitingTasks => "waitingTasks",
+            Self::FollowUpChain => "followUpChain",
+            Self::WaitingFollowUps => "waitingFollowUps",
+            Self::RoutineQueue => "routineQueue",
+            Self::CreatedBots => "createdBots",
+            Self::CreatedRoutines => "createdRoutines",
+            Self::WatchdogWakes => "watchdogWakes",
+            Self::GroupRounds => "groupRounds",
+            Self::GroupReplies => "groupReplies",
+        }
+    }
+
+    /// The limit named `name` on the wire; `None` for one this host doesn't have.
+    pub fn from_wire(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+}
+
+impl Scale {
+    /// `at` is on this scale.
+    pub fn holds(self, at: u32) -> bool {
+        (self.min..=self.max).contains(&at) && at.is_multiple_of(self.step)
     }
 }
 
@@ -86,6 +111,13 @@ impl LimitKey {
 pub struct Limit {
     pub on: bool,
     pub at: u32,
+}
+
+impl Limit {
+    /// The count it holds to while it's on; `None` while it's off.
+    pub fn count(self) -> Option<usize> {
+        self.on.then(|| usize::try_from(self.at).unwrap_or(usize::MAX))
+    }
 }
 
 /// A bot's limits; one not saved reads off at its default number.
@@ -105,7 +137,7 @@ impl Limits {
 
     /// [`Self::cap`] as a count.
     pub fn count(&self, key: LimitKey) -> Option<usize> {
-        self.cap(key).and_then(|n| usize::try_from(n).ok())
+        self.get(key).count()
     }
 
     pub fn set(&mut self, key: LimitKey, limit: Limit) {
@@ -115,9 +147,9 @@ impl Limits {
     /// Every number on its scale.
     pub fn check(&self) -> Result<()> {
         for (key, limit) in &self.0 {
-            let Scale { min, max, step, .. } = key.scale();
-            if !(min..=max).contains(&limit.at) || !limit.at.is_multiple_of(step) {
-                bail!("limits.{} is {min} to {max} in steps of {step}", key.wire());
+            let scale @ Scale { min, max, step, .. } = key.scale();
+            if !scale.holds(limit.at) {
+                bail!("limits.{} is {min} to {max} in steps of {step}", key.as_str());
             }
         }
         Ok(())
@@ -144,7 +176,7 @@ impl<'de> Deserialize<'de> for Limits {
         let sent = Option::<BTreeMap<String, serde_json::Value>>::deserialize(d)?.unwrap_or_default();
         let mut limits = Self::default();
         for (name, value) in sent {
-            let Ok(key) = serde_json::from_value::<LimitKey>(name.into()) else { continue };
+            let Some(key) = LimitKey::from_wire(&name) else { continue };
             let Ok(Sent { on, at }) = serde_json::from_value::<Sent>(value) else { continue };
             limits.set(key, Limit { on, at: at.unwrap_or(key.scale().default) });
         }
@@ -167,6 +199,10 @@ mod tests {
         assert_eq!(wire["groupRounds"], json!({"on": false, "at": 3}));
         assert_eq!(wire.as_object().unwrap().len(), LimitKey::ALL.len(), "the row carries every limit");
         assert!(limits.check().is_ok());
+        for key in LimitKey::ALL {
+            assert_eq!(serde_json::to_value(key).unwrap(), key.as_str(), "the wire name is serde's");
+            assert_eq!(LimitKey::from_wire(key.as_str()), Some(key));
+        }
     }
 
     #[test]
@@ -177,11 +213,8 @@ mod tests {
             assert!(limits.check().is_err(), "{at}");
         }
         for key in LimitKey::ALL {
-            let Scale { min, max, step, default } = key.scale();
-            assert!(
-                min <= default && default <= max && default.is_multiple_of(step) && min.is_multiple_of(step),
-                "{key:?}"
-            );
+            let scale @ Scale { min, step, .. } = key.scale();
+            assert!(scale.holds(scale.default) && min.is_multiple_of(step), "{key:?}");
         }
     }
 }

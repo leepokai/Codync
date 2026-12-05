@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A bot's Limits section: its usage brakes and its brakes on work without the user, each off by default, with the
 /// level it acts at (docs/features/usage-limits.md#usage-brakes). Only the ones the host has (its bots say).
-struct UsageBrakes: View {
+struct BotLimits: View {
     @Binding var draft: BotDraft
 
     private var nearUsage: [Limit.Key] { Limit.Key.nearUsage.filter { draft.limits?[$0.rawValue] != nil } }

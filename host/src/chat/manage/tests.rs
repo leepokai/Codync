@@ -125,7 +125,18 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
             .unwrap();
         hub.store.save_bot(&cfg).unwrap();
     }
-    assert!(refused("lead", "create_bot", json!({"name": "x"})).await.contains("already created"));
+    assert!(refused("lead", "create_bot", json!({"name": "x"})).await.contains("already created under you"));
+    // Nor can a bot it made add one past it: the limit bounds the whole tree under the manager.
+    let child = hub.store.bot(id).unwrap().unwrap().config;
+    assert!(check_created(&hub.store, &child).unwrap_err().to_string().contains("already created under Boss"));
+    // A change's routines stop at its createdRoutines limit, once the user turns that on (off by default).
+    let six = json!({"routines": vec![routine.clone(); 6]});
+    let lead = hub.store.bot("lead").unwrap().unwrap().config;
+    assert_eq!(routines(&hub, "dev", &six, &lead).unwrap().0.len(), 6, "off: no cap");
+    hub.update_bot(&json!({"id": "lead", "limits": {"createdRoutines": {"on": true, "at": 5}}})).unwrap();
+    let lead = hub.store.bot("lead").unwrap().unwrap().config;
+    let capped = routines(&hub, "dev", &six, &lead).unwrap_err().to_string();
+    assert!(capped.contains("at most 5 routines at once"), "{capped}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

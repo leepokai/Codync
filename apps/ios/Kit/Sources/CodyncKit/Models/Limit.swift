@@ -63,7 +63,7 @@ public struct Limit: Codable, Hashable, Sendable {
             case .followUpChain: "After this many follow-ups in a row without a word from you, the bot stops and asks you."
             case .waitingFollowUps: "The bot can't set more follow-ups while this many wait."
             case .routineQueue: "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later."
-            case .createdBots: "With Manage team on, the bot can't create more bots while this many it made are still there."
+            case .createdBots: "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there."
             case .createdRoutines: "With Manage team on, one change by the bot saves at most this many routines."
             case .watchdogWakes:
                 "Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes."

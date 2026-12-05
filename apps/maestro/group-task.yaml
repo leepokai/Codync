@@ -43,3 +43,33 @@ onFlowComplete:
     visible: "From group ${output.group}"
     timeout: 15000
 - takeScreenshot: group-task-thread
+# The group's own Limits card: Limit rounds, off until turned on, then its At most stepper.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 20000
+- longPressOn: ${output.group}
+- tapOn: "Edit group"
+- scrollUntilVisible:
+    element: "Limit rounds.*"
+    centerElement: true
+    timeout: 30000
+- assertVisible: "Limit replies.*"
+- tapOn: "Limit rounds.*"
+- assertVisible:
+    id: "limit-groupRounds"
+- assertVisible: "At most"
+- takeScreenshot: group-limits

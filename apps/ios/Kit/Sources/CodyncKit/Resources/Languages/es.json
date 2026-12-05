@@ -2762,7 +2762,7 @@
   "Limit queued routine runs": "Limitar ejecuciones de rutinas en cola",
   "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.": "Una rutina de este bot rechaza nuevas ejecuciones mientras esta cantidad espera a empezar; un webhook lo reintenta más tarde.",
   "Limit bots it creates": "Limitar los bots que crea",
-  "With Manage team on, the bot can't create more bots while this many it made are still there.": "Con Gestionar el equipo activado, el bot no puede crear más bots mientras sigan esta cantidad de los que creó.",
+  "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.": "Con Gestionar el equipo activado, el bot no puede crear más bots mientras sigan esta cantidad de los creados por él o por sus bots.",
   "Limit routines per change": "Limitar rutinas por cambio",
   "With Manage team on, one change by the bot saves at most this many routines.": "Con Gestionar el equipo activado, un cambio del bot guarda como máximo esta cantidad de rutinas.",
   "Space out watchdog wake-ups": "Espaciar los avisos del watchdog",

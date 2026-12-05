@@ -155,19 +155,38 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
     }
 }
 
-/// Refuses another bot of `manager`'s once it has as many as its `limits.createdBots` allows (off by default). Each
-/// bot it makes manages the team too, under limits of its own.
+/// Refuses another bot of `manager`'s once it, or a bot up its `createdBy` line, has as many bots under it (the bots it
+/// made, the bots those made, and so on) as its `limits.createdBots` allows (off by default). A bot's bots manage the
+/// team too, so a limit bounds the whole tree under it, not only the bots it made itself.
 fn check_created(store: &crate::store::Store, manager: &BotConfig) -> Result<()> {
-    let Some(max) = manager.limits.count(LimitKey::CreatedBots) else { return Ok(()) };
-    let made = store.bots()?.iter().filter(|b| !b.deleted && b.config.created_by.as_ref() == Some(&manager.id)).count();
-    if made >= max {
-        return Err(Refused::error(
-            "limit",
-            format!(
-                "you already created {max} of the user's bots, the limit the user set in your settings: ask the user \
-                 to delete some or to create this one"
-            ),
-        ));
+    let rows = store.bots()?;
+    let live: std::collections::HashMap<&str, &BotConfig> =
+        rows.iter().filter(|b| !b.deleted).map(|b| (b.config.id.as_str(), &b.config)).collect();
+    // The makers above `id`, nearest first; a `createdBy` loop ends after every bot has been passed once.
+    let makers = |id: &str| {
+        let mut line = vec![];
+        let mut at = live.get(id).and_then(|c| c.created_by.as_deref());
+        while let Some(maker) = at.filter(|_| line.len() < live.len()) {
+            line.push(maker);
+            at = live.get(maker).and_then(|c| c.created_by.as_deref());
+        }
+        line
+    };
+    let mut above = vec![manager];
+    above.extend(makers(&manager.id).into_iter().filter_map(|id| live.get(id).copied()));
+    for bot in above {
+        let Some(max) = bot.limits.count(LimitKey::CreatedBots) else { continue };
+        let made = live.keys().filter(|id| makers(id).contains(&bot.id.as_str())).count();
+        if made >= max {
+            let under = if bot.id == manager.id { "you".to_owned() } else { bot.name.clone() };
+            return Err(Refused::error(
+                "limit",
+                format!(
+                    "{max} bots were already created under {under} (its bots and theirs), the limit the user set: \
+                     ask the user to delete some or to create this one"
+                ),
+            ));
+        }
     }
     Ok(())
 }

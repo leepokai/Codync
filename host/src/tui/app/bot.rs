@@ -507,7 +507,7 @@ impl Brake {
 /// A bot's `limits`: each one the host sends that this TUI knows.
 fn parse_limits(v: &Value) -> BTreeMap<LimitKey, Limit> {
     let known = |(key, limit): (&String, &Value)| {
-        Some((serde_json::from_value(Value::String(key.clone())).ok()?, serde_json::from_value(limit.clone()).ok()?))
+        Some((LimitKey::from_wire(key)?, serde_json::from_value(limit.clone()).ok()?))
     };
     v.as_object().into_iter().flatten().filter_map(known).collect()
 }

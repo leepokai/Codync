@@ -2762,7 +2762,7 @@
   "Limit queued routine runs": "Ограничить запуски процедур в очереди",
   "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.": "Процедура этого бота отклоняет новые запуски, пока столько ждут начала; webhook повторит позже.",
   "Limit bots it creates": "Ограничить создаваемых им ботов",
-  "With Manage team on, the bot can't create more bots while this many it made are still there.": "При включённом управлении командой бот не может создавать ботов, пока столько созданных им ещё есть.",
+  "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.": "При включённом управлении командой бот не может создавать ботов, пока столько созданных им или его ботами ещё есть.",
   "Limit routines per change": "Ограничить процедуры за изменение",
   "With Manage team on, one change by the bot saves at most this many routines.": "При включённом управлении командой одно изменение бота сохраняет не больше стольких процедур.",
   "Space out watchdog wake-ups": "Реже будить через watchdog",

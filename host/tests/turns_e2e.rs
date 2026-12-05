@@ -212,6 +212,26 @@ async fn a_room_turn_stops_at_the_groups_round_limit_and_says_so() {
     assert_eq!(replies.count(), 3, "both in round one, then only Alpha, whom Beta asked after it spoke");
 }
 
+#[tokio::test]
+async fn a_room_turn_stops_at_the_groups_reply_limit_and_says_so() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let (group, _) = room_of_two(&host).await;
+    let limits = json!({"groupReplies": {"on": true, "at": 2}});
+    host.call("updateBot", json!({"id": group, "limits": limits})).await;
+    host.call("send", json!({"botId": group, "text": "BOUNCE"})).await;
+    let notice = host
+        .wait_for(&group, Duration::from_secs(60), |e| {
+            e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The room stopped"))
+        })
+        .await;
+    assert_eq!(notice["data"]["text"], "The room stopped after 2 replies, its limit in the group's settings.");
+    let replies = host.entries(&group).await.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    assert_eq!(replies.count(), 2);
+}
+
 /// A group of `Alpha` and `Beta`: its id, and Alpha's folder.
 async fn room_of_two(host: &Host) -> (String, PathBuf) {
     let alpha = host.bot("Alpha", "tests/fixtures/team_agent.py").await;

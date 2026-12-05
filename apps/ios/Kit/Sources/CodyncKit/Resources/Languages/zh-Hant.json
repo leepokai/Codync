@@ -2762,7 +2762,7 @@
   "Limit queued routine runs": "限制排隊中的例行任務執行",
   "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.": "當這麼多次執行在等待開始時，這個機器人的例行任務會拒絕新的執行；webhook 稍後會重試。",
   "Limit bots it creates": "限制它建立的機器人",
-  "With Manage team on, the bot can't create more bots while this many it made are still there.": "開啟管理團隊時，只要它建立的機器人還剩這麼多，就不能再建立。",
+  "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.": "開啟管理團隊時，只要它或它建立的機器人所建立的機器人還剩這麼多，就不能再建立。",
   "Limit routines per change": "限制每次變更的例行任務",
   "With Manage team on, one change by the bot saves at most this many routines.": "開啟管理團隊時，機器人的一次變更最多儲存這麼多例行任務。",
   "Space out watchdog wake-ups": "拉開看門狗喚醒的間隔",

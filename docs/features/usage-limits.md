@@ -78,8 +78,8 @@ queue a peer could flood) isn't a brake: it stays a constant, documented where i
 
 ### The Limits section
 
-Every client's bot Settings has a **Limits** card after Workspace (iOS `UsageBrakes.swift`, Android `UsageBrakes.kt`,
-desktop `views/bots/UsageBrakes.tsx`; the terminal UI's bot form has the fields after Worktree per thread, space
+Every client's bot Settings has a **Limits** card after Workspace (iOS `Bots/Limits.swift`, Android `Limits.kt`,
+desktop `views/bots/Limits.tsx`; the terminal UI's bot form has the fields after Worktree per thread, space
 turning one on or off and ←→ moving its number). It has two groups: **Near usage limit** (the usage brakes) and
 **Work without you** (the runaway brakes). Each brake is a switch with its line, and while it's on a stepper (Starts
 at, At most, Every) unfolds under it. A host without a brake sends no field for it, and the card shows only the
@@ -106,7 +106,7 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
 | **Limit waiting follow-ups** (`waitingFollowUps`) | bot | off, 10; 2–50 by 2 | `follow_up` is refused while this many of the bot's wait | `routines::follow_up` | `follow_up_set` `outcome: limit` |
 | **Limit queued routine runs** (`routineQueue`) | bot | off, 16; 4–100 by 4 | A routine piling up runs: a delivery or retry is refused (`409`, the cloud queue retries) while this many of its runs wait to start | `routines::queue_cap`, `busy` | `routine_webhook_refused` `reason: busy` |
-| **Limit bots it creates** (`createdBots`) | bot | off, 20; 5–50 by 5 | A manager multiplying bots: `create_bot` is refused while this many bots it made (`createdBy` is this bot) are still there | `chat::manage::check_created` | `team_managed` `error: limit` |
+| **Limit bots it creates** (`createdBots`) | bot | off, 20; 5–50 by 5 | A manager multiplying bots: `create_bot` is refused while this many bots under it are still there: the bots it made (`createdBy` is this bot), the bots those made, and so on (each bot it makes manages the team too, so the limit bounds the whole tree; a limit on a bot higher up the line counts too) | `chat::manage::check_created` | `team_managed` `error: limit` |
 | **Limit routines per change** (`createdRoutines`) | bot | off, 20; 5–50 by 5 | One `create_bot` / `update_bot` saving routines without end | `chat::manage::routines` | `team_managed` `error: limit` |
 | **Space out watchdog wake-ups** (`watchdogWakes`) | bot | off, 60 min; 15–240 by 15 | A stuck thread waking its bot again and again: at most once in this many minutes. Off, a stuck thread can wake it at every look, every 5 minutes | `work::watch::held` (`Skip::Cooldown`) | `watchdog_flagged` `reason: cooldown` |
 | **Limit rounds** (`groupRounds`) | group | off, 3; 1–10 by 1 | Members answering each other in a room without end: the room turn stops after this many rounds, with a notice | `chat::group::run`, `limited` | `group_turn_limited` (`limit`, `at`) |

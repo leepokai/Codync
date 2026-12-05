@@ -2762,7 +2762,7 @@
   "Limit queued routine runs": "待機中のルーティン実行を制限",
   "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.": "この数の実行が開始待ちの間、このボットのルーティンは新しい実行を断ります。Webhook は後で再試行します。",
   "Limit bots it creates": "作成するボットを制限",
-  "With Manage team on, the bot can't create more bots while this many it made are still there.": "チーム管理がオンのとき、作成したボットがこの数だけ残っている間は新しいボットを作れません。",
+  "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.": "チーム管理がオンのとき、このボットやそのボットが作成したボットがこの数だけ残っている間は新しいボットを作れません。",
   "Limit routines per change": "変更ごとのルーティンを制限",
   "With Manage team on, one change by the bot saves at most this many routines.": "チーム管理がオンのとき、ボットの1回の変更で保存できるルーティンはこの数までです。",
   "Space out watchdog wake-ups": "ウォッチドッグの起動間隔をあける",

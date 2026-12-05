@@ -11,7 +11,7 @@ enum class LimitUnit { Percent, Count, Minutes, PerHour }
 
 /**
  * One limit the settings show (docs/features/usage-limits.md#usage-brakes): its wire key, its scale (`min..max` in
- * steps of [step], [default] until the user moves it; the host's `LimitKey::scale`) and its words (iOS `LimitSpec`).
+ * steps of [step], [default] until the user moves it; the host's `LimitKey::scale`) and its words (iOS `Limit.Key`).
  */
 data class LimitSpec(val key: String, val title: String, val detail: String, val unit: LimitUnit,
     val min: Int, val max: Int, val step: Int, val default: Int) {
@@ -44,7 +44,7 @@ val WORK_LIMITS = listOf(
     LimitSpec("routineQueue", "Limit queued routine runs",
         "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.", LimitUnit.Count, 4, 100, 4, 16),
     LimitSpec("createdBots", "Limit bots it creates",
-        "With Manage team on, the bot can't create more bots while this many it made are still there.", LimitUnit.Count, 5, 50, 5, 20),
+        "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.", LimitUnit.Count, 5, 50, 5, 20),
     LimitSpec("createdRoutines", "Limit routines per change",
         "With Manage team on, one change by the bot saves at most this many routines.", LimitUnit.Count, 5, 50, 5, 20),
     LimitSpec("watchdogWakes", "Space out watchdog wake-ups",

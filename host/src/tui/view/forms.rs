@@ -79,7 +79,7 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
         ),
         LimitKey::CreatedBots => (
             "Limit bots it creates",
-            "With Manage team on, the bot can't create more bots while this many it made are still there.",
+            "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.",
         ),
         LimitKey::CreatedRoutines => (
             "Limit routines per change",

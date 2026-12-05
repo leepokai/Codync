@@ -74,6 +74,18 @@ mod tests {
     }
 
     #[test]
+    fn a_patch_keeps_the_saved_limits_it_leaves_out() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "limits": {"waitingRequests": {"on": true, "at": 32}}}))
+        .expect("a bot config");
+        let cfg =
+            patched(&stored, &json!({"limits": {"waitingTasks": {"on": true, "at": 20}}})).expect("a valid patch");
+        let limits = serde_json::to_value(&cfg.limits).expect("limits serialize");
+        assert_eq!(limits["waitingRequests"], json!({"on": true, "at": 32}), "left out: kept");
+        assert_eq!(limits["waitingTasks"], json!({"on": true, "at": 20}));
+    }
+
+    #[test]
     fn a_patch_never_changes_the_project_settings_answer() {
         let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
             "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))

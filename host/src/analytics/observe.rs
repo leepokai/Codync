@@ -389,9 +389,7 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                 }
                 // A limit turned on or off (`<key>`), or its number moved (`<key>At`) (Limits).
                 for (key, sent) in b["limits"].as_object().into_iter().flatten() {
-                    let Ok(limit) = serde_json::from_value::<crate::store::LimitKey>(key.as_str().into()) else {
-                        continue;
-                    };
+                    let Some(limit) = crate::store::LimitKey::from_wire(key) else { continue };
                     let was = c.limits.get(limit);
                     if let Some(on) = sent["on"].as_bool().filter(|on| *on != was.on) {
                         p.insert(key.clone(), on.into());

@@ -44,7 +44,7 @@ export const WITHOUT_YOU: LimitSpec[] = [
   spec('followUpChain', 'Limit follow-ups in a row', 'After this many follow-ups in a row without a word from you, the bot stops and asks you.', [4, 100, 4, 24]),
   spec('waitingFollowUps', 'Limit waiting follow-ups', "The bot can't set more follow-ups while this many wait.", [2, 50, 2, 10]),
   spec('routineQueue', 'Limit queued routine runs', "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.", [4, 100, 4, 16]),
-  spec('createdBots', 'Limit bots it creates', "With Manage team on, the bot can't create more bots while this many it made are still there.", [5, 50, 5, 20]),
+  spec('createdBots', 'Limit bots it creates', "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.", [5, 50, 5, 20]),
   spec('createdRoutines', 'Limit routines per change', 'With Manage team on, one change by the bot saves at most this many routines.', [5, 50, 5, 20]),
   spec('watchdogWakes', 'Space out watchdog wake-ups', 'Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.', [15, 240, 15, 60], 'minutes'),
 ]

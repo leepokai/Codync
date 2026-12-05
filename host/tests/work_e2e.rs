@@ -3107,6 +3107,10 @@ async fn the_usage_brakes_are_off_until_the_user_turns_them_on() {
         let refused = host.refused("updateBot", json!({"id": bot, "slowNearLimitPercent": percent})).await;
         assert_eq!(refused, "slowNearLimitPercent and pauseNearLimitPercent are 50 to 95 in steps of 5");
     }
+    for at in [0, 3] {
+        let refused = host.refused("updateBot", json!({"id": bot, "limits": {"waitingTasks": {"on": true, "at": at}}}));
+        assert_eq!(refused.await, "limits.waitingTasks is 5 to 100 in steps of 5");
+    }
     assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true);

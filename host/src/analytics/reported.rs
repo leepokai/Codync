@@ -126,6 +126,11 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    /// A member's line in a group about a task it started there was opened (desktop click).
+    GroupTaskOpened {
+        /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
+        found: bool,
+    },
     /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
     OutsideThreadOpened {
         kind: OutsideThread,
@@ -917,6 +922,7 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,

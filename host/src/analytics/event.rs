@@ -53,6 +53,8 @@ pub enum Event {
     QuoteOpened,
     /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group reply thread).
     OutsideThreadOpened,
+    /// A member's line in a group about a task it started there was opened.
+    GroupTaskOpened,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -464,6 +466,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::GroupTaskOpened => "group_task_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",

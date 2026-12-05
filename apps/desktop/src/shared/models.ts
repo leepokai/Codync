@@ -618,6 +618,9 @@ export interface EntryData {
   planStart?: { version: number; parts?: unknown[] }
   /** notice in a plan thread: the working threads it started (`Working · … started`). */
   planWork?: string[]
+  /** agent in a group: a member's message about a task it started there, read through `groupTaskOf` (`group-task.ts`);
+   * `text` keeps an English fallback. */
+  groupTask?: unknown
 }
 
 export interface Entry {

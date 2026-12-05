@@ -109,6 +109,40 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(copy.startedBy?.label == "Cursor", "it survives this app's own copy")
     }
 
+    @Test func aTaskStartedFromAGroupNamesIt() throws {
+        let work = try bot(#","work":[{"id":"a","status":"working","group":{"id":"g","name":"Crew"}},{"id":"b","status":"working","group":"Crew"},{"id":"c","status":"working","group":{"id":"g","name":""}},{"id":"d","status":"working"}]"#).work
+        #expect(work.map(\.id) == ["a", "b", "c", "d"], "a group that doesn't read never loses the task")
+        #expect(work.map(\.group?.name) == ["Crew", nil, nil, nil])
+        #expect(work[0].groupLine(english) == "From group Crew")
+        #expect(work[0].groupLine(traditional)?.contains("Crew") == true)
+        #expect(work[3].groupLine(english) == nil, "a task not from a group says nothing")
+        let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(work[0]))
+        #expect(copy.group == WorkTask.FromGroup(id: "g", name: "Crew"), "it survives this app's own copy")
+    }
+
+    @Test func aGroupsLineAboutAMembersTaskIsWordedFromItsStatus() throws {
+        func line(_ marker: String) throws -> GroupTask? {
+            try card("e", #"{"text":"Started: Fix login","final":true,"author":"m1","groupTask":\#(marker)}"#, kind: "agent").data.groupTask
+        }
+        let started = try line(#"{"bot":"m1","task":"t1","title":"Fix {title} login","status":"started"}"#)
+        #expect(started?.lines(english)?.head == "Started: Fix {title} login", "the title is filled in once, as it is")
+        #expect(started?.lines(english)?.summary == nil)
+        let done = try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"done","summary":"Patched auth.rs"}"#)
+        #expect(done?.lines(english)?.head == "Finished: Fix login")
+        #expect(done?.lines(english)?.summary == "Patched auth.rs")
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"failed"}"#)?.lines(english)?.head == "Couldn't finish: Fix login")
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"stopped"}"#)?.lines(english)?.head == "Stopped: Fix login")
+        #expect(done?.lines(traditional)?.head.hasSuffix("Fix login") == true)
+        #expect(done?.lines(traditional)?.head != "Finished: Fix login", "the template is translated")
+        // What doesn't read leaves the message as its text, never fails it.
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"paused"}"#)?.lines(english) == nil)
+        #expect(try line(#"{"task":"t1","status":"done"}"#)?.lines(english) == nil)
+        let odd = try card("e", #"{"text":"Started: Fix login","groupTask":"nope"}"#, kind: "agent")
+        #expect(odd.data.text == "Started: Fix login")
+        #expect(odd.data.groupTask?.lines(english) == nil)
+        #expect(try card("e", #"{"text":"Hi"}"#, kind: "agent").data.groupTask == nil)
+    }
+
     @Test func aTaskSaysWhetherItWorksInItsOwnFolder() throws {
         let owner = try bot(#","work":[{"id":"o","status":"working","folder":"/h/.codync/threads/1","ownFolder":true},{"id":"p","status":"working","folder":"/h/p"}]"#)
         #expect(owner.work.map(\.ownFolder) == [true, false], "an older host sends no flag")

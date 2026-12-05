@@ -99,6 +99,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
+    case groupTaskOpened(found: Bool)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
@@ -360,6 +362,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .groupTaskOpened: "group_task_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planViewed: "plan_viewed"
         case .computerHeadingTapped: "computer_heading_tapped"
@@ -381,7 +384,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
-        case let .conversationFindSearched(found), let .quoteOpened(found): return ["found": .bool(found)]
+        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]

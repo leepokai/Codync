@@ -1,0 +1,56 @@
+import Foundation
+
+/// A member's line in a group chat about a task it started there (`add_task` in its reply): the host's
+/// `data.groupTask` on that member's message, which says the task started or how it ended. The message's `text` is the
+/// English line an older app shows; this app words it from `status` and opens the member's thread (`bot`, `task`).
+/// Anything that doesn't read leaves the message as its text.
+public struct GroupTask: Codable, Hashable, Sendable {
+    /// What the line says of the task.
+    public enum Status: String, Codable, Sendable {
+        case started, done, failed, stopped
+
+        /// The line's template: a phrase to look up, then filled with the title.
+        public var template: String {
+            switch self {
+            case .started: "Started: {title}"
+            case .done: "Finished: {title}"
+            case .failed: "Couldn't finish: {title}"
+            case .stopped: "Stopped: {title}"
+            }
+        }
+    }
+
+    /// The member bot whose box holds the task, and the task's id there.
+    public var bot: String
+    public var task: String
+    public var title: String
+    /// Nil for one this app doesn't know (a newer host's).
+    public var status: Status?
+    /// The first line of what the task reported, once it ended.
+    public var summary: String?
+
+    public init(bot: String, task: String, title: String, status: Status?, summary: String? = nil) {
+        self.bot = bot
+        self.task = task
+        self.title = title
+        self.status = status
+        self.summary = summary
+    }
+
+    /// Never fails its message: a field that doesn't read is empty.
+    public init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        bot = (try? c?.decodeIfPresent(String.self, forKey: .bot)) ?? ""
+        task = (try? c?.decodeIfPresent(String.self, forKey: .task)) ?? ""
+        title = (try? c?.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        status = (try? c?.decodeIfPresent(Status.self, forKey: .status)) ?? nil
+        summary = (try? c?.decodeIfPresent(String.self, forKey: .summary)).flatMap { $0?.isEmpty == false ? $0 : nil }
+    }
+
+    /// The bubble's lines: how the task stands (the template translated first, then the title, which is content), and
+    /// the summary under it. Nil when it doesn't read as a task of a member's, which then shows as its message's text.
+    public func lines(_ tr: (String) -> String = { L10n.tr($0) }) -> (head: String, summary: String?)? {
+        guard let status, !bot.isEmpty, !task.isEmpty else { return nil }
+        return (L10n.fill(tr(status.template), ["title": title]), summary)
+    }
+}

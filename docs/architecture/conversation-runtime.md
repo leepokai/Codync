@@ -43,7 +43,8 @@ sessions, so a turn anywhere is keyed by a bot id:
   works one task per turn, may go on to a task that follows (`after`) in the same session, and ends when nothing is
   left; its transcript stays. No client lists it as a bot.
 - **A group reply thread** (`chat/group/thread.rs`): one per member and group, answering that group's room turns.
-  It is outside the box: no task, no seat, no report ([groups](../features/groups-and-replies.md)).
+  It is outside the box: no task, no seat, no report ([groups](../features/groups-and-replies.md)). Its `add_task`
+  puts a task in its member's box, tagged with the group ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
   agent with nothing of Codync's ([threads without a bot](../features/work.md#threads-without-a-bot)).
 
@@ -51,7 +52,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat only) | Yes | A report, which becomes a turn of the chat | Yes |
+| The bot (`add_task`, from its own chat or a group's room turn) | Yes | A report, which becomes a turn of the chat | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | Another bot's request (`message_bot`) | Yes | The asking bot's reply | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |

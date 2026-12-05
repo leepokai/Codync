@@ -31,6 +31,8 @@ import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, UserSwitchNotice } from './HandoffNotice'
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 import { PlanThreadNotice } from './PlanNotice'
+import { GroupTaskMessage } from './GroupTaskMessage'
+import { groupTaskOf } from '@shared/group-task'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -275,6 +277,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
   // A voice note's player keeps the message's Copy (its text), as on the phones.
   const menu: MessageMenu = { items: rest, reactions }
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
+  const groupTask = groupTaskOf(entry.data.groupTask)
   return (
     <div className="message agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
@@ -294,6 +297,8 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
             </>
           ) : entry.data.files?.length ? (
             <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
+          ) : groupTask ? (
+            <GroupTaskMessage task={groupTask} />
           ) : (
             <MarkdownText text={entry.data.text ?? ''} findable />
           )}

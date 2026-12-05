@@ -29,6 +29,8 @@ struct ChatRow: View {
     var openPlanThread: ((String) -> Void)?
     /// A `Plan saved · v3 · …` row in a plan thread: that version of the plan.
     var openPlanVersion: ((Int) -> Void)?
+    /// A group member's line about a task it started there: that member's thread.
+    var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -47,7 +49,8 @@ struct ChatRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
                 if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author) }
-                AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote)
+                AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
+                            openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? 34 : 0)
             }
@@ -291,6 +294,7 @@ struct AgentBubble: View {
     var selectText: (() -> Void)?
     var openArtifact: ((ArtifactRef) -> Void)?
     var openQuote: ((String) -> Void)?
+    var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
     /// In a task's thread a message has Copy alone: reactions and "Show what it did" are the chat's.
     @Environment(\.workThread) private var thread
@@ -308,6 +312,8 @@ struct AgentBubble: View {
                         ArtifactCard(botId: entry.botId, ref: artifact) { openArtifact?(artifact) }
                     } else if let voiceNote = entry.data.voiceNoteFile {
                         VoiceNoteBubble(entry: entry, file: voiceNote)
+                    } else if let openGroupTask, let link = entry.data.groupTask, let lines = link.lines() {
+                        GroupTaskBubble(head: lines.head, summary: lines.summary) { openGroupTask(link) }
                     } else {
                         MarkdownText(entry.data.text ?? "").equatable()
                             .padding(.horizontal, 16)
@@ -340,6 +346,28 @@ struct AgentBubble: View {
     }
 }
 
+/// A member's line in a group about a task it started there (`GroupTask`): how the task stands, what it reported under
+/// it, in the member's bubble; a tap opens its thread.
+struct GroupTaskBubble: View {
+    let head: String
+    let summary: String?
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(head, systemImage: "checklist").foregroundStyle(Palette.text)
+                if let summary { Text(summary).foregroundStyle(Palette.secondary) }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(L10n.tr("Open thread"))
+    }
+}
 
 struct NoticeRow: View {
     let entry: Entry

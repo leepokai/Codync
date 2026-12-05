@@ -111,8 +111,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `place` (`here` | `worktree`) is where in a git repository it works, over the bot's [worktree mode](#worktrees);
   left out, the mode decides. A worktree asked of the bot's own folder, or of a folder outside a git repository, is
   left out, and `placeNote` says why; with `after` it says the task works where that one does. Refused
-  outside the bot's own chat with the user (a room, another bot's request, a routine run: `add_task works only in
-  your own chat with the user`), in a thread, past 20 waiting tasks, when `after` names
+  outside the bot's own chat with the user (another bot's request, a routine run: `add_task works only in
+  your own chat with the user`), in a thread (but a group reply thread's room turn, which puts the task in its
+  member's box: [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), past 20 waiting tasks, when `after` names
   no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
   carries that report's hops) while the bot's agent or the one its threads start on is past 90% of its plan (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`). Stopping the turn that added a task drops it. Refused
@@ -1018,7 +1019,9 @@ only recalled, never listed.
   characters. `source` is `{kind: routine, id: <routine id>}` or `{kind: request, id?: <asking bot id>}`, and absent
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
   `{label, client, level}` on a thread an outside app started over MCP ([MCP access](mcp-access.md)), and absent
-  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `worktree` is
+  otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `group` is
+  `{id, name}` on a task a member started from a group chat ([starting work from a group](groups-and-replies.md#starting-work-from-a-group)), and absent
+  otherwise; the apps show "From group <name>" the same way. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
   agent [reports work running in the background](#background-work-its-agent-reports), and absent otherwise; the
@@ -1375,7 +1378,7 @@ old and not once its task ended (`market/agent_sign_in.rs`), a task's end and th
 covered by a test: a reopened task's kept worktree becoming its folder again and a removed one's thread moving to the bot's folder end to end (the unit test covers the folder), a message to a task whose thread is on a task that followed it, a message that arrives as the task's turn ends (the lock that orders them), a real agent resuming a reopened session, a replaced brief carrying what waited, a worktree reused by a task that starts again, one inherited by a task that follows, a
 stopped task's worktree looked over, a task stopped while it waits for a sign-in ending its thread, a worktree's dev server and artifact, git failing, a real agent in a worktree, the host-start reclaim end to end (`tidy` spawning
 `tidy_orphans`, `pick_up` settling what `recheck` took),
-the Live Activity push itself (the relay isn't in the tests), a routine's time limit in a thread, a lost run or request at the hourly look, a run the box lost at host start, a request from another computer or the cloud assistant as a task, `message_bot` from a run's thread, a thread's voice note, a choice card's timeout and its end at a host restart, the usage and in-a-row limits, the desktop's Add a fallback opening Settings, `add_task` refused in a room or a bot's request (a routine run is: `routines/tests.rs`), a report turn that fails, a
+the Live Activity push itself (the relay isn't in the tests), a routine's time limit in a thread, a lost run or request at the hourly look, a run the box lost at host start, a request from another computer or the cloud assistant as a task, `message_bot` from a run's thread, a thread's voice note, a choice card's timeout and its end at a host restart, the usage and in-a-row limits, the desktop's Add a fallback opening Settings, `add_task` refused in a bot's request (a routine run is: `routines/tests.rs`), a report turn that fails, a
 thread's dev server, a task sent back to waiting by a restart end to end, a task moving to the past ones end to end,
 `recall_task` end to end, a Stop dropping a waiting watchdog wake-up, one dropped because its task ended before its
 turn end to end, a newer wake-up taking a waiting one's place, the card reminder's push, a thread's message given back to its task

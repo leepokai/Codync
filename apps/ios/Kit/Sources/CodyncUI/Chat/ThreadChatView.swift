@@ -18,6 +18,12 @@ public struct ThreadTarget {
     }
 }
 
+/// A thread pushed over a chat: a plan thread of the chat's bot, or a task of a group member's (`botId`).
+struct PushedThread: Hashable {
+    var botId: String
+    var task: WorkTask
+}
+
 extension View {
     /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
     /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
@@ -432,6 +438,9 @@ private struct ThreadStatusLine: View {
             .accessibilityIdentifier("thread-status")
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
+            }
+            if let group = task.groupLine() {
+                Text(group).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
             if showsWhere { WhereCopy(task: task) }
         }

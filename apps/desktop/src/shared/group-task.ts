@@ -1,0 +1,41 @@
+// A member bot's task in a group chat: when a bot answering in a group starts a task with `add_task`, the group shows
+// the member's message about it (`data.groupTask` on its agent entry), once on starting and once on ending. `data.text`
+// keeps an English fallback for clients before it.
+
+import { fill } from './fill.ts'
+
+export type GroupTaskStatus = 'started' | 'done' | 'failed' | 'stopped'
+
+/** `data.groupTask`: the member bot, its task in that bot's box, the task's title, and how it stands. */
+export interface GroupTask {
+  bot: string
+  task: string
+  title: string
+  status: GroupTaskStatus
+  /** What its thread reported, on ending; content, shown as it is. */
+  summary?: string
+}
+
+const STATUSES: readonly string[] = ['started', 'done', 'failed', 'stopped'] satisfies GroupTaskStatus[]
+
+const HEADS: Record<GroupTaskStatus, string> = {
+  started: 'Started: {title}',
+  done: 'Finished: {title}',
+  failed: "Couldn't finish: {title}",
+  stopped: 'Stopped: {title}',
+}
+
+/** `data.groupTask` as sent, or null when absent or one this app can't read (its entry then shows `data.text`). */
+export function groupTaskOf(raw: unknown): GroupTask | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { bot, task, title, status, summary } = raw as Record<string, unknown>
+  if (typeof bot !== 'string' || !bot || typeof task !== 'string' || !task || typeof title !== 'string') return null
+  if (typeof status !== 'string' || !STATUSES.includes(status)) return null
+  return { bot, task, title, status: status as GroupTaskStatus, ...(typeof summary === 'string' && summary ? { summary } : {}) }
+}
+
+/** The message's lines: its first one in the user's language with the title filled in after translating, and the
+ * summary below it as it came (null without one). */
+export function groupTaskLines(task: GroupTask, tr: (text: string) => string): { head: string; summary: string | null } {
+  return { head: fill(tr(HEADS[task.status]), { title: task.title }), summary: task.summary ?? null }
+}

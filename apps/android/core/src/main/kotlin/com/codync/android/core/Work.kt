@@ -78,6 +78,10 @@ data class WorkSource(val kind: SourceKind, val id: String? = null)
 @Serializable
 data class StartedBy(val label: String = "")
 
+/** The group chat a member bot started a task from (`add_task` in its reply there); only its [name] shows. */
+@Serializable
+data class FromGroup(val id: String = "", val name: String = "")
+
 /** The git worktree a thread works in, when it started while another thread of the bot worked in the same repository. */
 @Serializable
 data class Worktree(val branch: String, val path: String = "")
@@ -150,6 +154,8 @@ data class WorkTask(
     val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
+    /** The group chat its bot started it from; null for any other, and from an older host. */
+    val group: FromGroup? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
     val model: ThreadSetup.Model? = null,
     /** The login of the agent its thread runs on (a fallback's while on one); null for that agent's default login. */
@@ -318,6 +324,9 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
                 ?.takeIf { it.branch.isNotEmpty() }
             val background = (fields["background"] as? JsonArray).orEmpty().mapNotNull { backgroundTask(it) }
             val model = ThreadSetup.Model.decode(fields["model"])
+            // One without a name (or that doesn't read) says nothing rather than failing the row.
+            val group = fields["group"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(FromGroup.serializer(), JsonObject(it)) }.getOrNull() }
+                ?.takeIf { it.name.isNotEmpty() }
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val pr = pullRequest(fields["pr"])
             val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
@@ -341,10 +350,10 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
                     - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
                     fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard)

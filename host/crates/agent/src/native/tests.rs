@@ -290,3 +290,23 @@ fn what_the_adapters_send_reads_back_as_the_same_events() {
         (call.id, call.title, call.kind, call.status, call.content)
     );
 }
+
+#[test]
+fn a_claude_edit_carries_its_diff_and_file_for_a_preview() {
+    let mut reader = claude::Reader::new();
+    let events = reader
+        .read(json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "e1", "name": "Edit",
+            "input": {"file_path": "/w/a.rs", "old_string": "x", "new_string": "y"}}]}}))
+        .events;
+    let call = events.iter().find_map(|e| matches!(e, Event::ToolStarted(_) | Event::ToolUpdated(_)).then(|| tool(e)));
+    let call = call.expect("the Edit call");
+    assert_eq!(
+        call.content,
+        Some(vec![ToolContent::Diff {
+            path: "/w/a.rs".to_owned(),
+            old_text: "x".to_owned(),
+            new_text: "y".to_owned()
+        }])
+    );
+    assert_eq!(call.locations, Some(json!([{"path": "/w/a.rs"}])));
+}

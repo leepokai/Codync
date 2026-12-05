@@ -274,8 +274,37 @@ fn tool_call(id: &str, name: &str, input: Option<&Value>, status: &str, parent: 
         kind: Some(tool_kind(name).to_owned()),
         status: Some(status.to_owned()),
         parent,
+        content: input.and_then(|i| edits(name, i)),
+        locations: input.and_then(|i| file(name, i)).map(|path| serde_json::json!([{"path": path}])),
         input: input.filter(|i| !i.is_null()).cloned(),
         ..ToolCall::default()
+    }
+}
+
+/// What a file-editing call changes, as diffs a client previews: a `Write`'s whole new text, an `Edit`'s or each of a
+/// `MultiEdit`'s replacements.
+fn edits(name: &str, input: &Value) -> Option<Vec<ToolContent>> {
+    let path = text(&input["file_path"])?;
+    let diff = |edit: &Value, old: &str, new: &str| ToolContent::Diff {
+        path: path.clone(),
+        old_text: edit[old].as_str().unwrap_or_default().to_owned(),
+        new_text: edit[new].as_str().unwrap_or_default().to_owned(),
+    };
+    let diffs: Vec<ToolContent> = match name {
+        "Write" => vec![diff(input, "", "content")],
+        "Edit" => vec![diff(input, "old_string", "new_string")],
+        "MultiEdit" => input["edits"].as_array()?.iter().map(|e| diff(e, "old_string", "new_string")).collect(),
+        _ => return None,
+    };
+    Some(diffs).filter(|d| !d.is_empty())
+}
+
+/// The file a call works on.
+fn file(name: &str, input: &Value) -> Option<String> {
+    match name {
+        "Read" | "Edit" | "MultiEdit" | "Write" => text(&input["file_path"]),
+        "NotebookEdit" | "NotebookRead" => text(&input["notebook_path"]),
+        _ => None,
     }
 }
 

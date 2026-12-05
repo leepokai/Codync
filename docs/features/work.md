@@ -689,7 +689,8 @@ result takes no turn of the bot's**: the user reads it in the thread. Only a bot
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, `startThread {…, plan: true}`, or the user's yes to the
-lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat, its own Plans section,
+lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Outside the limit), its
+own Plans section in the threads list,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`
 ([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.

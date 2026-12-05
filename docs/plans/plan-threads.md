@@ -295,13 +295,14 @@ Every client gets the same pieces; layout follows each platform.
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
 | New-thread page | **Plan first** chip | **Plan first** chip | **Plan first** chip | none |
-| Where plans list | **Plans** section at the top of the thread list | same | **Plans** heading in the sidebar thread list | **Plans** block on a bot's Details page; plans lead the `E` page |
+| Where plans list | **Plans** section at the top of the thread list | same | **Plans** heading in the sidebar thread list | no Threads list: live plans on the `E` page |
 | The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
 | Links, read-only line | under the title, tap opens / explains | same | same | in the heading |
 
 The Plans section sits under Needs you, whatever the grouping; a plan whose start card is open lists under Needs
-you until it is answered, and plans list in no other section. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
+you until it is answered, and plans list in no other section of the threads list. On a bot's Details a working plan
+lists under **Outside the limit** (dashed, `seat: false`) on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client.
 
 ## Notifications

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { holdText, isNoPlanYet, normalizePlanText, planLinks } from './plans.ts'
-import { normalizeWork, threadSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
+import { normalizeWork, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
 
 const same = (text: string) => text
 const row = (id: string, change: Record<string, unknown> = {}) => normalizeWork([{ id, title: `Title ${id}`, status: 'working', origin: 'user', ...change }])[0]!
@@ -55,4 +55,15 @@ test('the Threads page lists plans in their own section under Needs you, whateve
     assert.deepEqual(all.plans.map((r) => r.task.id), ['p2', 'p1'], `${grouping}: newest first`)
     assert.deepEqual(elsewhere, ['t'], `${grouping}: plans in no other section`)
   }
+})
+
+test("a bot's Details lists a working plan in the dashed Outside the limit card: it takes no seat", () => {
+  const work = normalizeWork([
+    { id: 't', title: 't', status: 'working', thread: 'thread-t', seat: true },
+    { id: 'p', title: 'p', status: 'working', thread: 'thread-p', kind: 'plan', seat: false },
+  ])
+  const sections = workSections(work, 2)
+  assert.deepEqual(sections.threads.map((t) => t.id), ['t'])
+  assert.deepEqual(sections.outside.map((t) => t.id), ['p'])
+  assert.equal(sections.inUse, 1)
 })

@@ -3188,6 +3188,7 @@ async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
     assert_eq!(notice["data"]["text"], "Planning · Tidy the docs PLAN:save");
     let opened = result(&host, &bot, "Tidy the docs PLAN:save", "Plan: Saved").await;
     assert_eq!(opened["kind"], "plan");
+    assert_eq!(opened["seat"], false, "a plan takes no seat: the apps list it under Outside the limit");
     let entries = transcript(&host, &bot, &opened).await;
     assert!(
         entries[0]["data"]["planContext"].as_str().is_some_and(|c| c.contains("/plan Tidy the docs")),

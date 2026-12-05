@@ -108,8 +108,11 @@ impl DetailsPage {
         }
         out.push(section("Routines", String::new(), self.routines.iter().flatten().map(DetailRow::Routine).collect()));
         let older = self.older.rows.iter().filter(|o| !work.iter().any(|w| w.id == o.id));
-        let ended: Vec<DetailRow<'a>> =
-            recent.into_iter().chain(older).map(|t| if t.is_plan() { DetailRow::Plan(t) } else { DetailRow::Recent(t) }).collect();
+        let ended: Vec<DetailRow<'a>> = recent
+            .into_iter()
+            .chain(older)
+            .map(|t| if t.is_plan() { DetailRow::Plan(t) } else { DetailRow::Recent(t) })
+            .collect();
         if !ended.is_empty() {
             out.push(section("Recent", String::new(), ended));
         }

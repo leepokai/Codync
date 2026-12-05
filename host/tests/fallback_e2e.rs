@@ -80,8 +80,18 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     assert_eq!(standin.iter().filter(|r| r["method"] == "session/new").count(), 1);
 
     std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    let prompts_before = host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == "session/prompt").count();
     host.call("switchBack", json!({"botId": bot})).await;
-    wait_for(&host, &bot, "back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    let selection = wait_for(&host, &bot, "selection line", |e| {
+        e["data"]["text"] == "Custom command is selected for the next message."
+    })
+    .await;
+    assert!(selection["data"]["agentSwitch"].is_null(), "selection isn't a completed handoff");
+    assert_eq!(
+        host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == "session/prompt").count(),
+        prompts_before,
+        "selecting an idle agent doesn't start a turn"
+    );
     assert!(bot_value(&host, &bot).await["agentStep"].is_null());
     host.reply(&bot, "Thanks").await;
     let last = last_prompt(&host, &bot, "primary");
@@ -256,7 +266,10 @@ async fn a_command_right_after_going_back_leaves_the_catch_up_for_the_next_messa
 
     std::fs::remove_file(folder.join("primary.limit")).unwrap();
     host.call("switchBack", json!({"botId": bot})).await;
-    wait_for(&host, &bot, "back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    wait_for(&host, &bot, "selection line", |e| {
+        e["data"]["text"] == "Custom command is selected for the next message."
+    })
+    .await;
     host.reply(&bot, "/review the login tests").await;
     assert_eq!(last_prompt(&host, &bot, "primary"), "/review the login tests", "the command goes as typed");
     host.reply(&bot, "Thanks").await;

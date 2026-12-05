@@ -499,6 +499,11 @@ impl Actor {
         {
             return;
         }
+        if !self.stop_requested
+            && done.as_ref().is_ok_and(|result| acp::StopReason::of(result) != acp::StopReason::Cancelled)
+        {
+            self.tell_pending_switch();
+        }
         let (session, routine) = (self.turn_session.clone(), self.active_routine.is_some());
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;

@@ -1,9 +1,106 @@
 import { test, expect } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { signedOutBot } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, standInAgent, workAgent, workBot } from './sandbox.ts'
+import { api, attach, openDetails, sandbox, standInAgent, useEnglish, workAgent, workBot } from './sandbox.ts'
+
+const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
+
+useEnglish()
 
 type Bot = { backend: string; status?: string; model: string | null; agentStep?: unknown; fallbacks: { backend: string; model: string | null }[] }
+
+test('failed fallback startup does not say that the agent carried on', async () => {
+  const { browser, page } = await attach()
+  const name = `Fallback start failure e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name,
+      backend: 'kimi',
+      command: `${fixtureCommand(relayAgent)} primary`,
+      connectors: [],
+      skills: [],
+      notify: false,
+      fallbacks: [{ backend: 'codex', command: 'exit 1', model: null, modelOptions: {} }],
+    })
+    botId = bot.id
+    const workspace = join(sandbox().home, 'bots', bot.id, 'workspace')
+    writeFileSync(join(workspace, 'primary.signedout'), '')
+    await api(page, 'send', { botId, text: 'Try the fallback', clientNonce: `n-${Date.now()}` })
+
+    const history = async () => (await api<{ entries: { kind: string; data: { text?: string; agentSwitch?: unknown } }[] }>(page, 'history', { botId })).entries
+    await expect.poll(async () => (await history()).some((entry) => entry.data.text?.startsWith("Couldn't start the agent")), { timeout: 30_000 }).toBe(true)
+    const entries = await history()
+    expect(entries.some((entry) => entry.data.agentSwitch), 'a failed fallback is not announced as a completed handoff').toBe(false)
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    await expect(page.getByText("Couldn't start the agent", { exact: false })).toBeVisible()
+    await api(page, 'switchBack', { botId })
+    await expect(page.getByText('Kimi Code is selected for the next message.', { exact: true })).toBeVisible()
+    expect((await history()).some((entry) => entry.data.agentSwitch)).toBe(false)
+    await page.screenshot({ path: 'test-results/fallback-start-failure.png' })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a successful fallback is announced after its agent answers the prompt', async () => {
+  const { browser, page } = await attach()
+  const name = `Fallback start success e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await signedOutBot(page, name)
+    const history = async () => (await api<{ entries: { data: { text?: string; agentSwitch?: { carried?: string | null } } }[] }>(page, 'history', { botId })).entries
+    await expect.poll(async () => (await history()).some((entry) => entry.data.agentSwitch?.carried), { timeout: 30_000 }).toBe(true)
+    const change = (await history()).find((entry) => entry.data.agentSwitch)
+    expect(change?.data.text).toContain('Codex carried on')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a fallback that rejects the prompt is not announced, and its long error wraps', async () => {
+  const { browser, page } = await attach()
+  const name = `Fallback prompt rejection e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name,
+      backend: 'kimi',
+      command: `${fixtureCommand(relayAgent)} primary`,
+      connectors: [],
+      skills: [],
+      notify: false,
+      fallbacks: [{ backend: 'codex', command: `${fixtureCommand(relayAgent)} fallback`, model: null, modelOptions: {} }],
+    })
+    botId = bot.id
+    const workspace = join(sandbox().home, 'bots', bot.id, 'workspace')
+    writeFileSync(join(workspace, 'primary.signedout'), '')
+    const signedAsset = `https://release-assets.githubusercontent.com/github-production-release-asset/${'asset-'.repeat(36)}claude-agent-acp-darwin-arm64.zip?sig=redacted&jwt=redacted`
+    writeFileSync(join(workspace, 'fallback.error.json'), JSON.stringify({ code: -32603, message: `Synthetic prompt rejection（合成錯誤，請檢查下載連線）: ${signedAsset}\n診斷結尾仍然可讀。` }))
+    await api(page, 'send', { botId, text: 'Try the fallback', clientNonce: `n-${Date.now()}` })
+
+    const history = async () => (await api<{ entries: { kind: string; data: { text?: string; style?: string; agentSwitch?: unknown } }[] }>(page, 'history', { botId })).entries
+    await expect.poll(async () => (await history()).some((entry) => entry.data.text?.includes('Synthetic prompt rejection')), { timeout: 30_000 }).toBe(true)
+    const entries = await history()
+    expect(entries.some((entry) => entry.data.agentSwitch), 'a rejected prompt is not announced as a completed handoff').toBe(false)
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const message = page.locator('.chat-notice-error .selectable')
+    await expect(message).toContainText('Synthetic prompt rejection')
+    await expect(message).toContainText('診斷結尾仍然可讀。')
+    await expect.poll(async () => message.evaluate((element) => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'the chat does not overflow horizontally').toBe(true)
+    await page.screenshot({ path: 'test-results/fallback-long-error.png' })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
 
 // The chat's model chip shows the fallback the bot runs on (↪, and the panel's status row), and a model picked there
 // makes that agent the bot's own (`setChatModel`): the one it ran on moves to the front of its fallbacks.
@@ -15,6 +112,7 @@ test("the message box's model chip shows the fallback in use, and a model picked
     botId = await signedOutBot(page, name)
     const id = botId
     const current = async () => (await api<{ bot: Bot }>(page, 'updateBot', { id })).bot
+    await expect.poll(async () => (await current()).status, { timeout: 30_000 }).toBe('idle')
     await page.locator('.roster-row', { hasText: name }).click()
     const chip = page.locator('.composer-dock .thread-option[title="Model"]')
     await expect(chip.locator('.model-picker-mark')).toBeVisible()

@@ -211,6 +211,8 @@ pub enum FailureKind {
     NotSetUp,
     /// The agent stopped answering.
     Timeout,
+    /// The agent could not be prepared or started (for example, its registry build failed to download).
+    LaunchFailed,
     /// The agent process went away mid-request.
     Exited,
     /// The agent wouldn't take the bot's model.

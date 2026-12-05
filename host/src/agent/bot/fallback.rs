@@ -77,8 +77,8 @@ pub(super) struct Relay {
     /// The main session moved off this agent (and its session): its next turn there starts with a recap or a
     /// catch-up. Kept until the main session comes up on an agent.
     recap: Option<(String, Option<String>)>,
-    /// This attempt's move in the chat, which shows what the agent was told once its session is up.
-    line: Option<String>,
+    /// A fallback switch to report only after the next agent answers successfully.
+    pending_switch: Option<(BotConfig, usize, Option<String>)>,
     /// This attempt carries in the user's switch (`handoff`): its line stops being pending once the prompt is out.
     pub(super) handing_off: bool,
     /// What this attempt's agent hears first after the user's handoff (`carry_in`); this turn's only.
@@ -95,6 +95,7 @@ impl Relay {
         self.back_to_top = false;
         self.carried = None;
         self.handing_off = false;
+        self.pending_switch = None;
     }
 
     /// The attempt failed while the computer was offline (`went_offline`).
@@ -162,7 +163,6 @@ impl Actor {
             self.relay.held = None;
         }
         self.relay.new_attempt();
-        self.relay.line = None;
         self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
         let now = now_ms();
         let target = self.pick_step(now);
@@ -171,7 +171,7 @@ impl Actor {
         let was = self.step();
         if fallback::login(&self.base, target) != fallback::login::of(&from) {
             self.switch_to(target).await;
-            self.relay.line = self.tell_switch(&from, target);
+            self.relay.pending_switch = Some((from, target, None));
         }
         // Another step on the same login is another model in the same session.
         self.settle_model(target, now).await;
@@ -263,20 +263,29 @@ impl Actor {
         carried.extend(carry::takeover(&self.relay.failed));
         let text = (!carried.is_empty()).then(|| carried.join("\n\n"));
         let excerpt = text.as_deref().map(|t| carry::excerpt(t, LINE_CARRIED));
-        // A move of the chain shows what it carried; the user's switch shows that or nothing (`handed_off`).
-        let moved = self.relay.line.take().filter(|_| excerpt.is_some());
-        for id in moved.iter().chain(&user_switch) {
-            if let Some(mut line) = self.hub.store.entry(id) {
-                line.data["agentSwitch"]["carried"] = excerpt.clone().into();
-                if resumed && user_switch.as_ref() == Some(id) {
-                    line.data["agentSwitch"]["resumed"] = true.into();
-                }
-                self.hub.set_entry(id, &line.data);
+        // A move's line waits for a successful answer; the user's switch is already visible.
+        if let Some((_, _, carried)) = &mut self.relay.pending_switch {
+            carried.clone_from(&excerpt);
+        }
+        if let Some(id) = &user_switch
+            && let Some(mut line) = self.hub.store.entry(id)
+        {
+            line.data["agentSwitch"]["carried"] = excerpt.clone().into();
+            if resumed {
+                line.data["agentSwitch"]["resumed"] = true.into();
             }
+            self.hub.set_entry(id, &line.data);
         }
         // What was kept for this message is let go once the prompt went (`handed_off`).
         self.relay.handing_off = owed.is_some();
         self.relay.carried = text;
+    }
+
+    /// The fallback answered successfully, so the chain switch can be shown as a completed handoff.
+    pub(super) fn tell_pending_switch(&mut self) {
+        if let Some((from, target, carried)) = self.relay.pending_switch.take() {
+            self.tell_switch(&from, target, carried.as_deref());
+        }
     }
 
     /// What the chat calls the agent `cfg` runs: its name, with the login profile it runs on ("Claude Code
@@ -299,7 +308,7 @@ impl Actor {
 
     /// The chat line for a move from the agent `from` ran on to step `target`'s (`carry_in` adds what the new agent
     /// was told).
-    fn tell_switch(&self, from: &BotConfig, target: usize) -> Option<String> {
+    fn tell_switch(&self, from: &BotConfig, target: usize, carried: Option<&str>) -> Option<String> {
         let to = self.cfg.backend.clone();
         let from_login = fallback::login::of(from);
         let (from_name, to_name) = (self.called(from), self.called(&self.cfg));
@@ -326,10 +335,17 @@ impl Actor {
             "text": text,
             "style": "info",
             "agentSwitch": {
-                "from": from, "to": to, "back": back, "reason": reason, "resetsAt": until, "carried": null,
+                "from": from, "to": to, "back": back, "reason": reason, "resetsAt": until, "carried": carried,
             },
         });
         self.line(data)
+    }
+
+    fn tell_selection(&self) {
+        self.line(json!({
+            "text": format!("{} is selected for the next message.", self.called(&self.cfg)),
+            "style": "info",
+        }));
     }
 
     /// A notice with its own fields in the running turn's lane (or the bot's own chat between turns).
@@ -717,10 +733,9 @@ impl Actor {
         }
         let was = self.step();
         if fallback::login::of(&self.cfg) != own {
-            let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
-            self.tell_switch(&from, 0);
+            self.tell_selection();
         }
         // Another model on its own login, a step of the chain or the one its own model's limit put it on.
         self.settle_model(0, now_ms()).await;
@@ -736,11 +751,10 @@ impl Actor {
         // A model or mode the agent lacked may be one the bot no longer asks for.
         self.relay.skipped.clear();
         if self.step().is_none() && self.turn.is_none() {
-            let from = self.cfg.clone();
             self.idle_relay();
             let target = self.next_step(now_ms()).unwrap_or(0);
             self.switch_to(target).await;
-            self.tell_switch(&from, target);
+            self.tell_selection();
         } else {
             self.mark_step();
         }

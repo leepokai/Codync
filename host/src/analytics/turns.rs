@@ -413,6 +413,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
+            FailureKind::LaunchFailed => "launch_failed",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
@@ -502,6 +503,8 @@ mod tests {
         };
         let setup = Failure::error(FailureKind::NotSetUp, "Codex isn't set up on this computer.");
         assert_eq!(code(&setup), ("not_installed", None));
+        let launch = Failure::error(FailureKind::LaunchFailed, "couldn't download the agent");
+        assert_eq!(code(&launch), ("launch_failed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
         let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))

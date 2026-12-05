@@ -81,12 +81,17 @@ const USAGE_LIMIT_TEXT: [&str; 12] = [
 
 /// Why `error` moves the bot on, or `None` when it shouldn't (a stop, a refusal, a bug in the request).
 pub fn of(error: &anyhow::Error) -> Option<Reason> {
+    if error.downcast_ref::<Failure>().is_some_and(|failure| failure.kind == FailureKind::LaunchFailed) {
+        return Some(Reason::NotStarting);
+    }
     for cause in error.chain() {
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return Some(match f.kind {
-                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {
-                    Reason::NotStarting
-                }
+                FailureKind::NotSetUp
+                | FailureKind::Timeout
+                | FailureKind::LaunchFailed
+                | FailureKind::Exited
+                | FailureKind::StartRace => Reason::NotStarting,
                 FailureKind::NoModel => Reason::ModelMissing,
                 FailureKind::ModeMissing => Reason::ModeMissing,
             });
@@ -139,6 +144,12 @@ mod tests {
         assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
         assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
+    }
+
+    #[test]
+    fn an_agent_that_could_not_be_prepared_can_fall_back() {
+        let error = Failure::error(FailureKind::LaunchFailed, "couldn't download the agent");
+        assert_eq!(of(&error), Some(Reason::NotStarting));
     }
 
     fn rpc(code: i64, message: &str, kind: Option<&str>) -> anyhow::Error {

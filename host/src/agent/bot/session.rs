@@ -10,7 +10,7 @@ use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
 use crate::store::{EntryKind, Lane, run_session_key};
 use anyhow::{Context, Result, anyhow, bail};
-use codync_agent::acp::{self, Incoming};
+use codync_agent::acp::{self, Failure, FailureKind, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
@@ -203,7 +203,8 @@ impl Actor {
         budget: Duration,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
-        let mut command = [candidate.resolve(progress).await?.acp()];
+        let mut command =
+            [candidate.resolve(progress).await.map_err(|error| startup_failure(&self.cfg.backend, error))?.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
@@ -211,6 +212,7 @@ impl Actor {
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
         let conn = start_agent(&self.cfg.backend, &command[0], &self.cfg.cwd, &env, budget, background)
             .await
+            .map_err(|error| startup_failure(&self.cfg.backend, error))
             .inspect_err(|e| {
                 tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
             })?;
@@ -452,7 +454,7 @@ impl Actor {
         }
         self.kill_agent().await;
         let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());
-        Err(acp::Failure::error(acp::FailureKind::Timeout, message))
+        Err(Failure::error(FailureKind::Timeout, message))
     }
 
     /// A routine's time limit cut a session request short. An agent that can resume stops, so a session it might
@@ -503,6 +505,15 @@ impl Actor {
     }
 }
 
+fn startup_failure(backend: &str, error: anyhow::Error) -> anyhow::Error {
+    if error.downcast_ref::<Failure>().is_some()
+        || error.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some())
+    {
+        return error;
+    }
+    error.context(Failure::new(FailureKind::LaunchFailed, format!("{backend} couldn't be prepared or started")))
+}
+
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).
 async fn watch_servers(conn: &mut Conn) {
     if conn.servers == ServerWatch::Unseen && background_work::codync_servers_run(&conn.acp).await {
@@ -527,4 +538,43 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
         }
     }
     about_agent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unclassified_launch_errors_move_on_and_known_failures_keep_their_kind() {
+        let launch = startup_failure("claude-acp", anyhow!("download failed"));
+        assert_eq!(launch.downcast_ref::<Failure>().map(|failure| failure.kind), Some(FailureKind::LaunchFailed));
+        assert_eq!(crate::agent::fallback::reason::of(&launch), Some(crate::agent::fallback::Reason::NotStarting));
+
+        let timeout = startup_failure("claude-acp", Failure::error(FailureKind::Timeout, "handshake timed out"));
+        assert_eq!(timeout.downcast_ref::<Failure>().map(|failure| failure.kind), Some(FailureKind::Timeout));
+
+        let sign_in = startup_failure(
+            "claude-acp",
+            acp::RpcError { code: acp::AUTH_REQUIRED, message: "Sign in required".into(), kind: None }.into(),
+        );
+        assert!(acp::needs_sign_in(&sign_in));
+        assert_eq!(crate::agent::fallback::reason::of(&sign_in), Some(crate::agent::fallback::Reason::SignedOut));
+
+        let bad_key = startup_failure(
+            "codebuddy",
+            acp::RpcError {
+                code: -32603,
+                message: "Authentication failed".into(),
+                kind: Some("custom_model_auth".into()),
+            }
+            .into(),
+        );
+        assert!(!acp::needs_sign_in(&bad_key));
+        assert_eq!(crate::agent::fallback::reason::of(&bad_key), None);
+
+        let source = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "download interrupted");
+        let interrupted = startup_failure("claude-acp", source.into());
+        assert_eq!(interrupted.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::ConnectionReset);
+        assert!(format!("{interrupted:#}").contains("download interrupted"));
+    }
 }

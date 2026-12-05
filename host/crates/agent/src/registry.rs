@@ -352,24 +352,27 @@ async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &im
     if !url.starts_with("https://") {
         bail!("refusing a non-HTTPS download for {id}");
     }
+    let file_name =
+        url.rsplit('/').next().and_then(|file| file.split('?').next()).and_then(safe_component).unwrap_or("download");
     progress(&format!("Downloading {}…", agent["name"].as_str().unwrap_or(id)));
-    let bytes = (super::setup::get().http)()
+    let response = (super::setup::get().http)()
         .get(url)
         .timeout(Duration::from_mins(10))
         .send()
-        .await?
-        .error_for_status()?
-        .bytes()
         .await
-        .with_context(|| format!("downloading {id}"))?;
+        .map_err(without_url)
+        .with_context(|| format!("downloading {id} ({file_name})"))?
+        .error_for_status()
+        .map_err(without_url)
+        .with_context(|| format!("downloading {id} ({file_name})"))?;
+    let bytes =
+        response.bytes().await.map_err(without_url).with_context(|| format!("downloading {id} ({file_name})"))?;
     if let Some(want) = target["sha256"].as_str()
         && !sha256_hex(&bytes).eq_ignore_ascii_case(want)
     {
         bail!("download checksum mismatch for {id}");
     }
     progress("Installing…");
-    let file_name =
-        url.rsplit('/').next().and_then(|f| f.split('?').next()).and_then(safe_component).unwrap_or("download");
     let (dir2, file_name, cmd) = (dir.clone(), file_name.to_owned(), cmd.to_owned());
     tokio::task::spawn_blocking(move || -> Result<()> {
         let _ = std::fs::remove_dir_all(&dir2);
@@ -384,6 +387,12 @@ async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &im
     .await?
     .with_context(|| format!("installing {id}"))?;
     Ok(dir)
+}
+
+/// A registry archive URL may be a signed, short-lived GitHub asset URL. Keep its transport diagnosis without
+/// letting reqwest's attached URL (and its signature or JWT query parameters) reach chat or logs.
+fn without_url(error: reqwest::Error) -> anyhow::Error {
+    anyhow::Error::new(error.without_url())
 }
 
 /// The builds this host run has started agents from. One may still run, and an adapter can open each new session with
@@ -449,6 +458,54 @@ fn chmod_x(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn archive_http_errors_hide_signed_urls_and_keep_asset_context() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for response in [
+                &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..],
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort"[..],
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 2048];
+                let _ = stream.read(&mut request).await.unwrap();
+                stream.write_all(response).await.unwrap();
+            }
+        });
+        let client = reqwest::Client::new();
+        let asset = format!("http://{address}/claude-agent-acp-darwin-arm64.zip?sig=secret-signature&jwt=secret-jwt");
+        let denied = client.get(&asset).send().await.unwrap().error_for_status().unwrap_err();
+        let denied_message =
+            format!("{:#}", without_url(denied).context("downloading claude-acp (claude-agent-acp-darwin-arm64.zip)"));
+        assert!(denied_message.contains("403"));
+        assert!(denied_message.contains("claude-agent-acp-darwin-arm64.zip"));
+        assert!(!denied_message.contains("secret-signature"));
+        assert!(!denied_message.contains("secret-jwt"));
+
+        let interrupted = client.get(&asset).send().await.unwrap().bytes().await.unwrap_err();
+        let message = format!(
+            "{:#}",
+            without_url(interrupted).context("downloading claude-acp (claude-agent-acp-darwin-arm64.zip)")
+        );
+        assert!(message.contains("error decoding response body"));
+        assert!(message.contains("claude-agent-acp-darwin-arm64.zip"));
+        assert!(!message.contains("secret-signature"));
+        assert!(!message.contains("secret-jwt"));
+        server.await.unwrap();
+
+        let unreachable = client.get(&asset).send().await.unwrap_err();
+        let unreachable =
+            without_url(unreachable).context("downloading claude-acp (claude-agent-acp-darwin-arm64.zip)");
+        assert!(unreachable.downcast_ref::<reqwest::Error>().unwrap().is_connect());
+        let message = format!("{unreachable:#}");
+        assert!(message.contains("claude-agent-acp-darwin-arm64.zip"));
+        assert!(!message.contains("secret-signature"));
+        assert!(!message.contains("secret-jwt"));
+    }
 
     #[test]
     fn npx_command_is_quoted() {

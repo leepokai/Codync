@@ -518,6 +518,55 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     f.shutdown().await;
 }
 
+/// A user pause is not the usage brake. Continue must refuse before it clears the notice, or the one
+/// button is spent on a message the pause cancels (`queue::cancel_paused_message`).
+#[tokio::test]
+async fn a_user_pause_does_not_consume_the_continue_button() {
+    let f = Fixture::new();
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { backend: "claude".into(), pause_near_limit: true, ..lead }).unwrap();
+    f.hub.claude_usage_for_test(95.0);
+    f.hub.team.start_turn("a", Turn::Chat(1));
+    assert!(f.message("one more handoff").unwrap_err().to_string().contains("near its usage limit"));
+    let notice = f
+        .hub
+        .store
+        .history("a", i64::MAX, 100)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.kind == "notice" && e.data["continueChain"] == true)
+        .expect("the usage notice");
+    let mut paused = f.hub.store.bot("a").unwrap().unwrap().config;
+    paused.paused = true;
+    f.hub.store.save_bot(&paused).unwrap();
+
+    let refused = crate::api::dispatch(
+        &f.hub,
+        &crate::api::devices::Caller::Local,
+        "continueChain",
+        json!({"entryId": notice.id}),
+    )
+    .await
+    .expect_err("a paused bot does not take Continue")
+    .to_string();
+    assert!(refused.contains("paused"), "{refused}");
+    assert_eq!(
+        f.hub.store.entry(&notice.id).unwrap().data["continueChain"],
+        true,
+        "the button stays until the user resumes the bot"
+    );
+    let sent = f
+        .hub
+        .store
+        .history("a", i64::MAX, 100)
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == "user" && e.data["text"] == "Continue")
+        .count();
+    assert_eq!(sent, 0, "no Continue message is saved while the bot is paused");
+    f.shutdown().await;
+}
+
 #[path = "quota_tests.rs"]
 mod quotas;
 

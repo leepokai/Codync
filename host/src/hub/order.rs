@@ -50,6 +50,9 @@ impl Hub {
     /// Apps connected now hear the switch as a `hopReview` event, the others in their next `hello`.
     pub fn set_hop_review(&self, on: bool) -> Result<()> {
         if on { self.store.kv_set(HOP_REVIEW, "1") } else { self.store.kv_delete(HOP_REVIEW) }?;
+        if !on {
+            self.team.revoke_permits();
+        }
         let _ = self.events.send(serde_json::json!({"type": "hopReview", "enabled": on}));
         // A process that already listed tools keeps that list until it restarts. Turning review on
         // is when a running non-lead, or a lead who already has a lift, gains the five tools.
@@ -233,6 +236,23 @@ mod tests {
         hub.set_hop_review(true).unwrap();
         assert!(matches!(a_rx.try_recv(), Ok(Cmd::RefreshTools)));
         assert!(matches!(b_rx.try_recv(), Ok(Cmd::RefreshTools)), "a lead with a lift open gains the tools too");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn turning_hop_review_off_drops_a_pending_permit() {
+        let dir = std::env::temp_dir().join(format!("codync-hop-review-off-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        hub.set_hop_review(true).unwrap();
+        hub.team.start_turn("b", crate::chat::team::Turn::Chat(8));
+        let refusal = hub.team.open_review("b", 8, "peer", "text").unwrap();
+        hub.team.approve(refusal).unwrap();
+        hub.set_hop_review(false).unwrap();
+        assert_eq!(hub.team.take_permit("b"), None, "turning review off drops the permit");
+        hub.set_hop_review(true).unwrap();
+        assert_eq!(hub.team.take_permit("b"), None, "turning review back on does not revive it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

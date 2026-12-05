@@ -330,6 +330,8 @@ impl Requests {
     }
 
     /// Spends `actor`'s permit when this send is the approved one. None when it is stale, missing, or a control turn.
+    /// Tests use this to see whether a permit is still there. The send path claims through `claim_approved_send`.
+    #[cfg(test)]
     pub fn take_permit(&self, actor: &str) -> Option<u64> {
         let mut state = self.0.locked();
         if state.control.contains(actor) {
@@ -342,6 +344,38 @@ impl Requests {
         };
         state.permits.remove(actor);
         Some(refusal)
+    }
+
+    /// Spends `turn`'s permit and takes one of `from`'s queue places under one lock.
+    /// `Ok(None)` when review is off, the permit is missing or stale, or this is a control turn:
+    /// nothing was reserved. `Err` when the turn cannot send or the queue is full: the permit stays.
+    pub(super) fn claim_approved_send(&self, from: &str, turn: &str, review_on: bool) -> Result<Option<u64>> {
+        let mut state = self.0.locked();
+        if !review_on || state.control.contains(turn) {
+            return Ok(None);
+        }
+        let generation = state.generations.get(turn).copied().unwrap_or(0);
+        let refusal = match state.permits.get(turn) {
+            Some(permit) if permit.generation == generation => permit.refusal,
+            _ => return Ok(None),
+        };
+        state.next_hop(turn)?;
+        if state.messages >= MAX_PENDING_MESSAGES {
+            return Err(Full::Host.into());
+        }
+        let count = state.messages_by_sender.entry(from.to_owned()).or_default();
+        if *count >= MAX_PENDING_MESSAGES_PER_SENDER {
+            return Err(Full::Sender.into());
+        }
+        *count += 1;
+        state.messages += 1;
+        state.permits.remove(turn);
+        Ok(Some(refusal))
+    }
+
+    /// Drops every pending permit. Turning review back on does not bring one back.
+    pub fn revoke_permits(&self) {
+        self.0.locked().permits.clear();
     }
 
     /// The brake tripped on the approved retry: the permit is used up and nothing is stamped.
@@ -626,5 +660,75 @@ mod tests {
         requests.forget("a");
         assert!(!requests.any_review_open());
         assert!(requests.open_review("a", 8, "peer", "text").is_some());
+    }
+
+    #[test]
+    fn a_full_sender_queue_keeps_the_approval() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        requests.approve(refusal).unwrap();
+        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+            requests.reserve_message("a").unwrap();
+        }
+        let error = requests.claim_approved_send("a", "a", true).unwrap_err();
+        assert!(matches!(error.downcast_ref(), Some(Full::Sender)));
+        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES_PER_SENDER);
+        requests.release_message("a");
+        assert_eq!(requests.claim_approved_send("a", "a", true).unwrap(), Some(refusal));
+        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES_PER_SENDER);
+        assert_eq!(requests.claim_approved_send("a", "a", true).unwrap(), None);
+    }
+
+    #[test]
+    fn a_full_host_queue_keeps_the_approval() {
+        let requests = Requests::default();
+        for bot in ["a", "b", "c", "d"] {
+            requests.start_turn(bot, Turn::Chat(0));
+            for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+                requests.reserve_message(bot).unwrap();
+            }
+        }
+        requests.start_turn("e", Turn::Chat(8));
+        let refusal = requests.open_review("e", 8, "peer", "text").unwrap();
+        requests.approve(refusal).unwrap();
+        let error = requests.claim_approved_send("e", "e", true).unwrap_err();
+        assert!(matches!(error.downcast_ref(), Some(Full::Host)));
+        requests.release_message("a");
+        assert_eq!(requests.claim_approved_send("e", "e", true).unwrap(), Some(refusal));
+        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES);
+        assert_eq!(requests.claim_approved_send("e", "e", true).unwrap(), None);
+    }
+
+    #[test]
+    fn a_turn_that_cannot_send_keeps_the_approval() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        requests.approve(refusal).unwrap();
+        let error = requests.claim_approved_send("a", "a", true).unwrap_err();
+        assert!(error.to_string().contains("works only while your turn runs"), "{error}");
+        assert_eq!(requests.0.locked().messages, 0);
+        requests.start_turn("a", Turn::Chat(8));
+        assert_eq!(requests.claim_approved_send("a", "a", true).unwrap(), Some(refusal));
+    }
+
+    #[test]
+    fn review_off_does_not_spend_a_permit() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", false).unwrap(), None);
+        assert_eq!(requests.0.locked().messages, 0);
+        assert_eq!(requests.take_permit("a"), Some(refusal));
+    }
+
+    #[test]
+    fn revoking_permits_drops_them() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        requests.approve(refusal).unwrap();
+        requests.revoke_permits();
+        assert_eq!(requests.take_permit("a"), None);
     }
 }

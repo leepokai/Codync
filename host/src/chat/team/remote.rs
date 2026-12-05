@@ -329,8 +329,8 @@ pub(super) async fn message(
             hub.team.spend_permit_unsent(turn);
             bail!(why);
         }
-        if hub.team.take_permit(turn).is_some() {
-            let _counted = hub.team.reserve_message_in(&source.id, turn)?;
+        // Review off spends no permit. The place is taken with it, so a full queue keeps the approval.
+        if hub.team.claim_approved_send(&source.id, turn, hub.hop_review_enabled())?.is_some() {
             let properties =
                 serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
             crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);

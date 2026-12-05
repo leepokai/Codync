@@ -85,7 +85,7 @@ To run an agent that isn't listed, open the bot's settings, set **Agent** to **C
 
 ## How Codync finds installed agents
 
-The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). When an installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
+The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
 
 Opening **Extensions** checks again, so an agent you installed or signed in to outside Codync shows up without restarting anything.
 
@@ -109,7 +109,7 @@ When an install finishes, fails or stops at a question while its sheet is closed
 
 ### Node.js
 
-Some agents run through an adapter that needs Node.js, such as Claude Code, Codex and Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
+Some agents run through an adapter that needs Node.js, such as Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
 
 ### Signing in
 

@@ -102,9 +102,10 @@ impl Reopen {
 // Not `non_exhaustive`: `Other` stands for every adapter not named.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Adapter {
-    /// claude-agent-acp: takes `_meta.systemPrompt` and `_meta.claudeCode.options`, and `/compact <instructions>`.
+    /// Codync's Claude Code adapter ([`native::claude`](crate::native::claude)): takes `_meta.systemPrompt` and
+    /// `_meta.claudeCode.options`, and `/compact <instructions>`.
     Claude,
-    /// codex-acp: `/compact`.
+    /// Codync's Codex adapter ([`native::codex`](crate::native::codex)): `/compact`.
     Codex,
     #[default]
     Other,
@@ -122,7 +123,7 @@ impl Adapter {
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude
-        } else if init["agentInfo"]["name"].as_str().is_some_and(|name| name.ends_with("codex-acp")) {
+        } else if init["agentInfo"]["name"] == crate::native::codex::agent::NAME {
             Self::Codex
         } else {
             Self::Other
@@ -166,7 +167,7 @@ mod tests {
             json!({"agentCapabilities": {"_meta": {"claudeCode": {}}}, "_meta": {"steering": {"supported": true}}});
         let caps = Capabilities::from_initialize(&claude);
         assert_eq!((caps.adapter, caps.steering), (Adapter::Claude, true));
-        let codex = json!({"agentInfo": {"name": "@zed-industries/codex-acp"}});
+        let codex = json!({"agentInfo": {"name": "codync-codex"}});
         assert_eq!(Capabilities::from_initialize(&codex).adapter, Adapter::Codex);
         assert_eq!(Capabilities::from_initialize(&json!({})).adapter, Adapter::Other);
     }

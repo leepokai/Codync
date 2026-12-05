@@ -358,7 +358,7 @@ mod tests {
             {"optionId": "deny", "name": "", "kind": "reject_once"}
         ]);
         let pending = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
-            "data": {"status": "pending", "title": "mcp.chat.send_message", "options": options}});
+            "data": {"status": "pending", "title": "chat.send_message", "options": options}});
         let (_, e) = Entry::parse(&pending).expect("an entry parses");
         let mut out = Built::default();
         permission_card(&mut out, &app, &e, &bot, 80);
@@ -369,7 +369,7 @@ mod tests {
         assert!(!text.contains(&*tr("Allow once")), "{text}");
 
         let answered = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
-            "data": {"status": "answered", "selected": "session", "title": "mcp.chat.send_message", "options": options}});
+            "data": {"status": "answered", "selected": "session", "title": "chat.send_message", "options": options}});
         let (_, decided_entry) = Entry::parse(&answered).expect("an entry parses");
         let mut decided = Built::default();
         decided_line(&mut decided, &decided_entry);

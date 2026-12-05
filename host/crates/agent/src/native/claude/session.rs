@@ -75,7 +75,8 @@ impl Session {
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let bypass = bypass_allowed();
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &cwd)?;
+        let (process, mut rx) =
+            Process::spawn(bin, &launch::args(id, start, params, bypass), &launch::env(params), &cwd)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {

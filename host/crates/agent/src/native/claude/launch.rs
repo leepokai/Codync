@@ -81,6 +81,13 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
     args
 }
 
+/// The variables `claudeCode.options.env` adds to Claude Code's environment (a one-off job's: the env of the login's
+/// `settings.json`, where a gateway's address and token may be, #772), kept off the command line; string values only.
+pub fn env(params: &Value) -> Vec<(String, String)> {
+    let env = params["_meta"]["claudeCode"]["options"]["env"].as_object();
+    env.into_iter().flatten().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect()
+}
+
 /// ACP's `mcpServers` as Claude Code's `--mcp-config` (`{"mcpServers": {name: …}}`); `None` when there are none.
 fn mcp_config(servers: &Value) -> Option<Value> {
     let mut out = Map::new();
@@ -156,5 +163,14 @@ mod tests {
             (Some(""), Some(""), Some("haiku"))
         );
         assert!(args.iter().any(|a| a == "--no-session-persistence"));
+    }
+
+    #[test]
+    fn a_jobs_env_goes_to_the_environment_not_the_command_line() {
+        let meta = json!({"claudeCode": {"options": {"env": {"ANTHROPIC_BASE_URL": "http://gw", "N": 1}}}});
+        let params = json!({"cwd": "/w", "_meta": meta});
+        assert_eq!(env(&params), [("ANTHROPIC_BASE_URL".to_owned(), "http://gw".to_owned())]);
+        assert!(!args("s1", Start::New, &params, false).iter().any(|a| a.contains("http://gw")));
+        assert_eq!(env(&json!({"cwd": "/w"})), []);
     }
 }

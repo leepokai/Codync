@@ -161,6 +161,12 @@ private struct ComputerRows: View {
             if let on = store.autoResend { AutoResendRow(store: store, on: on) }
         }
         ComputerNotificationsRow(store: store)
+        if store.connection == .online, store.hello?.hopReview != nil {
+            Toggle(isOn: Binding(get: { store.hopReview }, set: { store.setHopReview($0) })) {
+                RowLabel("Let another bot review a stopped chain.", systemImage: "arrow.up")
+            }
+            .toggleStyle(.codync)
+        }
         ComputerConnectionRow(store: store)
         AddToAccountRow(store: store)
         // Kept while an update asked from here restarts the computer: its spinner says it's updating.

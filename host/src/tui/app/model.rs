@@ -49,6 +49,7 @@ pub enum After {
     /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
     Rewound(String),
     AutoOrder,
+    HopReview,
     AutoResend,
     ThreadKeep,
     CredentialsReset,

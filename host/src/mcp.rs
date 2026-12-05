@@ -121,7 +121,8 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             }
             ("codync-chat", told, tools)
         }
-        Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
+        // Listed per `tools/list`: the hop-review tools follow this bot's review state.
+        Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), Value::Null),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
         Server::Memory => ("codync-memory", crate::chat::memory::INSTRUCTIONS.to_owned(), crate::chat::memory::tools()),
         Server::Composio => {
@@ -172,6 +173,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                 "tools/list" => Ok((
                     match server {
                         Server::Computer => computer_tools(port, &token).await,
+                        Server::Team => team_tools(port, &token, &bot).await,
                         _ => json!({"tools": available_tools}),
                     },
                     None,
@@ -258,6 +260,19 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         }
     }
     tools
+}
+
+/// The team tools this bot should see now. The base two when the host can't be read: a failed
+/// list must not advertise the hop-review tools.
+async fn team_tools(port: u16, token: &str, bot: &str) -> Value {
+    let fallback = json!({"tools": crate::chat::team::tools()});
+    match host_call(port, token, "teamTools", &json!({"botId": bot}), Duration::from_secs(30)).await {
+        Ok(response) if response.status().is_success() => match response.json::<Value>().await {
+            Ok(value) if value.get("tools").is_some_and(Value::is_array) => value,
+            _ => fallback,
+        },
+        _ => fallback,
+    }
 }
 
 /// The `computer` tools the host offers; none when it can't be reached.
@@ -489,7 +504,7 @@ pub(crate) mod tests {
             ("chat/thread", chat_tools(ChatOf::Thread)),
             ("chat/room", chat_tools(ChatOf::Room)),
             ("manage", crate::chat::manage::tools()),
-            ("team", crate::chat::team::tools()),
+            ("team", crate::chat::team::tools_for(true)),
             ("network", crate::chat::team::assistant::tools()),
             ("memory", crate::chat::memory::tools()),
             ("connectors", crate::market::requests::tools()),

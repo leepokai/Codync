@@ -317,12 +317,29 @@ pub(super) async fn message(
     let node = hub.network.slot(Some(&to.network))?.node;
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
     // Chains on this computer have no hop limit, but between computers the network keeps one: refused here, before
-    // a request is opened that sending would fail.
-    if super::limit::hops(hub, turn) >= codync_network::guard::MAX_HOPS {
-        bail!(
-            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
-            codync_network::guard::MAX_HOPS
-        );
+    // a request is opened that sending would fail. An approved retry is the one letter stamped hop 1.
+    let chain = super::limit::hops(hub, turn);
+    if chain >= codync_network::guard::MAX_HOPS {
+        if hub.team.in_control(turn) {
+            bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
+        }
+        if let Err(why) =
+            super::limit::brake(hub, &source.id, turn, super::limit::Via::Message, std::iter::once(source))
+        {
+            hub.team.spend_permit_unsent(turn);
+            bail!(why);
+        }
+        // Review off spends no permit. The place is taken with it, so a full queue keeps the approval.
+        if hub.team.claim_approved_send(&source.id, turn, hub.hop_review_enabled())?.is_some() {
+            let properties =
+                serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
+            crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);
+            let letter = Letter::new(from, to.address.clone(), message).hops(1);
+            let result = send(hub, &node, source, to, letter).await;
+            hub.team.release_message(&source.id);
+            return result;
+        }
+        return super::review_or_refuse(hub, source, turn, &peer_name(hub, &to.network, &to.address), message, chain);
     }
     let hops = super::reserve(hub, source, turn, None)?;
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
@@ -371,8 +388,15 @@ fn open_request(
     session: Option<(&Session, u8, String)>,
 ) -> Result<(String, String)> {
     let heading = format!("Messaged {peer}: {body}");
-    let exchange =
-        Exchange { request: id, source: &source.id, target: address, text: body, peer_name: Some(peer), hops: None };
+    let exchange = Exchange {
+        request: id,
+        source: &source.id,
+        target: address,
+        text: body,
+        peer_name: Some(peer),
+        hops: None,
+        hop_lift: false,
+    };
     let entry = exchange.notice(hub, &source.id, &heading, false)?;
     let to = ReplyTo::Bot { id: source.id.clone(), entry: entry.clone() };
     let (session, hops) =
@@ -593,6 +617,7 @@ fn requested(
         text: &m.body,
         peer_name: Some(&peer),
         hops: None,
+        hop_lift: false,
     };
     lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {peer}: {}", m.body), true)?);
     let who = format!("{peer}, an agent on another of the user's computers,");

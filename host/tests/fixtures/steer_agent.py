@@ -19,6 +19,12 @@ import sys
 import threading
 import time
 
+# ACP carries UTF-8 JSON even when Windows' console code page is not UTF-8: a character whose UTF-8 carries a byte that
+# code page leaves undefined (a right curly quote's 0x9D, say) would otherwise reach this agent as a lone surrogate, and
+# writing the line back to `requests.jsonl` would end it mid-turn (#537).
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
+
 MODE = sys.argv[1]
 SECONDS = float(sys.argv[2])
 ANSWER_DELAY = float(sys.argv[3]) if len(sys.argv) > 3 else 0
@@ -50,7 +56,8 @@ def chat_tool(name, arguments):
         ("initialize", {"protocolVersion": "2025-06-18"}),
         ("tools/call", {"name": name, "arguments": arguments}),
     ]
-    with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as mcp:
+    with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                          encoding="utf-8") as mcp:
         for identifier, (method, params) in enumerate(calls):
             mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}) + "\n")
             mcp.stdin.flush()
@@ -107,6 +114,9 @@ def run(rid, prompt):
 def steer(message):
     wake = turn["wake"]
     time.sleep(ANSWER_DELAY)
+    # The turn `session/prompt` started publishes its event in its own thread, after the request is logged: a host that
+    # steers as soon as it sent the prompt finds none here. The event published meanwhile is the running turn's.
+    wake = wake or turn["wake"]
     if MODE == "refuse":
         send({"id": message["id"], "error": {"code": -32603, "message": "Can't take that now"}})
         return
@@ -125,7 +135,7 @@ def steer(message):
 init = {"protocolVersion": 1, "agentCapabilities": {"loadSession": False}}
 if MODE != "plain":
     init["_meta"] = {"steering": {"supported": True}}
-with open("requests.jsonl", "a") as log:
+with open("requests.jsonl", "a", encoding="utf-8") as log:
     for line in sys.stdin:
         message = json.loads(line)
         log.write(line if line.endswith("\n") else line + "\n")

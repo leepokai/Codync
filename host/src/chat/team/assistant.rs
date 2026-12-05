@@ -502,8 +502,15 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let back = Back::Assistant { request: request.clone() };
     let mut lifetime = MessageLifetime::new(hub, &request, message, back, &target.name, 1);
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
-    let exchange =
-        Exchange { request: &request, source, target: &target.id, text: message, peer_name: Some(name), hops: None };
+    let exchange = Exchange {
+        request: &request,
+        source,
+        target: &target.id,
+        text: message,
+        peer_name: Some(name),
+        hops: None,
+        hop_lift: false,
+    };
     lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {name}: {message}"), true)?);
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);

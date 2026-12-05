@@ -124,6 +124,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).
                 "autoOrder": hub.auto_order(),
+                // Whether another bot may review an outbound chain stopped at 8 network hops (`setHopReview`). Off when unset.
+                "hopReview": hub.hop_review_enabled(),
                 // How many days after it last ended a thread is deleted, 0 never, 30 until the user chooses
                 // (`setThreadKeepDays`); a host that says it also lists older threads (`olderThreads`).
                 "threadKeepDays": crate::chat::work::archive::keep_days(&hub.store),
@@ -368,6 +370,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.set_auto_order(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
             json!({"enabled": hub.auto_order()})
         }
+        "setHopReview" => {
+            hub.set_hop_review(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
+            json!({"enabled": hub.hop_review_enabled()})
+        }
         "setBotThreadStatus" => {
             hub.set_bot_thread_status(b["enabled"].as_bool().context("enabled must be a boolean")?)?;
             json!({"enabled": hub.bot_thread_status()})
@@ -381,6 +387,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.screen.state()
         }
         "computerTools" => crate::screen::computer_tools(hub).await,
+        "teamTools" => {
+            let bot = b["botId"].as_str().unwrap_or("");
+            json!({"tools": crate::chat::team::tools_for(crate::chat::team::expose_lift_tools(hub, bot))})
+        }
         "computerCall" => {
             let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
             crate::screen::computer(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, args).await?

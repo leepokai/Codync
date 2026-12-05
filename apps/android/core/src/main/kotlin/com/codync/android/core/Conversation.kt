@@ -225,6 +225,8 @@ sealed interface MirrorEvent {
     data class Name(val name: String) : MirrorEvent
     /** The computer's automatic bot order was switched (from any device): live only, its `hello` says it from now on. */
     data class AutoOrder(val enabled: Boolean) : MirrorEvent
+    /** Hop-limit review was switched (from any device): live only, its `hello` says it from now on. */
+    data class HopReview(val enabled: Boolean) : MirrorEvent
     /** *Show bot threads' status* was switched (from any device): live only, its `hello` says it from now on. */
     data class BotThreadStatus(val enabled: Boolean) : MirrorEvent
     /** *Resend when the limit resets* was switched (from any device): live only, its `hello` says it from now on. */
@@ -266,6 +268,7 @@ sealed interface MirrorEvent {
             "agentSetups" -> AgentSetups(AgentSetup.list(value["setups"]))
             "name" -> value.text("name")?.let(::Name) ?: Ignored
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
+            "hopReview" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::HopReview) ?: Ignored
             "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored
             "autoResend" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoResend) ?: Ignored
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored

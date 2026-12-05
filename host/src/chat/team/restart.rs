@@ -69,6 +69,12 @@ fn settle(hub: &Arc<Hub>, notices: &[Entry]) {
         return;
     }
     let data = &notices[0].data;
+    if data["hopLift"] == true {
+        for notice in notices.iter().filter(open) {
+            finish_entry(hub, &notice.id, RequestStatus::Failed, INTERRUPTED, None, None);
+        }
+        return;
+    }
     let message = &data["botMessage"];
     let (Some(id), Some(source), Some(target), Some(text)) = (
         data["delegationId"].as_str(),

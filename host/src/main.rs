@@ -1,4 +1,8 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
+// The `hello` payload (`api/host.rs`) nests one `json!` level per key; dev's own keys already sat at the
+// default limit of 128, so adding a capability flag there no longer compiles. Raise the limit rather than
+// restructure that payload in a feature PR.
+#![recursion_limit = "256"]
 
 mod access;
 mod agent;

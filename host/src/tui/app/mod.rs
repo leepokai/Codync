@@ -14,6 +14,7 @@ mod fallbacks;
 mod find;
 mod forms;
 mod group_form;
+mod hop_review;
 mod input;
 mod kofi;
 mod login_profiles;
@@ -215,6 +216,8 @@ pub struct App {
     pub analytics: Option<bool>,
     /// Whether a bot with a new message moves to the top of the roster (`None`: before `hello`, or an older host).
     pub auto_order: Option<bool>,
+    /// Whether another bot may review a stopped chain (`None`: before `hello`, or an older host).
+    pub hop_review: Option<bool>,
     /// Whether a turn every agent rested for goes out again when a limit resets (`None`: before `hello`, or an older
     /// host).
     pub auto_resend: Option<bool>,
@@ -319,6 +322,7 @@ impl App {
             hint: None,
             analytics: None,
             auto_order: None,
+            hop_review: None,
             auto_resend: None,
             thread_keep_days: None,
             workflows: false,

@@ -316,10 +316,10 @@ onFlowComplete:
     visible: "Message this thread"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Allow once"
+    visible: "Allow"
     timeout: 10000
 - takeScreenshot: tasks-thread-card
-- tapOn: "Allow once"
+- tapOn: "Allow"
 - runFlow: subflows/thread-back.yaml
 # Its report comes back as the bot's message.
 - runFlow: subflows/bot-list.yaml

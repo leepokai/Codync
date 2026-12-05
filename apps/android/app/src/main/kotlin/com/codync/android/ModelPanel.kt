@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
+import com.codync.android.core.Compaction
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
@@ -56,7 +57,8 @@ private const val NEWEST = 6
  * ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
  * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
- * permission control at its bottom right (the [mode], where [setMode] is given: [ModeMenu]), then [notes]. Picking a
+ * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
+ * permission control (the [mode], where [setMode] is given: [ModeMenu]), then [notes]. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
  * when a resting login of the agent row resets.
@@ -64,7 +66,8 @@ private const val NEWEST = 6
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
-    mode: String? = null, setMode: ((String) -> Unit)? = null, status: (@Composable () -> Unit)? = null,
+    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: Compaction? = null,
+    setCompaction: ((Compaction) -> Unit)? = null, status: (@Composable () -> Unit)? = null,
     seatNote: (Login) -> String? = { null }, modifier: Modifier = Modifier) {
     val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
     val catalog = models.catalog
@@ -128,7 +131,7 @@ private const val NEWEST = 6
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal)
+            fast == true, bot?.fastModeRefusal, compaction?.let { c -> setCompaction?.let { CompactionControl(c, bot, it) } })
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -179,14 +182,16 @@ private const val NEWEST = 6
 
 /**
  * The model's effort as a slider and its other settings as menus ([setOptions] takes them all), then Fast mode (when
- * [setFast] is given; [refusal]: why the agent turned it down), then at the bottom right the permission control (when
- * [setMode] is given): one card, none when there's nothing to set.
+ * [setFast] is given; [refusal]: why the agent turned it down), then at the bottom ([PanelMenus]) when the chat is
+ * summarized ([compaction], middle) and the permission control (right, when [setMode] is given): one card, none when
+ * there's nothing to set.
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
-    mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?) {
+    mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
+    compaction: CompactionControl?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
-    if (settings.isEmpty() && error == null && setMode == null && setFast == null) return
+    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null) return
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (option in settings) {
@@ -207,6 +212,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        if (setMode != null) ModeMenu(mode, catalog, setMode)
+        PanelMenus(compaction, mode, catalog, setMode)
     }
 }

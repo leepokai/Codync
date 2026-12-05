@@ -48,7 +48,7 @@ fun AppStore.connectorSignIn(id: String, requestId: String? = null, declined: Co
                     return@withTimeoutOrNull true
                 }
             }
-            @Suppress("UNREACHABLE_CODE") false
+            @Suppress("UNREACHABLE_CODE") false // The loop only leaves by return; the compiler still wants the block to end in a value.
         }
         if (complete == null) throw IOException("Sign-in wasn't confirmed. Check the computer and installed connections before trying again.")
     }

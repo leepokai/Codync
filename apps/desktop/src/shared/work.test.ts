@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, planLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { contextLine, contextPercent, normalizeReplyThreads, planLine, replyLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
 
 const same = (text: string) => text
@@ -89,6 +89,8 @@ test('one working task and nothing waiting reads as what it does, with its time 
   const hant = (text: string) => (text === 'Thinking…' ? '思考中…' : `[${text}]`)
   assert.equal(capsuleLabel([task('a', 'working', { activity: 'Thinking…' })], hant)!.text, '思考中…', "a step the host names reads in the app's language")
   assert.equal(capsuleLabel([task('a')], hant)!.text, 'Title a', 'its title stays as the bot wrote it')
+  const background = task('a', 'working', { activity: 'Thinking…', phase: 'background' })
+  assert.equal(capsuleLabel([background], same)!.text, 'In the background', 'between turns, what its thread does')
 })
 
 test('several tasks read as how many work and wait', () => {
@@ -183,6 +185,15 @@ test("how a task stands is why it waits, what its thread does, or how it ended",
   assert.equal(taskLine(task('a', 'waiting', { wait: { kind: 'next', ahead: 0 } }), same), 'Next up')
   assert.equal(taskLine(task('a', 'working', { activity: 'Reading' }), same), 'Reading')
   assert.equal(taskLine(task('a', 'working'), same), 'Working')
+  // Between turns its host says what its thread does; a turn's own activity says more.
+  const phased = (phase: string, awaiting?: string) =>
+    taskLine(normalizeWork([{ id: 'p', status: 'working', activity: 'Reading', phase, awaiting }])[0], same)
+  assert.equal(phased('background'), 'In the background')
+  assert.equal(phased('awaiting', 'chat'), "Waiting for the chat's answer")
+  assert.equal(phased('awaiting', 'resend'), 'Waiting to resend')
+  assert.equal(phased('settling'), 'Writing its report')
+  assert.equal(phased('turn'), 'Reading')
+  assert.equal(phased('future'), 'Reading', 'a phase this app does not know says what it did before')
   assert.equal(taskLine(task('a', 'needsYou', { activity: 'Reading' }), same), 'Needs you')
   assert.equal(taskLine(task('a', 'done', { result: 'All green.' }), same), 'Done')
   assert.equal(taskLine(task('a', 'failed', { result: 'The agent is signed out.' }), same), 'The agent is signed out.')
@@ -201,8 +212,25 @@ test('the timeline groups tasks into Threads, the Event box and Recent, each in 
   assert.deepEqual(ids(sections.recent), ['s', 'd', 'f'])
   const lowered = workSections(work, 1)
   assert.deepEqual([lowered.threads.length, lowered.atOnce, lowered.free], [3, 1, 0], '3 / 1 right after the ceiling was lowered, and none free')
-  assert.deepEqual(workSections([], 2), { threads: [], inUse: 0, atOnce: 2, free: 2, box: [], recent: [] })
-  assert.deepEqual(workSections([], null), { threads: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
+  assert.deepEqual(workSections([], 2), { threads: [], outside: [], inUse: 0, atOnce: 2, free: 2, box: [], recent: [] })
+  assert.deepEqual(workSections([], null), { threads: [], outside: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
+})
+
+test('threads that take no seat are listed outside the limit, the seated ones in Threads', () => {
+  const work = [task('b', 'working', { seat: true }), task('u', 'working', { seat: false }), task('m', 'needsYou', { seat: false }), task('q', 'waiting', { seat: false }), task('d', 'done', { seat: false })]
+  const sections = workSections(work, 3)
+  assert.deepEqual(ids(sections.threads), ['b'])
+  assert.deepEqual(ids(sections.outside), ['m', 'u'], 'live ones only, what needs the user first')
+  assert.deepEqual([sections.inUse, sections.free], [1, 2], 'they leave the seats free')
+})
+
+test('reply threads keep the rows this app can read, and say what they do', () => {
+  const rows = normalizeReplyThreads([{ group: 'g1', status: 'working', activity: 'Reading', startedAt: 5 }, { group: 'g2', status: 'needsYou' }, { group: 'g3', status: 'paused' }, { status: 'working' }, null])
+  assert.deepEqual(rows, [{ group: 'g1', status: 'working', activity: 'Reading', startedAt: 5 }, { group: 'g2', status: 'needsYou', activity: '', startedAt: null }], 'a newer status and a row without its group are left out')
+  assert.deepEqual(normalizeReplyThreads(undefined), [], 'none from an older host')
+  const tr = (text: string) => `«${text}»`
+  assert.deepEqual(rows.map((r) => replyLine(r, tr)), ['«Reading»', '«Needs you»'])
+  assert.equal(replyLine({ ...rows[0], activity: '' }, tr), '«Replying in the group»')
 })
 
 test('the seats in use are what the host says', () => {
@@ -214,7 +242,8 @@ test('the seats in use are what the host says', () => {
   // An older host that lent the asking thread's seat says so, and is believed.
   const work = [task('w1', 'working', { seat: true }), task('n1', 'needsYou', { seat: false }), task('q1', 'waiting', { seat: false })]
   const sections = workSections(work, 2)
-  assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [2, 1, 1], '1 / 2: the one asking the user holds no seat')
+  assert.deepEqual([sections.threads.length, sections.inUse, sections.free], [1, 1, 1], '1 / 2: the one asking the user holds no seat')
+  assert.deepEqual(ids(sections.outside), ['n1'], 'so it is listed outside the seats')
   assert.equal(canCutIn(work, 2), false, 'a seat is free, so nothing has to give way')
   assert.equal(canCutIn(work, 1), true)
   const old = [task('w1', 'working'), task('n1', 'needsYou'), task('q1', 'waiting')]
@@ -559,7 +588,7 @@ test('a task waiting for a limit to reset says when it resends', () => {
 })
 
 test("a thread on a fallback reads its step, head and the head's rest; a pick of its own reads as pinned", () => {
-  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
+  const fallback = { step: 2, agent: 'codex', loginProfile: null, model: 'gpt', head: { agent: 'claude', loginProfile: 'w', model: 'opus' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false }
   const [onStep, pinned, plain, broken] = normalizeWork([
     { id: 'f', status: 'working', fallback },
     { id: 'p', status: 'working', pinned: true },
@@ -567,7 +596,7 @@ test("a thread on a fallback reads its step, head and the head's rest; a pick of
     { id: 'b', status: 'working', fallback: { agent: 'codex' } },
   ])
   assert.deepEqual(onStep?.fallback, fallback)
-  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null }, head: { backend: 'claude', loginProfile: 'w' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
+  assert.deepEqual(threadFallback(onStep!), { step: { backend: 'codex', loginProfile: null, model: 'gpt' }, head: { backend: 'claude', loginProfile: 'w', model: 'opus' }, headRest: { until: 9, reason: 'usageLimit' }, headBack: false })
   assert.equal(pinned?.pinned, true)
   assert.equal('pinned' in plain!, false)
   assert.equal(threadFallback(plain!), null)

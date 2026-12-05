@@ -33,8 +33,8 @@ When you send a message, the group runs a round of answers:
 1. **Who's asked.** The members you @-mentioned, or whose message you replied to, since your last message. If you mention nobody, or write `@all` or `@everyone`, every member is asked.
 2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
 3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
-4. **More rounds.** If anyone spoke, another round follows, so members can answer each other. A member that @-mentions another brings it into the next round.
-5. **The end.** The exchange stops after three rounds, ten replies in all, or a round where every member passes.
+4. **More rounds.** A member brings another into the conversation by @-mentioning it: the next round asks only the members another member @-mentioned that haven't answered or passed since that mention (a member's `@all` or `@everyone` names all the others).
+5. **The end.** The exchange stops after a round in which nobody mentions another member, after three rounds, or after ten replies in all.
 
 Each member's reply is the one message the room sees. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. In a group a member has the tools a bot's thread has, computer use and Manage the team included when the bot has them; it can't message other bots or set follow-ups there, so it @-mentions other members instead. Open **Full conversation** to see its steps.
 
@@ -66,7 +66,7 @@ Sending a new message also ends the running exchange before the next member is a
 
 ## What each member remembers
 
-- **A session per group.** A member answers in each group from a session of its own for that group, which keeps going across your messages, so it remembers the group conversation. After many exchanges it starts a fresh one, reading the group's recent messages again. Removing the member from the group, or deleting the bot or the group, ends it.
+- **A session per group.** A member answers in each group from a session of its own for that group, which keeps going across your messages, so it remembers the group conversation. After many exchanges it starts a fresh one, reading the group's recent messages again. Removing the member from the group, or deleting the bot or the group, ends it. While a member writes a reply, its **Details** list it under **Outside the limit**: it doesn't count toward the threads the bot runs at once, and tapping or clicking it opens the group.
 - **What it's shown.** On each turn, a member reads the room's messages since it last spoke there, the most recent ones if there are many, plus who's in the room and what the group is for. It also reads a short summary of its own chat with you since then and the work it has under way, so it knows what you've been doing together. It's told to keep that private.
 - **Its instructions and memory.** A member brings its instructions and [memory](/docs/memory) into the group. What you say in a group reaches its memory through dreaming, as your words in its own chat do. A bot answers a group from a session of its own for that group, so its own chat doesn't see what was said there: it knows only what dreaming has saved to memory. In a group, a bot can add to its memory but can't change or remove what's there, and its history search covers only its own chat.
 - **No follow-ups.** A member can't set a [follow-up](/docs/conversations#follow-ups) from a group: it would come back in the bot's own chat, where the group wouldn't see it. The member says so; ask it in its own chat to check back later.

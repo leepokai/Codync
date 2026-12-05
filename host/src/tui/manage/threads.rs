@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Focus, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
+use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
@@ -383,11 +383,7 @@ impl App {
         let pending = self.lane(&s.bot).into_iter().find(|e| e.id == entry).is_none_or(Entry::pending);
         self.leave_thread(s);
         self.overlays.clear();
-        self.select(&s.bot);
-        self.chat_page = true;
-        self.focus = Focus::Chat;
-        self.chat_scroll = 0;
-        self.pick = (!pending).then(|| entry.to_owned());
+        self.show_chat(&s.bot, (!pending).then(|| entry.to_owned()));
     }
 
     /// A key while the thread's composer has the keys.
@@ -537,7 +533,7 @@ pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Msg, test_app};
+    use super::super::super::app::{Focus, Msg, test_app};
     use super::super::work::tests::{bot_with, key};
     use super::*;
 

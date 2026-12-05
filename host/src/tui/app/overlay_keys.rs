@@ -3,6 +3,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
+use crate::analytics::reported::UnhideSource;
+
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
     ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, FolderMode, FolderPicker, Goto, GotoItem,
@@ -30,10 +32,8 @@ impl App {
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
             let unhide = super::super::l10n::tr("Unhide");
-            let mut hidden: Vec<&Bot> =
-                self.bots.values().filter(|b| b.hidden && fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()])).collect();
-            hidden.sort_by(|a, b| a.name.cmp(&b.name));
-            items.extend(hidden.into_iter().map(|b| GotoItem::Unhide(b.id.clone())));
+            let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
+            items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
                 ACTIONS
                     .iter()
@@ -138,6 +138,13 @@ impl App {
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
+                        ConfirmAct::Rewind { bot, entry } => self.rewind(bot, entry, false),
+                    }
+                    None
+                }
+                KeyCode::Char('f') if matches!(c.act, ConfirmAct::Rewind { .. }) => {
+                    if let ConfirmAct::Rewind { bot, entry } = &c.act {
+                        self.rewind(bot, entry, true);
                     }
                     None
                 }
@@ -238,9 +245,7 @@ impl App {
                         self.start_typing();
                     }
                     Some(GotoItem::Action(a)) => self.run_action(*a),
-                    Some(GotoItem::Unhide(id)) => {
-                        self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
-                    }
+                    Some(GotoItem::Unhide(id)) => self.unhide_bot(id, UnhideSource::Palette),
                     None => {}
                 }
                 return None;

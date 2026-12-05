@@ -55,7 +55,8 @@ data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? =
 @Serializable
 data class ThreadFallback(val step: Int = 0, val agent: String = "", val loginProfile: String? = null, val model: String? = null,
     val head: Head = Head(), val headRest: Rest? = null, val headBack: Boolean = false) {
-    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null) {
+    /** The login it fell back from, and its model (null from an older host). */
+    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null, val model: String? = null) {
         val login: Login get() = Login(agent, loginProfile)
     }
     @Serializable data class Rest(val until: Long = 0, val reason: String = "")
@@ -172,6 +173,10 @@ data class WorkTask(
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
      *  thread a bot started (the decoding drops one). */
     val dot: NotificationDot? = null,
+    /** What its thread does while the task works, as its host decides ([ThreadPhase]); null otherwise, and from an older host. */
+    val phase: ThreadPhase? = null,
+    /** Whom its thread waits on while [phase] is [ThreadPhase.Awaiting]. */
+    val awaiting: ThreadAwaiting? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -269,6 +274,9 @@ fun mergedWork(work: List<WorkTask>, older: List<WorkTask>): List<WorkTask> {
 
 /** The most threads a bot may run at once. */
 const val MAX_THREADS = 6
+/** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
+val BRAKE_PERCENTS = 50..95
+const val BRAKE_STEP = 5
 
 /** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
 const val DEFAULT_MAX_THREADS = 3
@@ -313,12 +321,15 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val fallback = fields["fallback"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(ThreadFallback.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.agent.isNotEmpty() }
             val pinned = (fields["pinned"] as? JsonPrimitive)?.booleanOrNull == true
+            // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
+            val phase = ThreadPhase.of((fields["phase"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val awaiting = ThreadAwaiting.of((fields["awaiting"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned")) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting")) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned)
+                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase, awaiting = awaiting)
         }
     }
 }
@@ -502,8 +513,11 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 data class WorkSections(
-    /** The threads that run now: tasks that need the user, then the working ones. */
+    /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
     val threads: List<WorkTask>,
+    /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
+     *  started), in the same order: the dashed Outside the limit card, with the bot's [ReplyThread]s. */
+    val outside: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
     /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered); null with
@@ -519,8 +533,8 @@ data class WorkSections(
 }
 
 fun workSections(work: List<WorkTask>, maxThreads: Int?): WorkSections {
-    val threads = work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }
-    return WorkSections(threads, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
+    val (threads, outside) = (work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }).partition { it.takesSeat }
+    return WorkSections(threads, outside, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
         box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended })
 }
 
@@ -660,6 +674,33 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
+@Serializable
+enum class ThreadPhase(val wire: String) {
+    /** A turn runs. */
+    @SerialName("turn") Turn("turn"),
+    /** Work its turn left runs in the background (a build, CI): never taken for stuck. */
+    @SerialName("background") Background("background"),
+    /** It waits on someone ([WorkTask.awaiting]). */
+    @SerialName("awaiting") Awaiting("awaiting"),
+    /** Nothing runs: the host asked it for its report. */
+    @SerialName("settling") Settling("settling");
+
+    companion object {
+        fun of(wire: String?): ThreadPhase? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** Whom a thread in [ThreadPhase.Awaiting] waits on. */
+@Serializable
+enum class ThreadAwaiting(val wire: String) {
+    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("resend") Resend("resend");
+
+    companion object {
+        fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }
+    }
+}
 
 /** Who started a task: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
  *  run, another bot's request). Only the user's notify. */

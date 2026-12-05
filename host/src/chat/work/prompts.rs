@@ -29,13 +29,6 @@ pub const EACH_TURN: &str = "If this needs more than a few tool calls, don't do 
 (the chat must stay free for the user), then say briefly that it is under way. What is about a task under way, or \
 more of the work a thread did, tell_thread passes on to its thread.";
 
-/// What a message in a bot's own chat says of its box, if anything. `briefed`: the session's instructions hold
-/// [`BRIEF`]; `known`: the agent is a harness Codync knows. A known harness hears [`EACH_TURN`] with every message; a
-/// custom command gets the message as written, with the brief only where its instructions predate the box.
-pub fn reminder(briefed: bool, known: bool) -> Option<&'static str> {
-    if briefed { known.then_some(EACH_TURN) } else { Some(BRIEF) }
-}
-
 /// What a thread is told to work on `task`: what it is, the work, what the user said, and that its last message is
 /// its report. `first`: the thread is new; otherwise it goes on in the session it has.
 pub(super) fn task_prompt(task: &Task, first: bool) -> String {
@@ -57,23 +50,21 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
     )
 }
 
-/// What a thread is told when it ended its turn while `running` (words that fit "while … still runs") still runs:
-/// its task isn't done, so it waits for that and reports then (`work::hold`).
-pub(super) fn wait_for(running: &str) -> String {
+/// The host's request for a thread's report (`work::settle`): nothing of its task runs or waits any more (`why`), and
+/// the chat sees only the message that ends this turn, so it says everything again.
+pub(super) fn settle(why: super::SettleWhy) -> String {
+    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText};
+    let what = match why {
+        NoText => "Your turn ended without a report",
+        BackgroundEnded => "The work you ran in the background has ended",
+        BackgroundStopped => "The work you ran in the background was stopped before it finished",
+        DetachedEnded => "What you left running has ended",
+        Invalid => "Nothing of yours runs any more",
+    };
     format!(
-        "[Codync: you ended your turn while {running} still runs, so your task isn't done and nothing was reported \
-         yet. Wait for it here, in the foreground, without starting it again, then end with your report of what it \
-         found; if it already finished, end with that report now. If you end your turn again while it still runs, \
-         your task ends as stopped early.]"
-    )
-}
-
-/// What a thread is told when background work it ran (`name`) was stopped while its task waited on it: its agent
-/// hears nothing of a stop, so the host asks for the report (`work::ask_report`).
-pub(super) fn report_after_stop(name: &str) -> String {
-    format!(
-        "[Codync: your background work \"{name}\" was stopped before it finished, and nothing else of yours still \
-         runs. End with your report: what you did, what it found before it stopped, and what is left.]"
+        "[Codync: {what}, and your task hasn't ended, so the chat is waiting for your report. End with it now. The chat \
+         sees only this message: write what you did and found in full, even what you said earlier, and don't refer to \
+         earlier messages. If the work isn't done, say what is left and why you stopped.]"
     )
 }
 
@@ -249,10 +240,8 @@ pub fn report_prompt(reports: &[Report]) -> String {
         })
         .collect();
     format!(
-        "{}\n\n[Codync: these are reports of your tasks, not the user speaking. Tell the user what \
-         matters in a message of your own; reply with only (pass) if there is nothing to tell. A thread that stopped \
-         short, waiting on something (CI, a review), goes on in its own session when you tell_thread it by its \
-         task's id.]",
+        // Short: the box's brief (`BRIEF`) says how a thread that stopped short goes on (tell_thread).
+        "{}\n\n[Codync: task reports, not the user speaking. Tell the user what matters, or reply (pass).]",
         parts.join("\n\n")
     )
 }
@@ -299,8 +288,12 @@ mod tests {
         let prompt = report_prompt(&[done, failed]);
         assert!(prompt.contains("your task \"Fix login\" (i1) finished. Its report:]\nAll green."));
         assert!(prompt.contains("your task \"Docs\" (i2) did not finish: it was cut off"));
-        assert!(prompt.contains("reply with only (pass) if there is nothing to tell."));
-        assert!(prompt.ends_with("goes on in its own session when you tell_thread it by its task's id.]"), "{prompt}");
+        assert!(
+            prompt.ends_with(
+                "[Codync: task reports, not the user speaking. Tell the user what matters, or reply (pass).]"
+            ),
+            "{prompt}"
+        );
         assert!(!prompt.contains("the user wrote to it"), "nothing is added when the user wrote nothing");
     }
 
@@ -393,13 +386,5 @@ mod tests {
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         assert!(task_prompt(&task, false).starts_with("[Task] Next, in this same thread"));
-    }
-
-    #[test]
-    fn a_chat_hears_of_its_box_each_turn_on_a_known_harness_and_once_elsewhere() {
-        assert_eq!(reminder(false, true), Some(BRIEF), "a session from before the box gets the whole brief");
-        assert_eq!(reminder(false, false), Some(BRIEF));
-        assert_eq!(reminder(true, true), Some(EACH_TURN));
-        assert_eq!(reminder(true, false), None, "a custom command gets the message as written");
     }
 }

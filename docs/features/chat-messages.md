@@ -55,17 +55,18 @@ it has no pointer tooltip or link-opening action.
   and told to send again once it ends.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
-  that bot's main chat, and that turn's reply is an ordinary message to the user.
-- The rules reach the agent twice: the MCP server's instructions, and the frozen instruction
-  snapshot (`chat/context.rs`).
+  that bot's chat, and that turn's reply is an ordinary message to the user.
+- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
+  `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
+  own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
-  settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the main chat. A name set this
+  settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
 - A bot-to-bot exchange (`message_bot`) is one compact notice row, "Messaged Owen" /
   "Message from Egan". Its text lives only in the bot conversation sheet it opens; follow-ups
-  are normal bubbles. Consecutive exchanges with the same peer in the main chat (either
+  are normal bubbles. Consecutive exchanges with the same peer in the chat (either
   direction, trace entries ignored) collapse into one "3 messages with Owen" row ([bot collaboration](bot-collaboration.md#notice-data)).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
   permission cards and notices (`isChat`). Nothing pops in and out while a turn runs.
@@ -147,7 +148,13 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 
 - A message arriving while the list follows the newest pops in: 0.24 s,
   `cubic-bezier(.23, 1, .32, 1)`, from 12 pt lower at 94 % scale (iPhone: `ConversationLayout` in
-  `ConversationList.swift`; desktop: `.row-in` in `chat.css`; reduced motion: a 0.12 s fade).
+  `ConversationList.swift`; Android: `RowIn` in `RowArrivals.kt`; desktop: `.row-in` in `chat.css`;
+  reduced motion: a 0.12 s fade on Android and desktop, none on iPhone).
+- The reader's own message pops in on every send, wherever the list was: at the end the list moves
+  up to it in the same motion; scrolled up, it pops in while the list glides back down. A send is the
+  newest message row, the working line under it not counting, whose id is new: the computer's copy of
+  an optimistic message keeps its `user-<nonce>` id, so it never goes in twice (iPhone:
+  `ConversationUpdate.swift`; Android: `Arrivals`; desktop: `arrivals.ts`).
 - The list stays pinned to the bottom while the reader is there; scrolling up releases it and the
   round "Jump to latest" button brings it back. Sending always returns to the bottom.
 - On the phones, rows scroll under the glass composer, but while the list is pinned to the bottom

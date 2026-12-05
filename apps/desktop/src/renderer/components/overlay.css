@@ -1,4 +1,5 @@
-/* Sheets: a centered card over a dim, scaling in with the layout spring. */
+/* Sheets: a centered card over a dim, scaling in with the layout spring. Base UI's Dialog marks the dim and card
+   with `data-starting-style` / `data-ending-style` as they come and go, and unmounts them once the transition ends. */
 .modal-card {
   position: fixed;
   inset: 0;
@@ -7,10 +8,10 @@
   place-items: center;
 }
 .modal-dim {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 100;
   background: var(--scrim);
-  opacity: 0;
   transition: opacity var(--layout);
 }
 .modal-content {
@@ -27,8 +28,6 @@
   border-radius: var(--radius-l);
   overflow: hidden;
   box-shadow: var(--shadow-xl);
-  opacity: 0;
-  transform: scale(0.96);
   transition: opacity var(--layout), transform var(--layout);
   display: flex;
   flex-direction: column;
@@ -37,17 +36,24 @@
 .modal-content > * {
   min-height: 0;
 }
-.modal-card.shown .modal-dim {
-  opacity: 1;
+.modal-dim[data-starting-style],
+.modal-dim[data-ending-style],
+.dialog-dim[data-starting-style],
+.dialog-dim[data-ending-style] {
+  opacity: 0;
 }
-.modal-card.shown .modal-content {
-  opacity: 1;
-  transform: none;
+.modal-content[data-starting-style],
+.modal-content[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
 }
-/* A layer fading away stays mounted until its exit timer fires (late in a background window):
+/* A layer fading away stays mounted until its transition ends (late in a background window):
    it must never take the clicks meant for what's under it. */
-.modal-card:not(.shown),
-.dialog:not(.shown) {
+.modal-dim[data-ending-style],
+.modal-card[data-ending-style],
+.dialog-dim[data-ending-style],
+.dialog[data-ending-style],
+.anchored-panel[data-ending-style] {
   pointer-events: none;
 }
 
@@ -83,7 +89,6 @@
 .modal-content::after,
 .dialog-card::after,
 .anchored-panel::after,
-.action-menu::after,
 .composer-menu::after {
   content: '';
   position: absolute;
@@ -94,33 +99,35 @@
   z-index: 1;
 }
 
-/* Dialogs */
+/* Dialogs: the dim and the card fade in together, the card settling from a touch smaller. */
 .dialog {
   position: fixed;
   inset: 0;
   z-index: 200;
   display: grid;
   place-items: center;
-  opacity: 0;
-  transition: opacity var(--fade);
-}
-.dialog.shown {
-  opacity: 1;
-}
-.dialog.shown .dialog-card {
-  transform: none;
 }
 .dialog-dim {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 200;
   background: var(--scrim);
+  transition: opacity var(--fade);
 }
-/* A question with its answers on the right, Cancel first (macOS alerts' order). */
+.dialog-card[data-starting-style],
+.dialog-card[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+}
+/* A question with its answers in one row on the right, Cancel first (macOS alerts' order).
+   The card is 340px wide, or as wide as its buttons need (up to 440px), so a long answer stays
+   beside Cancel; only past that does the row wrap. The text and fields don't widen it. */
 .dialog-card {
   position: relative;
-  transform: scale(0.98);
-  transition: transform var(--fade);
-  width: min(340px, calc(100vw - 48px));
+  transition: opacity var(--fade), transform var(--fade);
+  width: fit-content;
+  min-width: min(340px, calc(100vw - 48px));
+  max-width: min(440px, calc(100vw - 48px));
   padding: 20px;
   background: var(--sheet);
   border-radius: var(--radius-l);
@@ -128,6 +135,9 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+.dialog-card > :not(.dialog-buttons) {
+  contain: inline-size;
 }
 .dialog-text {
   display: flex;
@@ -164,14 +174,18 @@
   font-weight: 500;
   text-align: center;
   min-height: calc(32px * var(--scale));
+  max-width: 100%;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  color: var(--secondary);
+  background: var(--field);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background-color var(--hover), transform var(--press), opacity var(--press);
 }
 .dialog-button:not(.prominent):not(.destructive):hover {
-  background: var(--field);
-  color: var(--text);
+  background: rgba(var(--text-rgb), 0.1);
 }
 .dialog-button.prominent {
   background: var(--accent-fill);
@@ -189,7 +203,8 @@
   padding: 8px 20px 20px;
 }
 
-[data-modal-card]:focus {
+.modal-content:focus,
+.dialog-card:focus {
   outline: none;
 }
 .dialog-button.destructive {
@@ -209,6 +224,8 @@
    a no-drag on the card does not cancel them. `overlay-open` is set while a sheet, dialog, or
    menu is mounted and takes the strips down for that time. */
 .anchored,
+.modal-dim,
+.dialog-dim,
 .modal-card,
 .modal-content,
 .dialog,
@@ -220,34 +237,41 @@ html.overlay-open * {
   -webkit-app-region: no-drag !important;
 }
 
-/* Menus */
+/* Menus and anchored panels: Base UI's positioner (`.anchored`) places the panel; `--available-height` is the room
+   on its side of the anchor, so a panel of its own fits the window as a menu does. */
 .anchored {
-  position: fixed;
-  inset: 0;
   z-index: 300;
-  opacity: 0;
-  transition: opacity var(--fade);
-}
-.anchored.shown {
-  opacity: 1;
 }
 .anchored-panel {
-  position: absolute;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--available-height);
   background: var(--panel);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-m);
   overflow: hidden;
-  transform: scale(0.98);
-  transition: transform var(--layout);
+  transform-origin: var(--transform-origin);
+  transition: opacity var(--fade), transform var(--layout);
 }
-.anchored.shown .anchored-panel {
-  transform: none;
+.anchored-panel[data-starting-style],
+.anchored-panel[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+}
+/* It leaves faster than it came: gone in a fade, as a menu closes. */
+.anchored-panel[data-ending-style] {
+  transition: opacity var(--fade), transform var(--fade);
+}
+.anchored-panel:focus {
+  outline: none;
 }
 /* Quick reactions above a message's menu rows. */
 .menu-reactions {
   padding-bottom: 4px;
 }
 .menu-panel {
+  max-height: min(420px, var(--available-height));
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -276,17 +300,15 @@ html.overlay-open * {
 .menu-row.destructive {
   color: var(--danger);
 }
-.menu-row:disabled {
-  color: var(--secondary);
-  cursor: default;
-}
-.menu-row:disabled.highlight {
-  background: none;
-}
+/* `highlight`: the active option of a list whose search field keeps the focus (the composer's `/` and `@` lists). */
+.menu-row[data-highlighted],
 .menu-row.highlight {
   background: var(--field);
+  outline: none;
 }
-.menu-row:disabled {
+.menu-row[data-disabled] {
+  color: var(--secondary);
+  cursor: default;
   opacity: 0.4;
   background: none;
 }
@@ -395,4 +417,12 @@ html[data-platform="darwin"] .dialog {
   padding: 8px 12px;
   font-size: var(--text-callout);
   color: var(--secondary);
+}
+/* The name of a group of rows, small above its first row. */
+.menu-heading {
+  padding: 8px 8px 2px;
+}
+/* The rows' `menu` element (Base UI's list) adds no box of its own. */
+.menu-list {
+  display: contents;
 }

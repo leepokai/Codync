@@ -3,7 +3,8 @@ import { api, attach } from './sandbox.ts'
 
 test('a / later in the text offers the skills, and a picked skill is one chip that sends as /<id>', async () => {
   const { browser, page } = await attach()
-  const run = Date.now().toString(36)
+  // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query.
+  const run = String(Date.now())
   const name = `Chip Bot ${run}`
   const { skill } = await api<{ skill: { id: string; name: string } }>(page, 'installSkill', { name: `Chip Skill ${run}`, description: 'Opens pages in a browser', instructions: 'Say hi.' })
   let botId: string | undefined

@@ -7,6 +7,15 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// Who started a bot's new session (`Cmd::NewSession`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartedBy {
+    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
+    User,
+    /// A group member's reply thread that took its most turns (`chat::group::thread`): nobody reads that chat.
+    Rollover,
+}
+
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
@@ -124,7 +133,15 @@ pub enum Cmd {
         detail: String,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    NewSession,
+    /// The bot's main session starts over: who asked decides whether the chat shows it.
+    NewSession(StartedBy),
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,

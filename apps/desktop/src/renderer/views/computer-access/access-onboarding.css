@@ -25,5 +25,6 @@
 .access-onboarding-prerequisite { text-align: center; }
 @media (max-width: 440px) { .access-onboarding { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) {
-  .access-onboarding-panel, .access-onboarding-picker .segmented-thumb { transition: none; transform: none; }
+  .access-onboarding-panel { transition: none; transform: none; }
+  .access-onboarding-picker .segmented-thumb { transition: none; }
 }

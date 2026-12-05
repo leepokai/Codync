@@ -25,16 +25,13 @@ fn write_devin_shim(bin: &Path) {
     }
 }
 
-/// A host whose PATH starts with the stand-in Devin under `shim_root`, the fixture's variables cleared, `extra` set.
+/// A host whose search path starts with the stand-in Devin under `shim_root`, the fixture's variables cleared, `extra` set.
 async fn devin_host(shim_root: &Path, extra: &[(&str, &OsStr)]) -> Host {
     let bin = shim_root.join("bin");
     write_devin_shim(&bin);
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited)))
-        .expect("test paths hold no path separator");
     let empty = OsStr::new("");
     let mut env = vec![
-        ("PATH", path.as_os_str()),
+        (common::PATH_FIRST, bin.as_os_str()),
         ("CODYNC_AGENT_ACCOUNT", empty),
         ("E2E_MODEL_TIER", empty),
         ("XDG_DATA_HOME", empty),

@@ -88,7 +88,7 @@ fn post(url: String, body: Value) {
                 if let Some(notifications) = body["notifications"].as_array() {
                     match r.json::<Value>().await {
                         Ok(reply) => record_batch_results(notifications, &reply),
-                        Err(error) => tracing::warn!(%error, "invalid relay batch response"),
+                        Err(error) => tracing::warn!(error = format!("{error:#}"), "invalid relay batch response"),
                     }
                 }
             }
@@ -118,7 +118,7 @@ fn record_batch_results(notifications: &[Value], reply: &Value) {
 fn purge_dead_tickets(hub: &Hub) {
     for t in std::mem::take(&mut *GONE.locked()) {
         if let Err(error) = hub.store.remove_push_ticket(&t) {
-            tracing::warn!(%error, "couldn't forget a dead push ticket");
+            tracing::warn!(error = format!("{error:#}"), "couldn't forget a dead push ticket");
         }
     }
 }

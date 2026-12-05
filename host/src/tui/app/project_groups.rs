@@ -71,21 +71,30 @@ impl Group<'_> {
         self.files.iter().any(|f| f.problem())
     }
 
-    /// Each status its files have, in [`SUMMARY`]'s order: the status, its phrase and how many.
-    fn counts(&self) -> impl Iterator<Item = (FileStatus, &'static str, usize)> + '_ {
-        SUMMARY
-            .iter()
-            .map(|&(status, phrase)| (status, phrase, self.files.iter().filter(|f| f.status == status).count()))
-            .filter(|&(_, _, n)| n > 0)
-    }
-
     /// "11 linked · 1 not used".
     pub fn summary(&self) -> String {
-        self.counts()
-            .map(|(_, phrase, n)| tr(phrase).replace("{count}", &n.to_string()))
-            .collect::<Vec<_>>()
-            .join(" · ")
+        summary(&self.files)
     }
+}
+
+/// Each status `files` have, in [`SUMMARY`]'s order: the status, its phrase and how many.
+fn counts<'a>(files: &'a [&ProjectFile]) -> impl Iterator<Item = (FileStatus, &'static str, usize)> + 'a {
+    SUMMARY
+        .iter()
+        .map(|&(status, phrase)| (status, phrase, files.iter().filter(|f| f.status == status).count()))
+        .filter(|&(_, _, n)| n > 0)
+}
+
+/// "11 linked · 1 not used": a group's, or a folded agent's over all its files.
+fn summary(files: &[&ProjectFile]) -> String {
+    counts(files).map(|(_, phrase, n)| tr(phrase).replace("{count}", &n.to_string())).collect::<Vec<_>>().join(" · ")
+}
+
+/// A folded agent's heading: whether any of its files has a problem, and the summary over all of them.
+pub fn agent_summary(groups: &[Group<'_>], agent: &str) -> (bool, String) {
+    let files: Vec<&ProjectFile> =
+        groups.iter().filter(|g| g.agent == agent).flat_map(|g| g.files.iter().copied()).collect();
+    (files.iter().any(|f| f.problem()), summary(&files))
 }
 
 impl ProjectSettings {
@@ -182,11 +191,14 @@ mod tests {
 
         let problems: Vec<bool> = groups.iter().map(Group::has_problem).collect();
         assert_eq!(problems, [true, false, false, true, true, false, false], "kept, an error, a failed link");
-        let counts: Vec<(FileStatus, usize)> = groups[4].counts().map(|(status, _, n)| (status, n)).collect();
+        let counts: Vec<(FileStatus, usize)> = counts(&groups[4].files).map(|(status, _, n)| (status, n)).collect();
         assert_eq!(counts, [(FileStatus::Linked, 2), (FileStatus::Failed, 1)]);
         assert_eq!(groups[4].summary(), "2 linked · 1 couldn't link", "most problematic last");
         assert_eq!(groups[0].summary(), "1 not used");
         assert_eq!(groups[1].summary(), "1 under the bot's own");
+        let claude = agent_summary(&groups, "claude");
+        assert_eq!(claude, (true, "6 linked · 1 under the bot's own · 1 couldn't link".to_owned()), "a folded agent's");
+        assert_eq!(agent_summary(&groups, "codex"), (true, "1 not used".to_owned()));
     }
 
     #[test]

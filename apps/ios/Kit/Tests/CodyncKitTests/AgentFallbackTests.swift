@@ -44,10 +44,10 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     // Nothing the host doesn't have is sent back.
     let body = try updateBody(BotDraft(older))
     #expect(body["fallbacks"] == nil && body["selfFallbacks"] == nil)
-    // Nor Advisor mode.
+    // Nor Thread settings.
     #expect(older.threadAgent == nil && older.threadFallbacks == nil)
     #expect(body["threadAgent"] == nil && body["threadFallbacks"] == nil)
-    // An agent it can't read leaves Advisor mode unknown, so saving never turns it off.
+    // An agent it can't read leaves Thread settings unknown, so saving never turns it off.
     let unreadable = try bot(#"{"id":"b","threadAgent":{"model":7},"threadFallbacks":[]}"#)
     #expect(unreadable.threadAgent == nil && unreadable.threadFallbacks == nil)
     let odd = try bot(#"{"id":"b","fallbacks":"x","agentStep":{"step":"one"},"resting":[1]}"#)
@@ -89,13 +89,13 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     #expect(edited.rebased(from: base, onto: fresh).fallbacks == fresh.fallbacks)
 }
 
-@Test func advisorModeStartsTheThreadsOnTheBotsOwnAgentAndChainAndAnotherThreadsAgentDropsItsLoginFromTheirs() throws {
+@Test func threadSettingsStartTheThreadsOnTheBotsOwnAgentAndChainAndAnotherThreadsAgentDropsItsLoginFromTheirs() throws {
     let codex = BotFallback(backend: "codex")
     let draft = BotDraft(try bot(#"{"id":"b","backend":"claude","model":"opus","fallbacks":[{"backend":"codex","model":null}],"threadAgent":null,"threadFallbacks":[]}"#))
     #expect(draft.threadAgent == nil && draft.threadFallbacks == [])
-    #expect(try updateBody(draft)["threadAgent"] is NSNull, "a host with Advisor mode: off is sent as null")
+    #expect(try updateBody(draft)["threadAgent"] is NSNull, "a host with Thread settings: off is sent as null")
     var on = draft
-    on.setAdvisor(true, backends: [])
+    on.setThreadSettings(true, backends: [])
     #expect(on.threadAgent == BotFallback(backend: "claude", model: "opus") && on.threadFallbacks == [codex])
     var moved = on
     moved.setThreadAgent(AgentLogin(backend: "codex"))
@@ -108,12 +108,12 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     #expect((body["threadAgent"] as? [String: Any])?["backend"] as? String == "codex")
     #expect((body["threadFallbacks"] as? [Any])?.isEmpty == true)
     var off = moved
-    off.setAdvisor(false, backends: [])
+    off.setThreadSettings(false, backends: [])
     #expect(off.threadAgent == nil && off.threadFallbacks == [])
     let gemini = try JSONDecoder().decode(Backend.self, from: Data(#"{"id":"gemini","name":"Gemini","available":true,"command":"gemini","installHint":""}"#.utf8))
     var custom = draft
     custom.backend = "custom"
-    custom.setAdvisor(true, backends: [gemini])
+    custom.setThreadSettings(true, backends: [gemini])
     #expect(custom.threadAgent?.backend == "gemini" && custom.threadFallbacks == [], "the picker has no custom command")
 }
 
@@ -280,15 +280,27 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(BotFallback.on(claude, taken: taken) == BotFallback(backend: "claude", loginProfile: "a1"))
     let own = BotFallback(backend: "claude", loginProfile: "a2", model: "opus", modelOptions: ["effort": "high"])
     #expect(BotFallback.on(claude, taken: taken, own: own) == own, "back on its own agent, its model and login come back")
-    #expect(BotFallback.on(claude, taken: taken + [own.login], own: own).loginProfile == "a1", "unless another step has its login now")
-    // Its signed-out login stays a choice, and so does its agent.
-    #expect(claude.logins(for: own.login, taken: taken) == ["a1", "a3", "a2"])
-    let full = taken + [AgentLogin(backend: "claude", loginProfile: "a1"), AgentLogin(backend: "claude", loginProfile: "a3")]
-    #expect([claude, codex].usable(taken: full).isEmpty)
-    #expect([claude, codex].usable(taken: full, keeping: [own.login]).map(\.id) == ["claude"])
-    // Its remembered login is gone once another step has it and no other is free: picking that agent would land on the
-    // bot's own login.
-    #expect([claude, codex].usable(taken: full + [own.login], keeping: [own.login]).isEmpty)
+    // A login the chain has comes again on another model: an agent with every login taken lands on its first.
+    #expect(BotFallback.on(codex, taken: taken) == BotFallback(backend: "codex"))
+    // Its signed-out login stays a choice, and so do the ones the chain has.
+    #expect(claude.logins(for: own.login) == [nil, "a1", "a3", "a2"])
+}
+
+@Test func oneLoginComesAgainOnAnotherModel() {
+    let opus = BotFallback(backend: "claude", model: "opus"), sonnet = BotFallback(backend: "claude", model: "sonnet")
+    #expect(!opus.sameStep(sonnet))
+    #expect(BotFallback(backend: "claude").sameStep(BotFallback(backend: "claude", model: "default")), "default is no model")
+    // A head now on a login the chain goes from one model to another on keeps its other models; a lone step there goes.
+    let chain = [sonnet, BotFallback(backend: "claude"), BotFallback(backend: "codex")]
+    #expect(chain.behind(opus) == [sonnet, BotFallback(backend: "claude"), BotFallback(backend: "codex")])
+    #expect(chain.behind(sonnet) == [BotFallback(backend: "claude"), BotFallback(backend: "codex")])
+    #expect([BotFallback(backend: "codex", model: "o3")].behind(BotFallback(backend: "codex")).isEmpty)
+    // Two models of one login name their models; the host says how the head's own model rests.
+    let soon = Date.now.addingTimeInterval(3600)
+    let run = FallbackRun(on: AgentLogin(backend: "claude"), head: AgentLogin(backend: "claude"),
+                          headRest: HeadRest(until: Int64(soon.timeIntervalSince1970 * 1000), reason: "usageLimit"), models: ("sonnet", "opus"))
+    let phrase = run.status { login, _ in login.backend }
+    #expect(L10n.fill(phrase.key, phrase.values) == "Using claude · sonnet: claude · opus reached its usage limit, resets \(RelativeTime.clock(soon))")
 }
 
 @Test func switchingAgentKeepsItsStepsOnOtherLoginProfiles() {
@@ -310,7 +322,8 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(onStep.chatPick == ThreadPick(login: AgentLogin(backend: "codex", loginProfile: "w"),
                                           model: ThreadSetup.Model(id: "gpt-5.5", options: ["effort": "low"])))
     #expect(onStep.runningAgent == "codex")
-    #expect(onStep.fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"), headBack: true))
+    #expect(onStep.fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"), headBack: true,
+                                              models: ("gpt-5.5", "opus")))
     // An older host's step: no settings, never recovered.
     let older = try bot(#"{"id":"b","backend":"claude","agentStep":{"step":1,"agent":"codex","since":1}}"#)
     #expect(older.agentStep?.modelOptions == [:] && older.agentStep?.headBack == false)

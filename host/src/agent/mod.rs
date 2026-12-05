@@ -25,6 +25,14 @@ pub const APP: &str = "codync";
 pub const CODEX_CLIENT: codync_agent::codex_app::ClientInfo =
     codync_agent::codex_app::ClientInfo { name: "codync", title: "Codync", version: env!("CARGO_PKG_VERSION") };
 
+/// Reads the login shell's PATH again and exports the search path agents start on (after an install, or a client's
+/// `refreshBackends`), reporting a login shell it couldn't read.
+pub async fn refresh_search_path(hub: &crate::hub::Hub) -> Result<(), tokio::task::JoinError> {
+    let state = tokio::task::spawn_blocking(codync_agent::backends::hydrate_path).await?;
+    crate::analytics::login_path_checked(hub, state, crate::analytics::PathStage::Refresh);
+    Ok(())
+}
+
 /// Gives the agent runtime the host's data directory, binary and HTTP client: `main` at start, and tests, which
 /// never run it.
 pub fn init_runtime() {

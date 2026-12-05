@@ -25,14 +25,10 @@ public struct ThinkingOrb: View {
 
     public var body: some View {
         let running = animated && !reduceMotion && visible && scenePhase == .active
-        Group {
-            if running {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-                    drawing(time: ThinkingOrbGeometry.rest(state) + timeline.date.timeIntervalSince(epoch))
-                }
-            } else {
-                drawing(time: ThinkingOrbGeometry.rest(state))
-            }
+        // One view whether it runs or rests: swapping a TimelineView for a still drawing as `visible` flips made a
+        // `List` cell that shows it (the folder picker's loading row) resize, reappear and flip it again, forever.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { timeline in
+            drawing(time: ThinkingOrbGeometry.rest(state) + (running ? timeline.date.timeIntervalSince(epoch) : 0))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

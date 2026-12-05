@@ -59,8 +59,32 @@ onFlowComplete:
     element: "Slow down near usage limit.*"
     centerElement: true
     timeout: 60000
-- assertVisible: ".*Over 75% of the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+- assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+# Its own Usage limits section, with the other brake, off; turned on, this one shows the percent it starts at.
+- assertVisible: "Usage limits"
+- assertVisible: "Pause bot-to-bot work near usage limit.*"
+- assertVisible: "Starts at"
+- assertVisible: "75%"
 - takeScreenshot: usage-guard-setting
+# One step up, on this brake's own stepper (Threads at once has one too): iOS's system Stepper says Increment,
+# Android's shared one Increase.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "Increment"
+          childOf:
+            id: "brake-slow"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Increase"
+          childOf:
+            id: "brake-slow"
+- assertVisible: "80%"
 - tapOn: "Slow down near usage limit.*"
 - scrollUntilVisible:
     element: "Details"

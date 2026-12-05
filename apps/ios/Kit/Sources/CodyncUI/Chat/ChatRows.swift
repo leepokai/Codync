@@ -15,6 +15,8 @@ struct ChatRow: View {
     /// Opens the message's text for selecting a part to reply to; offered with `reply`, on a message that has text.
     /// Nil where the computer's host takes no part.
     var selectText: (() -> Void)?
+    /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
+    var rewind: (() -> Void)?
     /// A failure notice's "Add a fallback": the bot's details.
     var addFallback: (() -> Void)?
     /// An artifact card's artifact, full size.
@@ -30,7 +32,7 @@ struct ChatRow: View {
         switch entry.kind {
         case "user":
             VStack(alignment: .trailing, spacing: 4) {
-                UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote)
+                UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
@@ -64,6 +66,8 @@ struct ChatRow: View {
                 .padding(.top, 12)
             } else if let request = entry.data.connectionRequest {
                 ConnectionRequestCard(entry: entry, request: request).padding(.top, 12)
+            } else if entry.data.newSession == true {
+                SessionDivider(text: entry.data.text ?? "New session").padding(.top, 10)
             } else if let card = entry.data.handoff {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
             } else if let change = entry.data.agentSwitch {
@@ -86,6 +90,24 @@ struct ChatRow: View {
                 NoticeRow(entry: entry, addFallback: addFallback).padding(.top, 10)
             }
         }
+    }
+}
+
+/// Where the user started a new session: the messages above it stay in sight, but the agent heard none of them.
+struct SessionDivider: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            rule
+            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).fixedSize()
+            rule
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Palette.border).frame(height: 1)
     }
 }
 
@@ -155,6 +177,8 @@ struct UserBubble: View {
     var reply: (() -> Void)?
     var selectText: (() -> Void)?
     var openQuote: ((String) -> Void)?
+    /// Rewind to here, in the long-press menu.
+    var rewind: (() -> Void)?
     @Environment(BotStore.self) private var model
     /// The task's thread the message was written to: no reactions there, and Resend goes to the thread.
     @Environment(\.workThread) private var thread
@@ -176,8 +200,8 @@ struct UserBubble: View {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
                     let commands = SlashCommands.all(for: entry.botId, in: model)
-                    let marks = SlashCommands.skillWords(text, skills: Set(commands.filter(\.isSkill).map(\.name)),
-                                                         later: entry.data.userWrote && readsMidText)
+                    let marks = SlashCommands.skillWords(text, skills: SlashCommands.skills(in: commands),
+                                                         later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
                     if text.hasPrefix("/"), let chip = SlashCommands.chip(text, commands: commands) {
                         let lead = text.count - chip.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -193,11 +217,6 @@ struct UserBubble: View {
                 .padding(.vertical, 10)
                 .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
-    }
-
-    /// Whether the computer's host reads a skill later in a message (an unknown version is taken as current).
-    private var readsMidText: Bool {
-        !((model.hostVersion?.version).map { AppVersion.isBelow($0, SlashCommands.midTextSkillHost) } ?? false)
     }
 
     /// The text, a skill it names later on (`marks`, character offsets) set off on the chip's fill.
@@ -216,7 +235,8 @@ struct UserBubble: View {
     }
 
     private var menu: MessageMenu {
-        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText)
+        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
+                       more: rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? [])
     }
 
     @ViewBuilder private var status: some View {
@@ -352,7 +372,7 @@ struct NoticeRow: View {
     }
 }
 
-/// A chain stopped at its handoff limit, with Continue to let it go on.
+/// A chain paused near its usage limit, with Continue to let it go on.
 struct ContinueChainRow: View {
     let entry: Entry
     @Environment(BotStore.self) private var model
@@ -518,5 +538,6 @@ extension ChatRow: @MainActor Equatable {
     static func == (a: Self, b: Self) -> Bool {
         a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup
             && a.chat?.isWorking == b.chat?.isWorking && (a.reply == nil) == (b.reply == nil)
+            && (a.rewind == nil) == (b.rewind == nil)
     }
 }

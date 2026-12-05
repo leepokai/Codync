@@ -80,6 +80,36 @@ fn an_export_reads_into_bots_and_groups() {
 }
 
 #[test]
+fn what_an_import_cuts_off_is_said() {
+    let routine = json!({"name": "Tick", "instruction": "Go.", "schedule": {"kind": "weekdays", "time": "08:30"}});
+    let routines: Vec<Value> = (0..65).map(|_| routine.clone()).collect();
+    let mut agents: Vec<Value> =
+        (0..201).map(|i| json!({"key": format!("bot-{i}"), "name": format!("Bot {i}")})).collect();
+    agents[0]["routines"] = routines.clone().into();
+    agents[0]["memories"] = (0..513).map(|i| format!("Fact {i}.")).collect::<Vec<_>>().into();
+    let mut channels: Vec<Value> = (0..201)
+        .map(|i| json!({"key": format!("group-{i}"), "name": format!("Group {i}"), "members": ["bot-0"]}))
+        .collect();
+    channels[0]["routines"] = routines.into();
+    let manifest =
+        json!({"format": "codync-bot-import", "version": 1, "agents": agents, "channels": channels}).to_string();
+    let (plan, _) = read(&[("codync-import.json", manifest.as_bytes())]).unwrap();
+    assert_eq!((plan.bots.len(), plan.groups.len()), (200, 200));
+    assert_eq!((plan.bots[0].routines.len(), plan.bots[0].memories.len()), (64, 512));
+    assert_eq!(plan.groups[0].routines.len(), 64);
+    let warnings = plan.warnings.join("\n");
+    for expected in [
+        "The export: an import reads only the first 200 of its 201 agents",
+        "The export: an import reads only the first 200 of its 201 group chats",
+        "Bot 0: an import reads only the first 64 of its 65 routines",
+        "Bot 0: an import reads only the first 512 of its 513 memories",
+        "Group 0: an import reads only the first 64 of its 65 routines",
+    ] {
+        assert!(warnings.contains(expected), "{expected} in {warnings}");
+    }
+}
+
+#[test]
 fn other_apps_exports_and_a_wrapping_folder_are_read() {
     let mut agent = export();
     agent["format"] = "openbot-agent-import".into();
@@ -263,6 +293,25 @@ async fn an_export_reads_back_as_the_same_bots() {
     assert_eq!(archive.under(&research.skills[0]).len(), 2, "the skill's whole folder");
     let sales = plan.bots.iter().find(|b| b.name == "銷售").unwrap();
     assert_eq!(plan.groups[0].members[0], sales.key, "the group's lead stays first");
+    drop(hub);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_export_says_what_an_import_would_cut_off() {
+    let (hub, dir) = hub("export-capped");
+    let manifest = json!({"format": "codync-bot-import", "version": 1, "agents": [{"key": "a", "name": "Busy"}]});
+    let source = zip(&[("codync-import.json", manifest.to_string().as_bytes())]);
+    let done = super::apply(&hub, &json!({"path": source})).await.unwrap();
+    std::fs::remove_file(source).unwrap();
+    let id = done["bots"][0]["id"].as_str().unwrap();
+    for i in 0..65 {
+        let routine = json!({"name": format!("Check {i}"), "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
+        hub.routines.save(&hub, id, &routine).unwrap();
+    }
+    let exported = super::export(&hub, &json!({"path": dir.join("export.zip")})).await.unwrap();
+    let warnings = exported["warnings"].to_string();
+    assert!(warnings.contains("Busy: an import reads only the first 64 of its 65 routines"), "{warnings}");
     drop(hub);
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -74,7 +74,7 @@ Codync Cloud until container-initiated sync is stable; worth watching.
 **[cloudflare/moltworker](https://github.com/cloudflare/moltworker)** (runs the OpenClaw gateway, a
 resident agent daemon like `codync-host`, in a Cloudflare Sandbox container; last commit 2026-03-29). It
 is the closest template for us: a `standard-1` container (½ vCPU, 4 GiB) costs ~$34.50/month always on
-(memory ~$26, CPU at ~10% ~$2, disk ~$1.50, Workers Paid $5), or ~$5–6 of compute for 4 h a day.
+(memory ~$26, CPU at ~10% ~$2, disk ~$1.50, Cloudflare Workers Paid $5), or ~$5–6 of compute for 4 h a day.
 Persistence is backup/restore to R2: restore at start, a cron syncs the config every 5 minutes, plus a
 "Backup now" button; anything newer than the last backup is lost on a restart. It never sleeps by
 default "because cold starts take 1–2 minutes". For Codync Cloud on Cloudflare that cold start is the
@@ -149,7 +149,7 @@ and a per-machine cost endpoint (`GET /v1/machines/{id}/usage`). What it took:
 
 Keep one small adapter per provider. ComputeSDK (MIT, 59 providers, neither Boat nor InstaBox) wraps each vendor's
 Node SDK (E2B ~2.9 MB, Daytona pulls aws-sdk and OpenTelemetry, Modal uses gRPC), so it would send requests itself
-inside the Worker instead of our `providerSend`, and it has no key checks; the same verb also means different things
+inside the Cloudflare Worker instead of our `providerSend`, and it has no key checks; the same verb also means different things
 per provider (its Daytona `pause()` stops). OpenAI Agents SDK sandbox clients, Rivet Sandbox Agent and Vercel eve
 abstract a short-lived agent workspace (create, exec, close, SDK-made workspace snapshots), not a machine that stops
 with its disk and keeps never-expiring snapshots. Worth borrowing: ComputeSDK's capability fields (whether a pause

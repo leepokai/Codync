@@ -124,7 +124,7 @@ async fn complete(hub: &Arc<Hub>, ticket: &Ticket) -> Result<()> {
 
 async fn remove(path: &PathBuf) {
     if let Err(e) = tokio::fs::remove_file(path).await {
-        tracing::warn!(error = %e, "couldn't delete the claim ticket");
+        tracing::warn!(error = format!("{e:#}"), "couldn't delete the claim ticket");
     }
 }
 

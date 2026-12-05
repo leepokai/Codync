@@ -160,6 +160,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
           "How the desktop app, the host and the iPhone app update, what happens when the phone and computer versions differ, and how to uninstall Codync.",
       },
       {
+        slug: "troubleshooting",
+        title: "Troubleshooting",
+        description:
+          "What to do when the host isn't running, the phone can't reach the computer, pairing fails, an agent won't start, or a bot seems stuck.",
+      },
+      {
         slug: "privacy",
         title: "Privacy",
         description:

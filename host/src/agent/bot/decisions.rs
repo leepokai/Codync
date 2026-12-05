@@ -237,7 +237,7 @@ impl Actor {
             match self.decided(&id, text, Some(&entry), None) {
                 Ok(_) => return true,
                 Err(error) => {
-                    tracing::warn!(%error, "typed choice was not acknowledged");
+                    tracing::warn!(error = format!("{error:#}"), "typed choice was not acknowledged");
                     // Never send it again after delivery or a failed handoff.
                     return self.hub.store.entry(entry_id).is_some_and(|e| e.data["from"] == "decision");
                 }

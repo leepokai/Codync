@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub enum Level {
     /// Room left.
     Low,
-    /// Past [`HEADROOM_PERCENT`]: where the usage guard slows a bot to one thread at a time.
+    /// Past [`HEADROOM_PERCENT`]: the fixed 75% where background work waits, whatever a bot's own brakes are set to.
     Near,
     /// Used up: the thread can't run on it until it resets.
     Exhausted,

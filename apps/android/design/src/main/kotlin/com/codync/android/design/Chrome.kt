@@ -196,6 +196,6 @@ private val TAB_DOT = 8.dp
     return clickable(source, null, enabled = enabled, role = role, onClick = action).graphicsLayer { alpha = if (pressed) 0.6f else 1f }
 }
 
-/** A quiet "Beta" pill beside a feature still in beta (Network, Codync Cloud; iOS `BetaTag`). */
+/** A quiet "Beta" pill beside a feature still in beta (iOS `BetaTag`). */
 @Composable fun BetaTag() = Text(tr("Beta"), style = Type.caption.semibold, color = Palette.secondary,
     modifier = Modifier.clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 7.dp, vertical = 2.dp))

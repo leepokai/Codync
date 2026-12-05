@@ -114,7 +114,8 @@ fn read_copilot(home: &Path, out: &mut Vec<Named>) {
 }
 
 /// `[plugins."<name>@<marketplace>"]` tables in Codex's `config.toml`, each named by its cached
-/// manifest. `enabled = false` leaves the plugin out.
+/// manifest. `enabled = false` leaves the plugin out. (`codync_agent::skill_files` reads the same layouts to find a
+/// plugin's skills.)
 fn read_codex(home: &Path, out: &mut Vec<Named>) {
     let Some(text) = read_limited(&home.join(".codex/config.toml"), MCP_BYTES) else { return };
     let Ok(doc) = text.parse::<DocumentMut>() else { return };

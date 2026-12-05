@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as Rea
 import { Button, IconButton, SearchField } from '../../components/Controls'
 import { prefs, usePref } from '../../lib/prefs'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Overlay'
+import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'

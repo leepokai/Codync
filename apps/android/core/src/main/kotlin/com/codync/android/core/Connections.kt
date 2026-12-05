@@ -129,7 +129,7 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
                     }
                     if (receive(response)) return@withTimeoutOrNull true
                 }
-                @Suppress("UNREACHABLE_CODE") false
+                @Suppress("UNREACHABLE_CODE") false // The loop only leaves by return; the compiler still wants the block to end in a value.
             }
             if (completed == null) mutableState.update { it.copy(error = "Timed out waiting for sign-in. Check installed apps before trying again.") }
         }

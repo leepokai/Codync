@@ -43,14 +43,22 @@ import kotlinx.coroutines.launch
 
 /**
  * A conversation's scrolling list (iOS `ConversationList`): it opens at the newest message (then `onOpened`) and follows
- * it as messages arrive (`last`, `rev`, `working`) or load above (`first`) until the reader scrolls away; then a round button
- * leads back down. With `refresh`, a pull past the top runs it, its indicator at `indicatorTop`.
+ * it as messages arrive (the last of `rows`, `rev`, `working`) or load above (the first) until the reader scrolls away;
+ * then a round button leads back down. The reader's own new message always brings it back down. `content` wraps each
+ * message row in [RowIn] with the [Arrivals] it gets, so new ones pop in. With `refresh`, a pull past the top runs it,
+ * its indicator at `indicatorTop`.
  */
-@Composable internal fun ConversationList(list: LazyListState, first: String?, last: String?, rev: Long?, working: Boolean, padding: PaddingValues,
+@Composable internal fun ConversationList(list: LazyListState, rows: List<ArrivingRow>, rev: Long?, working: Boolean, padding: PaddingValues,
     refresh: (suspend () -> Unit)? = null, indicatorTop: Dp = 0.dp, reveal: ConversationReveal? = null, onOpened: () -> Unit = {},
-    content: LazyListScope.() -> Unit) {
+    content: LazyListScope.(Arrivals) -> Unit) {
     val bottom = padding.calculateBottomPadding()
-    val follow = rememberFollowing(list, first, last, rev, working, bottom, onOpened)
+    val newest = rows.lastOrNull()
+    var opened by remember { mutableStateOf(false) }
+    val arrivals = remember { Arrivals() }
+    val follow = rememberFollowing(list, rows.firstOrNull()?.id, newest?.id, rev, working, bottom, { opened = true; onOpened() },
+        sent = arrivals.sent(rows, opened))
+    // Before the rows compose, so a new one starts its pop from the first frame.
+    arrivals.update(rows, follow.following, opened)
     // Find's shown match: its row a third of the way down, leaving the newest message. Keyed on the row, not its index,
     // so earlier messages loading above don't scroll back to it.
     LaunchedEffect(reveal?.id, reveal?.step) {
@@ -69,16 +77,16 @@ import kotlinx.coroutines.launch
     }) {
         // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
         // away, rows show under the composer again.
-        val rows = Modifier.fillMaxSize().drawWithContent {
+        val clipped = Modifier.fillMaxSize().drawWithContent {
             if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
             else drawContent()
         }
-        if (refresh == null) LazyColumn(rows, state = list, contentPadding = padding, content = content)
+        if (refresh == null) LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
         else PullToRefresh(refresh, Modifier.fillMaxSize(), indicatorTop) {
-            LazyColumn(rows, state = list, contentPadding = padding, content = content)
+            LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!follow.following && last != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
             follow.jumpBack()
             scope.launch { list.scrollToEnd(animated = true) }
         }
@@ -116,9 +124,12 @@ internal class Follow {
     }
 }
 
-/** Opens [list] at the newest message and keeps it there as it changes, until the reader scrolls away. */
+/**
+ * Opens [list] at the newest message and keeps it there as it changes, until the reader scrolls away; [sent] (the reader
+ * just sent the newest message, [Arrivals.sent]) brings it back down.
+ */
 @Composable internal fun rememberFollowing(list: LazyListState, first: String?, last: String?, rev: Long?, working: Boolean, bottom: Dp,
-    onOpened: () -> Unit = {}): Follow {
+    onOpened: () -> Unit = {}, sent: Boolean = false): Follow {
     val follow = remember { Follow() }
     LaunchedEffect(list) {
         // Only the reader's own scroll decides: new content arriving (even while Codync is in the background) keeps the follow.
@@ -147,16 +158,17 @@ internal class Follow {
             if (size != null && follow.follows) list.scrollToEnd(animated = false)
         }
     }
-    // A new message: glide down to it.
-    LaunchedEffect(last, rev, working) {
-        if (follow.follows) list.scrollToEnd(animated = true)
-    }
     // Rows loaded above (an opened chat's window replacing its preview: hundreds of them) land past where the list looks
     // for the row it showed, so it would keep that row's index instead, far up the conversation: back to the newest. A new
-    // message that also moves the oldest row out of a long chat's window glides in instead (above).
+    // message that also moves the oldest row out of a long chat's window glides in instead (below).
     val seen = remember { arrayOf(first, last) }
     val loadedAbove = first != seen[0] && last == seen[1]
     SideEffect { seen[0] = first; seen[1] = last }
+    // A new message: glide down to it. Sending always brings the list back down, unless a drag holds it.
+    LaunchedEffect(last, rev, working) {
+        if (sent && !follow.following && !follow.touched) follow.jumpBack()
+        if (follow.follows) list.scrollToEnd(animated = true)
+    }
     LaunchedEffect(first) {
         if (loadedAbove && follow.follows) list.scrollToEnd(animated = false)
     }

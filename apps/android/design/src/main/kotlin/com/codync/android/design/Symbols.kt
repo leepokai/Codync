@@ -46,6 +46,7 @@ import androidx.annotation.DrawableRes
     "character.cursor.ibeam" -> R.drawable.sf_character_cursor_ibeam
     "chart.bar" -> R.drawable.sf_chart_bar
     "chart.bar.doc.horizontal" -> R.drawable.sf_chart_bar_doc_horizontal
+    "chart.bar.fill" -> R.drawable.sf_chart_bar_fill
     "checklist" -> R.drawable.sf_checklist
     "checkmark" -> R.drawable.sf_checkmark
     "checkmark.circle" -> R.drawable.sf_checkmark_circle

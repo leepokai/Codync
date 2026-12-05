@@ -63,7 +63,7 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
-        // Advisor mode off, on a host that has it; an older one gets neither key.
+        // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
 }
@@ -553,9 +553,25 @@ public extension HostClient {
         let _: Empty = try await call("stop", ["botId": botId])
     }
 
-    /// The bot's agent starts over with a fresh context; the chat stays.
-    func newSession(_ botId: String) async throws {
-        let _: Empty = try await call("newSession", ["botId": botId])
+    /// Whether a rewind to the user's message `entryId` can take the bot's folder back too (host 2.57.2). `taskId`: the
+    /// bot's task whose thread the message is in.
+    func rewindPoint(botId: String, entryId: String, taskId: String? = nil) async throws -> Bool {
+        struct Res: Decodable { var folder: Bool }
+        let res: Res = try await call("rewindPoint", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+        return res.folder
+    }
+
+    /// Takes the chat back to the user's message `entryId` (host 2.57.2): it and what followed leave every client
+    /// through sync; the message's text comes back for the message box. `folder`: the bot's folder goes back too.
+    func rewind(botId: String, entryId: String, taskId: String? = nil, folder: Bool) async throws -> Rewound {
+        struct Body: Encodable { var botId: String; var entryId: String; var taskId: String?; var folder: Bool }
+        return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
+    }
+
+    /// The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. `via`: where the
+    /// user started it, for analytics.
+    func newSession(_ botId: String, via: NewSessionVia) async throws {
+        let _: Empty = try await call("newSession", ["botId": botId, "via": via.rawValue])
     }
 
     /// A queued message, now: into the running turn when the agent can take it, else as the next one (host 2.39.0).

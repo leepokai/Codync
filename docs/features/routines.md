@@ -54,8 +54,9 @@ They reach only the bot's own routines, so every bot test-runs its own with
 [team manager](bot-collaboration.md#team-management)). A bot never
 runs another bot's routine: `run_routine` with an id that isn't its own fails
 with a hint to ask that bot with `message_bot` instead.
-The same setup guidance is included in newly rendered agent context and MCP
-initialization instructions.
+The same setup guidance is in the `routines` server's instructions, which keep what
+holds across its tools; how each trigger, run and retry works is in the `save_routine`,
+`run_routine` and `routine_webhook` descriptions.
 
 For chat setup, the bot should resolve the task, trigger and timezone from the
 conversation, asking only about missing or ambiguous details. It should check the
@@ -308,11 +309,11 @@ rotation). `host/tests/routine_retry_e2e.rs` checks a webhook run that failed be
 acting waiting 1 minute with its event (and running at once on a test run), and one
 that acted waiting for `retryRoutineRun`, which reuses the event once.
 `host/tests/routine_unread_e2e.rs` checks that a routine result counts one unread in the
-main chat, that `markRead` clears it once the run has released its session, and that a
+chat, that `markRead` clears it once the run has released its session, and that a
 follow-up reply counts once again when it is final. `host/tests/agent_resources_e2e.rs`
 checks that runs on an agent that can't close sessions (Cursor), whose close fails or that
 only resumes sessions leave no MCP server behind, one in a process group of its own
-included, while the main chat keeps its session, and that a message waiting when a run
+included, while the chat keeps its session, and that a message waiting when a run
 ends keeps the agent until its turn ends. Unit tests cover
 the retry ladder, a queued scheduled fire standing in for the retry, paused routines,
 keeping only the latest failure's event, the user retry's busy/paused refusals and
@@ -321,7 +322,7 @@ scheduled fire (`routines/runner.rs`), timezone calculation, invalid schedules, 
 persistence, pause/resume, bot ownership, bearer/HMAC checks, GitHub event mapping and
 the relay's hook registration, acks and retries. `cloud/test/hooks.test.ts` covers the
 edge checks, queue limits, deduplication, ordering, retry and expiry; the cloud e2e
-(`npm run e2e`, step 5b) delivers through a real Worker and host, including a signed
+(`npm run e2e`, step 5b) delivers through a real Cloudflare Worker and host, including a signed
 GitHub delivery queued while the host was down. Swift tests cover the wire model and
 transcript links.
 
@@ -371,7 +372,7 @@ stale responses, shows host errors and disables Save until the current draft is
 validated. Save sends the form to the host, which independently compiles and
 validates it again. Both direct trigger API calls and Bot MCP calls use the same
 host scheduler. Run timeout text is also parsed and validated by the host.
-The built-in agent instructions also select cron for recurring clock schedules.
+The `save_routine` description also selects cron for recurring clock schedules.
 
 Existing elapsed-duration intervals remain readable/editable without silently
 changing their execution times. An interval anchored to creation time cannot be

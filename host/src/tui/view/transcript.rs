@@ -295,6 +295,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.data["memoryFile"].is_object()
                 || e.data["compaction"].is_object()
                 || e.data["handoff"]["status"] == "kept" => {}
+        // Where the user started a new session: the lines above it stay, but its agent heard none of them.
+        Kind::Notice if e.data["newSession"] == true => {
+            gap(out);
+            out.lines.push(Line::from(Span::styled(divider(&e.notice_text(), width), t.dim)));
+        }
         Kind::Notice => {
             let from = out.lines.len();
             if let Some(x) = Exchange::of(&b.id, e) {
@@ -385,6 +390,13 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         _ => {}
     }
+}
+
+/// `label` centered on a rule as wide as `width`: `──── New session ────`.
+fn divider(label: &str, width: usize) -> String {
+    let rule = width.saturating_sub(w(label) + 2);
+    let left = rule / 2;
+    format!("{} {label} {}", "─".repeat(left), "─".repeat(rule - left))
 }
 
 /// A notice of one model of a login reaching its own limit while the login carries on with the next one

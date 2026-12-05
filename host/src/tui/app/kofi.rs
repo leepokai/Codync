@@ -66,7 +66,7 @@ impl Invites {
     fn save(&self) {
         let value = format!("{} {} {} {}", self.asked, self.day, self.days, self.last);
         if let Err(error) = super::super::choice::write(FILE, &value) {
-            tracing::warn!(%error, "couldn't save the Ko-fi invitation's state");
+            tracing::warn!(error = format!("{error:#}"), "couldn't save the Ko-fi invitation's state");
         }
     }
 }

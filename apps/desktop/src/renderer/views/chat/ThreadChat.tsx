@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, startedByLine, isLive, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
@@ -35,6 +35,9 @@ import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
 import { StopWorkDialog } from './WorkDialogs'
+import { useDoubleEsc } from './double-esc'
+import { canRewind, rewindable } from '@shared/rewind'
+import { RewindDialog, type RewindTarget } from './RewindDialog'
 import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
@@ -77,8 +80,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
-    [bot, task.status, task.activity, task.startedAt],
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.startedAt ?? undefined }),
+    [bot, task.status, task.activity, task.phase, task.awaiting, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
@@ -102,6 +105,12 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
   useReading(store, threadId, !covered)
   const [stopping, setStopping] = useState(false)
+  const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
+  const threadDraftKey = `${bot.id}/thread/${task.id}`
+  // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
+  const rewinds = task.talk && !store.mismatch && canRewind(store.hostVersion?.version)
+  // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
+  useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
@@ -128,7 +137,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     if (e.kind === 'user') {
       return (
         <VStack align="flex-end" gap={4} className={cls}>
-          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} /></div></div>
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -194,7 +203,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: `${bot.id}/thread/${task.id}`,
+                    draftKey: threadDraftKey,
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
@@ -254,6 +263,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
   )
 }

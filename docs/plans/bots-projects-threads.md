@@ -23,16 +23,17 @@ As in the [Names](../architecture/file-structure.md#names) table; this plan uses
 
 | Said in discussion | The word | In code |
 | --- | --- | --- |
-| coordinator, main bot | **bot**; where the user talks to it: **chat** | `BotConfig` |
-| worker, thread-worker | **thread** | a thread bot: `BotConfig::thread_of`, id `thread-<uuid>` |
+| what the user builds | **bot** | `BotConfig` |
+| the main conversation / the agent working in it | **chat** / **coordinator** | the bot's own row and actor |
+| a conversation away from the chat / the agent working in it | **thread** / **worker** | a thread bot: `BotConfig::thread_of`, id `thread-<uuid>` |
 | one piece of work | **task** | `Task` |
-| what a thread is told | **brief** | `brief` |
+| what a worker is told | **brief** | `brief` |
 | what it hands back | **report** | `report` |
 | the queue | **event box** | kv `work.<bot>` |
 | what an agent remembers now | **session** | a thread *has* sessions, never *is* one |
 | project folder | **working folder**: a **project** (the user's) or an **own folder** (Codync's) | `cwd` |
 
-"Coordinator" is on the Names table's Never list (for chat); "worker" is no product word.
+A chat has a coordinator, a thread a worker; a worker can change session while its thread stays.
 
 ## 1. The model
 
@@ -188,8 +189,8 @@ versioned as for a new bot), and a "recap owed" mark the actor reads at start (t
 migration before the actor runs doesn't have). Groups and threads are not touched; a working thread keeps its folder
 until its task ends. Moving the bot home flips `workspace::is_managed`, so the migration also:
 
-- **Stamps `sharedMemory: false`** where unset (it is derived from `is_managed` when unset, `chat/memory/mod.rs`),
-  so a project bot doesn't silently start reading and writing "yours".
+- Leaves `sharedMemory` as it is: every bot uses "yours" unless the user turned it off. (It once stamped `false` where
+  unset; `unstamp_shared_memory` takes that back, once.)
 - **Moves its uploads**: `bots/<id>/uploads` into `workspace/uploads` (`uploads::root` changes with `is_managed`).
 - **Stamps each routine with the old folder**, so it keeps running where it did; not on a bot whose routines run in
   its chat (computer use, Manage the team), whose runs keep those tools and run at home.
@@ -522,7 +523,7 @@ does. Refused for an ended task, a user's thread, a routine's run and a request.
 7. **Threads are told only their task**: the thread profile, skills kept, memory looked up (§7). A thread the user
    starts with a bot is the bot: its name, description, skills and memory opening, without the chat's paragraphs.
 8. **No session fork** for any thread (§7).
-9. **The words**: bot, chat, task, brief, thread, report, event box; not coordinator or worker.
+9. **The words**: bot, chat, coordinator, task, brief, thread, worker, report, event box.
 
 ## Open
 

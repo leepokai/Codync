@@ -138,8 +138,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const hostVersion = store.hostVersion?.version
   const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion)
   const skills = chipSkills(allCommands, hostVersion)
-  // Fast mode is the bot's own, set from its chat.
-  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
+  // Fast mode, a side question and a new session are the bot's own, run from its chat: a thread offers skills and its agent's commands.
+  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -157,13 +157,15 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
       case 'side':
         setDraft('/side ')
         break
-      case 'skill': {
-        // In place of the `/partial`, the way typing would, so it can be undone.
-        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.action.id))
+      case 'new':
+        store.newSession(bot.id, 'command')
+        setDraft('')
         break
-      }
+      case 'skill':
       case 'agent':
-        setDraft(`/${command.name} `)
+        // In place of the `/partial`, the way typing would, so it can be undone (an agent's command is listed only for a
+        // whole-draft `/partial`, its skills later in the text too).
+        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.name))
         break
     }
     field.current?.focus()
@@ -227,7 +229,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               skills={skills}
               onCaret={setCaret}
               onChange={(text, at) => {
-                const removed = removedChip(draft, text, new Set(skills.keys()))
+                const removed = removedChip(draft, text, skills)
                 if (removed) analytics.track({ event: 'skill_chip_removed', place: removed })
                 setDraft(text)
                 setCaret(at)

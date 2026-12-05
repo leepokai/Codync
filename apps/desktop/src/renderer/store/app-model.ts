@@ -23,6 +23,11 @@ export interface RosterItem {
   store: BotStore
 }
 
+/** `bot` of `store`'s computer as a roster row. */
+export function rosterItem(store: BotStore, bot: Bot): RosterItem {
+  return { ref: { computerId: store.computer.id, botId: bot.id }, bot, computer: store.computer, store }
+}
+
 /** A device asking a computer this app manages for access. */
 export interface Approval {
   id: string
@@ -205,7 +210,7 @@ export class AppModel extends Observable {
     for (const computer of this.computers) {
       const store = this.stores.get(computer.id)
       if (!store) continue
-      for (const bot of bots(store)) items.push({ ref: { computerId: computer.id, botId: bot.id }, bot, computer: store.computer, store })
+      for (const bot of bots(store)) items.push(rosterItem(store, bot))
     }
     return items
   }

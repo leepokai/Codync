@@ -22,8 +22,11 @@ use std::time::Duration;
 const INCLUDE: &str = ".worktreeinclude";
 /// How long one git look at a path may take.
 const LIMIT: Duration = Duration::from_secs(30);
-/// Where the repository's `info/exclude` is, from any of its checkouts (worktrees share it).
-const EXCLUDE: [&str; 4] = ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
+
+/// Where the repository's `info/exclude` is, from any of its checkouts `dir` (worktrees share it).
+pub(super) async fn exclude_file(dir: &Path) -> anyhow::Result<PathBuf> {
+    crate::git::rev_parse_path(dir, &["--git-path", "info/exclude"], LIMIT).await
+}
 
 /// Where filling a worktree failed (`worktree_fill_failed`'s `stage`).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +44,8 @@ pub(super) async fn fill(hub: &Arc<Hub>, bot: &str, folder: &str, worktree: &Wor
     let shared = hub.store.bot(bot).ok().flatten().map(|row| row.config.shared_folders).unwrap_or_default();
     let copies = included(&main).await;
     // No link where git can't be told to pass over it.
-    let (links, exclude) = match crate::git::run(&main, &EXCLUDE, LIMIT).await {
-        Ok(exclude) => (shared_in(&main, &shared), PathBuf::from(exclude)),
+    let (links, exclude) = match exclude_file(&main).await {
+        Ok(exclude) => (shared_in(&main, &shared), exclude),
         Err(error) => {
             tracing::warn!(error = format!("{error:#}"), "no info/exclude: shared folders aren't linked");
             (Vec::new(), PathBuf::new())
@@ -52,7 +55,7 @@ pub(super) async fn fill(hub: &Arc<Hub>, bot: &str, folder: &str, worktree: &Wor
     let failed = tokio::task::spawn_blocking(move || place(&main, &new, &copies, &links, &exclude)).await;
     let failed = failed.unwrap_or_else(|error| vec![(Stage::Include, std::io::Error::other(error))]);
     for (stage, error) in failed {
-        tracing::warn!(worktree = worktree.path, ?stage, error = %error, "couldn't fill a new worktree");
+        tracing::warn!(worktree = worktree.path, ?stage, error = format!("{error:#}"), "couldn't fill a new worktree");
         let properties = serde_json::json!({"stage": stage});
         analytics::capture(hub, Event::WorktreeFillFailed, properties.as_object().cloned().unwrap_or_default());
     }
@@ -148,7 +151,7 @@ fn excluded(exclude: &Path, links: &[&PathBuf]) -> std::io::Result<()> {
 /// before it goes (what they point to is the main checkout's and stays): each path the repository's `info/exclude`
 /// lists that is a link to the same path in `main`, as [`place`] makes them.
 pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
-    let exclude = crate::git::run(dir, &EXCLUDE, LIMIT).await?;
+    let exclude = exclude_file(dir).await?;
     let listed = tokio::fs::read_to_string(exclude).await.unwrap_or_default();
     for name in listed.lines().filter_map(|line| line.strip_prefix('/')) {
         let path = dir.join(name);

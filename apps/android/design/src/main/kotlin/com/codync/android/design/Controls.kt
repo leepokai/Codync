@@ -267,6 +267,20 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
+/** The keys folded on this device, kept in the `codync-ui` preferences under [name], and a toggle that folds or opens
+ *  one and saves them. */
+@Composable fun rememberFoldedKeys(name: String): Pair<Set<String>, (String) -> Unit> {
+    val context = LocalContext.current
+    val store = remember { context.applicationContext.getSharedPreferences("codync-ui", Context.MODE_PRIVATE) }
+    var keys by remember(name) { mutableStateOf(store.getStringSet(name, emptySet()).orEmpty().toSet()) }
+    return keys to { key ->
+        // From the store, not this caller's copy: several callers share one name.
+        val now = store.getStringSet(name, emptySet()).orEmpty().toSet()
+        keys = if (key in now) now - key else now + key
+        store.edit().putStringSet(name, keys).apply()
+    }
+}
+
 /** The rows of a `CardSection`, split by inset hairlines. */
 class CardRows internal constructor() {
     internal class Entry(val onClick: (() -> Unit)?, val content: @Composable () -> Unit)
@@ -281,22 +295,17 @@ class CardRows internal constructor() {
  * rounded group whose rows are split by inset hairlines (ChatGPT's desktop settings).
  */
 @Composable fun CardSection(title: String? = null, footer: String? = null, modifier: Modifier = Modifier,
-    fold: String? = null, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
+    fold: String? = null, style: CardStyle = LocalCardStyle.current, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
     val list = CardRows().apply(rows).rows
     // A section that folds (`fold`, its key): its title is the toggle, kept folded on this device.
-    val context = LocalContext.current
-    val store = remember { context.applicationContext.getSharedPreferences("codync-ui", Context.MODE_PRIVATE) }
-    var foldedKeys by remember { mutableStateOf(store.getStringSet("foldedCardSections", emptySet()).orEmpty()) }
+    val (foldedKeys, toggleFold) = rememberFoldedKeys("foldedCardSections")
     val folded = fold != null && fold in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "fold")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (title != null) Row(Modifier.padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fold != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.plainButton {
-                    foldedKeys = if (folded) foldedKeys - fold else foldedKeys + fold
-                    store.edit().putStringSet("foldedCardSections", foldedKeys).apply()
-                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeading(title)
                     Symbol("chevron.down", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
                 }
@@ -305,7 +314,7 @@ class CardRows internal constructor() {
         }
         AnimatedVisibility(!folded, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup()) {
+        if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup(style)) {
             for ((index, row) in list.withIndex()) {
                 val open = row.onClick
                 Box(Modifier.fillMaxWidth()
@@ -324,8 +333,11 @@ class CardRows internal constructor() {
     }
 }
 
-/** How `CardSection` draws its group: filled (Settings style), or outlined on the page like Grok Bot's routine cards (the bot details sheet). */
-enum class CardStyle { Filled, Outlined }
+/**
+ * How `CardSection` draws its group: filled (Settings style), outlined on the page like Grok Bot's routine cards (the bot
+ * details sheet), or that outline in dashes with no fill, for what runs outside the bot's seats (its Outside the limit card).
+ */
+enum class CardStyle { Filled, Outlined, Dashed }
 
 val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 
@@ -333,9 +345,12 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun SectionHeading(title: String, modifier: Modifier = Modifier) =
     Text(tr(title), modifier.semantics { heading() }, style = Type.system(15f).semibold, color = Palette.text)
 
-/** A `CardSection`'s group, drawn in the [LocalCardStyle]. */
-@Composable fun Modifier.cardGroup(): Modifier =
-    if (LocalCardStyle.current == CardStyle.Outlined) cardOutline() else clip(RoundedRectangle(16.dp)).background(Palette.surface)
+/** A `CardSection`'s group, drawn in [style]. */
+@Composable fun Modifier.cardGroup(style: CardStyle = LocalCardStyle.current): Modifier = when (style) {
+    CardStyle.Filled -> clip(RoundedRectangle(16.dp)).background(Palette.surface)
+    CardStyle.Outlined -> cardOutline()
+    CardStyle.Dashed -> dashedCardOutline()
+}
 
 /**
  * Grok Bot's list cards (routines): an outline on the page, no fill. `dashed` for what is there only until it

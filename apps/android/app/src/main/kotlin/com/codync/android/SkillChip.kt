@@ -20,8 +20,8 @@ import com.codync.android.design.Type
 import com.kyant.shapes.Capsule
 
 /**
- * A picked skill as one token (iOS `SkillChip`, desktop `.skill-chip`): its symbol and name, on a fill step with no line. In the
- * composer before the words, and leading a sent bubble.
+ * A picked skill as one token (iOS `SkillChip`, desktop `.skill-chip`): its symbol and name, on a fill step with no line, leading
+ * a sent bubble. In the composer a skill is [SkillChips].
  */
 @Composable internal fun SkillChip(command: SlashCommand, modifier: Modifier = Modifier) {
     Row(modifier.clip(Capsule()).background(Palette.field).padding(horizontal = 8.dp, vertical = 2.dp).semantics { contentDescription = "/${command.name}" },

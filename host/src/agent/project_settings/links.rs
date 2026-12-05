@@ -75,7 +75,7 @@ pub(super) fn remove(id: &str) {
     if let Err(error) = std::fs::remove_file(record_file(id))
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(bot = id, error = %error, "couldn't remove the project links' record");
+        tracing::warn!(bot = id, error = format!("{error:#}"), "couldn't remove the project links' record");
     }
 }
 

@@ -139,7 +139,8 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n\n")[-1] == "CHAIN":
+    # A note the host adds after the user's words for some agents (Claude Code's add_task hint) isn't the command.
+    if [p for p in text.split("\n\n") if not p.startswith("[Codync: If this needs")][-1] == "CHAIN":
         reply = chain()
         if "Your final reply goes back to" in text:
             # A request turn messages no one: it hands the chain back in its reply.

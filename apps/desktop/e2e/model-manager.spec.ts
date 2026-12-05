@@ -22,7 +22,7 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
     if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
       await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
     }
-    await page.waitForTimeout(400).catch(() => {})
+    await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
 
@@ -146,7 +146,7 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
       if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
         await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
       }
-      await page.waitForTimeout(400).catch(() => {})
+      await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
     }
     await browser.close()
   }
@@ -168,7 +168,7 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
     if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
       await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
     }
-    await page.waitForTimeout(400).catch(() => {})
+    await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
 
@@ -244,7 +244,7 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
       if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
         await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
       }
-      await page.waitForTimeout(400).catch(() => {})
+      await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
     }
     await browser.close()
   }

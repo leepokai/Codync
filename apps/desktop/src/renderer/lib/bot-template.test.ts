@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { BotDraft } from '@shared/models'
 import { encodeTemplate } from './bot-template.ts'
 
-test('a template keeps the setup, not the bot identity, fallbacks, Advisor mode, who reaches it or its login profile', () => {
+test('a template keeps the setup, not the bot identity, fallbacks, Thread settings, who reaches it or its login profile', () => {
   const encoded = encodeTemplate({
     id: 'b1', name: 'Reviewer', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude',
     cwd: '/src', mode: 'plan', model: null, pinned: true, fallbacks: [], offeredToNetwork: false, reachableByAssistants: false, loginProfile: 'a1',

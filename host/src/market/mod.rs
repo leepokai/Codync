@@ -30,6 +30,7 @@ pub mod unavailable;
 pub mod vault;
 pub mod verify;
 
+mod asked;
 mod command_line;
 mod connector_keeper;
 mod custom;
@@ -39,13 +40,15 @@ mod remote_update;
 mod skills;
 mod updates;
 
+pub(crate) use asked::slash_words;
+pub use asked::{Askable, SkillsAsked, Words, asked_skills, expand_command, slash_command};
 pub use connector_update::update_connector;
 pub use custom::add_custom_connector;
 pub use install::{InstallRefused, import_connectors, install_connector, list_connectors, remove_connector};
 pub use registry::{browse_connectors, connector_info, refresh_first_page};
 pub use skills::{
-    SkillPlace, Words, add_custom_skill, asked_skills, browse_skills, expand_command, install_skill, list_skills,
-    remove_skill, skill_details, skills_brief, slash_command, turn_on_installed_once, update_custom_skill,
+    add_custom_skill, browse_skills, install_skill, list_skills, remove_skill, skill_details, skills_brief,
+    turn_on_installed_once, update_custom_skill,
 };
 pub(crate) use skills::{body as skill_body, front_matter};
 
@@ -57,6 +60,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MCP_REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0/servers";
@@ -253,14 +257,14 @@ impl Installed {
 }
 
 /// A connector or skill installed on the computer is on for every bot; each bot can turn it off.
-pub fn enable_new(hub: &crate::hub::Hub, kind: Installed, before: &[String]) -> Result<()> {
+pub fn enable_new(hub: &Arc<crate::hub::Hub>, kind: Installed, before: &[String]) -> Result<()> {
     let new: Vec<String> = kind.ids(&hub.store)?.into_iter().filter(|id| !before.contains(id)).collect();
     turn_on(hub, kind, &new, None)
 }
 
 /// Turns `ids` on for `bot`, or for every bot. One call at a time reads and writes the bots' lists, so two
 /// installs can't drop each other's ids; a bot that can't take the change (its folder is gone, say) is skipped.
-pub fn turn_on(hub: &crate::hub::Hub, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
+pub fn turn_on(hub: &Arc<crate::hub::Hub>, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
     static TURN_ON: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if ids.is_empty() {
         return Ok(());
@@ -490,6 +494,17 @@ mod tests {
         let skills = |id: &str| hub.store.bot(id).expect("read").expect("bot").config.skills;
         let pdf = vec!["pdf".to_owned()];
         assert_eq!((skills("a"), skills("b")), (pdf.clone(), pdf), "new skills too, but not one a bot wrote");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_live_bot_without_an_actor_is_spawned_when_a_new_install_is_turned_on() {
+        let (hub, dir) = requests::tests::fixture();
+        hub.stop_actor("bot");
+        assert!(!hub.has_actor("bot"), "the live row has no actor");
+        enable_new(&hub, Installed::Connectors, &[]).expect("enable");
+        assert!(hub.has_actor("bot"), "update_bot starts an actor instead of unknown bot");
+        assert_eq!(hub.store.bot("bot").expect("read").expect("bot").config.connectors, ["fixture"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

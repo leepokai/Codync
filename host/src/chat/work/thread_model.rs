@@ -83,7 +83,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
     }
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config);
     let Some(owner) = owner else { anyhow::bail!("unknown bot") };
-    // As its threads start (`dispatch`): in Advisor mode on the threads' agent and chain.
+    // As its threads start (`dispatch`): with Thread settings on on the threads' agent and chain.
     let chain = crate::agent::fallback::threads(&owner);
     // A thread that ended a while ago comes back into the box first, as a message to it does.
     archive::bring_back(hub, bot, id)?;

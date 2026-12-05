@@ -18,7 +18,7 @@ async function appPage() {
     if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
       await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
     }
-    await page.waitForTimeout(400).catch(() => {})
+    await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
   return attached
@@ -116,7 +116,7 @@ test("the Bot Manager lists each bot's model path, and its search reads the mode
       if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
         await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
       }
-      await page.waitForTimeout(400).catch(() => {})
+      await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
     }
     await browser.close()
   }

@@ -16,6 +16,7 @@ export const LIGHT_FILES = 3
 // What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux and Windows.
 // `specs: 'all'` runs the whole Playwright suite, `'match'` the specs whose names match the path, `'none'` none.
 // `inert` paths never count toward the tier; paths with neither specs nor phones count toward it but walk no app.
+// `tags` names Maestro tags a path's words can't (`screen` is a stop word).
 export const RULES = [
   // Paths that never run in an app: their own checks (site build, CI) are enough. Markdown compiled into a program is code.
   { area: 'docs', test: /^(?!host\/(src|crates)\/|apps\/[^/]+\/src\/)(docs\/.*|.*\.md|LICENSE.*)$/, inert: true },
@@ -40,6 +41,14 @@ export const RULES = [
   // The standard tier. Unit tests run in the fix pass; they pick no app test of their own.
   { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/[^/]+\.spec\.ts$/, specs: 'self' },
+  // The remote screen viewer, the layer it opens in (FadeLayer) and the stand-in screen helper its flow runs on.
+  {
+    area: 'phones',
+    test: /^apps\/(ios\/Kit\/Sources\/CodyncUI\/(Screen\/|Chrome\.swift$)|android\/app\/src\/main\/kotlin\/com\/codync\/android\/Screen[A-Z][^/]*\.kt$|desktop\/e2e\/screen-helper-stand-in\.mjs$)/,
+    specs: 'none',
+    phones: 'match',
+    tags: ['remote-screen'],
+  },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/(sandbox|phone|overlay)\.tsx?$|^apps\/desktop\/e2e\/playwright/, specs: 'all' },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\//, specs: 'match' },
   { area: 'desktop', test: /^apps\/desktop\/src\/renderer\/demo\//, specs: 'none' },
@@ -168,6 +177,7 @@ const pickTags = (runtime, tier, flows, history) => {
   const tags = new Set()
   const phoneKinds = runtime.filter((k) => k.phones !== 'none')
   for (const k of phoneKinds) {
+    k.tags?.forEach((t) => tags.add(t))
     if (k.phones === 'self') flows.filter((f) => f.name === k.path.split('/').pop()).forEach((f) => f.tags.forEach((t) => tags.add(t)))
     if (k.phones === 'match') {
       const own = featureWords(k.path)
@@ -203,6 +213,8 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
     areas,
     lines,
     files: changed.map((f) => f.path),
+    // Only Markdown docs changed: the change is its own docs update, so the workflow's docs step has nothing to do.
+    docsOnly: kinds.length > 0 && kinds.every((k) => k.area === 'docs'),
     review: tier === 'light' ? 'single' : 'panel',
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.

@@ -184,7 +184,7 @@ impl Importer {
             if let Err(e) = std::fs::remove_dir_all(&imported)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
-                tracing::warn!(error = %e, "couldn't remove files whose import failed");
+                tracing::warn!(error = format!("{e:#}"), "couldn't remove files whose import failed");
             }
         }
         Ok((skills.len(), files?))

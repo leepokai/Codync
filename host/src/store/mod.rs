@@ -19,9 +19,9 @@ pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub use entries::INTERRUPTED;
 pub use model::{
-    AVATAR_COLORS, AVATAR_SHAPES, BotConfig, BotKind, BotRow, DEFAULT_THREADS, Entry, EntryKind, Fallback, Lane,
-    MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id, is_thread_id, message_text,
-    run_session_key,
+    AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, DEFAULT_THREADS, Entry,
+    EntryKind, Fallback, Lane, MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id,
+    is_thread_id, message_text, run_session_key,
 };
 pub use schema::SCHEMA;
 
@@ -48,7 +48,7 @@ pub fn now_ms() -> i64 {
 /// Logs a failed read and treats it as "nothing there" — for the read paths that feed
 /// best-effort details (previews, unread badges), where one bad query mustn't fail a request.
 fn logged<T>(what: &str, r: rusqlite::Result<T>) -> Option<T> {
-    r.map_err(|error| tracing::warn!(%error, what, "database read failed")).ok()
+    r.map_err(|error| tracing::warn!(error = format!("{error:#}"), what, "database read failed")).ok()
 }
 
 fn next_rev(c: &Connection) -> Result<i64> {
@@ -74,6 +74,11 @@ impl Store {
         let c = self.db.locked();
         c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         Ok(())
+    }
+
+    /// Sets `k` to `new` only while it still holds `old`; answers whether it did.
+    pub fn kv_replace(&self, k: &str, old: &str, new: &str) -> Result<bool> {
+        Ok(self.db.locked().execute("UPDATE kv SET v = ?3 WHERE k = ?1 AND v = ?2", params![k, old, new])? == 1)
     }
 
     /// `k`'s value read as JSON; none when it's missing or doesn't read as `T`.

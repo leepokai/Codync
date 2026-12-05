@@ -385,21 +385,6 @@ extension BotStore {
         answer(entry, "retry") { try await $0.retryRoutineRun(botId: entry.botId, runId: runId) }
     }
 
-    public func setFastMode(_ bot: Bot, _ fastMode: Bool) {
-        var d = BotDraft(bot)
-        d.fastMode = fastMode
-        bots[bot.id]?.fastMode = fastMode
-        perform(replay: true) { _ = try await $0.updateBot(d) }
-    }
-
-    /// The composer's `/fast`: the bot's Fast mode flips; in a group, every member that shows it
-    /// goes to the opposite of the group's state.
-    public func toggleFastMode(_ bot: Bot) {
-        guard bot.isGroup else { return setFastMode(bot, !bot.fastMode) }
-        let group = GroupFastMode(members(of: bot))
-        for member in group.members { setFastMode(member, group.state == .off) }
-    }
-
     // MARK: roster order
 
     /// Puts the roster in `ids` order (the lead and pinned bots still sort first) and sends it; the host

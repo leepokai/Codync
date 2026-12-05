@@ -131,6 +131,10 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
+    /// A row of a task that needs the user was opened (desktop click, phone tap, terminal Return).
+    NeedsYouOpened {
+        target: NeedsYouTarget,
+    },
     /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
     OutsideThreadOpened {
         kind: OutsideThread,
@@ -743,6 +747,20 @@ pub enum OutsideThread {
     Other,
 }
 
+/// What opening a row of a task that needs the user showed (`needs_you_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeedsYouTarget {
+    /// Its thread, where the card it waits on shows.
+    Thread,
+    /// The bot's chat at its card (a task with no thread).
+    Card,
+    /// The bot's chat, with no card there to show: the row led nowhere (fixed in 2.58.1).
+    NoCard,
+    #[serde(other)]
+    Other,
+}
+
 /// Which side has to update after a refused handshake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -923,6 +941,7 @@ mod tests {
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,

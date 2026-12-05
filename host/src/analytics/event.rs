@@ -58,6 +58,8 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
+    NeedsYouOpened,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -481,6 +483,7 @@ impl Event {
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
             Self::GroupTaskOpened => "group_task_opened",
+            Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",

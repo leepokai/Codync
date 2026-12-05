@@ -1,6 +1,6 @@
 // The message box's own undo and redo. The browser's stack can't follow the box: drawing a chip replaces the element's
 // children, which it can't undo, so ComposerField takes Undo and Redo and steps through these snapshots instead.
-import type { Caret } from './skill-chips.ts'
+import type { Caret } from './command-capsules.ts'
 
 /** The box at one moment: its draft and its selection. */
 export interface Snapshot {

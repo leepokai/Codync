@@ -213,34 +213,34 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
-        // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
+        // A message that starts with a command leads with its capsule, as the composer showed it; a skill later on is set off in the text.
         val commands = if ('/' in entry.text) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
-        val chip = SlashCommands.chip(entry.text, commands)
-        val marks = SlashCommands.skillWords(entry.text, SlashCommands.chipSkills(commands),
+        val leading = SlashCommands.leading(entry.text, commands)
+        val marks = SlashCommands.capsuleWords(entry.text, commands,
             later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, chip, marks) }
+            }) { UserText(entry.text, quote, openQuote, leading, marks) }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the skills [text] names ([SlashCommands.skillWords]); a leading one is [chip]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, chip: LeadingCommand? = null,
+/** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
     marks: List<IntRange> = emptyList()) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (chip != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SkillChip(chip.command, Modifier.alignByBaseline())
-            val lead = text.length - chip.rest.length
-            if (chip.rest.isNotEmpty()) Text(skillMarked(chip.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
+        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CommandCapsule(leading.command, Modifier.alignByBaseline())
+            val lead = text.length - leading.rest.length
+            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
 
-/** [text] with each skill it names later on ([marks]) set off on the chip's fill (iOS `UserBubble.words`). */
-@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+/** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
+@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
     val fill = Palette.field
     return buildAnnotatedString {
         append(text)

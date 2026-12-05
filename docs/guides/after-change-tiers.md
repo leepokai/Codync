@@ -57,7 +57,7 @@ On 2026-12-03, on this Mac (M-series Mac mini), headless sandbox, host built fro
 | Single-client UI fix (`7a993434d`, desktop `WorkMark`, 4 files) | standard; `loading-orb`, `smoke`, `work-row-overflow`, `work` | 716 s | 111 s (36 tests) |
 | Host change (`4be1cb3ae`, 3 host files) | standard; 8 specs the history ties to them, Maestro `smoke` | 716 s | 111 s (7 of the 8 specs; `smoke` adds about 1 s) |
 
-The whole suite also had 5 failures in the agent session, all not the change's: `find.spec.ts` (3) and the headless check in `smoke.spec.ts` need macOS Accessibility, and `skill-chips.spec.ts` waited for the 2.57.1 version bump. Before the tiers each of them was rerun and argued about; now they skip themselves or count as preexisting on one piece of evidence.
+The whole suite also had 5 failures in the agent session, all not the change's: `find.spec.ts` (3) and the headless check in `smoke.spec.ts` need macOS Accessibility, and `command-capsules.spec.ts` waited for the 2.57.1 version bump. Before the tiers each of them was rerun and argued about; now they skip themselves or count as preexisting on one piece of evidence.
 
 The review stage, from the run of this workflow on its own change (standard, forced): plan 8 s (Haiku), three reviewers in parallel 62 to 192 s, verifier 102 s, fix pass 341 s. A light change skips two reviewers and, with no confirmed finding, the fix pass and the verifier: about 3 minutes of review instead of about 11.
 

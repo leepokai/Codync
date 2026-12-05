@@ -249,8 +249,9 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object BotUnhiddenFromList : AnalyticsEvent("bot_unhidden") {
         override val properties get() = mapOf("source" to JsonPrimitive("list"))
     }
-    /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
-     *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
+    /** The message box took a command out whole: Backspace at the end of its capsule, a skill's or any command leading the box
+     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which
+     *  command. */
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }
@@ -270,6 +271,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
+     *  found or not. */
+    data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
+        override val properties get() = mapOf("target" to target.json)
     }
     /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group reply thread. */
@@ -291,6 +297,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 /** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+
+internal enum class NeedsYouTarget(override val wire: String) : CatalogValue { Thread("thread"), Card("card"), NoCard("no_card") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 

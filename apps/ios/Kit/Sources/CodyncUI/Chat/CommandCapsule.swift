@@ -1,8 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// A skill leading a sent message as one token: its symbol and name, on a fill step, no line.
-struct SkillChip: View {
+/// A command leading a sent message as one token: the symbol of where it comes from and its title, on a fill step, no line.
+struct CommandCapsule: View {
     let command: SlashCommand
 
     var body: some View {

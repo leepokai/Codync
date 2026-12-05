@@ -271,7 +271,12 @@ export interface AgentCommand {
   hint?: string
   /** One of the agent's skills whose `SKILL.md` the host found: it counts later in a message too. */
   skill?: boolean
+  /** Where it comes from (host `CommandSource`); absent from a host older than it. */
+  source?: AgentCommandSource
 }
+
+/** Where one of the agent's commands comes from: its own command, its skill, a plugin's, or an MCP server's prompt. */
+export type AgentCommandSource = 'command' | 'skill' | 'plugin' | 'mcp'
 
 /** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 export interface AgentStep {

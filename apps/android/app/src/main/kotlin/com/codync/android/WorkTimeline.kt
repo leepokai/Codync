@@ -22,7 +22,7 @@ import com.codync.android.design.*
  * of the most allowed, a faint row per seat not in use), Outside the limit (dashed: the threads that take no seat and
  * its group reply threads), Event box (what waits for a thread, numbered in the order it will be taken), Later (its
  * follow-ups), Routines, Dev servers and Recent (tasks ended in the last day). A row opens its task's thread
- * (`openThread`); one that needs the user goes to its card in the chat (`openCard`; null: its thread too); a group
+ * (`openThread`), one that needs the user too (its card shows there), else its card in the chat (`openCard`); a group
  * reply thread's opens that group's chat (`openChat`, with the group's id). `routineId`: open on that routine's editor.
  * `openSettings`: the bot's Settings page, where slowing down near the usage limit is turned off.
  */

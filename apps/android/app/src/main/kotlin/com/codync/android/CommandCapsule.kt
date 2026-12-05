@@ -20,10 +20,10 @@ import com.codync.android.design.Type
 import com.kyant.shapes.Capsule
 
 /**
- * A picked skill as one token (iOS `SkillChip`, desktop `.skill-chip`): its symbol and name, on a fill step with no line, leading
- * a sent bubble. In the composer a skill is [SkillChips].
+ * A command leading a sent message as one token (iOS `CommandCapsule`, desktop `.command-capsule`): the symbol of where it comes
+ * from and its title, on a fill step with no line. In the composer a command is [CommandCapsules].
  */
-@Composable internal fun SkillChip(command: SlashCommand, modifier: Modifier = Modifier) {
+@Composable internal fun CommandCapsule(command: SlashCommand, modifier: Modifier = Modifier) {
     Row(modifier.clip(Capsule()).background(Palette.field).padding(horizontal = 8.dp, vertical = 2.dp).semantics { contentDescription = "/${command.name}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Symbol(command.icon, size = 13.dp, tint = Palette.text)

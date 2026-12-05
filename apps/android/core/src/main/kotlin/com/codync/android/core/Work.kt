@@ -208,6 +208,9 @@ data class WorkTask(
     /** The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
      *  bot's request, whose owner named it. */
     val canRename: Boolean get() = source == null
+
+    /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
+    val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset
 }
 
 /** The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that. */

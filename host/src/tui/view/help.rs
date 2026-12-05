@@ -64,7 +64,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("TYPE", "alt b / f", "word left / right"),
     ("TYPE", "^w ^u", "delete word / line"),
     ("TYPE", "@name", "group: ask just that bot"),
-    ("TYPE", "/", "commands: /fast, /servers, /side, /plan, skills"),
+    ("TYPE", "/", "commands: /servers, /side, /plan, skills"),
     ("BOTS", "n", "new bot"),
     ("BOTS", "m", "new group chat"),
     ("BOTS", "e", "settings, or edit a group"),

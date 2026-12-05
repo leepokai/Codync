@@ -22,7 +22,7 @@ import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { canReplyToPart, useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
-import { SkillText } from './SkillText'
+import { CommandText } from './CommandText'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
@@ -230,7 +230,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
             ]}
           >
             {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
-            {entry.data.text?.includes('/') ? <SkillText botId={entry.botId} text={entry.data.text} written={entry.data.from === 'host' || !!entry.data.mcp} /> : <span data-find-text>{entry.data.text}</span>}
+            {entry.data.text?.includes('/') ? <CommandText botId={entry.botId} text={entry.data.text} written={entry.data.from === 'host' || !!entry.data.mcp} /> : <span data-find-text>{entry.data.text}</span>}
           </Bubble>
         ) : null}
         {status && status !== 'sent' ? <UserStatus entry={entry} hovering={hovering} /> : null}

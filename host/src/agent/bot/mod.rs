@@ -46,7 +46,8 @@ pub use cmd::{Cmd, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
-    NamedSkills, listed as agent_commands, listed_skills as agent_skills, remark_saved as remark_agent_skills,
+    CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
+    remark_saved as remark_agent_skills,
 };
 pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};

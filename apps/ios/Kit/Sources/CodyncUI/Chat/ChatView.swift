@@ -194,8 +194,9 @@ public struct ChatView: View {
     private func showCard(_ task: WorkTask) {
         details = nil
         Task {
-            guard let card = await model.card(for: task, in: botId) else { return }
-            reveal(card.id)
+            let card = await model.card(for: task, in: botId)
+            Analytics.shared.capture(.needsYouOpened(card == nil ? .noCard : .card))
+            if let card { reveal(card.id) }
         }
     }
 

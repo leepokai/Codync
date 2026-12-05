@@ -28,8 +28,8 @@ test('a host without Fast mode reads as off', () => {
   assert.equal(normalizeBot({ id: 'b' }).fastMode, false)
 })
 
-test('the composer offers Fast mode until the agent says it has none, and while it is on', async () => {
-  const { fastModeShown, fastModeState, fastModeDetail } = await import('./fast-mode.ts')
+test('the chat offers Fast mode until the agent says it has none, and while it is on', async () => {
+  const { fastModeShown, fastModeState, fastModeRefusal } = await import('./fast-mode.ts')
   assert.equal(fastModeShown(normalizeBot({ id: 'b' })), true)
   assert.equal(fastModeShown(normalizeBot({ id: 'b', fastModeSupport: 'unsupported' })), false)
   assert.equal(fastModeShown(normalizeBot({ id: 'b', fastModeSupport: 'offered' })), true)
@@ -37,7 +37,7 @@ test('the composer offers Fast mode until the agent says it has none, and while 
   assert.equal(fastModeShown(normalizeBot({ id: 'g', kind: 'group', fastModeSupport: 'offered' })), false)
   const refused = normalizeBot({ id: 'b', fastMode: true, fastModeSupport: 'refused', fastModeIssue: 'requires extra usage' })
   assert.equal(fastModeState(refused), 'refused')
-  assert.match(fastModeDetail(refused), /requires extra usage/)
+  assert.match(fastModeRefusal(refused) ?? '', /requires extra usage/)
 })
 
 

@@ -102,7 +102,8 @@ The thread page as it is, with:
   typed message in the thread answers or ends the open one. The plan thread raises no permission cards at all: the
   host answers every request itself.
 - **Its links**: once work started from it, a `Working · <title>` line per working thread, which opens it. The working
-  thread's page shows `From plan · <title> · v3`, which opens the plan thread.
+  thread's page shows `From plan · <title> · v3`, which opens the plan thread. On the phones a link opens its thread
+  over the one it is on, so Back returns there.
 
 ### Turning it into work
 
@@ -329,6 +330,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
+| `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`.
 

@@ -155,7 +155,8 @@ host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with
 270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
 relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`; a commit that changes only iPhone, Android or terminal UI sources runs just the desktop's
 `catalogs.test.ts`, which checks their `tr()` phrases against the catalogs), the Android app (detekt, core and app unit tests, and a Kotlin compile of
-the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks (when `shellcheck` is installed), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
+the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks and `tools/pre-commit-guard.sh` (when `shellcheck` is installed), the pre-commit cache and queue
+(`tools/pre-commit-guard-test.py`, which no CI job runs, when that script or `.githooks/pre-commit` changes), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
 screen helper's Swift sources (on macOS), the PR validation script against the PR template
 (`tools/pr-validation-test.py`, which no CI job runs), the release workflow and its deploy script (`tools/release-deploy-test.py`
 and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
@@ -168,9 +169,10 @@ and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `to
 [build cache](build-cache.md)), the dev leftovers cleanup (`tools/cleanup-dev-leftovers-test.py`, which no CI job runs, when
 `tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages
 compile, links and anchors resolve). It checks the staged files only, so other agents' uncommitted edits in the same checkout neither break nor rescue a commit.
-The quick checks run first, each commit in a private copy of its staged tree, so they never wait for another commit. The host and Android
+One pre-commit runs at a time in a repository, worktrees included. The hook takes an exclusive lock on `precommit-queue.lock` in the common git directory; a second commit waits instead of running its checks alongside the first, the lock is released if the holder exits, and after 90 minutes it stops with an error (`PRECOMMIT_QUEUE_WAIT`, in seconds). Each check stores its last success under that directory in `precommit-results/` (not committed). The same staged files and the same command are not run again; a failed check is not stored as a success, and one check's result does not count for another.
+The quick checks run first, each commit in a private copy of its staged tree. The host and Android
 builds run last, in a copy under `host/target/precommit-snapshot` of the main checkout (beside their build cache, not under `.git`, where cargo takes the folder for a bare repository) shared with its worktrees (only changed files are rewritten, so cargo and Gradle rebuild only what changed),
-one commit at a time under a lock; the host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. To keep them light:
+one commit at a time under a lock on that snapshot (a directory left by a process that has gone is removed; that wait stops at the same limit); the host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. To keep them light:
 the host builds without debug info (a failing test still names its file and line; macOS keeps no object files beside the binaries), only the test
 binaries the commit runs are built, the cache is cleared once it passes 30 GB (cargo never deletes a build's files, and each version bump gives every
 workspace crate new ones; in December 2026 it had grown to 362 GB and 640,000 files, which made a warm host commit take six minutes instead of under one),

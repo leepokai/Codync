@@ -4,8 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
-/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills, each of which
-/// then stands on a chip; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
+/// there. A leading `/` lists commands (a group's: its bots' skills), a `/` after a space mid-text the skills, each command
+/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
 /// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
 /// what the thread runs on in its row.
 struct Composer: View {
@@ -32,7 +32,7 @@ struct Composer: View {
     @State private var input = ComposerText()
     /// Programmatic edits must discard indices into the previous string. Keyboard edits
     /// bind directly to `input.text` so SwiftUI can maintain selection and IME composition.
-    /// The draft is the text that is sent, its skills' `/<id>` words drawn as chips (`skillCapsules`).
+    /// The draft is the text that is sent, its commands' `/<name>` words drawn as capsules (`commandCapsules`).
     private var draft: String {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
@@ -102,13 +102,13 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The skills a chip may stand for (Codync's and the agent's own), among the bot's chat's whole `/` list.
-    private var chipSkills: ChipSkills {
+    /// The commands a capsule may stand for: the bot's chat's whole `/` list.
+    private var capsuleCommands: [SlashCommand] {
         guard thread == nil, start == nil else { return [] }
-        return SlashCommands.skills(in: SlashCommands.all(for: botId, in: model))
+        return SlashCommands.all(for: botId, in: model)
     }
 
-    /// Whether the computer's host reads a skill later in a message: else only a leading one is a chip.
+    /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
     private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
     /// The `/partial` at the caret, in a bot's or group's own box.
@@ -129,7 +129,7 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
-                CommandList(commands: commands, agentRegistry: model.agentRegistry, agentName: model.backendName, pick: run)
+                CommandList(commands: commands, agentName: model.backendName, pick: run)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -290,8 +290,8 @@ struct Composer: View {
                 .focused($focused)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
-                // Each skill it names stands on a chip, wherever it is (only leading it on a host that reads no other).
-                .skillCapsules(chipSkills, later: readsMidText, text: input.text)
+                // Each command it names stands on a capsule where it acts (a skill anywhere, on a host that reads one there).
+                .commandCapsules(capsuleCommands, later: readsMidText, text: input.text)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -319,7 +319,7 @@ struct Composer: View {
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, skills: chipSkills, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, commands: capsuleCommands, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
@@ -452,9 +452,6 @@ struct Composer: View {
     private func run(_ command: SlashCommand) {
         guard let bot else { return }
         switch command.action {
-        case .fast:
-            model.toggleFastMode(bot)
-            draft = ""
         case .side:
             fill("side")
         case .newSession:
@@ -485,7 +482,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version,
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, hostVersion: model.hostVersion?.version,
                                                                                                    plans: model.startsPlans) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }

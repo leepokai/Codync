@@ -384,7 +384,7 @@ private object HeadingMarkReport {
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
+    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill("Switch back to {agent}", "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }

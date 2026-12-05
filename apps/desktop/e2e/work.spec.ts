@@ -494,7 +494,7 @@ test('the first in line cuts in once the working task to give way is picked', as
   }
 })
 
-test("a task's approval card in the chat says it comes from the bot's work, and its row leads to it", async () => {
+test("a task's approval card in the chat says it comes from the bot's work, and its row opens its thread, where it's answered", async () => {
   const { browser, page } = await attach()
   const name = `Work card e2e ${Date.now()}`
   let botId: string | undefined
@@ -507,17 +507,17 @@ test("a task's approval card in the chat says it comes from the bot's work, and 
     await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
     await expect(page.locator('.roster-row', { hasText: name })).toContainText('Needs you')
 
-    // On Details it leads Threads with what the card asks, and opens the chat at the card.
+    // On Details it leads Threads with what the card asks, and opens its thread, which shows the card.
     const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Run the suite')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText(ASKS)
-    await asking.locator('.work-row-open').click()
-    await expect(card).toBeInViewport()
+    const thread = await openThread(details, asking)
 
-    // Answered like any card; the task then finishes, and its report comes back as the bot's message.
-    await card.getByRole('button', { name: 'Allow', exact: true }).click()
+    // Answered there like any card; the task then finishes, and its report comes back as the bot's message.
+    await thread.locator('.permission-card').getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(capsule(page)).toHaveCount(0)
+    await closeThread(details)
     await expect(page.locator('.transcript')).toContainText('Relayed:')
     const done = row(details, 'Recent', 'Run the suite')
     await expect(done).toHaveAttribute('data-work-status', 'done')
@@ -532,7 +532,7 @@ test("a task's approval card in the chat says it comes from the bot's work, and 
   }
 })
 
-test("a thread's agent sign-in is asked in the chat, its row leads to the card, and the task goes on once signed in", async () => {
+test("a thread's agent sign-in is asked in the chat, its row opens its thread with the card, and the task goes on once signed in", async () => {
   const { browser, page } = await attach()
   const name = `Work sign-in e2e ${Date.now()}`
   let botId: string | undefined
@@ -545,13 +545,14 @@ test("a thread's agent sign-in is asked in the chat, its row leads to the card, 
     await expect(card).toContainText('Kimi Code')
     await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
 
-    // On Details its row says which agent to sign in to, and opens the chat at the card.
+    // On Details its row says which agent to sign in to, and opens its thread, which shows the card.
     const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Log in')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Needs Kimi Code sign-in')
-    await asking.locator('.work-row-open').click()
-    await expect(card).toBeInViewport()
+    const thread = await openThread(details, asking)
+    await expect(thread.locator('.request-card', { hasText: 'Kimi Code' })).toBeVisible()
+    await closeThread(details)
 
     // A turn of the agent that ends well says it's signed in: the task's message goes out again, to the same thread.
     await api(page, 'send', { botId, text: 'hello' })
@@ -568,7 +569,7 @@ test("a thread's agent sign-in is asked in the chat, its row leads to the card, 
   }
 })
 
-test('when the fallback is signed out too, the row names and opens the sign-in that sends the work again', async () => {
+test('when the fallback is signed out too, the row names the sign-in that sends the work again and opens its thread', async () => {
   const { browser, page } = await attach()
   const name = `Work two sign-ins e2e ${Date.now()}`
   let botId: string | undefined
@@ -590,13 +591,14 @@ test('when the fallback is signed out too, the row names and opens the sign-in t
     const kimi = cards.filter({ hasText: 'Kimi Code' })
     await expect(cards.filter({ hasText: 'Qwen Code' })).toHaveCount(1)
 
-    // The row names Kimi Code, whose sign-in sends the work again, and opens the chat at its card.
+    // The row names Kimi Code, whose sign-in sends the work again, and opens its thread, which shows the cards.
     const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Two sign-ins')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Needs Kimi Code sign-in')
-    await asking.locator('.work-row-open').click()
-    await expect(kimi).toBeInViewport()
+    const thread = await openThread(details, asking)
+    await expect(thread.locator('.request-card', { hasText: 'Kimi Code' })).toBeVisible()
+    await closeThread(details)
 
     // Signed in to Kimi Code (a turn of it ends well), the task goes on.
     unlinkSync(signedOut)
@@ -627,15 +629,15 @@ test("a thread's choice card and the file it shares say they come from the bot's
     await expect(page.locator('.transcript')).toContainText('reply: are you there?')
     await expect(card.locator('.decision-option')).toHaveCount(2)
 
-    // Its row on Details says what the card asks and opens the chat at it.
+    // Its row on Details says what the card asks and opens its thread, where it is answered.
     const details = await openDetailsFromCapsule(page)
     const asking = row(details, 'Threads', 'Pick one')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
     await expect(asking).toContainText('Which?')
-    await asking.locator('.work-row-open').click()
-    await expect(card).toBeInViewport()
+    const thread = await openThread(details, asking)
 
-    await card.locator('.decision-option', { hasText: 'A' }).click()
+    await thread.locator('.decision-card', { hasText: 'Which?' }).locator('.decision-option', { hasText: 'A' }).click()
+    await closeThread(details)
     // The file the thread shares afterwards is the bot's message, marked the same way.
     await expect(page.locator('.message.agent', { has: page.locator('.file-message') }).locator('.thread-line')).toHaveText('Work · Pick one')
     await expect(capsule(page)).toHaveCount(0)

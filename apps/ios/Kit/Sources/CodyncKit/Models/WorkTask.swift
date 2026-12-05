@@ -456,6 +456,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// bot's request, whose owner named it.
     public var canRename: Bool { source == nil }
 
+    /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
+    public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
+
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     public var takesSeat: Bool { seat ?? status.isLive }
 

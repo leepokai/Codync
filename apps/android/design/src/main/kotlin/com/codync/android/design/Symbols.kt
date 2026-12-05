@@ -165,6 +165,7 @@ import androidx.annotation.DrawableRes
     "plus.rectangle.on.rectangle" -> R.drawable.sf_plus_rectangle_on_rectangle
     "point.3.connected.trianglepath.dotted" -> R.drawable.sf_point_3_connected_trianglepath_dotted
     "power" -> R.drawable.sf_power
+    "puzzlepiece.extension" -> R.drawable.sf_puzzlepiece_extension
     "qrcode" -> R.drawable.sf_qrcode
     "qrcode.viewfinder" -> R.drawable.sf_qrcode_viewfinder
     "questionmark.circle" -> R.drawable.sf_questionmark_circle

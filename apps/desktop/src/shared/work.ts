@@ -231,6 +231,11 @@ export function canRename(task: WorkTask): boolean {
   return !task.source
 }
 
+/** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
+export function asksInChat(task: WorkTask): boolean {
+  return task.status === 'needsYou' && task.wait?.kind !== 'limitReset'
+}
+
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
 export interface ThreadModel {
   id: string | null

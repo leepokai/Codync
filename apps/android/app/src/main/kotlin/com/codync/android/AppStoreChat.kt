@@ -62,10 +62,11 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
-/** Once. */
-internal fun AppStore.takeCardRequest(botId: String): Boolean {
+/** Once, counting whether the chat [found] the card. */
+internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false
     mutableState.update { it.copy(cardRequest = null) }
+    Analytics.capture(AnalyticsEvent.NeedsYouOpened(if (found) NeedsYouTarget.Card else NeedsYouTarget.NoCard))
     return true
 }
 
@@ -79,7 +80,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
     try {
         pageUntil(found, more = { state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
     } finally {
-        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId)
+        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
     }
 }
 

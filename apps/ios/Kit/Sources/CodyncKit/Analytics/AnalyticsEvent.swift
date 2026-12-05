@@ -61,8 +61,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case hiddenSectionToggled(open: Bool)
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
     case botUnhidden(UnhideSource)
-    /// The message box took a picked skill out whole: its chip, or Backspace at a skill word's end. Where it stood; never
-    /// which skill.
+    /// The message box took a command out whole: Backspace at the end of its capsule (a skill's, or any command leading the
+    /// box). Where it stood; never which command.
     case skillChipRemoved(ChipPlace)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
@@ -101,6 +101,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case quoteOpened(found: Bool)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
+    /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
+    case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
@@ -138,7 +140,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
-    /// Where a skill chip stood in the message box: leading it, or later in the text.
+    /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
@@ -195,6 +197,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
     public enum OutsideThread: String, Sendable { case thread, reply }
     public enum PlanLink: String, Sendable { case working, plan }
+    public enum NeedsYouTarget: String, Sendable { case thread, card, noCard = "no_card" }
     public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
@@ -368,6 +371,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .groupTaskOpened: "group_task_opened"
+        case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
@@ -393,6 +397,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
+        case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]

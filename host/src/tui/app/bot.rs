@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
@@ -30,6 +31,7 @@ pub struct AgentCommand {
     pub about: String,
     /// One of the agent's skills the host hands over by file: it counts later in a message too.
     pub skill: bool,
+    pub source: CommandSource,
 }
 
 #[derive(Clone, Debug)]
@@ -269,15 +271,6 @@ impl Bot {
         })
     }
 
-    /// What picking `/fast` does, or why Fast mode isn't in effect.
-    pub fn fast_detail(&self) -> String {
-        match self.fast_refusal() {
-            Some(why) => why,
-            None if self.fast_mode => "Turn off and return to standard speed".to_owned(),
-            None => "Turn on for faster replies and more usage".to_owned(),
-        }
-    }
-
     /// Where it works: its default project, else (None) its own folder, else (an older host) its project folder.
     pub fn work_folder(&self) -> Option<&str> {
         match self.projects.first() {
@@ -364,10 +357,14 @@ impl Bot {
                 .filter_map(|c| {
                     // What it says it does, else what it takes after its name, as the other apps show.
                     let about = c["description"].as_str().filter(|d| !d.is_empty()).or(c["hint"].as_str());
+                    let skill = c["skill"].as_bool().unwrap_or(false);
+                    // A host older than `source` sends none.
+                    let fallback = if skill { CommandSource::Skill } else { CommandSource::Command };
                     Some(AgentCommand {
                         name: c["name"].as_str()?.to_owned(),
                         about: about.unwrap_or_default().to_owned(),
-                        skill: c["skill"].as_bool().unwrap_or(false),
+                        skill,
+                        source: CommandSource::deserialize(&c["source"]).unwrap_or(fallback),
                     })
                 })
                 .collect(),

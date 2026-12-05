@@ -198,11 +198,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let mut body = if e.text().is_empty() {
                 vec![]
             } else {
-                // The skills it named stand out as the composer drew them (the apps' chips).
+                // The commands it named stand out as the composer drew them (the apps' capsules).
                 let spans: Vec<Span> = app
-                    .skill_pieces(e.text(), crate::market::Words::of(&e.data))
+                    .capsule_pieces(e.text(), crate::market::Words::of(&e.data))
                     .into_iter()
-                    .map(|(skill, s)| Span::styled(s.to_owned(), if skill { t.chip() } else { t.text }))
+                    .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
                     .collect();
                 md::wrap(&spans, width.saturating_sub(1), &[Span::raw(" › ")], &[Span::raw("   ")])
             };

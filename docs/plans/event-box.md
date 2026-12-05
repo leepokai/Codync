@@ -136,7 +136,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 | Section | Rows |
 | --- | --- |
-| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens its thread, which shows the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
 | **Outside the limit** | *(Built later.)* A dashed card: the live threads that take no seat (`seat: false`: started by the user or an outside app), as the Threads rows, then the bot's group reply threads at work (`bot.replyThreads`), each opening its group. The heading carries how many. Left out when empty ([work](../features/work.md#in-the-apps)). |
 | **Event box** | What waits for a thread, numbered 1, 2, 3 in the order it will be taken, with why it waits. The heading carries how many. **First** on every row but the first; **Cut in** on the first row when every thread of the bot is busy (not on a row that follows unfinished work or waits for usage), which asks which working task gives way; **Drop**. Left out when nothing waits. |
 | **Later** | Follow-ups the bot set (the dashed card, as today). |
@@ -288,7 +288,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
   box rows, with the rows' own actions. No `Free` rows, Later, Routines or Recent there. A row that needs you opens
-  the chat at its card (terminal: the chat, scrolled to its end); the sheet closes when nothing is live or waiting.
+  its thread, where its card waits (one without a thread: the chat at its card; terminal: the chat with that card
+  picked); the sheet closes when nothing is live or waiting.
   Terminal: `E` from the roster (listed in the keys sheet only while there is work; with none it says `No
   work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
@@ -518,8 +519,9 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   then the pull request and one capsule trailing: Try again, the plan usage ring and ⋯ (`ThreadMenu`, with Details
   outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
   (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
-- **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a
-  row whose task has a thread opens that thread instead (a task without one opens the chat at its card). Wherever a
+- **A row that needs you.** Everywhere (the bot's details, the page of every bot's work, the Threads list or tab) a
+  row whose task has a thread opens that thread (a task without one opens the chat at its card): a resend waiting for
+  a usage limit's reset needs the user with no card in the chat, so the chat led nowhere. Wherever a
   needs-you thread is open, the card it waits on is the chat's own row there, paged back for when the chat's loaded
   rows don't hold it (desktop `cardOf`, iPhone `card(for:in:)`, Android `holdChat`).
 - **Header**: Back, the bot (a thread without a bot: its agent), the title over the status word with its mark and the

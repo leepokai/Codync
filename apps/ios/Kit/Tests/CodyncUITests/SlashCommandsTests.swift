@@ -174,6 +174,19 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.builtIn(for: group, members: [offered], draft: "/new") == nil, "a group has no session of its own")
 }
 
+@Test func planIsListedBesideSideOnlyOnAHostWithPlanThreads() throws {
+    let offered = try bot(#"{"id":"b","fastModeSupport":"offered"}"#)
+    #expect(SlashCommands.list(for: offered, query: "", skills: []).map(\.name) == ["fast", "side", "new"], "an older host has none")
+    #expect(SlashCommands.list(for: offered, query: "", skills: [], plans: true).map(\.name) == ["fast", "side", "new", "plan"])
+    #expect(SlashCommands.list(for: offered, query: "pla", skills: [], plans: true).map(\.action) == [.plan])
+    #expect(SlashCommands.builtIn(for: offered, draft: "/plan", plans: true)?.action == .plan, "a bare /plan fills in the topic")
+    #expect(SlashCommands.builtIn(for: offered, draft: "/plan") == nil, "an older host would send it to the agent")
+    #expect(SlashCommands.builtIn(for: offered, draft: "/plan auth", plans: true) == nil, "with a topic it goes to the host")
+    #expect(!SlashCommands.plan.isSkill)
+    let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
+    #expect(SlashCommands.list(for: group, members: [offered], query: "plan", skills: [], plans: true).isEmpty, "not in a group")
+}
+
 @Test func aMentionStartsAfterASpaceAndAFullNameEndsIt() throws {
     let members = [try bot(#"{"id":"a","name":"Alpha"}"#), try bot(#"{"id":"t","name":"Alpha Two"}"#)]
     #expect(mentionQuery("@", members: members) == "")

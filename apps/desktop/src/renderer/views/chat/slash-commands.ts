@@ -11,7 +11,7 @@ import { runningAgent } from '../../../shared/fallbacks.ts'
 import type { Bot } from '../../../shared/models.ts'
 import type { ChipSkill, SlashPlace } from './skill-chips.ts'
 
-export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'new' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
+export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'new' } | { kind: 'plan' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
 
 export interface SlashCommand {
   /** What follows the `/`. */
@@ -42,8 +42,9 @@ function readsMidText(hostVersion: string | undefined): boolean {
   return !hostVersion || !isBelow(hostVersion, MID_TEXT_SKILL_HOST)
 }
 
-/** The bot's built-in commands; a group's Fast mode is its members' (`groupFastMode`). */
-function builtIn(bot: Bot, members: Bot[], hostVersion: string | undefined): SlashCommand[] {
+/** The bot's built-in commands; a group's Fast mode is its members' (`groupFastMode`). `planThreads`: the host's
+ * `hello.planThreads`. */
+function builtIn(bot: Bot, members: Bot[], hostVersion: string | undefined, planThreads: boolean): SlashCommand[] {
   const fast = bot.kind === 'group' ? groupFastMode(members) : ownFastMode(bot)
   const fastCommand = fast ? [{ name: 'fast', icon: 'bolt', title: 'Fast mode', detail: fast.detail, warning: fast.state === 'refused', action: { kind: 'fast' as const } }] : []
   // `/side` is a host command: one read-only question from the chat so far. Only a bot's own chat, never a group.
@@ -52,7 +53,9 @@ function builtIn(bot: Bot, members: Bot[], hostVersion: string | undefined): Sla
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
   const newSession = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, NEW_SESSION_HOST))
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', warning: false, action: { kind: 'new' as const } }] : []
-  return [...fastCommand, ...sideCommand, ...newCommand]
+  // `/plan` is one too: a plan thread on the topic, opened from the chat. A bot's own chat, on a host with plan threads.
+  const planCommand = bot.kind !== 'group' && planThreads ? [{ name: 'plan', icon: 'list.bullet.clipboard', title: 'Plan', detail: 'Plan it in a read-only thread before any work starts', warning: false, action: { kind: 'plan' as const } }] : []
+  return [...fastCommand, ...sideCommand, ...newCommand, ...planCommand]
 }
 
 /** A bot's own Fast mode, while it shows it. */
@@ -75,13 +78,13 @@ export function isSkill(command: SlashCommand): boolean {
  * Built-in commands, then the bot's skills (ids in `bot.skills`; a group's `members` have them), then a bot's
  * agent's own commands, whose name (or, for Codync's, title) holds `query`. `hostVersion` is the computer's host's.
  */
-export function slashCommands(bot: Bot | null, query: string, installedSkills: { id: string; name: string; description: string }[], members: Bot[] = [], hostVersion?: string): SlashCommand[] {
+export function slashCommands(bot: Bot | null, query: string, installedSkills: { id: string; name: string; description: string }[], members: Bot[] = [], hostVersion?: string, planThreads = false): SlashCommand[] {
   if (!bot) return []
   const enabled = bot.kind === 'group' ? members.flatMap((m) => m.skills) : bot.skills
   const skills = installedSkills
     .filter((s) => enabled.includes(s.id))
     .map((s): SlashCommand => ({ name: s.id, icon: 'book.pages', title: s.name, detail: s.description, warning: false, action: { kind: 'skill', id: s.id } }))
-  const all = [...builtIn(bot, members, hostVersion), ...skills, ...(bot.kind === 'group' ? [] : agentCommands(bot))]
+  const all = [...builtIn(bot, members, hostVersion, planThreads), ...skills, ...(bot.kind === 'group' ? [] : agentCommands(bot))]
   return matching(all, query)
 }
 
@@ -92,9 +95,9 @@ export function matching(commands: SlashCommand[], query: string): SlashCommand[
 }
 
 /** A draft that is just a built-in command (`/fast`): sending it runs the command. */
-export function builtInCommand(bot: Bot | null, draft: string, members: Bot[] = [], hostVersion?: string): SlashCommand | null {
+export function builtInCommand(bot: Bot | null, draft: string, members: Bot[] = [], hostVersion?: string, planThreads = false): SlashCommand | null {
   const name = slashQuery(draft.trim())
-  return bot && name !== null ? (builtIn(bot, members, hostVersion).find((c) => c.name === name) ?? null) : null
+  return bot && name !== null ? (builtIn(bot, members, hostVersion, planThreads).find((c) => c.name === name) ?? null) : null
 }
 
 /**
@@ -122,5 +125,10 @@ export function chipSkills(commands: SlashCommand[], hostVersion?: string): Map<
  * whose name is already typed out, which sends.
  */
 export function returnRuns(picked: SlashCommand, query: string): boolean {
-  return picked.action.kind === 'fast' || picked.action.kind === 'side' || picked.action.kind === 'new' || query !== picked.name
+  return picked.action.kind === 'fast' || picked.action.kind === 'new' || isChatCommand(picked) || query !== picked.name
+}
+
+/** A host command that fills in `/<name> ` and works only in a bot's own chat, never in a thread: `/side`, `/plan`. */
+export function isChatCommand(command: SlashCommand): boolean {
+  return command.action.kind === 'side' || command.action.kind === 'plan'
 }

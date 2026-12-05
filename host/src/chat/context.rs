@@ -383,15 +383,17 @@ fn render_room(store: &Store, cfg: &BotConfig) -> String {
 fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     let as_bot = as_bot(cfg, source);
     let mut lines = if as_bot { identity(cfg) } else { Vec::new() };
-    lines.push(
+    // A plan thread plans with the user (`chat::work::plan`): told how, in place of a thread's own words.
+    let plan = crate::chat::work::plan::instructions(store, cfg);
+    lines.push(plan.clone().unwrap_or_else(|| {
         match source {
             Source::Bot => TASK,
             Source::User => USER,
             Source::Routine { .. } => ROUTINE,
             Source::Request { .. } => REQUEST,
         }
-        .to_owned(),
-    );
+        .to_owned()
+    }));
     if let Some(by) = crate::chat::work::external::of_thread(store, cfg) {
         lines.push(crate::chat::work::external::instructions(&by));
     }
@@ -405,8 +407,10 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         cfg.cwd,
         thread_origin(cfg)
     ));
-    lines.push(String::new());
-    lines.push(crate::dev_servers::BRIEF.to_owned());
+    if plan.is_none() {
+        lines.push(String::new());
+        lines.push(crate::dev_servers::BRIEF.to_owned());
+    }
     // The servers a run and a request keep (`Actor::mcp_servers`).
     if !source.own() {
         lines.push(String::new());

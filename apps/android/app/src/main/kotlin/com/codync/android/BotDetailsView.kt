@@ -44,9 +44,11 @@ enum class DetailsTab(val title: String) {
 
 /**
  * What to open the details sheet on (iOS `DetailsRequest`): a page (Details, the bot's timeline, unless said), a routine's
- * editor on the Details page, or another bot's details than the chat's (a group member's, from its notice).
+ * editor on the Details page, another bot's details than the chat's (a group member's, from its notice), or one of the
+ * bot's threads pushed over them ([thread], a task id: a plan's notice in the chat).
  */
-internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val routineId: String? = null, val botId: String? = null) {
+internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val routineId: String? = null, val botId: String? = null,
+    val thread: String? = null) {
     companion object {
         /** [botId]'s fallbacks, from a failure they could have carried: the Agent section of its Settings page. */
         fun fallbacks(botId: String) = DetailsRequest(DetailsTab.Settings, botId = botId)
@@ -90,11 +92,12 @@ private sealed interface DetailsPage {
     }
     val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { hasLibrary(state.hello?.text("version")) }, DetailsTab.Memory, DetailsTab.Settings)
     // The task whose thread is pushed over the details; the system back (and its gesture) returns to them.
-    var thread by remember(request) { mutableStateOf<String?>(null) }
+    var thread by remember(request) { mutableStateOf(request.thread) }
     NavStack(listOfNotNull(DetailsPage.Root, thread?.let(DetailsPage::Thread)), key = { (it as? DetailsPage.Thread)?.taskId.orEmpty() }, pop = { thread = null }) { page ->
         when (page) {
             // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
-            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { thread = null; tab = it.tab }, openArtifact = openArtifact) { thread = null }
+            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { thread = null; tab = it.tab },
+                openArtifact = openArtifact, openThread = { thread = it }) { thread = null }
             DetailsPage.Root -> Box(Modifier.fillMaxSize().background(Palette.background)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {

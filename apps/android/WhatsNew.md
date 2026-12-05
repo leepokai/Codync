@@ -7,8 +7,9 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.3
+## 2.58.0
 ### zh-Hant
+- 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
 - 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
 - 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
 - 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
@@ -21,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
 - Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
 ### en-US
+- New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
 - A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
 - Fallbacks can use another model on one account.

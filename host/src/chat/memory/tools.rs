@@ -60,9 +60,18 @@ pub fn tools() -> Value {
     tools
 }
 
+/// The memory tools that only read: all a plan thread may call.
+pub const READS: [&str; 3] = ["read_memory", "search_memory", "search_history"];
+
 /// A memory tool call of `bot_id`: a bot, or one of its threads, which reads and writes its bot's memory.
 pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Result<Value> {
     let actor = hub.store.bot(bot_id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    // A plan thread reads its bot's memory and never writes it (`chat::work::plan`).
+    if actor.plan && name == "edit_memory" {
+        bail!(
+            "edit_memory isn't available in a plan thread: it reads memory, and what should be kept goes in the plan"
+        );
+    }
     let cfg = actor.as_owner();
     match name {
         "search_memory" => search_memory(hub, &cfg, args["query"].as_str().unwrap_or_default()).await,

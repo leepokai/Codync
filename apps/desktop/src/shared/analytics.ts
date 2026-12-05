@@ -124,6 +124,8 @@ export type AnalyticsEvent =
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }
+  /** A plan thread's plan shown in its panel tab: the version shown. */
+  | { event: 'plan_viewed'; version: number }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }

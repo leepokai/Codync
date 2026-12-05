@@ -4,6 +4,7 @@ use super::fast_mode::Listing;
 use super::tool_entry::{activity, mark_bookkeeping, merge_subagent, merge_tool_content};
 use super::{Actor, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::chat::work::plan::gate;
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -180,6 +181,13 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`).
+        if self.cfg.plan {
+            self.hold_plan_mode().await;
+            let verdict = gate::judge(&permission);
+            self.answer_plan_request(request, &permission, verdict).await;
+            return;
+        }
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
@@ -214,11 +222,35 @@ impl Actor {
         self.show_card(&title, data, Answer::Agent(request));
     }
 
+    /// Answers a plan thread's request as the gate decided: its agent's allow or reject option.
+    async fn answer_plan_request(&self, request: Request, permission: &Permission, verdict: gate::Verdict) {
+        let (pick, verdict_name, reason) = match verdict {
+            gate::Verdict::Allow => (permission.allow(), "allowed", None),
+            gate::Verdict::Deny(reason) => (gate::reject(permission), "denied", Some(reason)),
+        };
+        tracing::info!(bot = %self.id(), verdict = verdict_name, kind = permission.tool.kind.as_deref(), "plan thread request");
+        let properties = json!({
+            "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
+        });
+        crate::analytics::capture(
+            &self.hub,
+            crate::analytics::Event::PlanRequestGated,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+        let _ = request.choose(pick).await;
+    }
+
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
     /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
     /// one of this bot's own sessions, unless the user stopped its last turn.
-    /// Anything else is declined.
+    /// Anything else is declined; a plan thread's is always declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
+        // A plan thread's work outside a turn is never let through.
+        if self.cfg.plan {
+            let denied = gate::Verdict::Deny(gate::Reason::Background);
+            self.answer_plan_request(request, permission, denied).await;
+            return;
+        }
         let Some(conn) = &self.conn else { return };
         let own = permission.session.as_deref().is_some_and(|sid| conn.loaded.contains_key(sid));
         let pick = (self.hub.ceilings.approves_by_itself(&self.cfg) && own && !self.stop_requested)

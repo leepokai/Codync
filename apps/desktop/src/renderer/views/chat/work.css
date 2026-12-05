@@ -259,3 +259,8 @@
 .outlined-card.dashed {
   border-style: dashed;
 }
+
+/* A plan thread's first message: the chat's messages it opened with, folded above it. */
+.work-thread-from-chat {
+  align-self: stretch;
+}

@@ -614,6 +614,16 @@ export interface EntryData {
   task?: string | null
   /** notice: what was said on a realtime call, oldest first. */
   transcript?: CallLine[]
+  /** notice in a bot's chat: the plan thread it opens (`Planning · …`, `Working from plan · …`). */
+  planThread?: { id: string; title: string }
+  /** user: the first message of a plan thread opened from the chat carries the chat's last messages, as plain text. */
+  planContext?: string
+  /** notice in a plan thread: the version a save made (`Plan saved · v3 · …`), which it opens. */
+  planDoc?: { version: number; title: string }
+  /** decision in a plan thread: its start card, for the plan's `version`. */
+  planStart?: { version: number; parts?: unknown[] }
+  /** notice in a plan thread: the working threads it started (`Working · … started`). */
+  planWork?: string[]
 }
 
 export interface Entry {
@@ -905,6 +915,8 @@ export interface Hello {
   chatModel?: boolean
   /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
   threadFollow?: boolean
+  /** Plan threads: `/plan`, `startThread` with `plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
+  planThreads?: boolean
 }
 
 export interface PairingInfo {

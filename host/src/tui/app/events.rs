@@ -325,6 +325,7 @@ impl App {
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.rename_threads = v["renameThreads"] == true;
+                self.plan_threads = v["planThreads"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they

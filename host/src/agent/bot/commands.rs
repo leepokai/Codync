@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Names Codync's own `/` list takes first: Fast mode, side questions, a new session, and the terminal's dev servers.
-const BUILT_IN: [&str; 4] = ["fast", "side", "new", "servers"];
+/// Names Codync's own `/` list takes first: Fast mode, side questions, a new session, plan threads, and the
+/// terminal's dev servers.
+const BUILT_IN: [&str; 5] = ["fast", "side", "new", "servers", "plan"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

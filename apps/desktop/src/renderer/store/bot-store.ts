@@ -20,6 +20,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
@@ -325,6 +326,11 @@ export class BotStore extends BotSync {
     return this.hello?.threadPlace === true
   }
 
+  /** Plan threads here: `/plan`, the new thread's Plan first (`startThread` with `plan`), `readPlan`. */
+  get hasPlanThreads() {
+    return this.hello?.planThreads === true
+  }
+
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
   get unlimitedThreads() {
     return this.hello?.unlimitedThreads === true
@@ -378,12 +384,12 @@ export class BotStore extends BotSync {
 
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
    *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
-   *  and the task's. */
-  async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = []): Promise<{ botId: string; taskId: string }> {
+   *  and the task's. `plan`: it starts as a plan thread (Plan first), which takes no files. */
+  async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = [], plan = false): Promise<{ botId: string; taskId: string }> {
     // Its files go to the bot first (without one, to the computer's box of threads without a bot).
     const started = await this.withLink(async (c) => {
-      const attachments = files.length ? await uploadFiles(c, botId ?? '', files) : undefined
-      return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}) })
+      const attachments = files.length && !plan ? await uploadFiles(c, botId ?? '', files) : undefined
+      return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}), ...(plan ? { plan: true } : {}) })
     })
     noteActiveDay()
     return started
@@ -913,6 +919,12 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */
+  async readPlan(botId: string, taskId: string, version?: number): Promise<PlanText> {
+    const raw = await (await this.ready()).call('readPlan', { botId, taskId, ...(version === undefined ? {} : { version }) })
+    return normalizePlanText(raw)
   }
 
   /** Stops one working task of the bot's box, or all of them without `taskId`. */

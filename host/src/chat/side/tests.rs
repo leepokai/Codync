@@ -83,11 +83,11 @@ async fn a_snapshot_shows_recent_messages_and_skips_side_lines_and_steps() {
     entry(&hub, "a", EntryKind::Notice, "a previous side answer");
     entry(&hub, "a", EntryKind::User, "and then?");
 
-    let all = snapshot(&hub.store, "a", 24).unwrap();
+    let all = snapshot_of(&hub.store, "a", 24).unwrap();
     assert_eq!(all, "User: start the release\nTester: the build is green\nUser: and then?");
-    let last = snapshot(&hub.store, "a", 2).unwrap();
+    let last = snapshot_of(&hub.store, "a", 2).unwrap();
     assert_eq!(last, "Tester: the build is green\nUser: and then?", "the limit takes the newest lines");
-    assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), all, "reading the snapshot changes nothing");
+    assert_eq!(snapshot_of(&hub.store, "a", 24).unwrap(), all, "reading the snapshot changes nothing");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -97,7 +97,7 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     let dir = temp();
     let cfg = bot(&dir.join("a"), "a");
     let hub = hub(&dir, &cfg);
-    assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "");
+    assert_eq!(snapshot_of(&hub.store, "a", 24).unwrap(), "");
     let p = prompt("", "what's done?", None);
     assert!(p.contains("No messages yet."));
     assert!(p.ends_with("Question: what's done?"));
@@ -212,7 +212,7 @@ async fn a_snapshot_pages_past_a_tool_heavy_turn() {
     for _ in 0..500 {
         entry(&hub, "a", EntryKind::Tool, "a test ran");
     }
-    assert_eq!(snapshot(&hub.store, "a", 24).unwrap(), "User: run the whole suite", "steps never crowd it out");
+    assert_eq!(snapshot_of(&hub.store, "a", 24).unwrap(), "User: run the whole suite", "steps never crowd it out");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }

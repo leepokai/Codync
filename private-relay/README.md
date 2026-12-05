@@ -4,6 +4,10 @@ A single-process relay for one person's computers. It speaks the same WebSocket 
 
 It does not do accounts, routine webhooks, TURN, or push. Push stays on the existing APNs worker. Remote screen over the relay needs TURN, which this service does not issue (`POST /v1/host/screen-ice` is 404). Direct Wi-Fi and Tailscale screen still work. It does bounce a connector sign-in on the phone back to the app (`/v1/oauth/callback`), as the Codync cloud does.
 
+## Updating
+
+Update the relay before or together with the computers that use it. A host from 2.58.1 registers an X-Wing `boxKey` (1216 bytes); a relay from before 2.58.1 accepts only a 32-byte key, refuses the registration with 400, and those computers can't be reached through it until it is updated ([compatibility](../docs/reference/compatibility.md)).
+
 ## Run
 
 Node.js 22.13 or newer (built-in `node:sqlite` and `--experimental-strip-types`). The process listens on `127.0.0.1` only. Put TLS and the public hostname on a reverse proxy.

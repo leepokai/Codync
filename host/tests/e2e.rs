@@ -367,11 +367,11 @@ impl Phone {
         let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect the WebSocket");
         let cid = crypto::computer_id_raw(sk);
         let dk = key.verifying_key().to_bytes();
-        let ek = x25519_dalek::StaticSecret::from(crypto::random::<32>());
-        let ek_pub = crypto::x25519_pub(&ek);
+        let ek = crypto::KemSecret::generate();
+        let ek_pub = ek.public();
         let n = crypto::random::<32>();
         let sig = crypto::sign(key, &crypto::hs1_input(&cid, &dk, &ek_pub, &n));
-        let hello = json!({"t": "hello", "v": 1, "dk": crypto::b64(&dk), "ek": crypto::b64(&ek_pub),
+        let hello = json!({"t": "hello", "v": 2, "dk": crypto::b64(&dk), "ek": crypto::b64(&ek_pub),
             "n": crypto::b64(&n), "sig": crypto::b64(&sig), "pair": pair});
         ws.send(hello.to_string().into()).await.expect("send on the WebSocket");
         let welcome: Value = serde_json::from_str(
@@ -384,9 +384,9 @@ impl Phone {
         )
         .expect("valid JSON");
         assert_eq!(welcome["t"], "welcome", "{welcome}");
-        let ek_h: [u8; 32] = crypto::unb64_n(welcome["ek"].as_str().expect("ek is a string"))
-            .expect("the host's welcome is well formed");
-        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ek_h);
+        let ct =
+            crypto::unb64(welcome["ct"].as_str().expect("ct is a string")).expect("the host's welcome is well formed");
+        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ct);
         crypto::verify(
             sk,
             &th,
@@ -394,7 +394,7 @@ impl Phone {
                 .expect("the host's welcome is well formed"),
         )
         .expect("the host's welcome is well formed");
-        let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).expect("the key exchange succeeds"), &th);
+        let keys = crypto::channel_keys(&ek.decapsulate(&ct).expect("the key exchange succeeds"), &th);
         Self { ws, sealer: crypto::Sealer::new(keys.d2h), opener: crypto::Opener::new(keys.h2d, 16 << 20) }
     }
 
@@ -487,7 +487,10 @@ async fn phone_pairs_and_chats_over_the_direct_channel() {
 
     let mut phone = Phone::connect(&host, &key, &sk, false).await;
     let hello = phone.call(1, "hello", json!({})).await;
-    assert_eq!(hello["boxKey"], query_param(url, "bk"));
+    // The mailbox key comes only over the channel: the QR has no room for an X-Wing key.
+    assert!(!url.contains("&bk="), "{url}");
+    let box_key = crypto::unb64(hello["boxKey"].as_str().expect("hello names the box key")).expect("base64url");
+    crypto::check_kem_public(&box_key).expect("the box key is an X-Wing key");
     // Phones check themselves against it (docs/reference/compatibility.md).
     assert!(hello["minApp"].as_str().is_some_and(|v| !v.is_empty()));
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");

@@ -60,6 +60,10 @@ test('a computer too old for this app, or an update that did not take, is a prob
     accessory: { kind: 'button', title: 'Try again' },
   })
 })
+test('a computer that turned the handshake down without its version is named without one', () => {
+  assert.equal(updateNeededText.detail({ kind: 'updateHost', version: null, minimum: '2.58.1' }, 'Mac', 'linux'), 'Mac needs Codync 2.58.1 or newer. Run codync-host update there.')
+})
+
 test('the Chinese notice names which side has to update', (t) => {
   testLanguage(t, 'zh-Hans')
   const app = updateNeededText.detail({ kind: 'updateApp', minimum: '2.45.1' }, 'Mac', 'macos')

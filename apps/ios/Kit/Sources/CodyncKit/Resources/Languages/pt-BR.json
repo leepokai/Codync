@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "Cancelar acompanhamento",
   "Follow-up cancelled": "Acompanhamento cancelado",
   "A follow-up is the bot's own: x cancels it": "Um acompanhamento é do próprio bot: x o cancela",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "Inicie um computador na nuvem na sua própria conta Boat ou InstaBox, para que seus bots trabalhem enquanto seu computador está desligado.",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "Conecte um agente a várias contas ou adicione chaves de API em “Perfis de login”, na configuração dele, e escolha qual cada bot usa.",
   "Stop this task?": "Parar esta tarefa?",
   "What it already changed stays.": "O que já foi alterado permanece.",
   "No work": "Nenhum trabalho",
@@ -2736,5 +2734,12 @@
   "P the plan": "P o plano",
   "l picks a link": "l escolhe um link",
   "It hasn't started yet": "Ainda não começou",
-  "That thread is no longer here": "Essa thread não existe mais"
+  "That thread is no longer here": "Essa thread não existe mais",
+  "Post-quantum encryption": "Criptografia pós-quântica",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "Tudo o que passa entre seus dispositivos e computadores, incluindo mensagens que aguardam um computador offline e o texto das notificações, agora é criptografado para que um futuro computador quântico não consiga abrir. Atualize o Codync também em cada computador: apps e computadores anteriores a esta versão não conseguem se conectar.",
+  "From group {name}": "Iniciado no grupo {name}",
+  "Started: {title}": "Iniciado: {title}",
+  "Finished: {title}": "Concluído: {title}",
+  "Couldn't finish: {title}": "Não foi concluído: {title}",
+  "Stopped: {title}": "Interrompido: {title}"
 }

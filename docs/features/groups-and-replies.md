@@ -70,7 +70,8 @@ quotes itself.
   @-mention each other instead ([bot collaboration](bot-collaboration.md)). Nor `follow_up`, for the
   same reason (its line and its later turn would go to the member's own chat): the member says it
   can't check back there ([follow-ups](follow-ups.md)). Both are refused as they were before; the
-  member's reply thread simply gets a thread's tools, which leave them out, plus `react`.
+  member's reply thread gets a thread's tools, which leave them out, plus `react` and `add_task`
+  ([starting work from a group](#starting-work-from-a-group)).
 - A group's `description` ("About") tells its members what the room is for.
 - A member answers in its **reply thread** for the group (`host/src/chat/group/thread.rs`), never in its
   own chat: a thread bot (`thread-room-<group>.<member>`, `BotConfig::is_room`) with its own actor, agent
@@ -111,12 +112,51 @@ quotes itself.
   and the member's own replies there (`Store::conversation_since` reads the groups it is in), add-only as
   before: dreaming drops a removal that cites a group's message, so a room can add to memory but not
   take a line out. The member's own chat no longer holds what was
-  said in the room: it knows only what dreaming has recorded in memory by then.
+  said in the room: it knows only what dreaming has recorded in memory by then, and the tasks it started
+  there ([starting work from a group](#starting-work-from-a-group)).
 - Files sent to a group are kept in the group's data folder (`~/.codync/bots/<group>/uploads`);
   each member's prompt lists their paths under the user's line.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's
   pending permission card is announced (a group has no status of its own), and the realtime
   operator is told the room's members.
+
+## Starting work from a group
+
+A member can hand what the room decided to its own work: its reply thread's `chat` server lists `add_task`
+(`work::room_add_tool`: `title`, `brief`, `folder?`, `place?`, no `after`, since the room doesn't see the member's
+box), the same path as in the bot's own chat (`work::tools::admit`), and nothing else of the box's (`steer_task`,
+`tell_thread`, `recall_task` and `work_status` stay refused: a room steers nothing it can't see; the member steers
+its tasks from its own chat).
+
+- **The task** lands in the member's own box, as its own work (no `source` on the wire, so it can be steered,
+  written to and tried again), takes a seat under `maxThreads` and runs on the member's agent and settings, in its
+  default project unless `folder` names another. It carries `group: {id, name}` (`Task::group`, `work[].group`),
+  which the apps show under the thread's title ("From group Crew"; terminal: in the thread's heading). It
+  starts as soon as a seat is free and the member's own chat isn't mid-turn: it doesn't wait for the room turn,
+  and the group's Stop doesn't drop it. Refused outside a room turn of the member's own reply thread
+  (`add_task works only while you answer this group chat`), and like any `add_task` past 20 waiting tasks, with a
+  bad title, brief or folder, or under the usage brake.
+- **The brief** is the member's, written from the room's conclusion: the tool asks it to stand alone and say what
+  the room decided.
+- **The group** gets a line from the member right away (`chat::group::work`): a final agent message, authored by
+  the member, whose `data.groupTask` is `{bot, task, title, status: started}` and whose `text` is "Started: <title>"
+  for an app that doesn't know the marker. When the task ends it gets a second one, `status` `done`, `failed` or
+  `stopped` with `summary`, the first line of its result (at most 200 characters), and the `text` "Finished: <title>",
+  "Couldn't finish: <title>" or "Stopped: <title>" plus that line (`group::work::Line`). Neither starts a room turn, and their words never @-mention anyone into one
+  (`group::work_line`), but members read them as room lines; they move no member's read position in the room
+  (`Store::last_spoke`). The end line comes once (`Task::group_told`): rounds the user reopens in the thread post
+  nothing more; Try again posts a new Started line and later its end, and removing a waiting task posts Stopped. The
+  second line is skipped once the group is gone or the member left it. The apps word the lines in the user's language
+  from `status` and `title` and open the member's task thread on a click or tap, its chat once the task left the box
+  (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The group's row in the bot list
+  previews the host's English `text`.
+- **The member's own chat** sees the task in its work like any other, and its next prompt opens with
+  `[Codync: In the group chat "<name>" you started a task, now in your event box: "<title>". Its brief: …]`
+  (the brief up to 2,000 characters; told once, kv `group.work.notes.<member>`, cleared after the prompt that carried it
+  went through). The task's report comes to that
+  chat as for any of its tasks, as a turn there.
+- Analytics: `work_added` with `source: group` (its `outcome` the refusal's category), `work_finished` with
+  `fromGroup`, and `group_task_opened` (`found`) for the line's click or tap.
 
 ## How a reply reaches the agent (`host/src/chat/prompt.rs` `of_entry`)
 

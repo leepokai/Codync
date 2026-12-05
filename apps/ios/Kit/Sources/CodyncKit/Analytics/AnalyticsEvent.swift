@@ -16,6 +16,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case signedOutPairingsMoved(computers: Int, keys: MovedKeys)
     case continuedWithoutAccount
     case computerFoundOnNetwork
+    /// A computer refused this app's channel handshake (`reject unsupportedVersion`, close 4400): which side must update.
+    case channelVersionRefused(needs: UpdateSide)
     case addToAccountAsked
     case addToAccountCompleted
     case addToAccountFailed(AddToAccountFailure)
@@ -97,6 +99,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
+    case groupTaskOpened(found: Bool)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
@@ -117,6 +121,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
+    public enum UpdateSide: String, Sendable {
+        case host, app
+
+        public init(_ mismatch: VersionMismatch) {
+            if case .updateHost = mismatch { self = .host } else { self = .app }
+        }
+    }
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
@@ -277,7 +288,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
                 }
             case let host as HostError:
                 self = switch host {
-                case .upgradeRequired: .upgradeRequired
+                case .upgradeRequired, .versionRefused(.updateApp), .versionRefused(.appFloor): .upgradeRequired
+                case .versionRefused(.updateHost): .outdatedHost
                 case .unreachableDirectly: .unreachable
                 // The host turns down a pairing code that expired or was already used, and a phone it doesn't
                 // let in: another account's, one it can't confirm, or one its user declined.
@@ -305,6 +317,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .signedOutPairingsMoved: "signed_out_pairings_moved"
         case .continuedWithoutAccount: "continued_without_account"
         case .computerFoundOnNetwork: "computer_found_on_network"
+        case .channelVersionRefused: "channel_version_refused"
         case .addToAccountAsked: "add_to_account_asked"
         case .addToAccountCompleted: "add_to_account_completed"
         case .addToAccountFailed: "add_to_account_failed"
@@ -349,6 +362,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .groupTaskOpened: "group_task_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planViewed: "plan_viewed"
         case .computerHeadingTapped: "computer_heading_tapped"
@@ -370,7 +384,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
-        case let .conversationFindSearched(found), let .quoteOpened(found): return ["found": .bool(found)]
+        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
@@ -401,6 +415,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .cloudKeyRemoved(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .signedOutPairingsMoved(computers, keys): return ["computers": .int(computers), "keys": .string(keys.rawValue)]
         case let .pairingFailed(reason): return ["reason": .string(reason.rawValue)]
+        case let .channelVersionRefused(needs): return ["needs": .string(needs.rawValue)]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
         case let .accessRequestFailed(reason): return ["reason": .string(reason.rawValue)]

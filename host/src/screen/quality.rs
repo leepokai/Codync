@@ -174,6 +174,8 @@ pub struct Sample {
     pub quality_limitation: Option<String>,
     pub pli: Option<f64>,
     pub keyframes: Option<f64>,
+    /// The DTLS version as WebRTC names it (macOS): `FEFC` is DTLS 1.3, the version that carries the hybrid ML-KEM exchange.
+    pub tls_version: Option<String>,
 }
 
 impl Sample {
@@ -208,6 +210,7 @@ impl Sample {
             limited_by = self.quality_limitation.as_deref(),
             pli = self.pli,
             keyframes = self.keyframes,
+            dtls = self.tls_version.as_deref(),
             "screen stats"
         );
     }

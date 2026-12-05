@@ -6,6 +6,8 @@ import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
+import com.codync.android.core.VersionMismatch
+import com.codync.android.core.VersionRefusal
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -46,8 +48,21 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("provider" to provider.json)
     }
     data object SignedOut : AnalyticsEvent("signed_out")
+    /** The app's Conscrypt didn't load at launch ([error]: the exception's type), so its TLS isn't post-quantum. */
+    data class PostQuantumTlsUnavailable(val error: String) : AnalyticsEvent("pq_tls_unavailable") {
+        override val properties get() = mapOf("error" to JsonPrimitive(error))
+    }
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
+    data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
+        override val properties get() = mapOf("needs" to needs.json)
+
+        companion object {
+            fun of(refusal: VersionRefusal) = ChannelVersionRefused(
+                if (refusal.mismatch(BuildConfig.VERSION_NAME) is VersionMismatch.UpdateHost) UpdateSide.Host else UpdateSide.App)
+        }
+    }
     data object AddToAccountAsked : AnalyticsEvent("add_to_account_asked")
     data object AddToAccountCompleted : AnalyticsEvent("add_to_account_completed")
     data class AddToAccountFailed(val reason: AddToAccountFailure) : AnalyticsEvent("add_to_account_failed") {
@@ -247,6 +262,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
+    data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
     /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group reply thread. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
@@ -289,6 +308,9 @@ internal enum class OnboardingVia(override val wire: String) : CatalogValue { Pa
 internal enum class SignInProvider(override val wire: String) : CatalogValue { Apple("apple"), Google("google"), GitHub("github"), Hosted("hosted") }
 
 /** The signed-out pairings' keys at sign-in: [Moved] with them, or listed to be scanned again ([Rescan]). */
+/** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
+internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
+
 internal enum class MovedKeys(override val wire: String) : CatalogValue { Moved("moved"), Rescan("rescan") }
 
 /** Why Google Play's in-app review failed, from its `ReviewErrorCode`. */

@@ -343,3 +343,20 @@ fn a_wide_divider_label_keeps_the_rule_to_its_width() {
     let line = divider("新會話", 20);
     assert_eq!(md::width(&line), 20, "{line}");
 }
+
+#[tokio::test]
+async fn a_members_line_about_its_task_reads_from_its_marker_not_the_english_text() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.on_msg(Msg::Event(
+        json!({"type":"entry", "entry":{"id":"done", "botId":"a", "seq":1, "kind":"agent", "turn":1,
+        "data":{"author":"a", "text":"fallback text", "final":true,
+                "groupTask":{"bot":"a", "task":"t1", "title":"Ship the fix", "status":"done",
+                             "summary":"Patched auth.rs."}}}}),
+    ));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let text = chat.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("Finished: Ship the fix") && text.contains("Patched auth.rs."), "{text}");
+    assert!(!text.contains("fallback text"), "{text}");
+}

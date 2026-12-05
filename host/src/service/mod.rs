@@ -251,13 +251,12 @@ fn pct(s: &str) -> String {
     out
 }
 
-/// What the pairing QR carries (spec §4.1): public keys and a one-time code, no secrets
-/// that outlive the code.
+/// What the pairing QR carries (spec §4.1): the signing key and a one-time code, no secrets
+/// that outlive the code. The X-Wing box key (1.6 KB) comes over the channel instead.
 pub struct PairingQr<'a> {
     pub name: &'a str,
     pub computer_id: &'a str,
     pub sign_key: &'a str,
-    pub box_key: &'a str,
     pub code: &'a str,
     pub urls: &'a [String],
     pub cloud: Option<&'a str>,
@@ -265,12 +264,11 @@ pub struct PairingQr<'a> {
 
 pub fn pairing_url(q: &PairingQr) -> String {
     let mut url = format!(
-        "{}://pair?v=3&name={}&id={}&sk={}&bk={}&code={}&urls={}",
+        "{}://pair?v=4&name={}&id={}&sk={}&code={}&urls={}",
         crate::environment::Environment::current().url_scheme(),
         pct(q.name),
         q.computer_id,
         q.sign_key,
-        q.box_key,
         q.code,
         pct(&q.urls.join(","))
     );
@@ -410,7 +408,6 @@ mod tests {
             name: "Kevin's Mac",
             computer_id: "cid",
             sign_key: "sk",
-            box_key: "bk",
             code: "c0de",
             urls: &urls,
             cloud: None,
@@ -418,7 +415,7 @@ mod tests {
         assert_eq!(
             pairing_url(&q),
             format!(
-                "{}://pair?v=3&name=Kevin%27s%20Mac&id=cid&sk=sk&bk=bk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
+                "{}://pair?v=4&name=Kevin%27s%20Mac&id=cid&sk=sk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
                 crate::environment::Environment::current().url_scheme()
             )
         );

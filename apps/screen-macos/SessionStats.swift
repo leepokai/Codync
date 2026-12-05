@@ -10,7 +10,10 @@ enum SessionStats {
         }
         func video(_ v: [String: NSObject]) -> Bool { (v["kind"] as? String) == "video" }
         var out: [String: Any] = [:]
-        if let pairId = first("transport")?["selectedCandidatePairId"] as? String,
+        let transport = first("transport")
+        // `FEFC` (DTLS 1.3) shows the post-quantum key exchange (`WebRTC-EnableDtlsPqc`) took.
+        out["tlsVersion"] = transport?["tlsVersion"]
+        if let pairId = transport?["selectedCandidatePairId"] as? String,
            let pair = report.statistics[pairId]?.values {
             out["rttMs"] = (pair["currentRoundTripTime"] as? NSNumber).map { $0.doubleValue * 1000 }
             out["availableBitrate"] = pair["availableOutgoingBitrate"]

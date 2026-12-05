@@ -199,7 +199,7 @@ and remembers it. The picker offers only OpenAI and Gemini.
 | Engine | Needs | Transport | Code |
 | --- | --- | --- | --- |
 | On device (default) | nothing | Apple speech, as above | `OnDeviceEngine` |
-| OpenAI | OpenAI API key on the computer | WebRTC, device ↔ OpenAI (default `gpt-realtime-2.1`) | `OpenAIRealtimeEngine` |
+| OpenAI | OpenAI API key on the computer | WebRTC (DTLS 1.3 + `X25519MLKEM768` offered on desktop, iOS and Android), device ↔ OpenAI (default `gpt-realtime-2.1`) | `OpenAIRealtimeEngine` |
 | Gemini | Google AI Studio key on the computer | WebSocket, device ↔ Google (default `gemini-3.8-live`) | `GeminiLiveEngine` |
 
 Each cloud engine has two **modes**:

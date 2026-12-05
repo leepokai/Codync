@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "フォローアップを取り消す",
   "Follow-up cancelled": "フォローアップを取り消しました",
   "A follow-up is the bot's own: x cancels it": "フォローアップはボット自身が設定したものです：x で取り消せます",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "自分の Boat または InstaBox アカウントでクラウドコンピュータを起動すれば、コンピュータの電源が切れていてもボットが作業を続けます。",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "エージェントの設定の「ログインプロファイル」で複数のアカウントにサインインしたり API キーを追加したりして、各ボットが使うものを選べます。",
   "Stop this task?": "この task を停止しますか？",
   "What it already changed stays.": "すでに変更された内容は残ります。",
   "No work": "作業はありません",
@@ -2736,5 +2734,12 @@
   "P the plan": "P 計画",
   "l picks a link": "l リンクを選ぶ",
   "It hasn't started yet": "まだ始まっていません",
-  "That thread is no longer here": "その thread はもうありません"
+  "That thread is no longer here": "その thread はもうありません",
+  "Post-quantum encryption": "耐量子暗号",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "デバイスとコンピュータの間のすべて（オフラインのコンピュータを待つメッセージや通知の内容も含む）が、将来の量子コンピュータでも開けない方式で暗号化されるようになりました。各コンピュータの Codync も更新してください。このバージョンより前のアプリとコンピュータは接続できません。",
+  "From group {name}": "グループ「{name}」から開始",
+  "Started: {title}": "開始：{title}",
+  "Finished: {title}": "完了：{title}",
+  "Couldn't finish: {title}": "完了できませんでした：{title}",
+  "Stopped: {title}": "停止：{title}"
 }

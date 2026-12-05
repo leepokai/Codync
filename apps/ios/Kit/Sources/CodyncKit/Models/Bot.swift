@@ -253,14 +253,13 @@ extension Bot {
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
-        // Hosts before 2.51.0 (`maxAgents`, `taskWorktrees`): goes when minHost reaches 2.51.0.
         // Null is no ceiling; no field, a host before the box.
         maxThreads = c.contains(.maxThreads) && (try? c.decodeNil(forKey: .maxThreads)) == true ? .unlimited
-            : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
+            : (try? c.decodeIfPresent(Int.self, forKey: .maxThreads)).map {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
         replyThreads = (try? c.decodeIfPresent(ReplyThreadList.self, forKey: .replyThreads))?.threads ?? []
-        threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        threadWorktrees = try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)
         pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)

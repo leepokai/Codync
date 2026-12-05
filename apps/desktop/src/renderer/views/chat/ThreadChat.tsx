@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, groupLine, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
@@ -187,12 +187,14 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
+  const fromGroup = groupLine(task, tr)
   const status = (
     <HStack as="span" gap={6} className="window-bar-status">
       <WorkDot mark={WORK_MARK[task.status]} />
       <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
       {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
+      {fromGroup ? <Text size="caption" tone="tertiary">{fromGroup}</Text> : null}
       {pr ? <PullChip pr={pr} /> : null}
       {task.plan ? <UsageRing plan={task.plan} context={task.context} /> : null}
       {plan && task.planDoc ? (

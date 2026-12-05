@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "Отменить проверку",
   "Follow-up cancelled": "Проверка отменена",
   "A follow-up is the bot's own: x cancels it": "Проверку назначил сам бот: x её отменяет",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "Запустите облачный компьютер в собственном аккаунте Boat или InstaBox, чтобы боты работали, пока ваш компьютер выключен.",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "Войдите агентом в несколько аккаунтов или добавьте API-ключи в разделе «Профили входа» в его настройках, а затем выберите профиль для каждого бота.",
   "Stop this task?": "Остановить эту задачу?",
   "What it already changed stays.": "Уже внесённые изменения останутся.",
   "No work": "Нет работы",
@@ -2736,5 +2734,12 @@
   "P the plan": "P план",
   "l picks a link": "l выбирает ссылку",
   "It hasn't started yet": "Ещё не началось",
-  "That thread is no longer here": "Этого thread больше нет"
+  "That thread is no longer here": "Этого thread больше нет",
+  "Post-quantum encryption": "Постквантовое шифрование",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "Всё, что передаётся между вашими устройствами и компьютерами, включая сообщения для компьютера не в сети и текст уведомлений, теперь зашифровано так, что будущий квантовый компьютер не сможет это открыть. Обновите Codync и на каждом компьютере: приложения и компьютеры до этой версии не смогут подключиться.",
+  "From group {name}": "Запущено из группы «{name}»",
+  "Started: {title}": "Запущено: {title}",
+  "Finished: {title}": "Готово: {title}",
+  "Couldn't finish: {title}": "Не удалось завершить: {title}",
+  "Stopped: {title}": "Остановлено: {title}"
 }

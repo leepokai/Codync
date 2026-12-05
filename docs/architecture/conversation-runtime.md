@@ -10,6 +10,7 @@
 - **Follow-ups**: a bot sets itself one later turn in its own chat (`follow_up` on the `routines` MCP server), to look at something again; when it is due the host starts that turn in the chat's session with the bot's note, and `(pass)` keeps it silent. Routines are the user's standing work, done by a thread of the bot away from the chat, each with a progress note its next run reads: [follow-ups](../features/follow-ups.md), [routines](../features/routines.md#progress-note).
 - **Work**: a bot hands long work to threads of its own through its event box, so its chat keeps answering; how the chat, its threads, the box, seats, locks and reports fit together is [below](#bots-threads-and-work), every rule in [docs/features/work.md](../features/work.md).
 - Bot collaboration: built-in `team` MCP (`chat/team.rs`) lists visible bots and sends one a request, a task in its box (`message_bot`); nothing waits, and the reply comes back to the sender as a turn of its own in its chat. Requests and replies are separate turns, bounded by the chain's hop count; native subagents stay with the harness. See [docs/features/bot-collaboration.md](../features/bot-collaboration.md).
+- **Talking between bots and threads is asynchronous**: a tool one agent (a bot's chat, a thread, an outside session) uses to reach another hands its words over and returns at once; what comes back (a task's report, a `message_bot` reply, the answer to `tell_thread`'s `reply`) arrives later as a turn of its own in the asker's chat, never as the call's result. A call that waits on another agent holds its caller's turn, and so the chat the user is waiting on, for as long as the other side takes. So every new tool or protocol between agents is asynchronous by default, and one that waits says where it is defined why it must, how long it waits and what it returns when the wait runs out. The exceptions today: a thread's `ask_chat` (it can't go on without the answer; 270 s, then it goes on and a later `answer_thread` reaches it as a message), `request_decision` (the user's choice; 270 s, and in the bot's own chat a later choice comes as the user's next message), approval cards (`start_dev_server`, Manage's `create_bot` and `update_bot`) and the computer lock, which wait on the user or a local resource, not on another agent.
 - **Brakes**: anything Codync does on its own to keep usage or work from running away (slowing down, pausing, refusing) is off by default, sits in the bot's Settings under **Usage limits** and is adjustable (a switch and the level it acts at): [usage brakes](../features/usage-limits.md#usage-brakes), with the brakes not yet under that rule.
 - **Context & memory**: frozen instruction snapshot per session + compaction epoch (Claude gets it as a system prompt), profile edits as update blocks of what changed, paragraphs a frozen prompt predates told once, memory changes as one line naming the files, memory in the host (a layer shared by all bots and one per bot, written by the user, the bots' tools and dreaming), busy-time messages folded into one turn or steered into the running one, interrupted turns resumed: [docs/features/context-and-memory.md](../features/context-and-memory.md).
 - **Chat shows only**: user messages, the bot's messages (`data.final`: each `send_message` call from the built-in `chat` MCP, Grok Bot's way, also between turns from work the agent goes on with in the background, into the bot's own chat with a *done* alert, unless the user stopped its last turn; a turn that sent none falls back to its last text, unless it reacted to the user's message instead or passed), permission cards, notices. Nothing streams into a bubble; narration, thoughts, tool calls, plans are trace entries (Full conversation sheet; with [Show thinking details](../features/chat-messages.md#while-it-works) on (Settings › Chat), the live activity also unfolds the running turn's steps, without the bot's `bookkeeping` tool calls): [docs/features/chat-messages.md](../features/chat-messages.md).
@@ -43,7 +44,8 @@ sessions, so a turn anywhere is keyed by a bot id:
   works one task per turn, may go on to a task that follows (`after`) in the same session, and ends when nothing is
   left; its transcript stays. No client lists it as a bot.
 - **A group reply thread** (`chat/group/thread.rs`): one per member and group, answering that group's room turns.
-  It is outside the box: no task, no seat, no report ([groups](../features/groups-and-replies.md)).
+  It is outside the box: no task, no seat, no report ([groups](../features/groups-and-replies.md)). Its `add_task`
+  puts a task in its member's box, tagged with the group ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
   agent with nothing of Codync's ([threads without a bot](../features/work.md#threads-without-a-bot)).
 
@@ -51,14 +53,14 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat only) | Yes | A report, which becomes a turn of the chat | Yes |
+| The bot (`add_task`, from its own chat or a group's room turn) | Yes | A report, which becomes a turn of the chat | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | Another bot's request (`message_bot`) | Yes | The asking bot's reply | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
 
 The bot sees and steers only its own work (its tasks, runs and requests: `work_status`, `recall_task`,
-`steer_task`, `tell_thread`, `ask_thread`); a thread the user or an app started is not its.
+`steer_task`, `tell_thread`); a thread the user or an app started is not its.
 A bot with computer use or Manage the team still takes its routine runs and requests as turns in its chat
 (`work::boxed`), a run there in a session of its own; a routine that names a folder always runs in a thread.
 

@@ -7,8 +7,10 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.0
+## 2.58.1
 ### zh-Hant
+- 群組裡的 bot 可以直接開工：成員把結論變成自己的工作，在群組貼「已開始：…」，做完貼結果；bot 自己的聊天也看得到這項工作和報告。
+- 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
 - 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
 - 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
 - 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
@@ -21,7 +23,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
 - Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
+- App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
 ### en-US
+- Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
+- Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
 - New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
 - A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
@@ -34,6 +39,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A sent message rises in and brings the chat back down.
 - Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
 - Bot details list threads outside the limit in a dashed card.
+- The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 
 ## 2.57.2
 ### zh-Hant

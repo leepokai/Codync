@@ -9,6 +9,7 @@ import {
   ApiError,
   audit,
   body,
+  BOX_KEY_LENGTHS,
   effectiveStatus,
   host,
   key,
@@ -27,7 +28,7 @@ const SCOPES = '["control","screen"]';
 export async function hostRegister(c: Ctx) {
   const s = await signed(c);
   const b = body(c);
-  const boxKey = key(b, "boxKey", 32);
+  const boxKey = key(b, "boxKey", BOX_KEY_LENGTHS);
   const name = str(b, "name");
   const platform = oneOf(b, "platform", ["macos", "linux", "windows"] as const);
   const device = optStr(b, "device", 32);

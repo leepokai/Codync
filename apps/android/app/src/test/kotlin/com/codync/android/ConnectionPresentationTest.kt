@@ -101,6 +101,19 @@ class ConnectionPresentationTest {
         assertEquals(VersionMismatch.AppFloor("Fix"), state(LinkState.Ready(HostRoute.Direct)).copy(appFloor = "Fix").mismatch)
     }
 
+    @Test fun aComputerRefusingThisAppsChannelNamesTheSideToUpdate() {
+        // A host from before 2.58.1 names no version: update Codync on that computer, with no Update now over a channel it refused.
+        val canUpdate = buildJsonObject { put("version", "2.57.0"); put("canUpdate", true) }
+        val old = state(LinkState.Failed("Update Codync on that computer.", 426, VersionRefusal(null, null))).copy(hello = canUpdate)
+        assertEquals(VersionMismatch.UpdateHost(null, VersionMismatch.MIN_HOST), old.mismatch)
+        assertFalse(old.canUpdateHost)
+        assertEquals("Needs update", statusText(old))
+        assertTrue(cantWait(old.connection) is VersionRefused)
+        // A newer host names its minApp above this app: update this app.
+        val newer = state(LinkState.Failed("Update Codync to keep using it.", 426, VersionRefusal("99.0.0", "99.0.0")))
+        assertEquals(VersionMismatch.UpdateApp("99.0.0"), newer.mismatch)
+    }
+
     @Test fun theHeaderSummarizesTheComputers() {
         assertEquals("1 connected", connectionSummary(listOf(state(LinkState.Ready(HostRoute.Direct)))).filled())
         assertEquals("Connecting…", connectionSummary(listOf(state(LinkState.Connecting))).filled())

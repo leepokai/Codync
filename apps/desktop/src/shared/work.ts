@@ -103,6 +103,9 @@ export interface WorkTask extends PlanFields {
   runsOn: string | null
   /** The outside app that started it over MCP (the name the user gave it); null for any other, and from an older host. */
   startedBy?: string | null
+  /** The group chat it was started from (a member bot's `add_task` while answering there); absent for any other, and
+   * from an older host. */
+  group?: { id: string; name: string }
   /** What its thread's agent runs in the background (a command, a workflow, a monitor), oldest first: the task waits
    * on it. Empty from an older host, and for an agent that doesn't say. */
   background: BackgroundTask[]
@@ -251,6 +254,10 @@ export interface BackgroundTask {
 export const startedByLine = (task: WorkTask, tr: Translate): string | null =>
   task.startedBy ? tr('Started by {name} (MCP)').replace('{name}', task.startedBy) : null
 
+/** "From group <name>" for a task a bot started while answering in a group chat, else null. */
+export const groupLine = (task: WorkTask, tr: Translate): string | null =>
+  task.group ? fill(tr('From group {name}'), { name: task.group.name }) : null
+
 /** The agent a task's thread runs on, or will: its own, else the one it was started on, else its bot's (none for the
  * box of threads without a bot). */
 export const agentOf = (task: WorkTask, bot: { backend: string; plain?: boolean }) =>
@@ -282,7 +289,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -313,6 +320,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           seat: typeof t.seat === 'boolean' ? t.seat : null,
           runsOn: typeof t.runsOn === 'string' && t.runsOn ? t.runsOn : null,
           ...(typeof t.startedBy?.label === 'string' && t.startedBy.label ? { startedBy: t.startedBy.label } : {}),
+          ...groupOf(t.group),
           background: normalizeBackground(t.background),
           pr: normalizePullRequest(t.pr),
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
@@ -331,6 +339,13 @@ export function normalizeWork(raw: unknown): WorkTask[] {
         }]
       : [],
   )
+}
+
+/** A task's `group`, left out when absent or malformed. */
+function groupOf(raw: unknown): Pick<WorkTask, 'group'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { id, name } = raw as { id?: unknown; name?: unknown }
+  return typeof id === 'string' && id && typeof name === 'string' ? { group: { id, name } } : {}
 }
 
 /** A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes no seat and has no task. */

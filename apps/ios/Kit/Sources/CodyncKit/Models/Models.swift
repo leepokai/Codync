@@ -46,8 +46,6 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         data = try c.decode(EntryData.self, forKey: .data)
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
         updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        if let old = try? c.decode(OldHostWire.EntryRefs.self, forKey: .data) { data.adopt(old) }
     }
 
     /// Chat-visible (Grok Bot model): user messages, final replies, approval cards, notices. Of memory and context,

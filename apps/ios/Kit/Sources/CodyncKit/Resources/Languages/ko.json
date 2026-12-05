@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "다시 확인 취소",
   "Follow-up cancelled": "다시 확인 취소됨",
   "A follow-up is the bot's own: x cancels it": "다시 확인은 봇이 직접 정한 것입니다: x로 취소합니다",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "내 Boat 또는 InstaBox 계정에서 클라우드 컴퓨터를 시작하면 컴퓨터가 꺼져 있어도 봇이 계속 작업합니다.",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "에이전트 설정의 '로그인 프로필'에서 여러 계정에 로그인하거나 API 키를 추가한 다음, 봇마다 사용할 프로필을 선택하세요.",
   "Stop this task?": "이 task를 중지할까요?",
   "What it already changed stays.": "이미 변경한 내용은 그대로 남습니다.",
   "No work": "작업 없음",
@@ -2736,5 +2734,12 @@
   "P the plan": "P 계획",
   "l picks a link": "l 링크 선택",
   "It hasn't started yet": "아직 시작되지 않았습니다",
-  "That thread is no longer here": "그 thread는 더 이상 없습니다"
+  "That thread is no longer here": "그 thread는 더 이상 없습니다",
+  "Post-quantum encryption": "양자 내성 암호화",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "기기와 컴퓨터 사이의 모든 데이터(오프라인 컴퓨터를 기다리는 메시지와 알림 내용 포함)가 이제 미래의 양자 컴퓨터로도 열 수 없도록 암호화됩니다. 각 컴퓨터의 Codync도 업데이트하세요. 이 버전 이전의 앱과 컴퓨터는 연결할 수 없습니다.",
+  "From group {name}": "그룹 '{name}'에서 시작",
+  "Started: {title}": "시작함: {title}",
+  "Finished: {title}": "완료: {title}",
+  "Couldn't finish: {title}": "완료하지 못함: {title}",
+  "Stopped: {title}": "중지됨: {title}"
 }

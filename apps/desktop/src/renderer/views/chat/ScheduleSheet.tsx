@@ -95,6 +95,7 @@ export function ScheduleSheet({
           ref={ref}
           className="schedule-time"
           type="datetime-local"
+          data-autofocus
           aria-label={tr('Schedule for')}
           value={time}
           disabled={busy}

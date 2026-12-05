@@ -252,7 +252,7 @@ pub fn save_scheduled(
         return reconcile_nonce_schedule(hub, e, &data, not_before_ms, expected_rev);
     }
     if let Err(error) = hub.mark_read(&cfg.id) {
-        tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after scheduling a send");
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't mark bot read after scheduling a send");
     }
     Ok(e)
 }

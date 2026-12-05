@@ -36,7 +36,8 @@
 
 .schedule-text,
 .schedule-time {
-  background: var(--surface);
+  /* Inside the sheet, --bubble-user is the field fill (--surface is the group tint). */
+  background: var(--bubble-user);
   border: 0;
   border-radius: var(--radius-m);
   color: var(--text);

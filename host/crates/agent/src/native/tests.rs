@@ -310,3 +310,32 @@ fn a_claude_edit_carries_its_diff_and_file_for_a_preview() {
     );
     assert_eq!(call.locations, Some(json!([{"path": "/w/a.rs"}])));
 }
+
+#[test]
+fn a_resumed_claude_session_numbers_its_next_compaction_after_the_transcripts() {
+    let mut reader = claude::Reader::after(2);
+    let events = reader.read(json!({"type": "system", "subtype": "compact_boundary"})).events;
+    assert!(matches!(&events[..], [Event::Compaction(c)] if c.id == "claude-3" && c.done), "{events:?}");
+}
+
+#[test]
+fn a_codex_file_change_carries_its_files_and_diff() {
+    let item = json!({"type": "fileChange", "id": "f1", "status": "completed", "changes": [
+        {"path": "/w/a.rs", "kind": {"type": "update"}, "diff": "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n"},
+        {"path": "/w/b.rs", "kind": {"type": "add"}, "diff": "fresh\n"}]});
+    let events =
+        codex_events([json!({"method": "item/completed", "params": {"threadId": "t", "item": item}})].into_iter());
+    let call = tool(&events[0]);
+    assert_eq!(call.locations, Some(json!([{"path": "/w/a.rs"}, {"path": "/w/b.rs"}])));
+    assert_eq!(
+        call.content,
+        Some(vec![
+            ToolContent::Diff {
+                path: "/w/a.rs".to_owned(),
+                old_text: "keep\nold".to_owned(),
+                new_text: "keep\nnew".to_owned()
+            },
+            ToolContent::Diff { path: "/w/b.rs".to_owned(), old_text: String::new(), new_text: "fresh\n".to_owned() },
+        ])
+    );
+}

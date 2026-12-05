@@ -128,6 +128,8 @@ fn started(item: &Value) -> Option<Event> {
         title: Some(title(item).unwrap_or_else(|| kind.to_owned())),
         kind: Some(tool_kind(kind)?.to_owned()),
         status: Some("in_progress".to_owned()),
+        content: file_diffs(item),
+        locations: file_locations(item),
         input: Some(item.clone()),
         ..ToolCall::default()
     })))
@@ -140,17 +142,65 @@ fn ended(id: &str, item: &Value) -> ToolCall {
         _ => "completed",
     };
     let mut call = status_update(id, status);
+    if item["type"] == "fileChange" {
+        call.content = file_diffs(item);
+        call.locations = file_locations(item);
+        return call;
+    }
     let output = match item["type"].as_str() {
         Some("commandExecution") => text(&item["aggregatedOutput"]),
-        Some("fileChange") => {
-            let diffs: Vec<&str> =
-                item["changes"].as_array().into_iter().flatten().filter_map(|c| c["diff"].as_str()).collect();
-            Some(diffs.join("\n")).filter(|d| !d.is_empty())
-        }
         _ => text(&item["result"]["content"][0]["text"]).or_else(|| text(&item["error"]["message"])),
     };
     call.content = output.map(|text| vec![ToolContent::Text(text)]);
     call
+}
+
+/// A `fileChange`'s changes as diffs a client previews: each change's unified diff read back into the lines it
+/// removed and the lines it added (with the context around them).
+fn file_diffs(item: &Value) -> Option<Vec<ToolContent>> {
+    let changes = item["changes"].as_array().filter(|_| item["type"] == "fileChange")?;
+    let diffs: Vec<ToolContent> = changes
+        .iter()
+        .filter_map(|change| {
+            let path = text(&change["path"])?;
+            let (old_text, new_text) = sides(change["diff"].as_str().unwrap_or_default());
+            Some(ToolContent::Diff { path, old_text, new_text })
+        })
+        .collect();
+    Some(diffs).filter(|d| !d.is_empty())
+}
+
+/// The files a `fileChange` touches, as ACP `locations`.
+fn file_locations(item: &Value) -> Option<Value> {
+    let changes = item["changes"].as_array().filter(|_| item["type"] == "fileChange")?;
+    let paths: Vec<Value> =
+        changes.iter().filter_map(|c| c["path"].as_str()).map(|path| serde_json::json!({"path": path})).collect();
+    Some(Value::Array(paths)).filter(|p| p.as_array().is_some_and(|p| !p.is_empty()))
+}
+
+/// The text before and after a unified diff: context lines on both sides, `-` lines before, `+` lines after. A new
+/// file's diff is all `+`; Codex may also send a new file's whole text with no diff markers, read as all after.
+fn sides(diff: &str) -> (String, String) {
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    let marked = diff.lines().any(|l| l.starts_with("@@"));
+    if !marked {
+        return (String::new(), diff.to_owned());
+    }
+    for line in diff.lines() {
+        if line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") || line.starts_with("diff ") {
+            continue;
+        }
+        match line.split_at_checked(1) {
+            Some(("-", rest)) => old.push(rest),
+            Some(("+", rest)) => new.push(rest),
+            Some((" ", rest)) => {
+                old.push(rest);
+                new.push(rest);
+            }
+            _ => {}
+        }
+    }
+    (old.join("\n"), new.join("\n"))
 }
 
 /// ACP's kind for an item that is a tool call; None for any other item.

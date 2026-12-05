@@ -48,6 +48,14 @@ pub fn transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
     std::fs::read_dir(&projects).ok()?.flatten().map(|d| d.path().join(&file)).find(|p| p.is_file())
 }
 
+/// How many compactions session `id`'s transcript holds (its `compact_boundary` lines); 0 for a new session.
+pub async fn compactions(id: &str, cwd: &Path) -> u32 {
+    let Some(path) = transcript(id, cwd) else { return 0 };
+    let Ok(text) = tokio::fs::read_to_string(&path).await else { return 0 };
+    let count = text.lines().filter(|l| l.contains("\"compact_boundary\"")).count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 /// Claude Code's folder name for a working directory: every character but letters and digits becomes `-`.
 fn folder_name(cwd: &Path) -> String {
     cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
@@ -55,9 +63,10 @@ fn folder_name(cwd: &Path) -> String {
 
 /// The transcript's lines a replay reads: the conversation, without Claude Code's own notes to itself (`isMeta`).
 pub fn replay_lines(text: &str) -> impl Iterator<Item = Value> + '_ {
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|l| matches!(l["type"].as_str(), Some("user" | "assistant")) && l["isMeta"] != true)
+    text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|l| {
+        (matches!(l["type"].as_str(), Some("user" | "assistant")) && l["isMeta"] != true)
+            || l["subtype"] == "compact_boundary"
+    })
 }
 
 #[cfg(test)]

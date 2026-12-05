@@ -94,7 +94,8 @@ impl Session {
             commands: commands(&init),
             ended: AtomicBool::new(false),
         });
-        tokio::spawn(session.clone().pump(rx));
+        let reader = Reader::after(super::prompt::compactions(id, &cwd).await);
+        tokio::spawn(session.clone().pump(reader, rx));
         Ok(session)
     }
 
@@ -246,8 +247,7 @@ impl Session {
     }
 
     /// Reads what Claude Code says until it exits.
-    async fn pump(self: Arc<Self>, mut rx: mpsc::UnboundedReceiver<Out>) {
-        let mut reader = Reader::new();
+    async fn pump(self: Arc<Self>, mut reader: Reader, mut rx: mpsc::UnboundedReceiver<Out>) {
         while let Some(out) = rx.recv().await {
             match out {
                 Out::Line(line) if line["type"] == "control_request" => {

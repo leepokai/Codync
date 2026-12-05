@@ -45,6 +45,12 @@ impl Reader {
         Self::default()
     }
 
+    /// A reader for a session whose transcript already holds `compactions` compactions, so the next one's id follows
+    /// theirs (`claude-<n>`, as a replay of that transcript numbers them) instead of repeating one the client saw.
+    pub fn after(compactions: u32) -> Self {
+        Self { compactions, ..Self::default() }
+    }
+
     /// The record for one line, already parsed as JSON.
     pub fn read(&mut self, line: Value) -> Record {
         let kind = match (line["type"].as_str(), line["subtype"].as_str()) {

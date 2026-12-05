@@ -66,7 +66,7 @@ fn names_data_folder(permission: &Permission) -> bool {
 }
 
 /// Whether a request titled `title` calls one of Codync's own tools a plan thread may use: the `chat` server's
-/// [`super::tools::IN_PLAN`] or a memory read. Agents title an MCP call `mcp__chat__save_plan`, `mcp.chat.save_plan`,
+/// [`super::tools::IN_PLAN`] or a memory read. Agents title an MCP call `mcp__chat__save_plan`,
 /// `chat.save_plan` or `save_plan (chat MCP Server)`, the server `codync-chat` / `codync_chat` when the user's
 /// config has its own `chat`.
 fn own_tool(title: &str) -> bool {
@@ -85,7 +85,7 @@ fn server_and_tool(title: &str) -> Option<(String, String)> {
     }
     let (server, tool) = match title.strip_prefix("mcp__") {
         Some(rest) => rest.split_once("__")?,
-        None => title.strip_prefix("mcp.").unwrap_or(title).split_once('.')?,
+        None => title.split_once('.')?,
     };
     Some((server.to_owned(), tool.to_owned()))
 }
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(judge(&asked("other", "mcp__notion__create_page", None)), Verdict::Deny(Reason::Kind));
         assert_eq!(judge(&asked("other", "mcp__teamchat__save_plan", None)), Verdict::Deny(Reason::Kind));
         assert_eq!(judge(&asked("other", "mcp__codync_chat__save_plan", None)), Verdict::Allow);
-        assert_eq!(judge(&asked("other", "mcp.chat.propose_start_work", None)), Verdict::Allow);
+        assert_eq!(judge(&asked("other", "chat.propose_start_work", None)), Verdict::Allow);
         for tool in crate::chat::work::plan::tools::IN_PLAN {
             assert_eq!(judge(&asked("other", &format!("mcp__chat__{tool}"), None)), Verdict::Allow, "{tool}");
         }

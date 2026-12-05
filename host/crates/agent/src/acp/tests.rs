@@ -195,11 +195,6 @@ async fn an_error_keeps_the_adapters_category_only_when_it_is_an_identifier() {
     assert_eq!(kind(json!({"errorKind": "Usage: /Users/me"})).await, None);
     assert_eq!(kind(json!({"errorKind": ""})).await, None);
     assert_eq!(kind(json!("details")).await, None);
-    assert_eq!(kind(json!({"codexErrorInfo": "usageLimitExceeded"})).await.as_deref(), Some("usage_limit_exceeded"));
-    assert_eq!(
-        kind(json!({"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 502}}})).await.as_deref(),
-        Some("http_connection_failed")
-    );
 }
 
 #[cfg(unix)]
@@ -399,4 +394,14 @@ async fn an_agent_behind_a_socks_proxy_reaches_its_loopback_helper_direct() {
     let session = acp.request("session/new", json!({})).await;
     acp.kill().await;
     assert_eq!(session.unwrap()["sessionId"], "s1");
+}
+
+#[test]
+fn an_agent_that_isnt_set_up_is_never_asked_to_sign_in() {
+    let missing = Failure::error(
+        FailureKind::NotSetUp,
+        "Claude Code isn't set up on this computer. Install Claude Code and run `claude auth login`.",
+    );
+    assert!(!needs_sign_in(&missing), "installing it comes before signing in");
+    assert!(needs_sign_in(&anyhow::anyhow!("Authentication required")));
 }

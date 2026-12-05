@@ -187,7 +187,7 @@ a warm one as a write the size of the new message.
 ## Recommendation
 
 1. **Measured** for Claude and Codex ([measured](#measured-does-a-reopened-session-read-the-cache)), written into
-   [claude-agent-acp](../upstream-agents/claude-agent-acp.md) and [codex-acp](../upstream-agents/codex-acp.md).
+   [Claude Code](../upstream-agents/claude-code.md) and [Codex](../upstream-agents/codex.md).
    Left: OpenCode, Gemini, Copilot, Cursor, and Claude on an API key.
 2. **Built** for bots' own agents ([built](#built)): `cache_life + 5 minutes` from the last turn's end (options 1 + 2),
    and 10 minutes for Claude, whose resume keeps the prefix (option 3). Left: turning `resume_reads_cache` on for
@@ -202,7 +202,7 @@ a warm one as a write the size of the new message.
    field on the first turn after a reopen saying whether it read the cache, so a PostHog chart shows cold resumes per
    agent. Until then the 10-minute stop for Claude is a known risk: a Claude Code release that changes the resumed
    prefix makes every next message after it cold, and only `turn usage` in `host.log` shows it
-   ([claude-agent-acp](../upstream-agents/claude-agent-acp.md#prompt-cache-across-a-reopen)).
+   ([Claude Code](../upstream-agents/claude-code.md#prompt-cache-across-a-reopen)).
 
 ## Interactions
 

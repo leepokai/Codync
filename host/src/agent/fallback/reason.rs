@@ -1,5 +1,5 @@
 //! Which failures move a bot on to its next agent, read from what the agent answered over ACP: the JSON-RPC code,
-//! the adapter's category (`errorKind`, codex-acp's `codexErrorInfo`), and the host's own `Failure`. The agents
+//! the adapter's category (`errorKind`), and the host's own `Failure`. The agents
 //! retry what is worth retrying before they answer with an error, so Codync never asks the same agent again in that
 //! turn. The one exception is a failure while the computer is offline, which no category tells apart (Claude's adapter
 //! calls a refused connection `server_error`): the actor checks the network first (`network`), and then the turn
@@ -104,7 +104,7 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
         return Some(Reason::SignedOut);
     }
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
-    // Claude's adapter sends the Agent SDK's assistant error (`rate_limit`…); codex-acp its `codexErrorInfo`
+    // Claude's adapter sends Claude Code's error category (`rate_limit`…); Codex's its turn's `codexErrorInfo`
     // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same; CodeBuddy its
     // `category` (`auth`…).
     Some(match r.kind.as_deref() {

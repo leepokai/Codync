@@ -229,6 +229,10 @@ enum Sub {
     /// Hold one agent's stdio so it outlives a host restart (`agent::shim`). The host spawns this itself.
     #[command(hide = true, name = "agent-shim")]
     AgentShim { socket: std::path::PathBuf },
+    /// Codync's own ACP adapter for Claude Code or Codex (`codync_agent::native`), started as `cli`. The host
+    /// starts this itself, as the agent of a bot on that harness.
+    #[command(hide = true, name = "agent-native")]
+    AgentNative { harness: String, cli: std::path::PathBuf },
     /// Built-in MCP servers that bots are started with (stdio).
     #[command(hide = true)]
     Mcp {
@@ -565,6 +569,17 @@ async fn main() -> Result<()> {
         }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
+        Sub::AgentNative { harness, cli } => {
+            let runtime = codync_agent::native::Runtime::of(&harness)
+                .ok_or_else(|| anyhow::anyhow!("Codync has no adapter of its own for {harness}"))?;
+            // Its stdout is the protocol: lines go to stderr, which the host logs as the agent's.
+            tracing_subscriber::fmt()
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .with_env_filter("codync_agent=info,agent=info")
+                .init();
+            codync_agent::native::run(runtime, cli).await
+        }
     }
 }
 

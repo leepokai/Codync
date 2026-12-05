@@ -105,7 +105,7 @@ me git diff" in the chat, its edit and shell cards refused:
   added, after a confused "refused" reply.
 - **Codex.** In its `read-only` mode, the mode that would hold it, Codync's own tools (`add_task`, `send_message`) each
   raise a card; in `auto` they don't. A refused card ends its turn, and a message steered into that turn was lost:
-  a Codex bug, now patched for every chat (a re-queue, [codex-acp](../upstream-agents/codex-acp.md)).
+  a Codex bug, now patched for every chat (a re-queue, [Codex](../upstream-agents/codex.md)).
 - **What the chat did is what `EACH_TURN` asks.** A two-call edit is "work of a few tool calls", which the chat may do
   itself; the failure that prompt was written for (2026-11-15: 90 seconds of reading in the chat's turn) is reading,
   which a lowered mode allows anyway.

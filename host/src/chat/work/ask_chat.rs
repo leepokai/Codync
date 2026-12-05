@@ -27,7 +27,7 @@ pub const TOOL: &str = "ask_chat";
 /// The bot's tool that answers it.
 pub const ANSWER: &str = "answer_thread";
 /// How long the thread's call waits: under Codex's 300 s tool timeout, as `request_decision`'s
-/// (docs/upstream-agents/codex-acp.md).
+/// (docs/upstream-agents/codex.md).
 pub const WAIT: Duration = Duration::from_secs(270);
 
 /// A thread's question its bot hasn't answered yet (`Work::questions`, by thread).

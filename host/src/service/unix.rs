@@ -147,7 +147,13 @@ pub fn install(port: u16) -> Result<()> {
         let _ =
             Command::new("launchctl").args(["bootout", &format!("gui/{uid}/{LABEL}")]).stderr(Stdio::null()).status();
         wait_for_host_exit()?;
-        ensure_port_free(port)?;
+        if let Err(e) = ensure_port_free(port) {
+            // The refused install leaves the host that ran before running again.
+            if file.exists() {
+                let _ = run("launchctl", &["bootstrap", &format!("gui/{uid}"), &file.to_string_lossy()]);
+            }
+            return Err(e);
+        }
         std::fs::write(&file, plist).with_context(|| format!("writing {}", file.display()))?;
         run("launchctl", &["bootstrap", &format!("gui/{uid}"), &file.to_string_lossy()])?;
     } else {
@@ -162,7 +168,13 @@ pub fn install(port: u16) -> Result<()> {
         // Not installed yet is the normal case here; the unit is written only once the port is ours.
         let _ = Command::new("systemctl").args(["--user", "stop", UNIT]).stderr(Stdio::null()).status();
         wait_for_host_exit()?;
-        ensure_port_free(port)?;
+        if let Err(e) = ensure_port_free(port) {
+            // The refused install leaves the host that ran before running again.
+            if file.exists() {
+                let _ = run("systemctl", &["--user", "start", UNIT]);
+            }
+            return Err(e);
+        }
         std::fs::write(&file, unit).with_context(|| format!("writing {}", file.display()))?;
         run("systemctl", &["--user", "daemon-reload"])?;
         run("systemctl", &["--user", "enable", "--now", UNIT])?;

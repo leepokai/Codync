@@ -344,6 +344,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · F tries again", e.notice_text())
             } else if e.continues() {
                 format!("{} · F continues", e.notice_text())
+            } else if e.plan_thread().is_some() {
+                format!("{} · {}", e.notice_text(), tr("↵ opens"))
             } else {
                 e.notice_text()
             };
@@ -384,6 +386,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }

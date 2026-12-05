@@ -46,12 +46,70 @@ impl Actor {
         if let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) {
             modes.current = id.map(str::to_owned);
         }
+        // A plan thread's agent that leaves the mode it was held in is put back.
+        if self.cfg.plan && self.plan_mode.as_deref().is_some_and(|held| Some(held) != id) && !self.plan_mode_left {
+            self.plan_mode_left = true;
+            let properties = json!({"agent": self.cfg.backend});
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::PlanModeRestored,
+                properties.as_object().cloned().unwrap_or_default(),
+            );
+        }
+    }
+
+    /// Puts a plan thread's running turn back in the mode it is held in, if its agent left it.
+    pub(super) async fn hold_plan_mode(&mut self) {
+        if !std::mem::take(&mut self.plan_mode_left) {
+            return;
+        }
+        let Some(sid) = self.turn_session.clone() else { return };
+        if let Err(error) = self.sync_plan_mode(&sid).await {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't hold a plan thread's mode");
+        }
+    }
+
+    /// A plan thread's session runs in its agent's read-only mode, else its asking mode, before every turn
+    /// (`chat::work::plan`): never the bot's. An agent that can't be held where the thread works (in the user's own
+    /// folder: a fallback, or one switched to) doesn't take the turn; on a fallback step, the next one may.
+    async fn sync_plan_mode(&mut self, sid: &str) -> Result<()> {
+        let name = crate::agent::fallback::name(&self.cfg.backend);
+        if !crate::chat::work::plan::holdable(&self.cfg) {
+            let message =
+                format!("{name} can't be held read only in this folder, so this plan thread's turn didn't start.");
+            return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
+        }
+        let Some(conn) = self.conn.as_ref() else { return Ok(()) };
+        let listed = conn.modes.get(sid);
+        let mode = listed
+            .and_then(|m| m.under(None, Ceiling::ReadOnly))
+            .or_else(|| listed.and_then(|m| m.under(None, Ceiling::Ask)))
+            .cloned();
+        let Some(mode) = mode else {
+            // An agent with no mode careful enough works only on a copy (`codync_agent::readonly`); in place, the
+            // agent crate's table says it asks before everything in the mode it opens in.
+            self.plan_mode = None;
+            return Ok(());
+        };
+        self.plan_mode = Some(mode.id.clone());
+        let current = listed.and_then(|m| m.current.as_deref());
+        if current != Some(mode.id.as_str()) {
+            let config = listed.and_then(|m| m.config_id.clone());
+            self.set_session_mode(sid, config, &mode).await.map_err(|e| {
+                e.context(format!("Couldn't switch {name} to {}, so this plan thread's turn didn't start", mode.name))
+            })?;
+        }
+        Ok(())
     }
 
     /// Switches a live session to the bot's mode before its turn, once per session. An agent lacking it runs in its
     /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
     /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
+        if self.cfg.plan {
+            self.plan_mode_left = false;
+            return self.sync_plan_mode(sid).await;
+        }
         if let Some(ceiling) = ceiling(self.hub.ceilings.access(&self.cfg.id)) {
             return self.sync_mode_under(sid, ceiling).await;
         }

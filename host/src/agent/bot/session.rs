@@ -129,7 +129,8 @@ impl Actor {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
         let mut servers: Vec<Value> =
-            (if self.cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            // A plan thread gets none of the user's connectors: their tools may write elsewhere.
+            (if self.cfg.connectors.is_empty() || self.cfg.plan { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
                 .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
@@ -140,7 +141,10 @@ impl Actor {
         // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
         // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
         let bots_own = !self.cfg.is_thread() || !self.task_source.own();
+        // A plan thread reads and plans: no routines, team, team management or computer.
+        let plan = self.cfg.plan;
         let gets = |name: &str| match name {
+            "team" | "routines" | "manage" | "computer" | "workflows" | "connectors" | "composio" if plan => false,
             "team" | "routines" => bots_own,
             "manage" => self.cfg.manage_team,
             "computer" => self.cfg.computer,
@@ -150,7 +154,15 @@ impl Actor {
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            servers.push(crate::mcp::acp_server(name, &exe, &[name, "--bot", &self.cfg.id], port));
+            let mut args = vec![name, "--bot", &self.cfg.id];
+            // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
+            if name == "chat" && self.cfg.plan {
+                args.push("--plan");
+            }
+            if name == "chat" && self.cfg.lead && !self.cfg.is_thread() {
+                args.push("--lead");
+            }
+            servers.push(crate::mcp::acp_server(name, &exe, &args, port));
         }
         Ok(Value::Array(servers))
     }
@@ -158,7 +170,8 @@ impl Actor {
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
     /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
     async fn add_project_servers(&self, servers: &mut Value) {
-        if !crate::agent::project_settings::applies(&self.cfg) {
+        // Nor a project's own servers.
+        if self.cfg.plan || !crate::agent::project_settings::applies(&self.cfg) {
             return;
         }
         let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
@@ -254,8 +267,14 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == "CODEX_CONFIG") {
+            // A plan thread's own config wins over one saved for the agent: it holds the session read only.
+            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == "CODEX_CONFIG")) {
+                env.retain(|(k, _)| k != "CODEX_CONFIG");
                 env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
+            }
+            if self.cfg.plan && self.cfg.backend == "opencode" {
+                env.retain(|(k, _)| k != "OPENCODE_CONFIG_CONTENT");
+                env.push(("OPENCODE_CONFIG_CONTENT".into(), codync_agent::readonly::opencode_config().to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");

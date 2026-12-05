@@ -11,7 +11,13 @@ Rules: [README](README.md).
 | One MCP server that fails to start (a stdio server whose command isn't installed, like a connector run through `docker` on a computer without Docker) stops every turn: each prompt is answered only with "The MCP server '<name>' failed to initialize: … Fix the MCP server, or remove it from your configuration and start a new session, to continue." (1.5.2, seen 2026-12-01 with the GitHub connector's OCI install). Claude Code starts without that server | Connectors: a session leaves out (`host/src/market/unavailable.rs`) a local connector whose command isn't on the computer, and `host/src/mcp/local.rs` answers with no tools when the command can't start or ends before it answers (Docker's daemon not running, #713); either way the chat says why. Not covered: a project `.mcp.json` server | Not reported yet | It skips a server that fails to start and runs the turn with the rest |
 | A `run_command` call ends `completed` with no output (1.5.2, seen by the [upstream check](../guides/test-stack.md#upstream-agents) on 2026-11-24) | none: Antigravity's command cards show no output | Not reported yet | The call's `content` carries the command's output |
 | A quota stop is `stopReason: refusal` plus the notice `Usage Limit Reached` streamed as ordinary text, and no error object (seen 2026-11-27) | `host/crates/agent/src/acp/refusal.rs`: a refusal whose text opens with that notice (or the other quota phrases) becomes `usage_limit_exceeded`. A content refusal that only mentions the words stays a refusal. `host/src/agent/bot/mod.rs` applies queued text before that check | No issue opened yet | It returns a usage-limit error object instead of a refusal |
+| A command's permission request carries the command in `rawInput.CommandLine`, not ACP's usual `rawInput.command` (antigravity-acp 1.5.2, 2026-12-05) | `host/crates/agent/src/acp/request.rs` (`Permission::parse`) reads `CommandLine` when `command` is missing, so a plan thread's gate can check it | No issue opened yet | It sends `rawInput.command` |
 
 ## Fork
 
 Checked 2026-11-15 for threads ([spikes](../archive/background-tasks-plan-2026-11-15.md#spikes)). `initialize` advertises no `sessionCapabilities.fork` (antigravity-acp 1.4.3, the build on this computer; the registry has 1.5.0; it has `list`, `resume`). `session/fork` answers an empty result (`{}`, no `sessionId`) rather than an error, so the capability is the only thing to go by, so a thread starts from a brief. Not a defect: the capability is optional.
+
+## Read only (plan threads)
+
+Checked 2026-12-05 with antigravity-acp 1.5.2 (`hold: gate`): no read-only mode, but its default mode asks before every
+tool call, `ls` included; options `allow`, `allow_always`, `deny`. The host's gate answers each one.

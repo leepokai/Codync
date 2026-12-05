@@ -252,6 +252,12 @@ impl Entry {
         self.kind == Kind::Notice && self.data["continueChain"] == true
     }
 
+    /// The plan thread a chat's notice tells of (`planThread`: a plan opened, or work started from it), which `↵`
+    /// opens: its task's id.
+    pub fn plan_thread(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
+    }
+
     /// A notice for a bot-to-bot message or request (`chat::team`).
     pub fn is_bot_message(&self) -> bool {
         self.kind == Kind::Notice

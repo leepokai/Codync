@@ -248,7 +248,7 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     match tokio::time::timeout_at(deadline.into(), answered).await {
         Ok(answer) => answer.map_err(|_| anyhow!("the turn is no longer waiting for this choice"))?,
         // A thread's card ends with its call: a press there has no next message to become.
-        Err(_) if cfg.is_thread() => bail!("{}", Expiry::Timeout.text()),
+        Err(_) if cfg.cards_in_chat() => bail!("{}", Expiry::Timeout.text()),
         Err(_) => Ok(left_open()),
     }
 }
@@ -267,6 +267,10 @@ pub async fn respond(
     by: Option<crate::chat::work::external::StartedBy>,
 ) -> Result<Value> {
     let card = pending_card(&hub.store, entry_id)?;
+    // The host's own plan cards: no call waits on them.
+    if crate::chat::work::plan::start::is_plan_card(&card) {
+        return crate::chat::work::plan::start::answer(hub, &card, option);
+    }
     let owner = crate::chat::work::card_actor(&card);
     let (reply, received) = tokio::sync::oneshot::channel();
     hub.send_cmd(&owner, Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply })?;

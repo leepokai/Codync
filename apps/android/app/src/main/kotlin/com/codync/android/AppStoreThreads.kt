@@ -39,6 +39,19 @@ internal fun AppStore.watchThread(botId: String, threadId: String) {
     if (threadViews.watch(botId, threadId)) contextScope.launch { refresh() }
 }
 
+/**
+ * Plan thread [taskId]'s plan (`readPlan`): the latest, or [version], with every version listed. Throws what the computer
+ * said ("no plan saved yet" before its first save, [isNoPlanYet]), and for an answer this app can't read.
+ */
+internal suspend fun AppStore.readPlan(botId: String, taskId: String, version: Int?): PlanText {
+    val request = buildJsonObject {
+        put("botId", botId)
+        put("taskId", taskId)
+        version?.let { put("version", it) }
+    }
+    return PlanText.decode(hostCall("readPlan", request, 20_000)) ?: throw IllegalStateException("Couldn't complete the action.")
+}
+
 /** Asks the computer to look a shown thread's pull request up again (it keeps to once a minute): it comes in the bot's
  *  `work[].pr` and in the answer, which an older thread (past `work`) shows. Null without an answer: offline, or a
  *  computer from before pull requests, which doesn't know the call. */

@@ -189,6 +189,7 @@ import kotlinx.coroutines.delay
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+            openThread = { details = DetailsRequest(thread = it) },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) }) { peer = it }
     }
     CodyncDialog("Microphone access is off", micDenied, { micDenied = false },
@@ -378,7 +379,8 @@ private fun AppState.chatItems(bot: Bot) =
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
-    openCall: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit, openPeer: (String) -> Unit) {
+    openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
+    openPeer: (String) -> Unit) {
     val entries = state.chatEntries(bot)
     val items = state.chatItems(bot)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
@@ -423,7 +425,10 @@ private fun AppState.chatItems(bot: Bot) =
                 is ChatItem.Separator -> TimeSeparator(item.at)
                 is ChatItem.Message -> {
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
-                    if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
+                    // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
+                    val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
+                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
+                    else if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }

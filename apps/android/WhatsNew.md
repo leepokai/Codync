@@ -7,20 +7,33 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.3
+## 2.58.0
 ### zh-Hant
-- 只送 /new 就開新會話；上方訊息 agent 不再讀。進行中的 thread 會顯示等待原因；背景工作不算卡住，閒置的會立刻要報告。
-- 備援可改同帳號的另一個模型。下載存到「下載」的 Codync 資料夾，卡片顯示已存；長按可分享，大圖也有分享。
-- 很長的訊息改顯示短佔位，點一下看前段。Mac 或 Linux 更新時 bot 不斷線。連接器起不來不再卡住聊天。
-- 開頭的技能（如 /ego-browser）也變膠囊，仍照打的送出。舊 thread 預設 30 天後刪；選過永久保留的也要到「電腦」再改才留。
-- 核准選項顯示 agent 自己的文字。網路不再標「測試版」。送出的訊息會浮現，往上捲時也回到最新。
-- Bot 接力不再 8 步就停。設定新增「用量上限」：放慢與暫停，預設關閉、比例可調。詳細資料用虛線框列出不佔名額的 thread 和群組回覆。
+- 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
+- 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
+- 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
+- 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
+- 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
+- 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
+- 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
+- 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
+- 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
+- 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
+- Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
 ### en-US
-- /new: new session; agent stops above. Threads show their wait; background work isn't stuck.
-- Same-account fallback. Downloads/Codync; hold to Share. Skill: capsule.
-- Long messages: short placeholder, tap for the start. Mac/Linux updates keep bots up. A stuck connector does not stall.
-- Old threads: 30 days unless kept. Approvals use the agent's words. Network leaves beta.
-- Send returns to latest. Chains don't stop at 8. Brakes slow or pause, off by default. Outside-limit threads listed.
+- New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
+- Send /new alone to start a new session; a New session divider marks where the agent stops reading.
+- A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
+- Fallbacks can use another model on one account.
+- Download saves a file to Downloads/Codync; hold the card to Share it.
+- A skill at the start (like /ego-browser) shows as a capsule too.
+- Old threads are deleted after 30 days unless kept in Computers.
+- Approval answers use the agent's own words.
+- Network (bots messaging across computers) is out of beta.
+- A sent message rises in and brings the chat back down.
+- Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
+- Bot details list threads outside the limit in a dashed card.
 
 ## 2.57.2
 ### zh-Hant

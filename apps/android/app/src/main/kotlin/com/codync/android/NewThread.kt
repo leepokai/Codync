@@ -1,6 +1,13 @@
 package com.codync.android
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import com.kyant.shapes.Capsule
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -108,6 +115,8 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // With a bot, the model it runs on in place of the one its threads start on; null for that one.
     var botModel by remember(pick) { mutableStateOf<ThreadSetup.Model?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    // Plan first: it starts as a plan thread, which reads and plans with the user before any work.
+    var planFirst by remember { mutableStateOf(false) }
     // Null for no bot, or for one that went away with its computer.
     val bot = pick?.let { (computer, id) -> bots.firstOrNull { it.state.computer.id == computer && it.bot.id == id } }
     val target = if (pick == null) plain?.takeIf { login.backend.isNotEmpty() } else bot?.state
@@ -148,13 +157,14 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                                     ModelChipLabel(agentRegistry(plain, login.backend), model) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
                                     ModelChipLabel(agentRegistry(bot.state, botAgent.backend), shownBotModel.id) { choosingModel = true }
+                                if (target?.planThreads == true) PlanFirstChip(planFirst) { planFirst = it }
                             }
                         }) { message, _ ->
                         val starting = store ?: return@ThreadComposer
                         failure = null
                         val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
                             else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault })?.body()
-                        starting.startThread(bot?.bot?.id, message, setup, failed = { failure = it }) { ref ->
+                        starting.startThread(bot?.bot?.id, message, setup, plan = planFirst && starting.state.value.planThreads, failed = { failure = it }) { ref ->
                             // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
                             if (starting.state.value.drafts[NEW_THREAD_DRAFT]?.text == message) starting.editDraft(NEW_THREAD_DRAFT, "")
                             if (!left) opened(ref)
@@ -210,6 +220,19 @@ private const val NEW_THREAD_DRAFT = "thread/new"
             Text(title(picked), Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** Plan first, in the box's row: on, the thread starts as a plan thread ([on]; [set] switches it). */
+@Composable private fun PlanFirstChip(on: Boolean, set: (Boolean) -> Unit) {
+    val fill by animateColorAsState(if (on) Palette.accentDim else Color.Transparent, Motion.morph(), label = "Plan first")
+    val ink by animateColorAsState(if (on) Palette.accent else Palette.secondary, Motion.morph(), label = "Plan first ink")
+    val (source, pressed) = rememberPress()
+    Row(Modifier.testTag("thread-plan-first").pressScale(pressed).height(34.dp).clip(Capsule()).background(fill)
+        .toggleable(on, source, null, role = Role.Switch, onValueChange = set).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Symbol("list.bullet.clipboard", size = 14.dp, tint = ink)
+        Text(tr("Plan first"), style = Type.subheadline, color = ink, maxLines = 1)
     }
 }
 

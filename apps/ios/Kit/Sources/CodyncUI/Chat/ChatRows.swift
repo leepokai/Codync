@@ -25,7 +25,13 @@ struct ChatRow: View {
     var openCall: (() -> Void)?
     /// A tap on the message's quote: brings the quoted message (its id) into view.
     var openQuote: ((String) -> Void)?
+    /// A `Planning · …` or `Working from plan · …` notice: its plan thread, by task id.
+    var openPlanThread: ((String) -> Void)?
+    /// A `Plan saved · v3 · …` row in a plan thread: that version of the plan.
+    var openPlanVersion: ((Int) -> Void)?
     @Environment(BotStore.self) private var model
+    /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
+    @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -61,7 +67,8 @@ struct ChatRow: View {
                 DecisionCard(entry: entry, answering: model.answering[entry.id]) { option in
                     model.decide(entry, option: option)
                 } reply: { text in
-                    model.send(text, to: entry.botId)
+                    // A card in a thread's own transcript (a plan thread's) is answered in that thread.
+                    if let thread { model.send(text, to: thread) } else { model.send(text, to: entry.botId) }
                 }
                 .padding(.top, 12)
             } else if let request = entry.data.connectionRequest {
@@ -84,6 +91,12 @@ struct ChatRow: View {
                 ContinueChainRow(entry: entry).padding(.top, 10)
             } else if entry.data.projectSettings != nil {
                 ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
+            } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
+                PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id) }
+                    .padding(.top, 10)
+            } else if let doc = entry.data.planDoc, let openPlanVersion {
+                PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: "doc.text") { openPlanVersion(doc.version) }
+                    .padding(.top, 10)
             } else if entry.data.call != nil, let openCall {
                 CallLineRow(entry: entry, open: openCall).padding(.top, 6)
             } else {

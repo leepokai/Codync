@@ -31,6 +31,13 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     const notice = page.locator('.chat-plan-notice', { hasText: `Planning · ${topic}` })
     await expect(notice).toBeVisible()
     await expect.poll(async () => (await work()).find((t) => t.kind === 'plan')?.status).toBe('needsYou')
+
+    // A plan takes no seat: the bot's Details lists it in the dashed Outside the limit card, not under Threads.
+    await page.locator('.work-capsule .work-capsule-open').click()
+    const details = page.locator('.details-panel')
+    const outside = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Outside the limit$/ }) })
+    await expect(outside.locator('.work-row[data-work-status]', { hasText: topic })).toBeVisible()
+    await expect(outside.locator('.outlined-card')).toHaveClass(/dashed/)
     await notice.click()
 
     // On the Threads page: the plan, under Needs you while its start card waits.

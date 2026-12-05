@@ -116,6 +116,16 @@ mod tests {
         assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
     }
 
+    #[test]
+    fn pi_thinking_catalog_offers_asking_and_approving() {
+        let session: Value =
+            serde_json::from_str(include_str!("../../../crates/agent/tests/fixtures/pi_acp_session.json")).unwrap();
+        let mut catalog = json!({"models": [], "modes": codync_agent::modes::Modes::from_session(&session, "pi")
+            .map_or(json!([]), |m| m.catalog())});
+        offer_own_modes(&mut catalog);
+        assert_eq!(catalog["modes"], own_modes());
+    }
+
     #[tokio::test]
     async fn asks_at_once_start_the_agent_once_and_later_ones_again() {
         let lists = InFlight::default();

@@ -61,7 +61,21 @@ const BACKENDS: Backend[] = [
   },
 ]
 
+interface FixtureSetup {
+  mode: string
+  catalog: AgentModels | null
+}
+
 class FakeStore extends Observable {
+  constructor(private readonly setup?: FixtureSetup) {
+    super()
+    if (setup) {
+      const bot = this.bots.get('bot-1')!
+      this.bots.set('bot-1', { ...bot, backend: 'pi', mode: setup.mode, fallbacks: [], modelOptions: {} })
+      this.hello.backends = [{ ...BACKENDS[0], id: 'pi', name: 'Pi', registry: 'pi-acp', loginProfiles: [] }]
+    }
+  }
+
   readonly computer = { id: 'e2e-computer', name: 'E2E PC' }
   readonly connection = { kind: 'online' as const }
   readonly hostName = 'E2E PC'
@@ -96,6 +110,10 @@ class FakeStore extends Observable {
       this.calls.push({ method, body })
       if (method === 'connectors' || method === 'skills') return { items: [] }
       if (method === 'agentModels') {
+        if (this.setup) {
+          if (!this.setup.catalog) throw new Error('Model list unavailable')
+          return this.setup.catalog
+        }
         const req = (body ?? {}) as { backend?: string; loginProfile?: string }
         const profile = typeof req.loginProfile === 'string' ? req.loginProfile : ''
         const models = CATALOGS[profile] ?? CATALOGS['']
@@ -141,8 +159,8 @@ class FakeApp extends Observable {
   readonly host = { dev: true }
 }
 
-export function mount() {
-  const store = new FakeStore()
+export function mount(setup?: FixtureSetup) {
+  const store = new FakeStore(setup)
   const unmount = mountOverlay(
     'e2e-agent-models',
     <AppContext.Provider value={new FakeApp() as unknown as AppModel}>
@@ -157,5 +175,7 @@ export function mount() {
     calls: () => store.calls.filter((c) => c.method === 'agentModels').map((c) => c.body),
     /** The model settings the last autosave sent. */
     savedOptions: () => store.saves.at(-1)?.modelOptions ?? null,
+    savedMode: () => store.saves.at(-1)?.mode ?? null,
+    saveCount: () => store.saves.length,
   }
 }

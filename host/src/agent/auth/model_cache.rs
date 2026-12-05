@@ -15,6 +15,10 @@ use std::time::{Duration, Instant};
 /// A kept list younger than this answers without asking the agent again.
 const FRESH_FOR_MS: i64 = 10 * 60 * 1000;
 
+/// Older Pi catalogs confuse the adapter's legacy thinking modes with permissions. Re-read those catalogs once,
+/// including ones that are still fresh, rather than offer poisoned modes or guess from their display names.
+const PI_MODES_REVISION: u64 = 1;
+
 /// Which list an ask takes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wanted {
@@ -86,11 +90,26 @@ async fn fetch(
             "outcome": if answer.is_ok() { "loaded" } else { "failed" },
             "background": background,
             "seconds": started.elapsed().as_secs(),
+            // Fixed-schema telemetry: no model names, mode IDs or other agent-provided text leaves the host.
+            "thinking_in_permissions": backend == "pi" && answer.as_ref().is_ok_and(thinking_in_permissions),
         });
         analytics::capture(hub, Event::ModelListFetched, properties.as_object().cloned().unwrap_or_default());
         answer
     };
     Box::pin(hub.model_lists.get(backend, login_profile, Box::pin(read_and_keep))).await
+}
+
+/// Detect a regression of pi-acp's thinking mirror from catalog metadata, for `model_list_fetched` telemetry.
+fn thinking_in_permissions(catalog: &Value) -> bool {
+    catalog["models"].as_array().into_iter().flatten().any(|model| {
+        model["options"].as_array().into_iter().flatten().filter(|o| o["id"] == "thought_level").any(|option| {
+            option["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|level| catalog["modes"].as_array().into_iter().flatten().any(|mode| mode["id"] == level["id"]))
+        })
+    })
 }
 
 /// Keeps a list just read, and sends it to open model panels when it differs from the kept one.
@@ -168,14 +187,20 @@ impl Kept {
     /// None when there isn't one or the row doesn't read as one.
     fn read(store: &Store, backend: &str, login_profile: Option<&str>) -> Option<Self> {
         let row: Value = serde_json::from_str(&store.kv_get(&key(backend, login_profile))?).ok()?;
+        if backend == "pi" && row["piModesRevision"].as_u64() != Some(PI_MODES_REVISION) {
+            return None;
+        }
         let at = row["at"].as_i64()?;
         let list = row.get("list").filter(|l| l["models"].is_array())?.clone();
         Some(Self { at, list })
     }
 
     fn save(&self, store: &Store, backend: &str, login_profile: Option<&str>) {
-        let row = json!({"at": self.at, "list": self.list}).to_string();
-        if let Err(e) = store.kv_set(&key(backend, login_profile), &row) {
+        let mut row = json!({"at": self.at, "list": self.list});
+        if backend == "pi" {
+            row["piModesRevision"] = PI_MODES_REVISION.into();
+        }
+        if let Err(e) = store.kv_set(&key(backend, login_profile), &row.to_string()) {
             tracing::warn!(backend, error = format!("{e:#}"), "couldn't keep the model list");
         }
     }
@@ -234,6 +259,46 @@ mod tests {
             assert!(Kept::read(&store, "claude", None).is_none(), "{junk}");
         }
         assert_ne!(key("gemini", Some("pro-7")), key("gemini", None));
+    }
+
+    #[tokio::test]
+    async fn old_pi_catalogs_are_replaced_once_for_each_login() {
+        let (hub, dir) = hub();
+        let session: Value =
+            serde_json::from_str(include_str!("../../../crates/agent/tests/fixtures/pi_acp_session.json")).unwrap();
+        let levels: Vec<Value> = session["configOptions"][0]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| json!({"id": o["value"]}))
+            .collect();
+        let old = json!({"at": now_ms(), "list": {"models": [{"id": "test-model", "options": [
+            {"id": "thought_level", "values": levels}]}], "modes": session["modes"]["availableModes"]}});
+        assert!(thinking_in_permissions(&old["list"]));
+        for profile in [None, Some("second")] {
+            hub.store.kv_set(&key("pi", profile), &old.to_string()).unwrap();
+            assert!(kept(&hub.store, "pi", profile).is_none(), "even a fresh poisoned catalog is not shown");
+            assert_eq!(hub.store.kv_get(&key("pi", profile)).unwrap(), old.to_string(), "reading does not rewrite it");
+        }
+        hub.store.kv_set(&key("custom", None), &old.to_string()).unwrap();
+        assert!(kept(&hub.store, "custom", None).is_some(), "another engine is not invalidated");
+        let fixed = super::super::models::custom_models();
+        assert!(!thinking_in_permissions(&fixed));
+        assert!(
+            answer(&hub, "pi", None, Wanted::Kept, stand_in).await.is_err(),
+            "a failed refresh cannot return old thinking modes"
+        );
+        hub.store.kv_set("test.answer", &fixed.to_string()).unwrap();
+        for profile in [None, Some("second")] {
+            assert_eq!(answer(&hub, "pi", profile, Wanted::Kept, stand_in).await.unwrap(), fixed);
+            assert_eq!(answer(&hub, "pi", profile, Wanted::Fresh, stand_in).await.unwrap(), fixed);
+            assert_eq!(kept(&hub.store, "pi", profile).unwrap(), fixed);
+        }
+        assert_eq!(reads(&hub), 3, "one failed read, then one successful refresh per login, then cached");
+        hub.store.kv_delete("test.answer").unwrap();
+        assert!(answer(&hub, "pi", None, Wanted::New, stand_in).await.is_err());
+        assert_eq!(kept(&hub.store, "pi", None).unwrap(), fixed, "a later failure keeps the corrected list");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

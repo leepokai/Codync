@@ -1,0 +1,33 @@
+{
+  "sessionId": "pi-acp-0.0.35",
+  "configOptions": [
+    {
+      "type": "select",
+      "id": "thought_level",
+      "category": "thought_level",
+      "name": "Thinking",
+      "currentValue": "high",
+      "options": [
+        { "value": "low", "name": "Thinking: low" },
+        { "value": "medium", "name": "Thinking: medium" },
+        { "value": "high", "name": "Thinking: high" },
+        { "value": "xhigh", "name": "Thinking: xhigh" },
+        { "value": "max", "name": "Thinking: max" }
+      ]
+    }
+  ],
+  "models": {
+    "currentModelId": "test-model",
+    "availableModels": [{ "modelId": "test-model", "name": "Test model" }]
+  },
+  "modes": {
+    "currentModeId": "high",
+    "availableModes": [
+      { "id": "low", "name": "Thinking: low", "description": null },
+      { "id": "medium", "name": "Thinking: medium", "description": null },
+      { "id": "high", "name": "Thinking: high", "description": null },
+      { "id": "xhigh", "name": "Thinking: xhigh", "description": null },
+      { "id": "max", "name": "Thinking: max", "description": null }
+    ]
+  }
+}

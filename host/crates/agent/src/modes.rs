@@ -82,8 +82,14 @@ impl Modes {
             (text(&option["id"]), text(&option["currentValue"]), list)
         } else {
             let modes = &session["modes"];
-            let list = modes["availableModes"].as_array().into_iter().flatten().filter_map(|m| entry(&m["id"], m));
-            (None, text(&modes["currentModeId"]), list.collect())
+            let list: Vec<Mode> =
+                modes["availableModes"].as_array().into_iter().flatten().filter_map(|m| entry(&m["id"], m)).collect();
+            // pi-acp 0.0.35 mirrors thought_level into the deprecated modes field. It is reasoning, not a
+            // permission choice: match the IDs and current value against its typed config option, not labels.
+            if backend == "pi" && mirrors_thinking(session, &list) {
+                return None;
+            }
+            (None, text(&modes["currentModeId"]), list)
         };
         let auto = auto_mode(backend, &list).map(|m| m.id.clone());
         (!list.is_empty()).then(|| Self {
@@ -202,6 +208,22 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
         (Some(_), _) | (None, None) => Switch::Stay,
         (None, Some(id)) => modes.stand_in(id).map_or(Switch::Missing, Switch::StandIn),
     }
+}
+
+/// Whether pi-acp's legacy modes repeat its explicitly typed reasoning option.
+fn mirrors_thinking(session: &Value, modes: &[Mode]) -> bool {
+    !modes.is_empty()
+        && session["configOptions"].as_array().into_iter().flatten().any(|option| {
+            if option["id"] != "thought_level"
+                || option["category"] != "thought_level"
+                || option["currentValue"] != session["modes"]["currentModeId"]
+            {
+                return false;
+            }
+            let mut levels = Vec::new();
+            flatten(&option["options"], &mut levels);
+            levels.len() == modes.len() && modes.iter().all(|m| levels.iter().any(|level| level.id == m.id))
+        })
 }
 
 /// The rank of a mode that asks before every edit and command (see [`rank`]).
@@ -328,6 +350,39 @@ mod tests {
         assert_eq!((legacy.config_id.as_deref(), legacy.current.as_deref()), (None, Some("ask")));
         assert_eq!(to(&legacy, Some(AUTO)), None, "no Auto mode: it keeps its own, and the bot asks the user");
         assert!(Modes::from_session(&json!({"configOptions": [{"id": "model", "category": "model"}]}), "x").is_none());
+    }
+
+    #[test]
+    fn pi_thinking_is_not_a_permission_mode() {
+        let mut session: Value = serde_json::from_str(include_str!("../tests/fixtures/pi_acp_session.json")).unwrap();
+        assert!(Modes::from_session(&session, "pi").is_none());
+        // These IDs have no universal permission meaning: do not discard another adapter's legacy modes.
+        assert!(Modes::from_session(&session, "custom").is_some());
+        // Display labels are not the evidence, and can be translated or renamed.
+        session["modes"]["availableModes"][0]["name"] = "Low effort".into();
+        assert!(Modes::from_session(&session, "pi").is_none());
+        for wanted in [None, Some(AUTO), Some(ASK), Some(APPROVE)] {
+            assert_eq!(switch(Modes::from_session(&session, "pi").as_ref(), wanted), Switch::Stay);
+        }
+        // Previously saved, unrecognized mode IDs are not silently mapped to a permission mode.
+        assert_eq!(switch(Modes::from_session(&session, "pi").as_ref(), Some("high")), Switch::Missing);
+        let mut untyped = session.clone();
+        untyped["configOptions"] = Value::Null;
+        assert!(Modes::from_session(&untyped, "pi").is_some(), "thinking-like names alone are not evidence");
+        let mut different = session.clone();
+        different["configOptions"][0]["currentValue"] = "low".into();
+        assert!(Modes::from_session(&different, "pi").is_some(), "a different legacy mode state is preserved");
+        // A Pi adapter with real legacy permission modes must keep them, even alongside thought_level.
+        session["modes"] = json!({"currentModeId": "ask", "availableModes": [
+            {"id": "ask", "name": "Ask"}, {"id": "approveAll", "name": "Approve"}]});
+        let permission = Modes::from_session(&session, "pi").unwrap();
+        assert_eq!(permission.list.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), [ASK, APPROVE]);
+        // Modern permission metadata always wins over the deprecated thinking mirror.
+        let original: Value = serde_json::from_str(include_str!("../tests/fixtures/pi_acp_session.json")).unwrap();
+        session["modes"] = original["modes"].clone();
+        session["configOptions"].as_array_mut().unwrap().push(json!({
+            "id": "permissions", "category": "mode", "currentValue": "ask", "options": [{"value": "ask"}]}));
+        assert_eq!(Modes::from_session(&session, "pi").unwrap().config_id.as_deref(), Some("permissions"));
     }
 
     #[test]

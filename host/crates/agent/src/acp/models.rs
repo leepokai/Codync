@@ -233,6 +233,18 @@ mod tests {
     }
 
     #[test]
+    fn pi_thinking_stays_in_the_model_settings() {
+        let session: Value = serde_json::from_str(include_str!("../../tests/fixtures/pi_acp_session.json")).unwrap();
+        let catalog = model_catalog(&session, &Value::Null);
+        let option = &catalog["models"][0]["options"][0];
+        assert_eq!(option["id"], "thought_level");
+        assert_eq!(option["kind"], "reasoning");
+        assert_eq!(option["default"], "high");
+        assert_eq!(option["values"].as_array().unwrap().len(), 5);
+        assert!(crate::modes::Modes::from_session(&session, "pi").is_none());
+    }
+
+    #[test]
     fn options_are_checked_against_their_models_list() {
         let catalog = json!({"currentModelId": "opus", "models": [
             {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},

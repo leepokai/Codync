@@ -193,11 +193,12 @@ android_checks() {
 # The quick checks first, on a private copy, so a failure shows up before the host and Android builds.
 # They do not take the snapshot lock. The repository queue is already held for the whole hook.
 if touches "^(apps/desktop/|$shared_text)"; then
-    # npm test runs catalogs.test.ts, which also reads the iPhone, Android and terminal sources.
-    # A desktop success from before those blobs changed must not be reused: this branch then skips
-    # the catalog-only check below.
+    # npm test runs catalogs.test.ts (iPhone, Android and terminal sources) and the channel test
+    # (the relay vectors). A desktop success from before those blobs changed must not be reused:
+    # this branch then skips the catalog-only check below.
     desktop_key=$(precommit_check_key "npm run typecheck && npm run lint && npm test" \
-        apps/desktop apps/ios apps/android/app/src/main host/src/tui)
+        apps/desktop apps/ios apps/android/app/src/main host/src/tui \
+        docs/reference/fixtures/remote-relay-vectors.json)
     if ! precommit_reuse desktop "$desktop_key" "the desktop app (typecheck, lint, test)"; then
         private_copy
         echo "Checking the desktop app (typecheck, lint, test)..."

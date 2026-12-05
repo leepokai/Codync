@@ -22,7 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
 - Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
-- App 的連線改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
+- App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
 ### en-US
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
 - New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
@@ -37,7 +37,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A sent message rises in and brings the chat back down.
 - Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
 - Bot details list threads outside the limit in a dashed card.
-- The app's connections now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
+- The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 
 ## 2.57.2
 ### zh-Hant

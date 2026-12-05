@@ -454,7 +454,10 @@ def run_acquire(repo, path, timeout):
 
 def lock_helper_must_start(base):
     repo = init_repo(base / "helper")
-    missing = run_acquire(repo, "/bin", timeout=10)
+    # An empty directory, not /bin. On Linux /bin is often /usr/bin, which still contains perl.
+    no_perl = base / "no-perl"
+    no_perl.mkdir()
+    missing = run_acquire(repo, str(no_perl), timeout=10)
     assert missing.returncode != 0
     assert "perl" in missing.stderr, missing.stderr
 

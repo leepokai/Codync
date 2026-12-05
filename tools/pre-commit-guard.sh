@@ -109,11 +109,13 @@ precommit_reuse() {
 
 # Run a check. A success is remembered; a failure is not, and it removes a success stored for this same key.
 # The status is saved in the else branch: an if with no else reports 0 when its command failed.
+# File descriptor 9 is the queue lock's fifo. A check must not inherit it: one that keeps running after this
+# hook is killed would hold the write end, and the lock, until that check exits.
 precommit_finish() {
     precommit_finish_id=$1
     precommit_finish_key=$2
     shift 2
-    if "$@"; then
+    if "$@" 9>&-; then
         precommit_cache_store "$precommit_finish_id" "$precommit_finish_key"
         return 0
     else

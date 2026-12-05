@@ -188,7 +188,8 @@ hanging, since a loaded machine can take well over 15 minutes without anything b
 host change that skipped end-to-end tests here is fully tested when its PR into `main` opens. The npm checks reuse each package's `node_modules`
 (run `npm ci` there first). Each worker package is checked only when its own folder (or the
 shared relay vectors) changes. The interface catalogs and What's new announcements in
-`apps/ios/Kit/Sources/CodyncKit/Resources/` also run the host and desktop checks, which embed them. On a merge commit it checks only the files that differ from both
+`apps/ios/Kit/Sources/CodyncKit/Resources/` also run the host and desktop checks, which embed them. The cloud
+tool list `cloud/src/routes/assistant-tools.ts` also runs the host checks: a host test compares it with the host's tools. On a merge commit it checks only the files that differ from both
 sides (resolved conflicts, or both sides' changes put together); what the merge brings in was checked
 when it landed.
 

@@ -165,10 +165,11 @@ onFlowComplete:
     notVisible: "also the docs"
     timeout: 10000
 # Back returns to Details, and on iPhone so does a swipe to the right anywhere on the thread.
-# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above.
+# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above
+# the composer (the unfolded brief can scroll "What it was told" out of sight).
 - tapOn:
     text: "Back"
-    above: "What it was told"
+    above: "Message this thread"
 - extendedWaitUntil:
     visible: "Threads"
     timeout: 10000

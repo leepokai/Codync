@@ -8,7 +8,7 @@ use super::tasks::{self, FolderKind, Shown, Status, Task};
 use super::tell::{self, Ended, Passed, Told};
 use super::thread;
 use super::worktree::PlaceChoice;
-use super::{MAX_BRIEF, MAX_TITLE, MAX_WAITING, dispatch, recall, sources};
+use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
@@ -288,10 +288,13 @@ fn checked<'a>(title: Option<&'a str>, brief: Option<&'a str>) -> Result<(&'a st
     Ok((title, brief))
 }
 
-/// Puts `task` last in `tasks`, unless too many wait already or it follows nothing that is working or waiting.
-fn place_task(tasks: &mut Vec<Task>, mut task: Task) -> Result<String, Refusal> {
-    if tasks.iter().filter(|i| i.status == Status::Waiting).count() >= MAX_WAITING {
-        let why = anyhow!("{MAX_WAITING} tasks already wait: let some finish, or drop one, before adding more");
+/// Puts `task` last in `tasks`, unless as many wait already as `cap` (the bot's `limits.waitingTasks`, when on) or it
+/// follows nothing that is working or waiting.
+fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Result<String, Refusal> {
+    if let Some(cap) = cap.filter(|cap| tasks.iter().filter(|i| i.status == Status::Waiting).count() >= *cap) {
+        let why = anyhow!(
+            "{cap} tasks already wait, the limit the user set in the bot's settings: let some finish, or drop one, before adding more"
+        );
         return Err((Admission::Full, why));
     }
     if let Some(after) = &task.after
@@ -364,8 +367,9 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
     let kind = FolderKind::of(&cfg, &folder);
     let (place, place_note) = placed(asked, kind, &folder, task.after.is_some());
     task.setup.place = place;
+    let cap = cfg.limits.count(crate::store::LimitKey::WaitingTasks);
     let owner = cfg.id;
-    let id = tasks::change(hub, &owner, |tasks| Ok(place_task(tasks, task)))
+    let id = tasks::change(hub, &owner, |tasks| Ok(place_task(tasks, task, cap)))
         .map_err(|error| (Admission::Failed, error))??;
     // Stopping the chat's turn that added it drops it; a room's task starts at once (its room turn takes no seat).
     if group.is_none() {
@@ -507,23 +511,26 @@ mod tests {
     }
 
     #[test]
-    fn a_box_takes_twenty_waiting_tasks_and_refuses_the_next() {
+    fn a_box_takes_as_many_waiting_tasks_as_its_limit_and_refuses_the_next() {
+        let cap = Some(20);
         let mut tasks = Vec::new();
-        for n in 0..MAX_WAITING {
-            place_task(&mut tasks, waiting(None)).unwrap_or_else(|(_, why)| panic!("task {n}: {why}"));
+        for n in 0..20 {
+            place_task(&mut tasks, waiting(None), cap).unwrap_or_else(|(_, why)| panic!("task {n}: {why}"));
         }
-        assert_eq!(tasks.last().map(|i| i.order), i64::try_from(MAX_WAITING).ok(), "each one last");
-        let (outcome, why) = place_task(&mut tasks, waiting(None)).expect_err("the box is full");
+        assert_eq!(tasks.last().map(|i| i.order), Some(20), "each one last");
+        let (outcome, why) = place_task(&mut tasks, waiting(None), cap).expect_err("the box is full");
         assert_eq!(outcome, Admission::Full);
-        assert_eq!(why.to_string(), "20 tasks already wait: let some finish, or drop one, before adding more");
+        assert!(why.to_string().starts_with("20 tasks already wait"), "{why}");
+        place_task(&mut tasks.clone(), waiting(None), None).expect("off by default: no limit");
 
         // Only the waiting count: one that started leaves room for another.
         tasks[0].status = Status::Working;
         let first = tasks[0].id.clone();
-        place_task(&mut tasks, waiting(Some(&first))).unwrap_or_else(|(_, why)| panic!("after a working task: {why}"));
+        place_task(&mut tasks, waiting(Some(&first)), cap)
+            .unwrap_or_else(|(_, why)| panic!("after a working task: {why}"));
         tasks[1].status = Status::Done;
         let ended = tasks[1].id.clone();
-        let (outcome, _) = place_task(&mut tasks, waiting(Some(&ended))).expect_err("it follows an ended task");
+        let (outcome, _) = place_task(&mut tasks, waiting(Some(&ended)), cap).expect_err("it follows an ended task");
         assert_eq!(outcome, Admission::Invalid);
     }
 

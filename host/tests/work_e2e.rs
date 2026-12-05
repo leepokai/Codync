@@ -148,11 +148,13 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
     // The watchdog looks every second here, not every five minutes.
     let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    // Spaced out by the bot's watchdog limit (off by default: then every look may wake it).
+    host.call("updateBot", json!({"id": bot, "limits": {"watchdogWakes": {"on": true, "at": 60}}})).await;
     host.reply(&bot, "ADD Tail the log|LOOP HOLD:tail").await;
 
     let looked = reply(&host, &bot, "Watchdog:").await;
     assert_eq!(looked, "Watchdog: it has called \"Read the log\" 6 times in a row");
-    // It went on looking meanwhile: the bot is woken for a thread at most once an hour.
+    // It went on looking meanwhile: the bot is woken for a thread at most once in the limit's 60 minutes.
     tokio::time::sleep(Duration::from_secs(3)).await;
     let woken: Vec<Value> = logged(&host.workspace(&bot), "prompts.jsonl")
         .into_iter()

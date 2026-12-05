@@ -28,7 +28,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; work: Task[] }
+interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -920,7 +920,7 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
   try {
     botId = await openBot(page, name, 2)
     const details = await openDetails(page, 'Settings')
-    await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', 'Usage limits', 'Activity', 'Connectors', 'Skills'])
+    await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', 'Limits', 'Activity', 'Connectors', 'Skills'])
 
     const stepper = details.locator('.value-row', { hasText: 'Threads at once' })
     await expect(stepper.locator('.stepper-value')).toHaveText('2')
@@ -942,8 +942,8 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     await again.getByRole('button', { name: 'Decrease' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
 
-    // The Usage limits section: both brakes off unless turned on, each with the percent it starts at once it's on.
-    const usage = details.locator('.card-section', { hasText: 'Usage limits' })
+    // The Limits section: every brake off unless turned on, each with the number it holds to once it's on.
+    const usage = details.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
     const guard = usage.getByRole('switch').filter({ hasText: 'Slow down near usage limit' })
     const pause = usage.getByRole('switch').filter({ hasText: 'Pause bot-to-bot work near usage limit' })
     await expect(guard).toHaveAttribute('aria-checked', 'false')
@@ -964,8 +964,55 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     await startsAt.getByRole('button', { name: 'Increase' }).click()
     await expect(startsAt.locator('.stepper-value')).toHaveText('95%')
     await expect(startsAt.getByRole('button', { name: 'Increase' })).toBeDisabled()
-    await usage.screenshot({ path: 'test-results/usage-limits-section.png' })
+
+    // Work without you: Limit waiting tasks, off and at 20 until turned on, saved per key.
+    await expect(usage.getByText('Work without you', { exact: true })).toBeVisible()
+    expect((await botState(page, botId)).limits?.waitingTasks).toEqual({ on: false, at: 20 })
+    const tasks = usage.getByRole('switch').filter({ hasText: 'Limit waiting tasks' })
+    await expect(tasks).toHaveAttribute('aria-checked', 'false')
+    await tasks.click()
+    await expect.poll(async () => (await botState(page, botId!)).limits?.waitingTasks).toEqual({ on: true, at: 20 })
+    const atMost = usage.locator('.value-row', { hasText: 'At most' })
+    await expect(atMost).toHaveCount(1)
+    await atMost.getByRole('button', { name: 'Increase' }).click()
+    await expect(atMost.locator('.stepper-value')).toHaveText('25')
+    await expect.poll(async () => (await botState(page, botId!)).limits?.waitingTasks).toEqual({ on: true, at: 25 })
+    expect((await botState(page, botId)).limits?.waitingRequests).toEqual({ on: false, at: 16 })
+    await usage.screenshot({ path: 'test-results/limits-section.png' })
   } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a group's Limits section stops its room turns at the rounds the user picks", async () => {
+  const { browser, page } = await attach()
+  const name = `Group limits e2e ${Date.now()}`
+  const groupName = `Limits group e2e ${Date.now()}`
+  let botId: string | undefined
+  let groupId: string | undefined
+  try {
+    botId = await openBot(page, name, 1)
+    groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
+    const group = async () => (await api<{ bot: BotState }>(page, 'updateBot', { id: groupId })).bot
+    await page.locator('.roster-row', { hasText: groupName }).click()
+    // A group's details panel is its members, with no tabs; Add Member opens the group's editor.
+    const details = page.locator('.details-panel')
+    if (!(await details.isVisible())) await page.locator('.title-pill').click()
+    await details.locator('.details-members .member-row', { hasText: 'Add Member' }).click()
+    const limits = page.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const rounds = limits.getByRole('switch').filter({ hasText: 'Limit rounds' })
+    await expect(rounds).toHaveAttribute('aria-checked', 'false')
+    await expect(limits.getByRole('switch').filter({ hasText: 'Limit replies' })).toHaveAttribute('aria-checked', 'false')
+    await rounds.click()
+    const atMost = limits.locator('.value-row', { hasText: 'At most' })
+    await expect(atMost.locator('.stepper-value')).toHaveText('3')
+    await atMost.getByRole('button', { name: 'Increase' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(async () => (await group()).limits?.groupRounds).toEqual({ on: true, at: 4 })
+    expect((await group()).limits?.groupReplies).toEqual({ on: false, at: 10 })
+  } finally {
+    if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
   }

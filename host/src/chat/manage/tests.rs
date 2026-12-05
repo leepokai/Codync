@@ -114,8 +114,11 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     assert!(refused("lead", "create_bot", long).await.contains("too long for its approval card"));
     assert_eq!(hub.store.bots().unwrap().len(), 3, "a refused change creates nothing");
     assert_eq!(hub.routines.list("dev")["routines"], json!([]));
-    // Bots that bots made stop at MAX_CREATED, so managers making managers can't multiply without end.
-    for n in 1..MAX_CREATED {
+    // A manager's bots stop at its createdBots limit, once the user turns that on (off by default).
+    hub.update_bot(&json!({"id": "lead", "limits": {"createdBots": {"on": true, "at": 20}}})).unwrap();
+    let made = |b: &crate::store::BotRow| b.config.created_by.as_deref() == Some("lead");
+    let before = hub.store.bots().unwrap().iter().filter(|b| made(b)).count();
+    for n in before..20 {
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": format!("made{n}"), "name": "made", "backend": "claude",
             "cwd": dir.to_string_lossy(), "createdBy": "lead"}))

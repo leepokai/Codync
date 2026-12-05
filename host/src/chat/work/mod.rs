@@ -83,8 +83,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
-/// Tasks a box holds waiting at most.
-const MAX_WAITING: usize = 20;
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
 /// `threadKeepDays`; `recall_task` still reads it for [`tasks::PAST_MS`].
 const KEEP_MS: i64 = 7 * 24 * 60 * 60 * 1000;

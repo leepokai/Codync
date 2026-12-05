@@ -1,5 +1,6 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
+use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -243,6 +244,8 @@ pub enum Field {
     /// Usage limits: bot-to-bot work pauses near the usage limit, and from what percent; only on a host that sends
     /// `pauseNearLimit`.
     PauseNearLimit,
+    /// One of the bot's limits (`limits`), on or off and its number; only on a host that sends it.
+    Limit(LimitKey),
     /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
     Permissions,
     Compaction,
@@ -257,7 +260,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 32] = [
+pub const FIELDS: [Field; 41] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -281,9 +284,19 @@ pub const FIELDS: [Field; 32] = [
     Field::Folder,
     Field::MaxThreads,
     Field::ThreadWorktrees,
-    // Usage limits: the bot's usage brakes, together (docs/features/usage-limits.md#usage-brakes).
+    // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
+    // work without the user. A group's are in its own form.
     Field::SlowNearLimit,
     Field::PauseNearLimit,
+    Field::Limit(LimitKey::BackgroundNearLimit),
+    Field::Limit(LimitKey::WaitingRequests),
+    Field::Limit(LimitKey::WaitingTasks),
+    Field::Limit(LimitKey::FollowUpChain),
+    Field::Limit(LimitKey::WaitingFollowUps),
+    Field::Limit(LimitKey::RoutineQueue),
+    Field::Limit(LimitKey::CreatedBots),
+    Field::Limit(LimitKey::CreatedRoutines),
+    Field::Limit(LimitKey::WatchdogWakes),
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -330,6 +343,8 @@ pub struct Form {
     pub slow_near_limit: Option<super::Brake>,
     /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
     pub pause_near_limit: Option<super::Brake>,
+    /// Its limits, those the host has.
+    pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.
     pub projects: Option<Vec<String>>,
     pub worktree_mode: crate::store::WorktreeMode,
@@ -384,25 +399,32 @@ impl Form {
 pub enum GroupField {
     Name,
     About,
+    /// One of the group's limits (`groupRounds`, `groupReplies`); an edited group's, on a host that has it.
+    Limit(LimitKey),
     Bots,
 }
 
-impl GroupField {
-    /// The field after this one; a new group has no About (it is written afterwards, in the editor).
-    pub(super) fn next(self, about: bool) -> Self {
-        match self {
-            Self::Name if about => Self::About,
-            Self::Name | Self::About => Self::Bots,
-            Self::Bots => Self::Name,
-        }
+/// A group's limits, in the order its form shows them.
+pub const GROUP_LIMITS: [LimitKey; 2] = [LimitKey::GroupRounds, LimitKey::GroupReplies];
+
+impl GroupForm {
+    /// Its fields in order: a new group has no About (it is written afterwards, in the editor) and no limits.
+    pub fn fields(&self) -> Vec<GroupField> {
+        let about = self.group_id.is_some();
+        let limits = GROUP_LIMITS.into_iter().filter(|k| self.limits.contains_key(k)).map(GroupField::Limit);
+        [GroupField::Name]
+            .into_iter()
+            .chain(about.then_some(GroupField::About))
+            .chain(limits)
+            .chain([GroupField::Bots])
+            .collect()
     }
 
-    pub(super) fn prev(self, about: bool) -> Self {
-        match self {
-            Self::Name => Self::Bots,
-            Self::Bots if about => Self::About,
-            Self::About | Self::Bots => Self::Name,
-        }
+    /// The field `d` (±1) from the current one, wrapping.
+    pub(super) fn step(&self, d: isize) -> GroupField {
+        let fields = self.fields();
+        let i = fields.iter().position(|f| *f == self.field).unwrap_or(0);
+        fields[super::cycle(i, d, fields.len())]
     }
 }
 
@@ -416,6 +438,8 @@ pub struct GroupForm {
     pub about: Editor,
     /// Picked bot ids, in the order they were picked.
     pub members: Vec<String>,
+    /// Its limits, those the host has; none for a new group.
+    pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     pub field: GroupField,
     pub cursor: usize,
     pub error: Option<String>,

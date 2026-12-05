@@ -113,7 +113,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   left out, and `placeNote` says why; with `after` it says the task works where that one does. Refused
   outside the bot's own chat with the user (another bot's request, a routine run: `add_task works only in
   your own chat with the user`), in a thread (but a group reply thread's room turn, which puts the task in its
-  member's box: [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), past 20 waiting tasks, when `after` names
+  member's box: [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), while as many tasks
+  wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
+  brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
   no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
   carries that report's hops) while the bot's agent or the one its threads start on is past 90% of its plan (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`). Stopping the turn that added a task drops it. Refused
@@ -579,7 +581,7 @@ computer's, so the chat and every thread skip a resting login together.
 
 Near its agent's usage limit a bot that has **Slow down near usage limit** on runs one thread at a time, so its last
 headroom isn't spent by several threads at once. It is off unless the user turns it on. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
-one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
+one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::above`):
 
 - **Over the bot's percent** (`slowNearLimitPercent`, 75% unless the user moved it, 50 to 95 in steps of 5) of any plan window of the login the new thread would start on
   (`fallback::starting`, its login profile or the default login). The windows come from `hub.usage`: the agent's
@@ -596,15 +598,15 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   and Claude's status line comes only with a turn.
 
 **Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch, in the
-bot's **Usage limits** section with its **Starts at** percent ([usage brakes](usage-limits.md#usage-brakes)): off, the
+bot's **Limits** section with its **Starts at** percent ([usage brakes](usage-limits.md#usage-brakes)): off, the
 bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is off by default
 because a bot that stops starting threads for no reason the user can see reads as stuck; the user who wants the last
 headroom kept turns it on. It was on by default at first (dev builds of 2.56.0): schema 15 turns it off on every bot,
 since the store had written that default into each bot's config and can't tell it from a choice. It is per bot like
 Threads at once: whether to spend the last headroom fast is a choice about that bot's work, and
 two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
-(`watch.rs`, `Skip::NearLimit`) still wait past 75% (`HEADROOM_PERCENT`) whatever it says: they are background work the user didn't
-ask for.
+(`watch.rs`, `Skip::NearLimit`) have their own brake, **Hold background work near usage limit**
+(`limits.backgroundNearLimit`, `usage::background_waits`, off by default, 75% unless moved).
 
 A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
 limit** on its row with **Start anyway** and a way to the switch (**Slow down near usage limit** opens the bot's
@@ -1136,7 +1138,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
   for that model, Antigravity's limits only for their family; notes and windows that reset since left out) on the login it runs on (its login profile, on a
   fallback that fallback's login), the **weekly** one (Claude's `seven_day`, Codex's week-long window, `weekly`), unless
-  another window is past the usage guard's 75% (`HEADROOM_PERCENT`) and fuller than the week, which is then what will
+  another window is past 75% (`usage::ring`'s `NEAR_PERCENT`, a look, not a brake) and fuller than the week, which is then what will
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
   fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
   glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
@@ -1276,9 +1278,12 @@ brief), or reply `(pass)` if it is fine. A task that ended or left that thread b
 `(pass)` leaves nothing in the chat and alerts no one; another answer alerts like a reply. A task the turn adds
 carries the stuck task's hops on, as a report's turn does. A host restart doesn't resume it; the next look asks again.
 
-**Limits.** A thread wakes its bot at most once an hour (kept in memory, so a host restart forgets it). No wake
-while the chat's own agent rests (`agent::fallback::rest`, its login) or is near its usage limit
-(`usage::near_limit`, as the dispatcher counts it); the next look tries again. A Stop in the chat drops a wake-up
+**Limits.** A thread wakes its bot at most once a look, every 5 minutes; with the bot's **Space out watchdog
+wake-ups** on (`limits.watchdogWakes`, off by default, 60 minutes unless moved, 15 to 240:
+[usage brakes](usage-limits.md#usage-brakes)), at most once in that many minutes (`watch::held`, `Skip::Cooldown`;
+kept in memory, so a host restart forgets it). No wake while the chat's own agent rests (`agent::fallback::rest`,
+its login) or, with **Hold background work near usage limit** on, is past its percent (`usage::background_waits`);
+the next look tries again. A Stop in the chat drops a wake-up
 that waits there, and a newer one for the same thread takes the place of one still waiting (the chat was busy for
 over an hour).
 
@@ -1293,7 +1298,7 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
 
 **Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`,
-`reminded`, `skipped`) and, when skipped, `reason` (`cooldown`, `rests`, `near_limit`); a skip is counted once
+`reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
 per thread and reason in a row. Never a title or text. The bot's turn is `turn_finished` `source: watchdog`.
 `CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`).
 
@@ -1361,7 +1366,7 @@ waiting behind a thread's card without answering it; Stop dropping what waited; 
 thread taking a message afterwards; what waited going with a task that gives way; a thread's sign-in asked in the
 chat and its task going on in the same thread once signed in, a thread's offer to add a fallback in the chat and new fallbacks reaching a running thread, a thread
 that starts on a fallback never forking the chat's session, a thread moving past a signed-out agent told its own work and not the chat; the watchdog's turn in the chat for a thread that makes one
-call again and again, once an hour, and its `(pass)` leaving nothing; `recall_task` and `tell_thread` refused in a
+call again and again, and its `(pass)` leaving nothing; `recall_task` and `tell_thread` refused in a
 thread); `watchdog_e2e` (a hung host aborted with its mark, the next start reporting it, a second stall within 30
 minutes only logged); `memory_files_e2e` (a line a
 routine's run in a thread takes out with a shell command is put back); unit tests of a worktree made, removed, kept,
@@ -1375,7 +1380,7 @@ latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however
-old and not once its task ended (`market/agent_sign_in.rs`), a task's end and the restart rule, also for a run and a request (`mod.rs`), a source on the wire (`tasks.rs`), which bots keep runs in the chat (`sources.rs`), the 20 waiting tasks and the title and brief lengths (`tools.rs`), the prompts and the box's lines. Not
+old and not once its task ended (`market/agent_sign_in.rs`), a task's end and the restart rule, also for a run and a request (`mod.rs`), a source on the wire (`tasks.rs`), which bots keep runs in the chat (`sources.rs`), the waiting-tasks limit and the title and brief lengths (`tools.rs`), the prompts and the box's lines. Not
 covered by a test: a reopened task's kept worktree becoming its folder again and a removed one's thread moving to the bot's folder end to end (the unit test covers the folder), a message to a task whose thread is on a task that followed it, a message that arrives as the task's turn ends (the lock that orders them), a real agent resuming a reopened session, a replaced brief carrying what waited, a worktree reused by a task that starts again, one inherited by a task that follows, a
 stopped task's worktree looked over, a task stopped while it waits for a sign-in ending its thread, a worktree's dev server and artifact, git failing, a real agent in a worktree, the host-start reclaim end to end (`tidy` spawning
 `tidy_orphans`, `pick_up` settling what `recheck` took),

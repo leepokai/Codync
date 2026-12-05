@@ -122,6 +122,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// of a window. Nil from an older host: no setting to show.
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// Its brakes on runaway work (`Limit.Key`), each off by default, by wire key. Nil from an older host: none shows.
+    public var limits: [String: Limit]?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -264,6 +266,7 @@ extension Bot {
         slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)
         pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)
         pauseNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .pauseNearLimitPercent)
+        limits = Limit.decodeMap(try? c.decodeIfPresent([String: LenientLimit].self, forKey: .limits))
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []

@@ -331,10 +331,14 @@ pub fn set_order(hub: &Hub, ids: &[String]) -> Result<()> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::{Provider, near_limit};
+    use super::super::{Provider, above};
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Fallback};
+
+    fn near_limit(hub: &Hub, cfg: &BotConfig) -> bool {
+        above(hub, cfg, 75.0)
+    }
 
     pub(in crate::usage) fn hub() -> std::sync::Arc<Hub> {
         let dir = std::env::temp_dir().join(format!("codync-usage-{}", uuid::Uuid::new_v4()));

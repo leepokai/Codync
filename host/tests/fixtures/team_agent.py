@@ -240,6 +240,9 @@ def prompt(request):
         reply = "reply: group" if last.startswith("User:") else "(pass)"
         if last.startswith("User:") and "PING" in last:
             reply = "@b over to you"
+        # Members that keep asking each other: only the room's limit ends it.
+        if "BOUNCE" in last:
+            reply = "@Alpha @Beta BOUNCE"
         if "REACT" in last:
             response = mcp_call("chat", "react", {"emoji": "👍", "to": "user"})
             assert not response.get("isError"), response

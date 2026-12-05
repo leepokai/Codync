@@ -56,7 +56,7 @@ impl App {
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
-                GroupField::Bots => None,
+                GroupField::Bots | GroupField::Limit(_) => None,
             },
             Overlay::Form(f) => match f.current() {
                 Field::Name => Some(&mut f.name),

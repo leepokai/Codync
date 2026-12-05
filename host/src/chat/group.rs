@@ -2,7 +2,7 @@
 //!
 //! A group is a roster row (`BotKind::Group`) with a member list and its own
 //! transcript, but no agent. When the user writes, the group runs a *room turn*:
-//! up to [`MAX_ROUNDS`] rounds in which the members answer one at a time, each in
+//! rounds (as many as the group's `limits.groupRounds` allows, when on) in which the members answer one at a time, each in
 //! its reply thread for the group ([`thread`]), away from its own chat, told
 //! what was said since it last spoke. In the first round everyone answers unless
 //! the user @-mentions someone; later rounds only ask the members another member
@@ -19,7 +19,7 @@ pub mod work;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::hub::Hub;
 use crate::remote::push::{self, AlertKind};
-use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, Store};
+use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
 pub use rooms::Rooms;
 use rooms::Turn;
@@ -28,11 +28,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-const MAX_ROUNDS: usize = 3;
 /// A member's turn that runs longer counts as a pass (a test shortens it: `Rooms::set_member_timeout`).
 const MEMBER_TIMEOUT: Duration = Duration::from_mins(10);
-/// Replies per room turn, across all rounds.
-const MAX_REPLIES: usize = 10;
 /// Room lines a member is shown per turn.
 const HISTORY_LINES: i64 = 24;
 /// A bot's line in another member's prompt is clipped (the user's never is).
@@ -125,18 +122,31 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
 async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &mut HashMap<String, i64>) -> Result<()> {
     let mut replies = 0;
     let mut last_reply: Option<(String, String, String)> = None;
-    'rounds: for round in 0..MAX_ROUNDS {
+    // The group's limits (off by default): the room turn stops at the rounds or replies the user set.
+    let limits = group(hub, group_id)?.limits;
+    let (max_rounds, max_replies) = (limits.count(LimitKey::GroupRounds), limits.count(LimitKey::GroupReplies));
+    let mut capped = None;
+    'rounds: for round in 0.. {
         let group = group(hub, group_id)?;
         let members = members(hub, &group);
         let since_user = since_last_user_message(hub, lane)?;
         let since_late = turn.late.map(|seq| hub.store.messages_after(lane, seq - 1, HISTORY_LINES)).transpose()?;
+        let speaking = speakers(&members, &since_user, since_late.as_deref(), round, asked);
+        if speaking.is_empty() {
+            break;
+        }
+        if max_rounds.is_some_and(|max| round >= max) {
+            capped = Some((LimitKey::GroupRounds, round));
+            break;
+        }
         let mut spoke = 0;
-        for member in speakers(&members, &since_user, since_late.as_deref(), round, asked) {
+        for member in speaking {
             if !hub.groups.current(lane, turn.epoch) {
                 return Ok(());
             }
             // A full room turn still reports its last reply.
-            if replies >= MAX_REPLIES {
+            if max_replies.is_some_and(|max| replies >= max) {
+                capped = Some((LimitKey::GroupReplies, replies));
                 break 'rounds;
             }
             // Its reply thread answers, so the member's own chat never holds the room up, nor the room the chat.
@@ -190,10 +200,29 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
             break;
         }
     }
+    if let Some((limit, at)) = capped {
+        limited(hub, group_id, lane, limit, at);
+    }
     if let Some((from, name, text)) = last_reply {
         alert(hub, group_id, &from, &name, &text)?;
     }
     Ok(())
+}
+
+/// The room turn stopped at the group's limit with members still to answer: the room says so, and it's counted.
+fn limited(hub: &Hub, group_id: &str, lane: &Lane, limit: LimitKey, at: usize) {
+    let text = match limit {
+        LimitKey::GroupRounds => format!("The room stopped after {at} rounds, its limit in the group's settings."),
+        _ => format!("The room stopped after {at} replies, its limit in the group's settings."),
+    };
+    let data = serde_json::json!({"text": text, "style": NoticeStyle::Info});
+    hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(group_id), &data);
+    let properties = serde_json::json!({"limit": limit, "at": at});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::GroupTurnLimited,
+        properties.as_object().cloned().unwrap_or_default(),
+    );
 }
 
 /// An overdue member's answer, which the room turn stopped waiting for: who it @-mentions gets a late room turn

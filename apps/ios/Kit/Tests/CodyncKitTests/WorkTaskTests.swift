@@ -735,6 +735,31 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(unsent?["pauseNearLimit"] == nil && unsent?["pauseNearLimitPercent"] == nil)
     }
 
+    @Test func aBotsLimitsAreReadSavedWholeAndRebasedLimitByLimit() throws {
+        #expect(try bot("").limits == nil, "an older host: no Limits rows")
+        let read = try bot(#","limits":{"waitingTasks":{"on":false,"at":20},"groupRounds":{"on":true,"at":3},"newer":{"x":1}}"#)
+        #expect(read.limits == ["waitingTasks": Limit(on: false, at: 20), "groupRounds": Limit(on: true, at: 3)])
+        let base = BotDraft(read)
+        var draft = base
+        draft.limits?["waitingTasks"] = Limit(on: true, at: 25)
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: draft))) as? [String: Any]
+        let limits = sent?["limits"] as? [String: [String: Any]]
+        #expect(limits?["waitingTasks"]?["on"] as? Bool == true && limits?["waitingTasks"]?["at"] as? Int == 25)
+        let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(""))))) as? [String: Any]
+        #expect(unsent?["limits"] == nil)
+        // Another device turned groupRounds off meanwhile: the save keeps that and this form's own change.
+        var fresh = base
+        fresh.limits?["groupRounds"] = Limit(on: false, at: 3)
+        let saved = draft.rebased(from: base, onto: fresh)
+        #expect(saved.limits?["groupRounds"]?.on == false && saved.limits?["waitingTasks"]?.at == 25)
+        for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
+            for key in Limit.Key.allCases {
+                #expect(L10n.tr(key.title, preference: language) != key.title, "\(key.title) in \(language)")
+                #expect(L10n.tr(key.detail, preference: language) != key.detail, "\(key) in \(language)")
+            }
+        }
+    }
+
     // MARK: outside the chat
 
     @Test func aBotSaysHowItStandsOutsideItsChatAndAnOlderHostsBotStandsAsItsChat() throws {

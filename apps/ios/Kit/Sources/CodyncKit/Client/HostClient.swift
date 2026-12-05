@@ -210,6 +210,11 @@ public extension HostClient {
     func networkView() async throws -> NetworkView { try await call("networkView") }
 
     /// Gives one of the account's cloud assistants the address `name` makes, on every computer. A name, not access.
+    /// The computer's limit on a session's wakes by push (`setSessionWakes`).
+    func setSessionWakes(_ limit: Limit) async throws {
+        let _: Empty = try await call("setSessionWakes", limit)
+    }
+
     func renameAssistant(clientId: String, name: String) async throws {
         let _: Empty = try await call("renameAssistant", ["clientId": clientId, "name": name])
     }

@@ -1,3 +1,5 @@
+import type { Limit } from './limits'
+
 /** This computer's networks of the user's computers (codync-network), as the host describes them. */
 
 export type NetworkRole = 'owner' | 'admin' | 'member'
@@ -77,6 +79,8 @@ export interface NetworkView {
   networks: Network[]
   /** This computer's coding agents' sessions; absent on hosts before them. */
   sessions?: NetworkSession[]
+  /** The computer's limit on a session's wakes by push (`setSessionWakes`); absent on hosts before it. */
+  sessionWakes?: Limit
   assistants: boolean
   /** Cloud assistants can reach this computer at all: it's in a Codync account. */
   assistantsAvailable: boolean

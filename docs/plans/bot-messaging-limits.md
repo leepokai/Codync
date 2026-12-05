@@ -3,6 +3,12 @@
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
 
+**Built since (2026-12-05):** every limit below that bounds the user's own work is now a switch with a number in the
+sender's (or the group's) Limits section, off by default ([usage brakes](../features/usage-limits.md#usage-brakes)):
+requests per sender (`limits.waitingRequests`, 16 when on), the box (`waitingTasks`, 20), routine runs
+(`routineQueue`, 16; a hidden 1000 always holds for public webhooks). The host-wide 64 is gone: only this computer's
+bots fill it. The numbers in this page are the defaults the user turns on; the rows below record what was decided.
+
 A user runs a "lead" bot that hands work to other bots on the same computer with `message_bot`. Each request held
 one of the lead's 16 slots until its recipient finished the whole job. Long jobs pinned those slots, and the lead was
 refused while nothing was actually waiting. The user asked for a higher limit, and the owner asked for a full design:
@@ -13,7 +19,7 @@ Sources of truth this builds on. Read them first; this page says only what chang
 [bot collaboration](../features/bot-collaboration.md) (§ How a message runs, § Limits),
 [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
 [work: tasks and threads](../features/work.md) (seats, [the usage guard](../features/work.md#the-usage-guard)),
-[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`MAX_QUEUED`),
+[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`routines::queue_cap`),
 [codync-network](../features/codync-network.md) (per-pair rate limits), [thread lifecycle and
 mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), [event box](event-box.md),
 [analytics](../features/analytics.md), [analytics events](../reference/analytics-events.md), and the user manual's
@@ -23,15 +29,15 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 
 | Limit | Value | Where | Counts |
 | --- | --- | --- | --- |
-| Requests per sender | 16 | `requests::MAX_PENDING_MESSAGES_PER_SENDER` | local requests, queued **and running** (before stage 1) |
-| Requests host-wide | 64 | `team::MAX_PENDING_MESSAGES` | the same, all senders |
+| Requests per sender | 16 when on (off by default) | `limits.waitingRequests`, `requests::reserve_message_in` | local requests waiting to start |
+| Requests host-wide | none (64 until 2026-12-05) | | |
 | Handoffs in a chain | no limit (counted) | `requests::Turn::Chat(hops)`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
 | To another computer | slot during sending only | `remote::message` | the other computer enforces 8 hops, a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
 | To a coding agent's session | slot released at once | `remote::to_local_session` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
 | Recipient's work | `maxThreads` (1–6, default 3, or unlimited) seats; one turn at a time for a bot that answers in its chat | `dispatch::seats_left` | requests wait in the box for a seat, like any task |
-| Box | 20 waiting tasks | `work::MAX_WAITING` | `add_task` only; requests and routine runs are always added |
-| Routine runs | 16 queued per routine | `routines::MAX_QUEUED` | a running run doesn't count |
+| Box | 20 waiting tasks when on (off by default) | `limits.waitingTasks`, `work::tools::place_task` | `add_task` only; requests and routine runs are always added |
+| Routine runs | 16 queued per routine when on (off by default); 1000 always | `limits.routineQueue`, `routines::queue_cap`, `HARD_QUEUED` | a running run doesn't count |
 
 **How hops actually count.** A bot that answers a request can't message anyone (`Turn::Request`). A chain goes on only
 from the sender's **reply turn**, which starts at the highest hop count of the replies it takes
@@ -138,7 +144,7 @@ Android, desktop and the terminal UI together ([cross-platform rule](../../CLAUD
 
 ### 5. Usage, not counters, is the heavy user's real risk
 
-Codync already reads each agent's plan windows (`usage::near_limit`, 75% headroom, per login and model) and has a
+Codync already reads each agent's plan windows (`usage::above`, per login and model) and has a
 per-bot **Slow down near usage limit** guard that holds box work to one thread. Requests in a box are tasks, so a
 recipient with the guard on already slows down. What was missing is the **sender's** view: a lead keeps dispatching
 while the accounts of the bots it asks run dry. The usage brake (decision 3) now pauses that past 90%; stage 3 still proposes a

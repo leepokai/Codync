@@ -6,7 +6,7 @@
 use super::str_arg;
 use crate::hub::Hub;
 use crate::network;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::Value;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -27,6 +27,13 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkRecover" => network::recover(hub, which, str_arg(&b, "code")?)?,
         "setNetworkRules" => network::set_rules(hub, which, &b["rules"]).await?,
         "setAccessRules" => crate::access::api::set(hub, &b["rows"]).await?,
+        // A brake, not access: phones set it too.
+        "setSessionWakes" => {
+            let limit = serde_json::from_value(b.clone()).context("on and at are required")?;
+            network::sessions::set_wake_limit(&hub.store, limit)?;
+            network::emit(hub);
+            serde_json::json!({})
+        }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
 }

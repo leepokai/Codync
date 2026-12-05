@@ -462,6 +462,8 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     public var description = ""
     public var members: [String]
     public var pinned: Bool?
+    /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
+    public var limits: [String: Limit]?
 
     public init(name: String, description: String = "", members: [String]) {
         self.name = name
@@ -475,6 +477,7 @@ public struct GroupDraft: Codable, Hashable, Sendable {
         description = group.description
         members = group.members
         pinned = group.pinned
+        limits = group.limits
     }
 }
 
@@ -527,6 +530,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var slowNearLimitPercent: Int?
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
+    public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -580,6 +585,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         slowNearLimitPercent = bot.slowNearLimitPercent
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
+        limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -647,6 +653,12 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
+        // Limit by limit: one changed on another device survives a save here that changed a different one.
+        if let fresh = fresh.limits {
+            var merged = draft.limits ?? [:]
+            for (key, value) in fresh where self.limits?[key] == base.limits?[key] { merged[key] = value }
+            draft.limits = merged
+        }
         return draft
     }
 }

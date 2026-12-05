@@ -9,6 +9,7 @@ mod archive;
 mod bots;
 mod devices;
 mod entries;
+mod limits;
 mod memory;
 mod model;
 mod plans;
@@ -19,6 +20,7 @@ pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub use entries::INTERRUPTED;
+pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, DEFAULT_THREADS, Entry,
     EntryKind, Fallback, Lane, MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id,

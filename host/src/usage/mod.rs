@@ -28,23 +28,21 @@ use std::time::Duration;
 const POLL_EVERY: Duration = Duration::from_mins(5);
 /// How long a forced refresh holds up whoever asked. A slower reader lands through `usage` events.
 const REFRESH_WAIT: Duration = Duration::from_mins(1);
-/// Usage of a plan above which background work (dreaming, the lead's check-ins, waking a bot for its threads) waits.
-/// The bot's own usage brakes go by the percents the user set (`BotConfig::slow_near_limit_percent`,
-/// `pause_near_limit_percent`).
-pub(crate) const HEADROOM_PERCENT: f64 = 75.0;
 /// While the agent's checks fail (offline, the API unreachable), a reading older than this says nothing about now.
 /// Checks that succeed keep their reading however old: a reader that reads seldom (Copilot's, every 30 minutes)
 /// or only on a turn (Claude's status line) still knows, and a window that reset since no longer counts.
 const STALE_AFTER_MS: i64 = 30 * 60 * 1000;
 
-/// Usage of the plan `cfg`'s agent runs on (its login profile's, or the default login's) above
-/// [`HEADROOM_PERCENT`] in any window. A note (today's tokens, a dollar balance) is not a plan window. Not knowing is
-/// not near: no reading, one older than [`STALE_AFTER_MS`] while checks fail, or a window that has reset since.
-pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
-    above(hub, cfg, HEADROOM_PERCENT)
+/// Whether `cfg`'s background work (dreaming, the lead's check-ins, the watchdog waking it for its threads) waits:
+/// only when the bot has that brake on (`limits.backgroundNearLimit`, off by default) and its plan is past the
+/// brake's percent ([`above`]).
+pub fn background_waits(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
+    cfg.limits.cap(crate::store::LimitKey::BackgroundNearLimit).is_some_and(|at| above(hub, cfg, f64::from(at)))
 }
 
-/// Usage of the plan `cfg`'s agent runs on above `percent` in any window, read as [`near_limit`] reads it.
+/// Usage of the plan `cfg`'s agent runs on (its login profile's, or the default login's) above `percent` in any
+/// window. A note (today's tokens, a dollar balance) is not a plan window. Not knowing is not near: no reading, one
+/// older than [`STALE_AFTER_MS`] while checks fail, or a window that has reset since.
 pub fn above(hub: &Hub, cfg: &crate::store::BotConfig, percent: f64) -> bool {
     let profile = crate::agent::login_profiles::of_bot(&hub.store, &cfg.backend, cfg);
     let model = cfg.model.as_deref().unwrap_or_default();
@@ -623,8 +621,8 @@ mod tests {
         let now = crate::store::now_ms();
         let checked = Checked { updated_at: now, failed_at: None };
         let note = Window { percent: 99.0, ..Window::note("cost", "Cost today", "$9") };
-        assert!(!over(&[note], checked, HEADROOM_PERCENT, now));
-        assert!(over(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, HEADROOM_PERCENT, now));
+        assert!(!over(&[note], checked, 75.0, now));
+        assert!(over(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, 75.0, now));
     }
 
     #[test]
@@ -632,18 +630,15 @@ mod tests {
         let now = crate::store::now_ms();
         let high = [Window::new("five_hour", "5-hour", 90.0, Some(now + 3_600_000))];
         let read = |ago: i64, failed: bool| Checked { updated_at: now - ago, failed_at: failed.then_some(now) };
-        assert!(over(&high, read(60_000, false), HEADROOM_PERCENT, now), "a fresh reading counts");
-        assert!(over(&high, read(60_000, true), HEADROOM_PERCENT, now), "one failed check keeps a fresh reading");
+        assert!(over(&high, read(60_000, false), 75.0, now), "a fresh reading counts");
+        assert!(over(&high, read(60_000, true), 75.0, now), "one failed check keeps a fresh reading");
         // Checks failing for an hour (the API unreachable): what was read then says nothing about now.
-        assert!(!over(&high, read(STALE_AFTER_MS + 1, true), HEADROOM_PERCENT, now));
+        assert!(!over(&high, read(STALE_AFTER_MS + 1, true), 75.0, now));
         // A reader that reads seldom (Copilot's, every 30 minutes) or on a turn only: its last reading still holds.
-        assert!(over(&high, read(31 * 60 * 1000, false), HEADROOM_PERCENT, now), "an old reading no check contradicts");
-        assert!(!over(&high, Checked::default(), HEADROOM_PERCENT, now), "never read");
+        assert!(over(&high, read(31 * 60 * 1000, false), 75.0, now), "an old reading no check contradicts");
+        assert!(!over(&high, Checked::default(), 75.0, now), "never read");
         let reset = [Window::new("five_hour", "5-hour", 90.0, Some(now - 1))];
-        assert!(
-            !over(&reset, read(60_000, false), HEADROOM_PERCENT, now),
-            "a window that has reset since is empty again"
-        );
+        assert!(!over(&reset, read(60_000, false), 75.0, now), "a window that has reset since is empty again");
     }
 
     #[test]

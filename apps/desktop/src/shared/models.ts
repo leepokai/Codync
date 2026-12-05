@@ -3,6 +3,7 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
+import { normalizeLimits, type Limit } from './limits.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -123,6 +124,9 @@ export interface Bot {
    * Continue. Null from a host before the setting. */
   pauseNearLimit: boolean | null
   pauseNearLimitPercent: number | null
+  /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
+   * before them. */
+  limits: Record<string, Limit> | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -224,6 +228,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
+    limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -1075,6 +1080,9 @@ export interface BotDraft {
   slowNearLimitPercent?: number
   pauseNearLimit?: boolean
   pauseNearLimitPercent?: number
+  /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
+   * limit stays. */
+  limits?: Record<string, Limit>
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -1130,4 +1138,6 @@ export interface GroupDraft {
   description: string
   members: string[]
   pinned?: boolean
+  /** Only the limits changed here (`Bot.limits`). */
+  limits?: Record<string, Limit>
 }

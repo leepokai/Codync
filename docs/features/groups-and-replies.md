@@ -50,7 +50,11 @@ quotes itself.
 
 ## How a group answers (`host/src/chat/group.rs`, `group/rooms.rs`, Grok Bot's design)
 
-- The user's message starts a *room turn* in the group: up to 3 rounds, 10 replies in all.
+- The user's message starts a *room turn* in the group: rounds go on while members @-mention someone who hasn't
+  spoken since. The group's **Limits** card (its `limits.groupRounds`, `groupReplies`; off by default, 3 rounds and
+  10 replies unless moved: [usage brakes](usage-limits.md#usage-brakes)) stops it sooner, with an info notice in the
+  room ("The room stopped after {count} rounds, its limit in the group's settings.", or replies) and
+  `group_turn_limited`.
 - Who answers the first round: the members the user @-mentioned (full name, name without
   spaces, or first word; `@all` / `@everyone`) or replied to, or everyone if none is. A reply to
   a member's message counts like `@`-mentioning it.

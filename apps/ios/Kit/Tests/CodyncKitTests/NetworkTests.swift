@@ -128,3 +128,9 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false}"#.utf8)).accessRules == nil)
     #expect(try JSONDecoder().decode(NetworkView.self, from: Data(#"{"joined":false,"accessRules":7}"#.utf8)).accessRules?.groups == [])
 }
+
+@Test func theComputersSessionWakeLimitReadsWhenTheHostHasIt() throws {
+    let view = { (json: String) in try JSONDecoder().decode(NetworkView.self, from: Data(json.utf8)) }
+    #expect(try view(#"{"joined":false}"#).sessionWakes == nil, "an older host: no row")
+    #expect(try view(#"{"joined":false,"sessionWakes":{"on":true,"at":6}}"#).sessionWakes == Limit(on: true, at: 6))
+}

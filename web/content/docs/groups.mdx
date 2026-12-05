@@ -34,7 +34,7 @@ When you send a message, the group runs a round of answers:
 2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
 3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
 4. **More rounds.** A member brings another into the conversation by @-mentioning it: the next round asks only the members another member @-mentioned that haven't answered or passed since that mention (a member's `@all` or `@everyone` names all the others).
-5. **The end.** The exchange stops after a round in which nobody mentions another member, after three rounds, or after ten replies in all.
+5. **The end.** The exchange stops after a round in which nobody mentions another member. To stop it sooner, turn on **Limit rounds** (3 unless you change it, 1 to 10) or **Limit replies** (10, 2 to 50) in the group's settings under **Limits**; both are off unless you turn them on. When one stops the exchange, the group shows a note saying so.
 
 Each member's reply is the one message the room sees. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. In a group a member has the tools a bot's thread has, computer use and Manage the team included when the bot has them; it can't message other bots or set follow-ups there, so it @-mentions other members instead. Open **Full conversation** to see its steps.
 

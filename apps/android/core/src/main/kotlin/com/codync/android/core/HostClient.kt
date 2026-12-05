@@ -127,6 +127,9 @@ data class Bot(
      *  Continue. Null from an older host: no setting to show. */
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** Its limits on runaway work, by key (`limits`, each off by default; a group's on its room turns). Null from an older
+     *  host: none to show. Keys this app doesn't know are kept and never shown. */
+    val limits: Map<String, Limit>? = null,
     /** Its folder is in a git repository: where [threadWorktrees] matters. */
     val gitRepo: Boolean = false,
     /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`). */

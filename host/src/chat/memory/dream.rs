@@ -273,7 +273,9 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
         return Ok(Ran::Done { more: false });
     };
     // Dreaming never spends the user's last headroom.
-    if crate::usage::near_limit(hub, &cfg) {
+    if crate::usage::background_waits(hub, &cfg) {
+        let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
         return Ok(Ran::Later);
     }
     let shared = super::shared(&cfg);

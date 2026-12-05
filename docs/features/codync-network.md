@@ -246,8 +246,9 @@ that was off learns of a removal.
   inbox socket and token Claude Code gives its own children (`codync_network::post_to_own_claude_session`): an idle
   session starts a turn on it. A message written mid-turn didn't reach the turn in testing, so it waits for idle.
   Claude Code itself frames it as from "another Claude session" with its own rules against escalation. Confirmed
-  (`told`, `push`) only once written. A session is woken at most `WAKES_PER_HOUR` (12) times an hour, so two
-  sessions answering each other can't keep each other working unattended; a wake counts once confirmed, and past that the session isn't woken
+  (`told`, `push`) only once written. With the computer's **Limit session wake-ups** on (the Network page's Limits card, `sessionWakes`, off by default,
+  12 an hour unless moved: [usage brakes](usage-limits.md#usage-brakes)), a session is woken at most that many times
+  an hour, so two sessions answering each other can't keep each other working unattended; a wake counts once confirmed, and past that the session isn't woken
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).

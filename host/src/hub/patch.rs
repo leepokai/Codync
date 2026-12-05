@@ -9,7 +9,14 @@ use serde_json::Value;
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
+        if k == "limits"
+            && let Some(sent) = v.as_object()
+        {
+            // The limits an app sends join the saved ones: one it leaves out keeps what the user set.
+            for (limit, value) in sent {
+                merged[k][limit] = value.clone();
+            }
+        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
             merged[k] = v.clone();
         }
     }

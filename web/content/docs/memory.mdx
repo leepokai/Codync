@@ -71,6 +71,8 @@ Dreaming runs in a session of its own, away from the chat, on the bot's own agen
 
 The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
 
+If dreaming fails (for example, the agent can't sign in), the **Dreams** tab says **Dreaming failed**, with when, how many times in a row, and the agent's error. Dreaming keeps trying, waiting longer each time (up to a few hours), and nothing new is remembered until a run goes through; then the notice goes away. If your Claude Code reaches Anthropic through a gateway set in the `env` of its `settings.json`, dreaming uses that too.
+
 ## The agent's own memory
 
 Some agents keep a memory of their own, such as Claude Code's auto memory. Codync turns it off for every bot by default, so each bot has one memory and you see all of it here.

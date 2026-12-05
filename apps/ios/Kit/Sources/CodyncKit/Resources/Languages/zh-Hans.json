@@ -2742,6 +2742,6 @@
   "Finished: {title}": "已完成：{title}",
   "Couldn't finish: {title}": "未能完成：{title}",
   "Stopped: {title}": "已停止：{title}",
-  "Dreaming failed": "梦境失败",
+  "Dreaming failed": "整理记忆失败",
   "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "已连续尝试 {count} 次。稍后会再试；在那之前不会记住新的内容。"
 }

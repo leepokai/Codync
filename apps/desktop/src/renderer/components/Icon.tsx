@@ -28,6 +28,7 @@ export function Icon({ name, size, weight = 'regular', color, style, className, 
     return (
       <span
         className={className}
+        data-symbol={name}
         title={title}
         aria-hidden={title ? undefined : true}
         style={{
@@ -51,6 +52,7 @@ export function Icon({ name, size, weight = 'regular', color, style, className, 
   return (
     <svg
       className={className}
+      data-symbol={name}
       aria-hidden={title ? undefined : true}
       viewBox="0 0 24 24"
       fill="none"

@@ -3,24 +3,24 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// Draws each skill word of this text field (`/<id>` of one of `skills` standing as its own word, the rule of
-    /// `SlashCommands.skillWords`; with `later` false only a leading one) on the chip's capsule, as the desktop's chips.
-    /// `text` is the field's: a change made in code (a pick from the list, a draft put back) posts no notification, so
-    /// the capsules follow it from here.
-    func skillCapsules(_ skills: ChipSkills, later: Bool, text: String) -> some View {
-        background(SkillCapsuleHook(skills: skills, later: later, text: text).allowsHitTesting(false).accessibilityHidden(true))
+    /// Draws each command word of this text field (`/<name>` of one of `commands` where it acts, the rule of
+    /// `SlashCommands.capsuleWords`; with `later` false only a leading one) on the capsule's fill, as the desktop's
+    /// capsules. `text` is the field's: a change made in code (a pick from the list, a draft put back) posts no
+    /// notification, so the capsules follow it from here.
+    func commandCapsules(_ commands: [SlashCommand], later: Bool, text: String) -> some View {
+        background(CommandCapsuleHook(commands: commands, later: later, text: text).allowsHitTesting(false).accessibilityHidden(true))
     }
 }
 
 /// The capsules sit in the field's text view under its text, drawn beside it, never into it: the text storage is never
 /// touched, so input methods (Zhuyin, Pinyin), dictation, spell check, Return and the caret work as in any field, and the
-/// draft stays the plain `/<id>` text.
-private struct SkillCapsuleHook: UIViewRepresentable {
-    let skills: ChipSkills
+/// draft stays the plain `/<name>` text.
+private struct CommandCapsuleHook: UIViewRepresentable {
+    let commands: [SlashCommand]
     let later: Bool
     let text: String
 
-    func makeCoordinator() -> SkillCapsuleLayer { SkillCapsuleLayer() }
+    func makeCoordinator() -> CommandCapsuleLayer { CommandCapsuleLayer() }
 
     func makeUIView(context: Context) -> FieldTextViewFinder {
         let view = FieldTextViewFinder()
@@ -29,23 +29,23 @@ private struct SkillCapsuleHook: UIViewRepresentable {
     }
 
     func updateUIView(_ view: FieldTextViewFinder, context: Context) {
-        context.coordinator.words = (skills, later)
+        context.coordinator.words = (commands, later)
         view.find()
     }
 }
 
-/// The capsules of one text view: redrawn when its text, layout or the skills change.
-@MainActor final class SkillCapsuleLayer: NSObject {
-    var words: (skills: ChipSkills, later: Bool) = ([], true) {
+/// The capsules of one text view: redrawn when its text, layout or the commands change.
+@MainActor final class CommandCapsuleLayer: NSObject {
+    var words: (commands: [SlashCommand], later: Bool) = ([], true) {
         // Set on every update (each change of the text too), before the field has put the new text in: drawn on the next turn.
         didSet { Task { [weak self] in self?.redraw() } }
     }
     private weak var textView: UITextView?
-    /// Holds a capsule view per line a skill word takes, behind the text.
+    /// Holds a capsule view per line a command word takes, behind the text.
     private let backdrop = UIView()
     private var sizeWatch: NSKeyValueObservation?
 
-    /// The chip's `field` fill, resolved per appearance.
+    /// The capsule's `field` fill, resolved per appearance.
     private static let fill = UIColor { UIColor(Palette.text).resolvedColor(with: $0).withAlphaComponent(0.06) }
 
     override init() {
@@ -75,7 +75,7 @@ private struct SkillCapsuleHook: UIViewRepresentable {
         guard let textView else { return }
         textView.sendSubviewToBack(backdrop)
         let text = textView.text ?? ""
-        let rects = SlashCommands.skillWords(text, skills: words.skills, later: words.later).flatMap { word in
+        let rects = SlashCommands.capsuleWords(text, commands: words.commands, later: words.later).flatMap { word in
             Self.lines(of: word, in: text, on: textView)
         }
         while backdrop.subviews.count < rects.count {
@@ -93,7 +93,7 @@ private struct SkillCapsuleHook: UIViewRepresentable {
     }
 
     /// Where a word (character offsets in `text`) stands in the text view, one rect per line it takes, a little wider
-    /// than its glyphs, as the chip's padding.
+    /// than its glyphs, as the capsule's padding.
     private static func lines(of word: Range<Int>, in text: String, on view: UITextView) -> [CGRect] {
         let start = text.index(text.startIndex, offsetBy: word.lowerBound)
         let end = text.index(start, offsetBy: word.count)

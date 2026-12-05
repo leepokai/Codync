@@ -41,7 +41,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use bot::{AgentModel, Bot, Brake, CommandSource, ModelOption, OwnMemory, pressed};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};

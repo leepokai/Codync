@@ -177,6 +177,7 @@ MAP = {
     "plus.rectangle.on.rectangle": "library_add",
     "point.3.connected.trianglepath.dotted": "hub",
     "power": "power_settings_new",
+    "puzzlepiece.extension": "extension",
     "qrcode": "qr_code_2",
     "qrcode.viewfinder": "qr_code_scanner",
     "questionmark.circle": "help",

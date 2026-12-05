@@ -1,7 +1,13 @@
-// The message box's editable element: draws the draft's pieces (text, skill chips) into it and maps the caret between
-// the element and offsets in the draft's text. A chip is `contenteditable=false`, so the caret steps over it whole and
-// Backspace takes it whole; it counts as its `/<id>` in offsets. Pure rules: skill-chips.ts.
-import { chipShows, nodesText, type Caret, type ChipSkill, type DraftPiece, type NodeLike } from './skill-chips'
+// The message box's editable element: draws the draft's pieces (text, command capsules) into it and maps the caret
+// between the element and offsets in the draft's text. A capsule is `contenteditable=false`, so the caret steps over it
+// whole and Backspace takes it whole; it counts as its `/<name>` in offsets. Pure rules: command-capsules.ts.
+import { capsuleShows, nodesText, type Capsules, type Caret, type DraftPiece, type NodeLike } from './command-capsules'
+
+/** Where a drawn capsule's symbol goes, and which symbol. */
+export interface IconSlot {
+  slot: HTMLElement
+  icon: string
+}
 
 /** The draft the element holds. */
 export function editorText(root: HTMLElement): string {
@@ -9,7 +15,7 @@ export function editorText(root: HTMLElement): string {
 }
 
 /** Whether the element already holds exactly `pieces`, drawn the way `drawPieces` draws them with `skills`. */
-export function drawnAs(root: HTMLElement, pieces: DraftPiece[], skills: ReadonlyMap<string, ChipSkill>): boolean {
+export function drawnAs(root: HTMLElement, pieces: DraftPiece[], capsules: Capsules): boolean {
   const nodes = [...root.childNodes]
   const tail = pieces.at(-1)?.kind === 'text' && pieces.at(-1)!.text.endsWith('\n')
   if (nodes.length !== pieces.length + (tail ? 1 : 0)) return false
@@ -17,32 +23,33 @@ export function drawnAs(root: HTMLElement, pieces: DraftPiece[], skills: Readonl
   return pieces.every((piece, i) => {
     const node = nodes[i]
     if (piece.kind === 'text') return node instanceof Text && node.data === piece.text
-    const shown = chipShows(piece.id, skills.get(piece.id))
-    return node instanceof HTMLElement && node.dataset.skill === piece.id && node.title === shown.tooltip && node.lastChild?.textContent === shown.name
+    const shown = capsuleShows(piece.name, capsules.get(piece.name))
+    return node instanceof HTMLElement && node.dataset.command === piece.name && node.dataset.icon === shown.icon && node.title === shown.tooltip && node.lastChild?.textContent === shown.name
   })
 }
 
 /**
- * Draws `pieces` into the element: text as text, a skill as a chip with an empty `.skill-chip-icon` for its symbol, and a
- * line break after a final newline so the empty last line shows. Returns each chip's icon slot.
+ * Draws `pieces` into the element: text as text, a command as a capsule with an empty `.command-capsule-icon` for its
+ * symbol, and a line break after a final newline so the empty last line shows. Returns each capsule's symbol slot.
  */
-export function drawPieces(root: HTMLElement, pieces: DraftPiece[], skills: ReadonlyMap<string, ChipSkill>): HTMLElement[] {
-  const icons: HTMLElement[] = []
+export function drawPieces(root: HTMLElement, pieces: DraftPiece[], capsules: Capsules): IconSlot[] {
+  const icons: IconSlot[] = []
   const nodes = pieces.map((piece) => {
     if (piece.kind === 'text') return document.createTextNode(piece.text)
-    const shown = chipShows(piece.id, skills.get(piece.id))
-    const chip = document.createElement('span')
-    chip.className = 'skill-chip'
-    chip.contentEditable = 'false'
-    chip.dataset.skill = piece.id
-    chip.title = shown.tooltip
-    const icon = document.createElement('span')
-    icon.className = 'skill-chip-icon'
+    const shown = capsuleShows(piece.name, capsules.get(piece.name))
+    const capsule = document.createElement('span')
+    capsule.className = 'command-capsule'
+    capsule.contentEditable = 'false'
+    capsule.dataset.command = piece.name
+    capsule.dataset.icon = shown.icon
+    capsule.title = shown.tooltip
+    const slot = document.createElement('span')
+    slot.className = 'command-capsule-icon'
     const name = document.createElement('span')
     name.textContent = shown.name
-    chip.append(icon, name)
-    icons.push(icon)
-    return chip
+    capsule.append(slot, name)
+    icons.push({ slot, icon: shown.icon })
+    return capsule
   })
   const last = pieces.at(-1)
   if (last?.kind === 'text' && last.text.endsWith('\n')) {
@@ -69,7 +76,7 @@ export function selectionOffsets(root: HTMLElement): Caret | null {
   return { start: upTo(range.startContainer, range.startOffset), end: upTo(range.endContainer, range.endOffset) }
 }
 
-/** Where the draft's `offset` is in the element, never inside a chip. */
+/** Where the draft's `offset` is in the element, never inside a capsule. */
 function position(root: HTMLElement, offset: number): { node: Node; offset: number } {
   let left = offset
   const nodes = [...root.childNodes]

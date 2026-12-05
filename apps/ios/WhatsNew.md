@@ -26,6 +26,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 - 需要你處理的 thread（等核准、選擇、登入，或等用量上限重置後重新傳送）在 bot 詳細資料裡點下去，現在會打開那個 thread，卡片就在裡面；之前等用量重置的 thread 點了沒反應。
+- 所有 / 指令現在都以膠囊顯示，圖示說明指令來自哪裡（Codync 技能、agent 自己的指令或技能、外掛、MCP 伺服器）；指令清單、輸入框和送出的訊息用同一個圖示。/plan、/side 和 agent 的指令（例如 /compact）開頭的訊息也會以膠囊開頭。/fast 已從指令清單移除，快速模式請在模型面板或 bot 設定裡切換。
 ### en-US
 - Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
@@ -46,6 +47,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A thread that needs you (an approval, a choice, a sign-in, or a resend waiting for a usage limit to reset) now opens when you tap it in a bot's details, with its card inside; one waiting for a limit used to do nothing.
 
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
+- Every / command now shows as a capsule whose icon says where it comes from (a Codync skill, the agent's own command or skill, a plugin, an MCP server), the same icon in the / list, the box and the sent message; messages starting with /plan, /side or an agent's command (such as /compact) lead with its capsule too. /fast is no longer in the / list: switch Fast mode in the model panel or the bot's settings.
 ## 2.57.2
 ### zh-Hant
 - 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。

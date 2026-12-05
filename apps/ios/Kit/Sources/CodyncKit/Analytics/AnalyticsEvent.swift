@@ -61,8 +61,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case hiddenSectionToggled(open: Bool)
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
     case botUnhidden(UnhideSource)
-    /// The message box took a picked skill out whole: its chip, or Backspace at a skill word's end. Where it stood; never
-    /// which skill.
+    /// The message box took a command out whole: Backspace at the end of its capsule (a skill's, or any command leading the
+    /// box). Where it stood; never which command.
     case skillChipRemoved(ChipPlace)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
@@ -140,7 +140,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
-    /// Where a skill chip stood in the message box: leading it, or later in the text.
+    /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {

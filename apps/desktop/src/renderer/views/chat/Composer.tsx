@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { groupFastMode } from '@shared/fast-mode'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -24,8 +23,8 @@ import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
 import { mentionSuggestions, returnMentions, withMention } from './mentions'
-import { builtInCommand, chipSkills, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
-import { removedChip, skillInsert, slashTrigger, type Caret } from './skill-chips'
+import { builtInCommand, capsules as capsulesOf, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
+import { commandInsert, removedCapsule, slashTrigger, type Caret } from './command-capsules'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
@@ -50,11 +49,11 @@ export interface ThreadBox {
 
 /**
  * The message box under a chat: send, or stop while the bot (or the group) is working there. A leading `/` lists
- * the commands (a group's are its bots'), a `/` later in the text the skills, and a picked skill shows as a chip; in a group, typing `@` lists its bots. While `reply` is set, the
+ * the commands (a group's are its bots'), a `/` later in the text the skills, and a picked command shows as a capsule; in a group, typing `@` lists its bots. While `reply` is set, the
  * message it quotes sits at the top of the box and goes out with the next send. Under an artifact, `about` is the
  * artifact: the box keeps a draft of its own, and every message replies to the artifact's card. For a `thread` it is
  * the same box, writing there: text, dictation and files where the thread takes them, without what only the chat takes
- * (replies, calls, Fast).
+ * (replies, calls).
  */
 export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, onCall, onInterrupt }: {
   botId: string
@@ -116,7 +115,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         ? tr('Queue a message for {name}').replace('{name}', name)
         : tr('Ask {name}').replace('{name}', name)
 
-  // The chat's sent bubbles draw its skills as chips (SkillText), so read them once even before a `/` is typed.
+  // The chat's sent bubbles draw its commands as capsules (CommandText), so read the skills once even before a `/` is typed.
   useEffect(() => { void plugins.load() }, [plugins])
   // Picking a message to reply to brings the caret here.
   useEffect(() => {
@@ -137,23 +136,14 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
   const hostVersion = store.hostVersion?.version
   const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
-  const skills = chipSkills(allCommands, hostVersion)
-  // Fast mode, a side question, a new session and a plan are the bot's own, run from its chat: a thread offers skills and its agent's commands.
-  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
+  // A side question, a new session and a plan are the bot's own, run from its chat: a thread offers skills and its agent's commands.
+  const chatCommands = allCommands.filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
+  const capsules = capsulesOf(chatCommands, hostVersion)
+  const commands = trigger === null ? [] : offeredAt(matching(chatCommands, trigger.query), trigger.place, hostVersion)
 
   const run = (command: SlashCommand) => {
     if (!bot) return
     switch (command.action.kind) {
-      case 'fast':
-        if (isGroup(bot)) {
-          // Each member's own Fast mode: all on, or all back off.
-          const fast = groupFastMode(members)
-          for (const m of fast?.members ?? []) store.setFastMode(m, fast?.state === 'off')
-        } else {
-          store.setFastMode(bot, !bot.fastMode)
-        }
-        setDraft('')
-        break
       case 'side':
       case 'plan':
         setDraft(`/${command.name} `)
@@ -166,7 +156,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
       case 'agent':
         // In place of the `/partial`, the way typing would, so it can be undone (an agent's command is listed only for a
         // whole-draft `/partial`, its skills later in the text too).
-        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.name))
+        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, commandInsert(draft, trigger, command.name))
         break
     }
     field.current?.focus()
@@ -174,7 +164,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, members, hostVersion, store.hasPlanThreads)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)
@@ -208,7 +198,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     <VStack>
       <div className="composer" {...attach.drop}>
         <div className="composer-surface">
-          <CommandMenu menu={commandMenu} agent={{ registry: (id) => store.agentRegistry(id), name: (id) => store.backendName(id) }} />
+          <CommandMenu menu={commandMenu} agentName={(id) => store.backendName(id)} />
           <MentionMenu menu={mentionMenu} />
           <ComposerReveal open={!!reply}>
             {reply ? (
@@ -227,10 +217,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               value={draft}
               placeholder={placeholder}
               label={thread ? thread.placeholder : tr(reply ? 'Reply' : 'Message')}
-              skills={skills}
+              capsules={capsules}
               onCaret={setCaret}
               onChange={(text, at) => {
-                const removed = removedChip(draft, text, skills)
+                const removed = removedCapsule(draft, text, capsules)
                 if (removed) analytics.track({ event: 'skill_chip_removed', place: removed })
                 setDraft(text)
                 setCaret(at)

@@ -249,8 +249,9 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object BotUnhiddenFromList : AnalyticsEvent("bot_unhidden") {
         override val properties get() = mapOf("source" to JsonPrimitive("list"))
     }
-    /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
-     *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
+    /** The message box took a command out whole: Backspace at the end of its capsule, a skill's or any command leading the box
+     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which
+     *  command. */
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }

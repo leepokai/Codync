@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { api, attach } from './sandbox.ts'
 
-test('a / later in the text offers the skills, and a picked skill is one chip that sends as /<id>', async () => {
+test('a / later in the text offers the skills, and a picked skill is one capsule that sends as /<id>', async () => {
   const { browser, page } = await attach()
   // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query.
   const run = String(Date.now())
@@ -10,11 +10,16 @@ test('a / later in the text offers the skills, and a picked skill is one chip th
   let botId: string | undefined
   const field = page.locator('.composer .composer-input')
   const rows = page.getByRole('listbox', { name: 'Commands' }).getByRole('option')
-  const chip = field.locator(`.skill-chip[data-skill="${skill.id}"]`)
+  const chip = field.locator(`.command-capsule[data-command="${skill.id}"]`)
   try {
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], skills: [skill.id], permission: 'auto', fastModeSupport: 'offered' })
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
+
+    // The whole list: Codync's commands and the skill, no Fast mode (it lives in the run options).
+    await field.fill('/')
+    await expect(rows.first()).toBeVisible()
+    await expect(rows.filter({ hasText: 'Fast mode' })).toHaveCount(0)
 
     // Inside a word or a URL a slash is only a slash.
     await field.fill('and/')
@@ -22,7 +27,7 @@ test('a / later in the text offers the skills, and a picked skill is one chip th
     await field.fill('see https://a/')
     await expect(rows).toHaveCount(0)
 
-    // After a space: only the skills, not Fast mode or Side question, and typing filters them.
+    // After a space: only the skills, not Side question or Plan, and typing filters them.
     await field.fill('Open the page with ')
     await field.pressSequentially('/')
     await expect(rows).toHaveCount(1)
@@ -35,6 +40,7 @@ test('a / later in the text offers the skills, and a picked skill is one chip th
     await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} `)
     await expect(chip).toHaveText(skill.name)
     await expect(chip).toHaveAttribute('title', 'Opens pages in a browser')
+    await expect(chip.locator('[data-symbol="book.pages"]')).toHaveCount(1)
     await expect(rows).toHaveCount(0)
     await field.pressSequentially('now')
     await expect(field).toHaveAttribute('data-value', `Open the page with /${skill.id} now`)
@@ -90,18 +96,33 @@ test('a / later in the text offers the skills, and a picked skill is one chip th
       const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
       return entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
     }).toEqual([`check /${skill.id} please`])
-    await page.locator('.composer').screenshot({ path: 'test-results/skill-chip-composer-empty.png' })
+    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-composer-empty.png' })
 
     // The sent bubble draws the same chip, and copies and finds as the text.
     const bubble = page.locator('.bubble.user').last()
-    await expect(bubble.locator(`.skill-chip[data-skill="${skill.id}"]`)).toHaveText(skill.name)
+    await expect(bubble.locator(`.command-capsule[data-command="${skill.id}"]`)).toHaveText(skill.name)
     await expect(bubble).toContainText('please')
-    await bubble.screenshot({ path: 'test-results/skill-chip-bubble.png' })
+    await bubble.screenshot({ path: 'test-results/command-capsule-bubble.png' })
 
     // A leading chip, for the screenshot.
     await field.fill(`/${skill.id} merge these`)
     await expect(chip).toHaveCount(1)
-    await page.locator('.composer').screenshot({ path: 'test-results/skill-chip-composer.png' })
+    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-composer.png' })
+
+    // Codync's own command is a capsule too, with its own symbol, in the box and in the bubble it leaves.
+    const plan = '.command-capsule[data-command="plan"][data-icon="list.bullet.clipboard"]'
+    await field.fill('/pla')
+    await rows.filter({ hasText: 'Plan' }).first().click()
+    await expect(field).toHaveAttribute('data-value', '/plan ')
+    await expect(field.locator(plan)).toHaveText('Plan')
+    await field.pressSequentially('the release with /' + skill.id)
+    await expect(field.locator('.command-capsule')).toHaveCount(1, { timeout: 1000 })
+    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-plan-composer.png' })
+    await field.press('End')
+    await field.press('Enter')
+    const planned = page.locator('.bubble.user', { hasText: 'the release' }).last()
+    await expect(planned.locator(plan)).toHaveCount(1)
+    await planned.screenshot({ path: 'test-results/command-capsule-plan-bubble.png' })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await api(page, 'removeSkill', { id: skill.id }).catch(() => {})

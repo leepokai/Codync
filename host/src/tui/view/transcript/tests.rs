@@ -360,3 +360,21 @@ async fn a_members_line_about_its_task_reads_from_its_marker_not_the_english_tex
     assert!(text.contains("Finished: Ship the fix") && text.contains("Patched auth.rs."), "{text}");
     assert!(!text.contains("fallback text"), "{text}");
 }
+
+#[tokio::test]
+async fn a_sent_plan_draws_its_command_as_a_capsule() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.selected = Some("a".into());
+    app.plan_threads = true;
+    app.on_msg(Msg::Event(json!({"type":"entry", "entry":{"id":"asked", "botId":"a", "seq":1, "kind":"user",
+        "data":{"text":"/plan the launch", "plan":true}}})));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let bold = |text: &str| {
+        let span = chat.lines.iter().flat_map(|l| &l.spans).find(|s| s.content.contains(text)).expect(text);
+        span.style.add_modifier.contains(Modifier::BOLD)
+    };
+    assert!(bold("/plan"), "the capsule");
+    assert!(!bold("the launch"), "the topic stays text");
+}

@@ -3,20 +3,24 @@
 //! one with how it ended; the member's own chat is told at its next prompt ([`notes`]) and gets the report as for any
 //! of its tasks. Neither line starts a room turn.
 
+use crate::LockExt;
 use crate::analytics::errors::host_error;
 use crate::chat::work::FromGroup;
 use crate::hub::Hub;
 use crate::store::{BotConfig, EntryKind, Lane, Store};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::sync::Mutex;
 
 /// How much of a task's brief its member's own chat is told; the whole brief is on the task.
 const NOTE_BRIEF: usize = 2000;
 /// How much of a task's result the group's line carries.
 const SUMMARY_CHARS: usize = 200;
+/// Held while a member's notes are read and written, so a note added meanwhile is never lost.
+static NOTES: Mutex<()> = Mutex::new(());
 
 /// What a group's line about a member's task says (`data.groupTask.status`).
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub enum Line {
     Started,
@@ -26,14 +30,19 @@ pub enum Line {
 }
 
 impl Line {
+    /// Its words in English, with `{title}` for the task's title: the key the clients translate.
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Started => "Started: {title}",
+            Self::Done => "Finished: {title}",
+            Self::Failed => "Couldn't finish: {title}",
+            Self::Stopped => "Stopped: {title}",
+        }
+    }
+
     /// The English line older clients show as the message's text; newer ones word it from `status` and `title`.
     fn text(self, title: &str) -> String {
-        match self {
-            Self::Started => format!("Started: {title}"),
-            Self::Done => format!("Finished: {title}"),
-            Self::Failed => format!("Couldn't finish: {title}"),
-            Self::Stopped => format!("Stopped: {title}"),
-        }
+        self.template().replace("{title}", title)
     }
 }
 
@@ -57,6 +66,7 @@ pub fn started(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str,
         group.name
     );
     let key = notes_key(bot);
+    let _held = NOTES.locked();
     let mut notes: Vec<String> = hub.store.kv_get_json(&key).unwrap_or_default();
     notes.push(note);
     if let Err(error) = hub.store.kv_set_json(&key, &notes) {
@@ -64,8 +74,8 @@ pub fn started(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str,
     }
 }
 
-/// Member `bot`'s task from `group` ended (`status`, `result`): the group's line with how, unless the group or the
-/// member's place in it is gone.
+/// Member `bot`'s task from `group` ended (`line`, `result`), or starts again (`Line::Started`): the group's line
+/// with how, unless the group or the member's place in it is gone.
 pub fn finished(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: Line, result: Option<&str>) {
     let here = hub.store.bot(&group.id).ok().flatten().filter(|row| !row.deleted);
     if !here.is_some_and(|row| row.config.members.iter().any(|m| m == bot)) {
@@ -109,15 +119,23 @@ fn notes_key(bot: &str) -> String {
     format!("group.work.notes.{bot}")
 }
 
-/// What member `bot`'s own chat hasn't been told yet of the tasks it started from groups, as one line for its next
-/// prompt; taken, so it is told once.
-pub fn notes(store: &Store, bot: &str) -> Option<String> {
+/// What member `bot`'s own chat hasn't been told yet of the tasks it started from groups: how many notes, and them as
+/// one line for its next prompt. They stay until [`told`].
+pub fn notes(store: &Store, bot: &str) -> Option<(usize, String)> {
+    let notes: Vec<String> = store.kv_get_json(&notes_key(bot))?;
+    (!notes.is_empty()).then(|| (notes.len(), format!("[Codync: {}]", notes.join("\n\n"))))
+}
+
+/// Member `bot`'s own chat got the first `count` of its [`notes`]: they go, and any added since stay owed.
+pub fn told(store: &Store, bot: &str, count: usize) {
     let key = notes_key(bot);
-    let notes: Vec<String> = store.kv_get_json(&key)?;
-    if let Err(error) = store.kv_delete(&key) {
+    let _held = NOTES.locked();
+    let mut notes: Vec<String> = store.kv_get_json(&key).unwrap_or_default();
+    notes.drain(..count.min(notes.len()));
+    let kept = if notes.is_empty() { store.kv_delete(&key) } else { store.kv_set_json(&key, &notes) };
+    if let Err(error) = kept {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't clear a group task's note");
     }
-    (!notes.is_empty()).then(|| format!("[Codync: {}]", notes.join("\n\n")))
 }
 
 /// The group line `status` of a task that ended so.

@@ -101,9 +101,11 @@ impl Actor {
         {
             prompt = format!("{prompt}\n\n[Codync: {lines}]");
         }
-        // Work it started from a group chat, which this chat didn't see: told once, before what it answers.
-        if own_chat && let Some(notes) = crate::chat::group::work::notes(&self.hub.store, &self.cfg.id) {
+        // Work it started from a group chat, which this chat didn't see: told once (cleared when the turn went
+        // through), before what it answers.
+        if own_chat && let Some((count, notes)) = crate::chat::group::work::notes(&self.hub.store, &self.cfg.id) {
             prompt = format!("{notes}\n\n{prompt}");
+            self.group_notes = count;
         }
         Ok(prompt)
     }
@@ -416,6 +418,7 @@ impl Actor {
         self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.told = None;
+        self.group_notes = 0;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;
         self.announce = None;
@@ -622,6 +625,10 @@ impl Actor {
         }
         if done.is_ok() {
             self.file_codex_session();
+            let notes = std::mem::take(&mut self.group_notes);
+            if notes > 0 {
+                crate::chat::group::work::told(&self.hub.store, &self.cfg.id, notes);
+            }
         }
         if let (Some(user), Some(agent), "end_turn") = (self.turn_text.take(), &final_text, stop_reason.as_str()) {
             let turn = crate::chat::naming::Turn { user, agent: agent.clone() };

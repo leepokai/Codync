@@ -419,6 +419,10 @@ pub(super) struct Task {
     /// The group chat its member started it from (`add_task` in a room turn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<FromGroup>,
+    /// The group it came from heard how it ended: a reopened round ends with no second line there. Cleared by Try
+    /// again, which the group hears of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group_told: bool,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -515,6 +519,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             group: None,
+            group_told: false,
         }
     }
 

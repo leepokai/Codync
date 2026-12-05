@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupTaskLines, groupTaskOf } from './group-task.ts'
+import { groupTaskLines, groupTaskOf, groupTaskTarget } from './group-task.ts'
 
 const same = (text: string) => text
 
@@ -20,4 +20,11 @@ test('the first line says how the task stands in the reader’s language, with t
   assert.deepEqual(groupTaskLines({ bot: 'b', task: 't', title: 'Audit', status: 'failed', summary: 'Tests broke' }, tr), { head: '未能完成：Audit', summary: 'Tests broke' })
   assert.equal(groupTaskLines({ bot: 'b', task: 't', title: 'Audit', status: 'done' }, same).head, 'Finished: Audit')
   assert.equal(groupTaskLines({ bot: 'b', task: 't', title: 'Audit', status: 'stopped' }, same).head, 'Stopped: Audit')
+})
+
+test("a task's line opens its thread, else the member's chat, and nothing without the member", () => {
+  const task = { bot: 'a', task: 't1', title: 'Ship', status: 'done' as const }
+  assert.equal(groupTaskTarget(task, [{ id: 't1' }]), 'thread')
+  assert.equal(groupTaskTarget(task, [{ id: 't2' }]), 'chat')
+  assert.equal(groupTaskTarget(task, undefined), null)
 })

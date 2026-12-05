@@ -600,10 +600,28 @@ async fn a_member_starts_its_own_task_from_the_room_and_the_room_hears_how_it_we
     assert_eq!(line.data["groupTask"]["status"], "started");
     assert_eq!(line.data["groupTask"]["task"], task.as_str());
 
-    // The member's own chat is told once.
-    let note = work::notes(&hub.store, "a").expect("a note");
+    // The member's own chat is told once, after a prompt that carried the note went through.
+    let (count, note) = work::notes(&hub.store, "a").expect("a note");
     assert!(note.contains("\"Crew\"") && note.contains("Ship the fix") && note.contains("login redirect"), "{note}");
+    assert!(work::notes(&hub.store, "a").is_some(), "still owed until a prompt carried it");
+    work::told(&hub.store, "a", count);
     assert!(work::notes(&hub.store, "a").is_none(), "told once");
+
+    // The line is the host's: it moves no read position of the member's in the room.
+    assert_eq!(hub.store.last_spoke(&Lane::main("g"), "a"), 0);
+
+    // Stopped, it ends once for the room; tried again, the room hears it starts again; dropped while it waits, that
+    // it stopped.
+    let last_line = || {
+        let lines = hub.store.messages_after(&Lane::main("g"), 0, 20).unwrap();
+        (lines.len(), lines.last().map(|l| l.data["groupTask"]["status"].clone()))
+    };
+    crate::chat::work::stop(&hub, "a", Some(&task)).expect("stopped");
+    assert_eq!(last_line(), (2, Some(json!("stopped"))));
+    crate::chat::work::retry(&hub, "a", &task).expect("tried again");
+    assert_eq!(last_line(), (3, Some(json!("started"))));
+    crate::chat::work::drop_task(&hub, "a", &task).expect("dropped");
+    assert_eq!(last_line(), (4, Some(json!("stopped"))));
 
     // Its end: the room's line with the result's first line.
     let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
@@ -619,4 +637,20 @@ async fn a_member_starts_its_own_task_from_the_room_and_the_room_hears_how_it_we
     work::finished(&hub, "a", &crew, &task, "Ship the fix", work::Line::Failed, None);
     assert_eq!(hub.store.messages_after(&Lane::main("g"), 0, 10).unwrap().len(), lines.len());
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_members_task_line_asks_nobody_into_the_room() {
+    let members = [bot("a", "Alice"), bot("b", "Bob")];
+    let line = |text: &str, seq: i64| Entry {
+        seq,
+        kind: "agent".into(),
+        data: json!({"text": text, "author": "a", "final": true, "groupTask": {"bot": "a", "status": "started"}}),
+        ..said(text)
+    };
+    let ids = |found: Vec<&BotConfig>| -> Vec<String> { found.into_iter().map(|b| b.id.clone()).collect() };
+    let asked = ids(responders(&members, &[said("@alice go"), line("Started: Ask @Bob about @all", 2)]));
+    assert_eq!(asked, ["a"], "a task's title names nobody");
+    let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
+    assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
 }

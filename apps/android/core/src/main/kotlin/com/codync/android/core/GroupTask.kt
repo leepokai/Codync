@@ -30,3 +30,16 @@ val Entry.groupTask: GroupTask? get() {
     val status = GroupTaskStatus.of(text("status")) ?: return null
     return GroupTask(bot, task, text("title").orEmpty(), status, text("summary")?.takeIf { it.isNotEmpty() })
 }
+
+/** What a tap on a [GroupTask] line opens (iOS `GroupTask.Target`). */
+enum class GroupTaskTarget { Thread, Chat }
+
+/**
+ * What a tap on this line opens, from the member's work ([memberWork], null without the member): its thread on the task
+ * while the task is in its box, else its chat; nothing once the member is gone.
+ */
+fun GroupTask.target(memberWork: List<WorkTask>?): GroupTaskTarget? = when {
+    memberWork == null -> null
+    memberWork.any { it.id == task } -> GroupTaskTarget.Thread
+    else -> GroupTaskTarget.Chat
+}

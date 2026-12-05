@@ -159,15 +159,10 @@ fn message_text(out: &mut Built, e: &Entry, width: usize) {
 /// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
 /// stands, its title, and the first line of its result.
 fn group_task_text(e: &Entry) -> Option<String> {
+    use serde::Deserialize;
     let marker = &e.data["groupTask"];
-    let template = match marker["status"].as_str()? {
-        "started" => "Started: {title}",
-        "done" => "Finished: {title}",
-        "failed" => "Couldn't finish: {title}",
-        "stopped" => "Stopped: {title}",
-        _ => return None,
-    };
-    let line = fill(&tr(template), &[("title", marker["title"].as_str()?)]);
+    let status = crate::chat::group::work::Line::deserialize(&marker["status"]).ok()?;
+    let line = fill(&tr(status.template()), &[("title", marker["title"].as_str()?)]);
     Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
         Some(summary) => format!("{line}\n\n{summary}"),
         None => line,

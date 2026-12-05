@@ -218,16 +218,19 @@ fn add(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let outcome = added.as_ref().map_or_else(|(reason, _)| *reason, |_| Admission::Added);
     let folder = added.as_ref().ok().map(|i| i.folder);
     let place = added.as_ref().ok().and_then(|i| i.place);
-    let source = if crate::store::is_room_id(bot) { "group" } else { "bot" };
+    let from_group = added.as_ref().map_or_else(|_| crate::store::is_room_id(bot), |i| i.group.is_some());
+    let source = if from_group { "group" } else { "bot" };
     let properties = json!({"outcome": outcome, "after": args["after"].is_string(), "source": source, "folder": folder,
         "place": place});
     analytics::capture(hub, Event::WorkAdded, properties.as_object().cloned().unwrap_or_default());
-    let Admitted { id, owner, group, place_note, .. } = added.map_err(|(_, error)| error)?;
+    let Admitted { id, owner, group, title, brief, place_note, .. } = added.map_err(|(_, error)| error)?;
+    // The group's Started line comes first: a dispatch that fails at once ends the task, and the room hears that too.
+    if let Some(group) = &group {
+        crate::chat::group::work::started(hub, &owner, group, &id, &title, &brief);
+    }
     dispatch(hub, &owner);
     let note = match group {
-        Some(group) => {
-            let text = |key: &str| args[key].as_str().map(str::trim).unwrap_or_default();
-            crate::chat::group::work::started(hub, &owner, &group, &id, text("title"), text("brief"));
+        Some(_) => {
             "It starts as soon as one of your threads is free. The room sees that you started it and, when it ends, its result; its report comes to your own chat."
         }
         None => {
@@ -249,6 +252,9 @@ struct Admitted {
     owner: String,
     /// The group chat it was started from, for a group reply thread's.
     group: Option<tasks::FromGroup>,
+    /// What it was stored with.
+    title: String,
+    brief: String,
     /// What its folder is to the bot.
     folder: FolderKind,
     /// Where it asked to work, as it will.
@@ -360,7 +366,8 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
             PlaceChoice::deserialize(place).map_err(|_| (Admission::Invalid, anyhow!("place is here or worktree")))?,
         ),
     };
-    let mut task = Task::waiting(title, brief, words, after, hops);
+    let (title, brief) = (title.to_owned(), brief.to_owned());
+    let mut task = Task::waiting(&title, &brief, words, after, hops);
     task.setup.cwd = folder;
     task.group.clone_from(&group);
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
@@ -374,7 +381,7 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
     if group.is_none() {
         hub.work.added.locked().entry(owner.clone()).or_default().push(id.clone());
     }
-    Ok(Admitted { id, owner, group, folder: kind, place, place_note })
+    Ok(Admitted { id, owner, group, title, brief, folder: kind, place, place_note })
 }
 
 /// A folder `add_task` names: the full path of one that exists (any folder: the bot proposes its projects).

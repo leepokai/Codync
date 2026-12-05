@@ -1008,3 +1008,10 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(started.approval == setup.approval, "its approvals go with it")
     #expect(ThreadPick(last: try JSONDecoder().decode(ThreadSetup.self, from: Data(#"{"model":{"id":"x"}}"#.utf8))) == nil)
 }
+
+@Test func aGroupTaskLineOpensItsThreadElseTheMembersChatAndNothingWithoutTheMember() {
+    let found = task("t1", .done)
+    #expect(GroupTask.target(found: found, memberKnown: true) == .thread(found))
+    #expect(GroupTask.target(found: nil, memberKnown: true) == .chat)
+    #expect(GroupTask.target(found: nil, memberKnown: false) == nil)
+}

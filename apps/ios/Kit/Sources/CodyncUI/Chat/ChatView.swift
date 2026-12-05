@@ -214,12 +214,19 @@ public struct ChatView: View {
         if let shown { reveal(shown) }
     }
 
-    /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; one
-    /// gone from the member's work opens nothing.
+    /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
+    /// member's chat once the task left its work.
     private func openGroupTask(_ link: GroupTask) {
-        let task = model.task(link.task, of: link.bot)
-        Analytics.shared.capture(.groupTaskOpened(found: task != nil))
-        pushedThread = task.map { PushedThread(botId: link.bot, task: $0) }
+        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bots[link.bot] != nil)
+        guard let target else { return }
+        switch target {
+        case .thread(let task):
+            Analytics.shared.capture(.groupTaskOpened(found: true))
+            pushedThread = PushedThread(botId: link.bot, task: task)
+        case .chat:
+            Analytics.shared.capture(.groupTaskOpened(found: false))
+            model.selection = link.bot
+        }
     }
 
     /// The chat's row that shows the entry `id`.

@@ -759,11 +759,25 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
     deliver(hub, bot, task);
-    // Started from a group: the room hears how it went too, from its member.
-    if let (Some(group), Some(line)) = (&task.group, crate::chat::group::work::line_of(task.status)) {
+    // Started from a group: the room hears how it went too, from its member, once.
+    if let (Some(group), Some(line)) = (&task.group, crate::chat::group::work::line_of(task.status))
+        && group_not_told(hub, bot, &task.id)
+    {
         let result = task.result.as_deref();
         crate::chat::group::work::finished(hub, bot, group, &task.id, &task.title, line, result);
     }
+}
+
+/// Marks that the group `bot`'s task `id` came from heard how it ended; false when it already had (a round reopened
+/// in its thread ends again).
+fn group_not_told(hub: &Hub, bot: &str, id: &str) -> bool {
+    let told = tasks::change(hub, bot, |tasks| {
+        Ok(tasks.iter_mut().find(|t| t.id == id).is_some_and(|t| !std::mem::replace(&mut t.group_told, true)))
+    });
+    told.unwrap_or_else(|error| {
+        tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't record a group task's end line");
+        false
+    })
 }
 
 /// A deleted bot's box goes with it, and so do the requests it hadn't answered.

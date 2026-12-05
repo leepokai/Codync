@@ -47,6 +47,21 @@ public struct GroupTask: Codable, Hashable, Sendable {
         summary = (try? c?.decodeIfPresent(String.self, forKey: .summary)).flatMap { $0?.isEmpty == false ? $0 : nil }
     }
 
+    /// What a tap on the line opens.
+    public enum Target: Equatable, Sendable {
+        /// The member's thread on the task, while the task is in its box.
+        case thread(WorkTask)
+        /// The member's chat, once the task left its box.
+        case chat
+    }
+
+    /// What a tap on the line opens, from the task as the member's work has it (`found`) and whether the member is
+    /// still there: nothing once it isn't.
+    public static func target(found: WorkTask?, memberKnown: Bool) -> Target? {
+        if let found { return .thread(found) }
+        return memberKnown ? .chat : nil
+    }
+
     /// The bubble's lines: how the task stands (the template translated first, then the title, which is content), and
     /// the summary under it. Nil when it doesn't read as a task of a member's, which then shows as its message's text.
     public func lines(_ tr: (String) -> String = { L10n.tr($0) }) -> (head: String, summary: String?)? {

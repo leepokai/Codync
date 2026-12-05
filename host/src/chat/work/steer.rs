@@ -365,6 +365,11 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
     })?;
     if dropped.status == Status::Waiting {
         sources::deliver(hub, bot, &dropped);
+        // The group it came from last heard that it started.
+        if let Some(group) = &dropped.group {
+            let line = crate::chat::group::work::Line::Stopped;
+            crate::chat::group::work::finished(hub, bot, group, &dropped.id, &dropped.title, line, None);
+        }
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
     super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));
@@ -398,8 +403,14 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         task.failure = None;
         task.cut_in = false;
         task.restarted = false;
+        task.group_told = false;
         Ok(())
     })?;
+    // The group it came from heard how it ended: now that it starts again.
+    if let Some(group) = &task.group {
+        let line = crate::chat::group::work::Line::Started;
+        crate::chat::group::work::finished(hub, bot, group, &task.id, &task.title, line, None);
+    }
     settle(hub, bot, None);
     Ok(())
 }

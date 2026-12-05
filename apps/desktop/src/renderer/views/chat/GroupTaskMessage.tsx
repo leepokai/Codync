@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import type { GroupTask } from '@shared/group-task'
-import { groupTaskLines } from '@shared/group-task'
+import { groupTaskLines, groupTaskTarget } from '@shared/group-task'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -20,10 +20,10 @@ export function GroupTaskMessage({ task }: { task: GroupTask }) {
   const { head, summary } = groupTaskLines(task, tr)
   const member = store.bots.get(task.bot)
   const ref = { computerId: store.computer.id, botId: task.bot }
-  const found = member?.work.some((t) => t.id === task.task) ?? false
-  const go = found && openThread ? () => openThread(ref, task.task) : member && openBot ? () => openBot(ref) : undefined
+  const target = groupTaskTarget(task, member?.work)
+  const go = target === 'thread' && openThread ? () => openThread(ref, task.task) : target && openBot ? () => openBot(ref) : undefined
   const open = go && (() => {
-    analytics.track({ event: 'group_task_opened', found })
+    analytics.track({ event: 'group_task_opened', found: target === 'thread' })
     go()
   })
   const line = (

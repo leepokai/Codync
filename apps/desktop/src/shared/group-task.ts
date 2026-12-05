@@ -39,3 +39,12 @@ export function groupTaskOf(raw: unknown): GroupTask | null {
 export function groupTaskLines(task: GroupTask, tr: (text: string) => string): { head: string; summary: string | null } {
   return { head: fill(tr(HEADS[task.status]), { title: task.title }), summary: task.summary ?? null }
 }
+
+/** What a tap on the line opens: the member's thread on the task while the task is in its box, else the member's chat;
+ * nothing once the member is gone (`work`: the member's tasks, undefined without the member). */
+export type GroupTaskTarget = 'thread' | 'chat' | null
+
+export function groupTaskTarget(task: GroupTask, work: readonly { id: string }[] | undefined): GroupTaskTarget {
+  if (!work) return null
+  return work.some((t) => t.id === task.task) ? 'thread' : 'chat'
+}

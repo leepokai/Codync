@@ -303,13 +303,16 @@ private fun AppState.chatItems(bot: Bot) =
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
     openMemberThread: (String, String) -> Unit, openPeer: (String) -> Unit) {
-    // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; one
-    // gone from the member's work opens nothing.
+    // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
+    // member's chat once the task left its work.
     fun openGroupTask(state: AppState, link: GroupTask) {
         val member = state.bots.firstOrNull { it.id == link.bot }?.let(state::withOlder)
-        val found = member?.work?.any { it.id == link.task } == true
-        Analytics.capture(AnalyticsEvent.GroupTaskOpened(found))
-        if (found) openMemberThread(link.bot, link.task)
+        val target = link.target(member?.work) ?: return
+        Analytics.capture(AnalyticsEvent.GroupTaskOpened(target == GroupTaskTarget.Thread))
+        when (target) {
+            GroupTaskTarget.Thread -> openMemberThread(link.bot, link.task)
+            GroupTaskTarget.Chat -> store.openBot(link.bot)
+        }
     }
     val entries = state.chatEntries(bot)
     val items = state.chatItems(bot)

@@ -292,12 +292,17 @@ impl Actor {
                 cur.data["status"] = json!("scheduled");
                 cur.data["notBefore"] = json!(at);
             }
-            // An edit decides the routing too: `/side` is answered off to the side, as a message typed now or
-            // a fired schedule is, not handed to the bot as the user's turn.
+            // An edit decides the routing too: `/side` is answered off to the side, and `/plan` opens a
+            // plan thread, as a message typed now or a fired schedule is, not handed to the bot as its turn.
             if crate::chat::messages::is_side(&self.cfg, &cur.data) {
                 cur.data["side"] = true.into();
             } else if let Some(o) = cur.data.as_object_mut() {
                 o.remove("side");
+            }
+            if crate::chat::messages::is_plan(&self.cfg, &cur.data) {
+                cur.data["plan"] = true.into();
+            } else if let Some(o) = cur.data.as_object_mut() {
+                o.remove("plan");
             }
             wrote = true;
             Ok(true)
@@ -312,9 +317,9 @@ impl Actor {
                 return Err(anyhow!("that message isn't waiting any more"));
             }
         };
-        // A message held for later leaves the live queue now. A live one edited into `/side` does too: its
-        // answer comes from the side path, never from the queue the bot's next turn drains.
-        let aside = not_before.is_none() && saved.data["side"] == true;
+        // A message held for later leaves the live queue now. A live one edited into `/side` or `/plan`
+        // does too: its answer comes from that path, never from the queue the bot's next turn drains.
+        let aside = not_before.is_none() && (saved.data["side"] == true || saved.data["plan"] == true);
         if not_before.is_some() || aside {
             self.queue.remove(at);
         } else if text.is_some() {
@@ -327,7 +332,7 @@ impl Actor {
             }
         }
         if aside && let Err(error) = crate::chat::messages::hand_on(&self.hub, &self.cfg, &saved) {
-            tracing::warn!(bot = %self.cfg.id, entry = entry_id, error = format!("{error:#}"), "couldn't answer a queued /side question");
+            tracing::warn!(bot = %self.cfg.id, entry = entry_id, error = format!("{error:#}"), "couldn't hand on a queued /side question or /plan command");
         }
         // The roster previews the chat's newest message.
         self.hub.emit_bot(&self.cfg.id);

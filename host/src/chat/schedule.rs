@@ -627,6 +627,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 
+    /// A message edited into `/plan` while it waits opens a plan thread. It leaves the live queue instead of
+    /// becoming the bot's next turn, which would run the command with the bot's own tools.
+    #[tokio::test]
+    async fn a_waiting_message_edited_into_plan_is_not_a_turn_of_the_bot() {
+        let f = Fixture::new();
+        f.send("live now BLOCK").await;
+        f.until(|| f.prompts().len() == 1).await;
+        f.send("a normal message").await;
+        let waiting = f
+            .hub
+            .store
+            .history("b", i64::MAX, 50)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.data["text"] == "a normal message")
+            .expect("the waiting message is saved");
+        f.until(|| f.status_of(&waiting.id) == "queued").await;
+        crate::api::dispatch(
+            &f.hub,
+            &crate::api::devices::Caller::Local,
+            "updateScheduled",
+            json!({"botId": "b", "entryId": waiting.id, "text": "/plan fix the login"}),
+        )
+        .await
+        .unwrap();
+        let edited = f.hub.store.entry(&waiting.id).unwrap();
+        assert_eq!(edited.data["plan"], true, "the edit made it a plan command");
+        assert_eq!(edited.data["status"], "sent", "a plan command is handed on, not left queued for the bot");
+        let notice = f.notice().await.expect("opening the plan thread is said in the chat");
+        let said = notice.data["text"].as_str().unwrap_or_default();
+        assert!(said.contains("fix the login"), "the opened plan is this command: {said}");
+        let root = PathBuf::from(f.hub.store.bot("b").unwrap().unwrap().config.cwd);
+        std::fs::write(root.join("release"), "").unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
+        assert!(!f.prompts().iter().any(|p| p.contains("fix the login")), "{:?}", f.prompts());
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// `updateScheduled` changes the text and the time; `cancelScheduled` takes it back for good; a fire
     /// after a cancel delivers nothing.
     #[tokio::test]

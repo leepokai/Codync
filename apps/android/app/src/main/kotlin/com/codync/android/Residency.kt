@@ -2,7 +2,6 @@ package com.codync.android
 
 import com.codync.android.core.Entry
 import com.codync.android.core.WireJson
-import com.codync.android.core.threadNamed
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -178,7 +177,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             controlFlags = row.controlFlags,
             author = row.author,
             mediaSuffix = row.mediaSuffix,
-        )?.threadNamed() ?: return false
+        ) ?: return false
         decoded += KeptRow(
             entry.outsideTranscriptWindow(), retainedStubChars(entry), entry.routingThreadId(), row.routingAmbiguous,
         )
@@ -191,12 +190,11 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         if (!pastEdge && !oversized && !row.routingAmbiguous && row.chars <= budget - bytes) {
             // A malformed stored row must not abort the whole snapshot: keep what its head identifies as a stub.
             val read = try {
-                WireJson.decodeFromString<Entry>(row.text).threadNamed()
+                WireJson.decodeFromString<Entry>(row.text)
             } catch (_: Exception) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
                     offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
-                    mediaSuffix = row.mediaSuffix)
-                    ?.threadNamed() ?: continue
+                    mediaSuffix = row.mediaSuffix) ?: continue
             }
             // The decoder accepts duplicate object keys and other routing evidence beside the stored route. An approval
             // whose decoded route disagrees keeps a non-actionable stub in the owner chat instead of offering answers
@@ -204,8 +202,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             val entry = if (read.isApproval && read.routingThreadId() != row.routingThread) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
                     offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
-                    mediaSuffix = row.mediaSuffix)
-                    ?.threadNamed() ?: continue
+                    mediaSuffix = row.mediaSuffix) ?: continue
             } else read.withCheckedThread(row.routingThread)
             decoded += KeptRow(entry, row.chars.toInt(), entry.routingThreadId())
             bytes += row.chars
@@ -232,7 +229,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 controlFlags = row.controlFlags,
                 author = row.author,
                 mediaSuffix = row.mediaSuffix,
-            )?.threadNamed() ?: continue
+            ) ?: continue
             keepFromReserve(row, entry)
             continue
         }
@@ -245,7 +242,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             controlFlags = row.controlFlags,
             author = row.author,
             mediaSuffix = row.mediaSuffix,
-        )?.threadNamed() ?: continue
+        ) ?: continue
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
             // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
@@ -345,14 +342,13 @@ internal fun Iterable<Entry>.windowFloor(botId: String? = null): Long? =
  * walk decides where a row belongs: the decoder's own answer never adds a route back to a payload that had none.
  */
 internal fun Entry.withCheckedThread(thread: String?): Entry {
-    val named = threadNamed()
-    val current = named.data["thread"] as? JsonObject
+    val current = data["thread"] as? JsonObject
     val routed = when {
-        thread == null -> JsonObject(named.data - "thread")
-        current == null -> JsonObject(named.data + ("thread" to buildJsonObject { put("id", thread) }))
-        else -> JsonObject(named.data + ("thread" to JsonObject(current + ("id" to JsonPrimitive(thread)))))
+        thread == null -> JsonObject(data - "thread")
+        current == null -> JsonObject(data + ("thread" to buildJsonObject { put("id", thread) }))
+        else -> JsonObject(data + ("thread" to JsonObject(current + ("id" to JsonPrimitive(thread)))))
     }
-    return named.copy(data = routed)
+    return copy(data = routed)
 }
 
 /** An approval row, whose answers must not be offered from a route the strict walk did not establish. */
@@ -739,7 +735,7 @@ internal const val MAX_ROUTING_ID_CHARS = 1_024
 
 /** The thread this entry belongs to (`data.thread.id`), stored beside its payload so routing never depends on field order. */
 internal fun Entry.routingThreadId(): String? =
-    ((data.threadNamed()["thread"] as? JsonObject)?.get("id") as? JsonPrimitive)
+    ((data["thread"] as? JsonObject)?.get("id") as? JsonPrimitive)
         ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() && it.length <= MAX_ROUTING_ID_CHARS }
 
 /** An approval stub whose stored row could not be read: it stays on screen, and says so, instead of looking answerable. */

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { api, appPage, attach, d1, openPage, sandbox } from './sandbox.ts'
+import { moveComputerTo } from './app-model.ts'
 import { fixtureCommand } from './fixture-command.ts'
 
 type View = { cloudAssistants?: { clientId: string; address: string; label: string; domain: string | null }[] }
@@ -17,13 +18,11 @@ test("the account's cloud assistants show on the Network page with their letters
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   let botId: string | undefined
+  // The sandbox's computer in an account with two assistant apps, as the cloud gives them on their first calls.
+  const computer = await moveComputerTo(page, USER)
   try {
-    // The sandbox's computer in an account with two assistant apps, as the cloud gives them on their first calls.
-    const [computer] = d1('SELECT id FROM computers LIMIT 1') as { id: string }[]
     const now = Date.now()
     d1(`DELETE FROM assistant_clients WHERE owner_user_id = '${USER}'; DELETE FROM assistant_retired WHERE owner_user_id = '${USER}';
-      INSERT OR IGNORE INTO accounts(user_id, email, created_at) VALUES ('${USER}', NULL, ${now});
-      UPDATE computers SET owner_user_id = '${USER}', claimed_at = ${now} WHERE id = '${computer!.id}';
       INSERT INTO assistant_clients(owner_user_id, client_id, address, label, domain, created_at, last_seen_at) VALUES
         ('${USER}', '${GPT}', 'chatgpt', 'ChatGPT', 'chatgpt.com', ${now}, ${now}),
         ('${USER}', '${CLAUDE}', 'claude', 'Claude', 'claude.ai', ${now + 1}, ${now + 1})`)
@@ -71,6 +70,7 @@ test("the account's cloud assistants show on the Network page with their letters
     await openPage(page, 'Bots')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await computer.restore()
     await browser.close()
   }
 })

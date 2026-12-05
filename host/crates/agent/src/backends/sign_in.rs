@@ -3,8 +3,15 @@
 use super::{HARNESSES, Harness, on_path, which};
 use crate::LockExt;
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
+use tokio::sync::watch;
+
+/// Raised by [`end_checks`] when the host stops: every CLI check still running ends, whatever task started it.
+static ENDING: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+/// How many CLI checks are running, for [`end_checks`] to wait out.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
 /// `CODYNC_AGENT_CHECKS=off`, the tests' disposable hosts: nothing runs the computer's agent CLIs to check on their
 /// sign-in or usage, so a test never starts one on the user's own login.
@@ -100,6 +107,11 @@ pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Optio
         return None;
     }
     let bin = h.bins.iter().find_map(|b| which(b))?;
+    let mut ending = ENDING.subscribe();
+    if *ending.borrow() {
+        return None;
+    }
+    let _running = Running::new();
     let mut command = tokio::process::Command::new(bin);
     crate::shell::apply_env(command.as_std_mut(), env);
     let run = command
@@ -108,13 +120,44 @@ pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Optio
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .output();
-    match tokio::time::timeout(Duration::from_secs(15), run).await {
-        Ok(Ok(out)) => Some(out),
-        Ok(Err(e)) => {
-            tracing::info!(backend = h.id, args, error = format!("{e:#}"), "the agent's CLI didn't run");
-            None
-        }
-        Err(_) => None,
+    // Dropping `run` kills the CLI (`kill_on_drop`): at the timeout, or when the host stops.
+    let run = tokio::time::timeout(Duration::from_secs(15), run);
+    tokio::select! {
+        ran = run => match ran {
+            Ok(Ok(out)) => Some(out),
+            Ok(Err(e)) => {
+                tracing::info!(backend = h.id, args, error = format!("{e:#}"), "the agent's CLI didn't run");
+                None
+            }
+            Err(_) => None,
+        },
+        _ = ending.wait_for(|ending| *ending) => None,
+    }
+}
+
+/// Ends every CLI check still running ([`run_cli`]), the ones an API call started too, and waits up to `within` for
+/// them to go: the host leaves with `process::exit`, which never drops a task's child process.
+pub async fn end_checks(within: Duration) {
+    ENDING.send_replace(true);
+    let deadline = tokio::time::Instant::now() + within;
+    while RUNNING.load(Ordering::Acquire) > 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// One running CLI check, counted in [`RUNNING`] while it lives.
+struct Running;
+
+impl Running {
+    fn new() -> Self {
+        RUNNING.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

@@ -29,16 +29,9 @@ tags:
     visible: "What's new"
     timeout: 30000
 - assertVisible: "\\d+\\.\\d+\\.\\d+"
-- assertVisible: "Codync Cloud"
-- assertVisible: "Beta"
+- assertVisible: "Post-quantum encryption"
 - scrollUntilVisible:
-    element: "Start a cloud computer on your own Boat or InstaBox account.*"
-    direction: DOWN
-- scrollUntilVisible:
-    element: "Login profiles"
-    direction: DOWN
-- scrollUntilVisible:
-    element: "Sign an agent in to several accounts or add API keys.*"
+    element: "Everything between your devices and computers.*"
     direction: DOWN
 - takeScreenshot: whats-new
 - tapOn: "Close"

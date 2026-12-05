@@ -299,9 +299,26 @@ fn detached_sessions(
             u32::try_from(sid).ok().and_then(find).is_some_and(runs_agent)
         }
     };
+    // Codync's own adapter (`codync-host agent-native`) starts each session's CLI in a session of its own: that
+    // session, with all it holds, is the agent itself, as the adapter's own session is for any other agent.
+    let adapter = processes
+        .iter()
+        .find(|p| p.pid == leader)
+        .is_some_and(|p| process::program_name(&p.name).eq_ignore_ascii_case(host));
+    let clis: Vec<i32> = if adapter {
+        descendants
+            .iter()
+            .filter(|p| p.parent == leader)
+            .filter_map(|p| session(p.pid).filter(|&sid| u32::try_from(sid) == Ok(p.pid)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut sessions: Vec<i32> = descendants
         .iter()
-        .filter_map(|p| session(p.pid).filter(|&sid| sid != own && !codync(p) && !agents_own(p, sid)))
+        .filter_map(|p| {
+            session(p.pid).filter(|&sid| sid != own && !clis.contains(&sid) && !codync(p) && !agents_own(p, sid))
+        })
         .collect();
     sessions.sort_unstable();
     sessions.dedup();
@@ -358,6 +375,23 @@ mod tests {
         // A child that exited since the listing holds nothing; an agent that can't be looked up is unsure.
         assert!(!detached_descendant(&rows(&[(10, 1), (50, 10)]), 10, HOST, session));
         assert!(detached_descendant(&rows(&agent), 99, HOST, session));
+    }
+
+    /// Codync's own adapter (`codync-host agent-native claude`) runs each session's `claude` in a session of its own,
+    /// which holds Claude Code's MCP servers and shell.
+    #[test]
+    fn a_native_adapters_cli_sessions_are_the_agent_itself() {
+        let host = "/home/me/.local/bin/codync-host";
+        // 10 the adapter -> 11 `claude` leading session 11 -> 12 an MCP server and 13 an idle shell in it.
+        let sessions: HashMap<u32, i32> = [(10, 10), (11, 11), (12, 11), (13, 11), (20, 20), (21, 20)].into();
+        let session = |pid| sessions.get(&pid).copied();
+        let idle =
+            vec![process(10, 1, host), process(11, 10, "claude"), process(12, 11, "node"), process(13, 11, "bash")];
+        assert!(!detached_descendant(&idle, 10, HOST, session), "an idle Claude bot has no background work");
+        // A dev server Claude's shell starts in a session of its own still holds it.
+        let mut busy = idle.clone();
+        busy.extend([process(20, 13, "/bin/zsh"), process(21, 20, "node")]);
+        assert!(detached_descendant(&busy, 10, HOST, session));
     }
 
     /// #515: OpenCode 2.x (`opencode acp`) starts its engine, `opencode serve --stdio`, in a session of its own right

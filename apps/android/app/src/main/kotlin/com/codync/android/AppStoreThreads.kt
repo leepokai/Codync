@@ -110,9 +110,7 @@ internal fun AppStore.deliverToThread(taskId: String, send: PendingSend) {
         try {
             val connection = ready()
             val ids = uploadFiles(connection, send, taskId)
-            // Hosts before 2.51.0 ([hostCallFor]): goes when MIN_HOST reaches 2.51.0.
-            val (method, body) = hostCallFor(state.value.hello?.text("version"), "send", send.body(ids, taskId))
-            val reply = connection.call(method, body, 30_000)
+            val reply = connection.call("send", send.body(ids, taskId), 30_000)
             val entry = Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
             mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(entry) }
             withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) }

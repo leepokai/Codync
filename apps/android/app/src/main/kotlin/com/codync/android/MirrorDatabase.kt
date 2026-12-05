@@ -11,7 +11,6 @@ import com.codync.android.core.MirrorSnapshot
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
-import com.codync.android.core.threadNamed
 import java.io.File
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
@@ -507,7 +506,7 @@ internal fun answerableRows(rows: List<KeptRow>, budget: Long, read: (botId: Str
         // WireJson takes the last of two duplicate keys, so it can name a thread the strict walk rejected. A row whose
         // decoded route disagrees stays the read-only stub the window built: no answers under an unproven thread, and
         // it appears in the owner chat only. The checked route is what a decoded row keeps everywhere else.
-        val named = decoded.threadNamed()
+        val named = decoded
         if (named.routingThreadId() != row.routingThread) continue
         if (named.status != "pending") continue
         spent = next

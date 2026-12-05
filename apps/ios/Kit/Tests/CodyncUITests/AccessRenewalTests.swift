@@ -59,7 +59,7 @@ struct AccessRenewalTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RenewalCloudStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         RenewalCloudStub.state.withLock { $0 = .init(deviceKey: identity.publicKey) }
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity,
                                 session: URLSession(configuration: config)) { "token" }
@@ -111,7 +111,7 @@ struct AccessRenewalTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RenewalCloudStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         RenewalCloudStub.state.withLock { $0 = .init(deviceKey: identity.publicKey, stallFirstRequest: true) }
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity,
                                 session: URLSession(configuration: config)) { "token" }

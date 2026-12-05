@@ -214,7 +214,7 @@ const remoteScreenText = e2e.maestro.includes('remote-screen')
   ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
   : ''
 const phonesText = e2e.maestro.length
-  ? `Phones: one Maestro run under the Maestro lock with \`--include-tags ${e2e.maestro.join(',')}\` and \`--shard-all\`, wrapped in \`timeout ${Math.min(commandSeconds, 1800)}\`; never the whole Maestro suite.${remoteScreenText}`
+  ? `Phones: sign the worktree's simulator and the emulator in and pair them with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phones out; never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
 
 const walk = (flows, round) => withLimit(e2eMinutes, `e2e:${round}`, agent(`End-to-end test a code change on the real apps. The tier is ${tier} (docs/guides/after-change-tiers.md); tools/after-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}

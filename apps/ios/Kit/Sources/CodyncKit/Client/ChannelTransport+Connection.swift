@@ -11,7 +11,7 @@ extension ChannelTransport {
         while !closed, !Task.isCancelled {
             if case .ready = state { setState(.connecting) }
             let started = ContinuousClock.now
-            let outcome = await attempt()
+            let outcome = waitingOutRefusal(await attempt())
             guard !closed, !Task.isCancelled else { return }
             if restartRequested {
                 restartRequested = false
@@ -66,13 +66,10 @@ extension ChannelTransport {
             case let .outcome(end): return end
             case let .rejected(end):
                 // A plaintext `reject` isn't signed: whatever answers at a saved LAN address can
-                // send one. With a relay, ask the pinned computer through it; without one, only a
-                // pairing (short-lived, user-driven) ends on it, a saved computer keeps retrying.
-                if computer.cloud != nil { break }
-                if pairingCode != nil {
-                    if case .stop(.failed(HostError.upgradeRequired.localizedDescription)) = end { return upgrade() }
-                    return end
-                }
+                // send one. With a relay still to try, ask the pinned computer through it; otherwise
+                // only a pairing (short-lived, user-driven) ends on it, a saved computer keeps retrying.
+                if computer.cloud != nil, route == .automatic { break }
+                if pairingCode != nil { return end }
                 if case let .stop(shown) = end { return .wait(shown) }
                 return end
             case .none: break
@@ -197,12 +194,12 @@ extension ChannelTransport {
                     let wire = try Self.decodeWire(try await socket.receive())
                     switch wire.t {
                     case "welcome":
-                        guard let ek = wire.ek.flatMap(Data.init(base64URL:)), let sig = wire.sig.flatMap(Data.init(base64URL:)) else {
+                        guard let (ct, sig) = wire.welcome else {
                             socket.close(code: 4002)
                             return .none
                         }
                         do {
-                            return .connected(socket, try hs.finish(ekH: ek, sig: sig))
+                            return .connected(socket, try hs.finish(ct: ct, sig: sig))
                         } catch {
                             socket.close(code: 4001)
                             return .outcome(.stop(.unauthorized(identityChanged)))
@@ -214,6 +211,9 @@ extension ChannelTransport {
                         continue
                     }
                 }
+            } catch let closed as SocketClosed where closed.code == 4400 {
+                socket.close(code: 1000)
+                return .rejected(Self.versionRefused())
             } catch {
                 socket.close(code: 1000)
                 return .none
@@ -221,6 +221,12 @@ extension ChannelTransport {
         } onCancel: {
             socket.close(code: 1000)
         }
+    }
+
+    /// The handshake's version was refused. Without `hostVersion` and `minApp` (a bare close 4400, no `reject` to
+    /// say why) it is a host from before the handshake this app speaks.
+    static func versionRefused(hostVersion: String? = nil, minApp: String? = nil) -> Outcome {
+        .stop(.refused(.refused(app: AppVersion.current, hostVersion: hostVersion, minApp: minApp)))
     }
 
     /// What a `reject` means, or nil when a plain retry may succeed (rate limits, clock skew).
@@ -234,7 +240,8 @@ extension ChannelTransport {
             // isn't a refusal: the channel keeps retrying.
             return .wait(.failed(message ?? "Your computer couldn't confirm this device's access. Retrying."))
         case "unsupportedVersion":
-            return .stop(.failed(HostError.upgradeRequired.localizedDescription))
+            // Unsigned: it only picks which update notice shows; the same hello is never retried as another version.
+            return versionRefused(hostVersion: wire.version, minApp: wire.minApp)
         case "pairingClosed":
             return .stop(.failed(message ?? "This pairing code expired. Show a new one on the computer."))
         default:
@@ -292,7 +299,7 @@ extension ChannelTransport {
         case 4410:
             .stop(.failed("This pairing code expired. Show a new one on the computer."))
         case 4400:
-            upgrade()
+            Self.versionRefused()
         case 4100:
             // Paired: pairing mode is done; otherwise reconnect normally.
             pairingCode == nil ? .again : .stop(.failed("Paired."))
@@ -318,6 +325,13 @@ extension ChannelTransport {
     func upgrade() -> Outcome {
         needsUpgrade = true
         return .stop(.failed(HostError.upgradeRequired.localizedDescription))
+    }
+
+    /// A refused handshake is asked again (with backoff, at most 30 s apart) while the update notice shows, as a
+    /// `hello` mismatch is: either side may be updated meanwhile. A pairing (short-lived, user-driven) stops.
+    private func waitingOutRefusal(_ outcome: Outcome) -> Outcome {
+        guard pairingCode == nil, case let .stop(.refused(mismatch)) = outcome else { return outcome }
+        return .wait(.refused(mismatch))
     }
 
     private func heartbeat(_ generation: Int, route: HostRoute) async {

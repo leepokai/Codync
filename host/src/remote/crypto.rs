@@ -1,6 +1,9 @@
 //! Wire cryptography of the phone ↔ host protocol (docs/reference/remote-relay.md §5, §6):
-//! the signed-ephemeral handshake, frame sealing and chunking, mailbox opening,
+//! the signed X-Wing handshake, frame sealing and chunking, mailbox opening,
 //! push sealing, SAS, pairing offer ids and the canonical strings that get signed.
+//!
+//! Every key agreement is X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem),
+//! post-quantum with no classical-only path; signatures stay Ed25519.
 //!
 //! Pure functions over bytes, no host state: `tests/e2e.rs` includes this file
 //! as its device-side implementation, so it must only use external crates.
@@ -14,7 +17,7 @@ use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
-use x25519_dalek::{PublicKey, StaticSecret};
+use x_wing::{Decapsulate as _, KeyExport as _};
 
 /// Largest plaintext chunk in one frame (§6.3).
 pub const CHUNK: usize = 256 * 1024;
@@ -77,15 +80,60 @@ pub fn sign(key: &SigningKey, msg: &[u8]) -> [u8; 64] {
     key.sign(msg).to_bytes()
 }
 
-/// X25519 that refuses the all-zero result (a low-order peer key).
-pub fn x25519(secret: &StaticSecret, public: &[u8; 32]) -> Result<[u8; 32]> {
-    let ss = secret.diffie_hellman(&PublicKey::from(*public));
-    ensure!(ss.was_contributory(), "low-order public key");
-    Ok(ss.to_bytes())
+// MARK: X-Wing (ML-KEM-768 + X25519)
+
+/// An X-Wing public (encapsulation) key.
+pub const KEM_PUB: usize = x_wing::ENCAPSULATION_KEY_SIZE;
+/// An X-Wing ciphertext.
+pub const KEM_CT: usize = x_wing::CIPHERTEXT_SIZE;
+
+/// An X-Wing private key, kept as its 32-byte seed.
+pub struct KemSecret(x_wing::DecapsulationKey);
+
+impl KemSecret {
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        Self(x_wing::DecapsulationKey::from(seed))
+    }
+
+    pub fn generate() -> Self {
+        Self::from_seed(random())
+    }
+
+    pub fn seed(&self) -> &[u8; 32] {
+        self.0.as_bytes()
+    }
+
+    pub fn public(&self) -> Vec<u8> {
+        x_wing::Decapsulator::encapsulation_key(&self.0).to_bytes().to_vec()
+    }
+
+    /// The shared secret of a ciphertext sealed to this key.
+    pub fn decapsulate(&self, ct: &[u8]) -> Result<[u8; 32]> {
+        let ct = x_wing::Ciphertext::try_from(ct).map_err(|_| anyhow!("expected a {KEM_CT}-byte X-Wing ciphertext"))?;
+        Ok(self.0.decapsulate(&ct).into())
+    }
 }
 
-pub fn x25519_pub(secret: &StaticSecret) -> [u8; 32] {
-    PublicKey::from(secret).to_bytes()
+/// Encapsulates to an X-Wing public key with fresh randomness: `(ciphertext, shared secret)`.
+pub fn kem_encapsulate(public: &[u8]) -> Result<(Vec<u8>, [u8; 32])> {
+    kem_encapsulate_with(public, &random())
+}
+
+fn kem_public(key: &[u8]) -> Result<x_wing::EncapsulationKey> {
+    x_wing::EncapsulationKey::try_from(key).map_err(|_| anyhow!("expected a {KEM_PUB}-byte X-Wing key"))
+}
+
+/// [`kem_encapsulate`] with given randomness (32 bytes for ML-KEM, then 32 for X25519): only for
+/// fixed test vectors and for the live path's OS randomness.
+pub fn kem_encapsulate_with(public: &[u8], randomness: &[u8; 64]) -> Result<(Vec<u8>, [u8; 32])> {
+    let key = kem_public(public)?;
+    let (ct, ss) = key.encapsulate_deterministic(&(*randomness).into());
+    Ok((ct.to_vec(), ss.into()))
+}
+
+/// Checks that `key` is a well-formed X-Wing public key.
+pub fn check_kem_public(key: &[u8]) -> Result<()> {
+    kem_public(key).map(drop)
 }
 
 fn hkdf_key(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 32] {
@@ -101,14 +149,19 @@ fn aead(key: &[u8; 32]) -> ChaCha20Poly1305 {
 
 // MARK: handshake (§6.2)
 
-/// What the device signs in `hello`.
-pub fn hs1_input(cid_raw: &[u8; 16], dk: &[u8; 32], ek_d: &[u8; 32], n: &[u8; 32]) -> Vec<u8> {
-    [b"codync/hs1/v1".as_slice(), cid_raw, dk, ek_d, n].concat()
+/// The handshake version in `hello` and `welcome`: 2 is X-Wing. Any other is rejected with
+/// `unsupportedVersion`.
+pub const HANDSHAKE_VERSION: u64 = 2;
+
+/// What the device signs in `hello`; `ek_d` is its ephemeral X-Wing public key.
+pub fn hs1_input(cid_raw: &[u8; 16], dk: &[u8; 32], ek_d: &[u8], n: &[u8; 32]) -> Vec<u8> {
+    [b"codync/hs1/v2".as_slice(), cid_raw, dk, ek_d, n].concat()
 }
 
-/// `TH`: what the host signs in `welcome`, and the HKDF salt.
-pub fn transcript_hash(cid_raw: &[u8; 16], dk: &[u8; 32], ek_d: &[u8; 32], n: &[u8; 32], ek_h: &[u8; 32]) -> [u8; 32] {
-    sha256(&[b"codync/hs2/v1", cid_raw, dk, ek_d, n, ek_h])
+/// `TH`: what the host signs in `welcome`, and the HKDF salt. `ct` is the host's X-Wing
+/// ciphertext to `ek_d`.
+pub fn transcript_hash(cid_raw: &[u8; 16], dk: &[u8; 32], ek_d: &[u8], n: &[u8; 32], ct: &[u8]) -> [u8; 32] {
+    sha256(&[b"codync/hs2/v2", cid_raw, dk, ek_d, n, ct])
 }
 
 /// Per-direction channel keys.
@@ -120,8 +173,8 @@ pub struct Keys {
 pub fn channel_keys(shared: &[u8; 32], th: &[u8; 32]) -> Keys {
     let hk = Hkdf::<Sha256>::new(Some(th), shared);
     let mut keys = Keys { d2h: [0; 32], h2d: [0; 32] };
-    hk.expand(b"codync/d2h/v1", &mut keys.d2h).expect("32 bytes is a valid HKDF-SHA256 output length");
-    hk.expand(b"codync/h2d/v1", &mut keys.h2d).expect("32 bytes is a valid HKDF-SHA256 output length");
+    hk.expand(b"codync/d2h/v2", &mut keys.d2h).expect("32 bytes is a valid HKDF-SHA256 output length");
+    hk.expand(b"codync/h2d/v2", &mut keys.h2d).expect("32 bytes is a valid HKDF-SHA256 output length");
     keys
 }
 
@@ -236,43 +289,45 @@ impl Opener {
 
 // MARK: mailbox (§6.4)
 
-/// Verifies and decrypts a mailbox blob sent by `dk`; returns the inner JSON bytes.
+/// Verifies and decrypts a mailbox blob (`kemCt ‖ sig ‖ ct`) sent by `dk`; returns the inner JSON bytes.
 pub fn open_mailbox(
-    box_secret: &StaticSecret,
+    box_key: &KemSecret,
     cid_raw: &[u8; 16],
     dk: &[u8; 32],
     client_nonce: &str,
     blob: &[u8],
 ) -> Result<Vec<u8>> {
-    ensure!(blob.len() > 32 + 64 + 16, "mailbox blob too short");
-    let (epk, rest) = blob.split_at(32);
+    ensure!(blob.len() > KEM_CT + 64 + 16, "mailbox blob too short");
+    let (kem_ct, rest) = blob.split_at(KEM_CT);
     let (sig, ct) = rest.split_at(64);
-    let epk: [u8; 32] = epk.try_into()?;
     let sig: [u8; 64] = sig.try_into()?;
-    verify(dk, &[b"codync/mbox/v1".as_slice(), cid_raw, &epk, ct].concat(), &sig)?;
-    let key = mailbox_key(&x25519(box_secret, &epk)?, cid_raw, dk, &epk);
+    verify(dk, &[b"codync/mbox/v2".as_slice(), cid_raw, kem_ct, ct].concat(), &sig)?;
+    let key = mailbox_key(&box_key.decapsulate(kem_ct)?, cid_raw, dk, &box_key.public(), kem_ct);
     aead(&key)
         .decrypt(&[0u8; 12].into(), Payload { msg: ct, aad: &[dk.as_slice(), client_nonce.as_bytes()].concat() })
         .map_err(|_| anyhow!("mailbox blob doesn't decrypt"))
 }
 
-fn mailbox_key(shared: &[u8; 32], cid_raw: &[u8; 16], dk: &[u8; 32], epk: &[u8; 32]) -> [u8; 32] {
-    hkdf_key(&[b"codync/mbox/v1".as_slice(), cid_raw, dk, epk].concat(), shared, b"codync/mbox-key/v1")
+fn mailbox_key(shared: &[u8; 32], cid_raw: &[u8; 16], dk: &[u8; 32], box_pub: &[u8], kem_ct: &[u8]) -> [u8; 32] {
+    let salt = sha256(&[b"codync/mbox/v2", cid_raw, dk, box_pub, kem_ct]);
+    hkdf_key(&salt, shared, b"codync/mbox-key/v2")
 }
 
 // MARK: push (§6.7)
 
-/// Seals a notification's `{"title","body"}` JSON to a device's push key with a fresh
-/// ephemeral key (`eph`; tests pass a fixed one). Returns `sealed`.
-pub fn seal_push(cid_raw: &[u8; 16], push_key: &[u8; 32], plaintext: &[u8], eph: &StaticSecret) -> Result<String> {
-    let epk = x25519_pub(eph);
-    let shared = x25519(eph, push_key)?;
-    let key =
-        hkdf_key(&[b"codync/push/v1".as_slice(), cid_raw, push_key, &epk].concat(), &shared, b"codync/push-key/v1");
+/// How many bytes sealing adds to a push plaintext: the X-Wing ciphertext and the AEAD tag.
+pub const PUSH_OVERHEAD: usize = KEM_CT + 16;
+
+/// Seals a notification's `{"title","body"}` JSON to a device's X-Wing push key. `randomness`
+/// is the encapsulation's (fresh for every notification; tests pass a fixed one). Returns `sealed`.
+pub fn seal_push(cid_raw: &[u8; 16], push_key: &[u8], plaintext: &[u8], randomness: &[u8; 64]) -> Result<String> {
+    let (kem_ct, shared) = kem_encapsulate_with(push_key, randomness)?;
+    let salt = sha256(&[b"codync/push/v2", cid_raw, push_key, &kem_ct]);
+    let key = hkdf_key(&salt, &shared, b"codync/push-key/v2");
     let ct = aead(&key)
         .encrypt(&[0u8; 12].into(), Payload { msg: plaintext, aad: cid_raw })
         .map_err(|_| anyhow!("push payload too large"))?;
-    Ok(b64(&[epk.as_slice(), &ct].concat()))
+    Ok(b64(&[kem_ct.as_slice(), &ct].concat()))
 }
 
 // MARK: SAS, offers, canonical strings (§4, §5)
@@ -340,19 +395,24 @@ mod tests {
         unb64_n(v.as_str().unwrap()).unwrap()
     }
 
+    fn b64n<const N: usize>(v: &Value) -> [u8; N] {
+        unb64_n(v.as_str().unwrap()).unwrap()
+    }
+
     struct Keys {
         host: SigningKey,
-        host_box: StaticSecret,
+        host_box: KemSecret,
         device: SigningKey,
     }
 
     fn keys(v: &Value) -> Keys {
         let k = &v["keys"];
         let host = SigningKey::from_bytes(&b32(&k["hostSignSeed"]));
-        let host_box = StaticSecret::from(b32(&k["hostBoxPriv"]));
+        let host_box = KemSecret::from_seed(b32(&k["hostBoxSeed"]));
         let device = SigningKey::from_bytes(&b32(&k["deviceSignSeed"]));
         assert_eq!(b64(host.verifying_key().as_bytes()), k["hostSignPub"]);
-        assert_eq!(b64(&x25519_pub(&host_box)), k["hostBoxPub"]);
+        assert_eq!(b64(&host_box.public()), k["hostBoxPub"]);
+        assert_eq!(host_box.public().len(), KEM_PUB);
         assert_eq!(b64(device.verifying_key().as_bytes()), k["deviceSignPub"]);
         assert_eq!(computer_id(host.verifying_key().as_bytes()), k["computerId"]);
         Keys { host, host_box, device }
@@ -365,12 +425,13 @@ mod tests {
         let h = &v["handshake"];
         let cid = computer_id_raw(k.host.verifying_key().as_bytes());
         let dk = k.device.verifying_key().to_bytes();
-        let dev_eph = StaticSecret::from(b32(&h["deviceEphPriv"]));
-        let host_eph = StaticSecret::from(b32(&h["hostEphPriv"]));
-        let (ek_d, ek_h) = (x25519_pub(&dev_eph), x25519_pub(&host_eph));
+        let dev_eph = KemSecret::from_seed(b32(&h["deviceEphSeed"]));
+        let ek_d = dev_eph.public();
         assert_eq!(b64(&ek_d), h["deviceEphPub"]);
-        assert_eq!(b64(&ek_h), h["hostEphPub"]);
         let n = b32(&h["n"]);
+        let (ct, ss) = kem_encapsulate_with(&ek_d, &b64n(&h["hostEncapsRandomness"])).unwrap();
+        assert_eq!(b64(&ct), h["ct"]);
+        assert_eq!(ct.len(), KEM_CT);
 
         let hs1 = hs1_input(&cid, &dk, &ek_d, &n);
         assert_eq!(b64(&hs1), h["hs1SignInput"]);
@@ -378,12 +439,11 @@ mod tests {
         assert_eq!(b64(&sig), h["hs1Sig"]);
         verify(&dk, &hs1, &sig).unwrap();
 
-        let th = transcript_hash(&cid, &dk, &ek_d, &n, &ek_h);
+        let th = transcript_hash(&cid, &dk, &ek_d, &n, &ct);
         assert_eq!(b64(&th), h["transcriptHash"]);
         assert_eq!(b64(&sign(&k.host, &th)), h["hs2Sig"]);
 
-        let ss = x25519(&dev_eph, &ek_h).unwrap();
-        assert_eq!(ss, x25519(&host_eph, &ek_d).unwrap());
+        assert_eq!(ss, dev_eph.decapsulate(&ct).unwrap());
         assert_eq!(b64(&ss), h["sharedSecret"]);
         let (prk, _) = Hkdf::<Sha256>::extract(Some(&th), &ss);
         assert_eq!(b64(&prk), h["prk"]);
@@ -391,7 +451,11 @@ mod tests {
         assert_eq!(b64(&keys.d2h), h["kD2H"]);
         assert_eq!(b64(&keys.h2d), h["kH2D"]);
 
-        assert!(x25519(&host_eph, &[0u8; 32]).is_err(), "all-zero shared secret is refused");
+        assert!(kem_encapsulate(&ek_d[..32]).is_err(), "a short (classical) key is refused");
+        assert!(dev_eph.decapsulate(&ct[..32]).is_err(), "a short ciphertext is refused");
+        let fresh = kem_encapsulate(&ek_d).unwrap();
+        assert_ne!(fresh.0, ct, "live encapsulation is randomized");
+        assert_eq!(dev_eph.decapsulate(&fresh.0).unwrap(), fresh.1);
         let mut tampered = hs1.clone();
         tampered[20] ^= 1;
         assert!(verify(&dk, &tampered, &sig).is_err());
@@ -453,14 +517,12 @@ mod tests {
         let m = &v["mailbox"];
         let cid = computer_id_raw(k.host.verifying_key().as_bytes());
         let dk = k.device.verifying_key().to_bytes();
-        let eph = StaticSecret::from(b32(&m["ephPriv"]));
-        let epk = x25519_pub(&eph);
-        assert_eq!(b64(&epk), m["ephPub"]);
-        let ss = x25519(&k.host_box, &epk).unwrap();
+        let (kem_ct, ss) = kem_encapsulate_with(&k.host_box.public(), &b64n(&m["encapsRandomness"])).unwrap();
+        assert_eq!(b64(&kem_ct), m["kemCt"]);
         assert_eq!(b64(&ss), m["sharedSecret"]);
-        assert_eq!(b64(&mailbox_key(&ss, &cid, &dk, &epk)), m["key"]);
+        assert_eq!(b64(&mailbox_key(&ss, &cid, &dk, &k.host_box.public(), &kem_ct)), m["key"]);
         let blob = b(&m["blob"]);
-        assert_eq!(blob, [epk.as_slice(), &b(&m["sig"]), &b(&m["ciphertext"])].concat());
+        assert_eq!(blob, [kem_ct.as_slice(), &b(&m["sig"]), &b(&m["ciphertext"])].concat());
 
         let nonce = m["clientNonce"].as_str().unwrap();
         let plain = open_mailbox(&k.host_box, &cid, &dk, nonce, &blob).unwrap();
@@ -480,15 +542,18 @@ mod tests {
         let k = keys(&v);
         let p = &v["push"];
         let cid = computer_id_raw(k.host.verifying_key().as_bytes());
-        let push_priv = StaticSecret::from(b32(&p["pushPriv"]));
-        let push_key = x25519_pub(&push_priv);
+        let push_priv = KemSecret::from_seed(b32(&p["pushSeed"]));
+        let push_key = push_priv.public();
         assert_eq!(b64(&push_key), p["pushPub"]);
-        let eph = StaticSecret::from(b32(&p["ephPriv"]));
-        assert_eq!(b64(&x25519_pub(&eph)), p["ephPub"]);
-        let ss = x25519(&eph, &push_key).unwrap();
+        let randomness = b64n(&p["encapsRandomness"]);
+        let (kem_ct, ss) = kem_encapsulate_with(&push_key, &randomness).unwrap();
+        assert_eq!(b64(&kem_ct), p["kemCt"]);
         assert_eq!(b64(&ss), p["sharedSecret"]);
-        let sealed = seal_push(&cid, &push_key, p["plaintext"].as_str().unwrap().as_bytes(), &eph).unwrap();
+        let plaintext = p["plaintext"].as_str().unwrap().as_bytes();
+        let sealed = seal_push(&cid, &push_key, plaintext, &randomness).unwrap();
         assert_eq!(sealed, p["sealed"]);
+        assert_eq!(unb64(&sealed).unwrap().len(), plaintext.len() + PUSH_OVERHEAD);
+        assert!(seal_push(&cid, &push_key[..32], plaintext, &randomness).is_err(), "a classical key is refused");
     }
 
     #[test]

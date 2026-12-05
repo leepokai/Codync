@@ -163,12 +163,12 @@ internal fun storedTextOfPayload(payload: String, rowId: String, complete: Boole
 
 /** [payload]'s display text, or the part of it a bounded read kept. A whole row that does not decode is a failure. */
 private fun storedDisplayOf(payload: String, complete: Boolean): String = try {
-    WireJson.decodeFromString<Entry>(payload).threadNamed().storedDisplayText()
+    WireJson.decodeFromString<Entry>(payload).storedDisplayText()
 } catch (error: CancellationException) {
     throw error
 } catch (error: Exception) {
     if (complete) throw error
-    val kept = WireJson.decodeFromString<Entry>(closedPayloadSlice(payload)).threadNamed().storedDisplayText()
+    val kept = WireJson.decodeFromString<Entry>(closedPayloadSlice(payload)).storedDisplayText()
     if (kept.isBlank()) kept else kept + STORED_CUT_MARK
 }
 
@@ -214,11 +214,12 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
-/** Once. */
-internal fun AppStore.takeCardRequest(botId: String): Boolean {
+/** Once, counting whether the chat [found] the card. */
+internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false
     cardRequestEpoch.incrementAndGet()
     mutableState.update { it.copy(cardRequest = null) }
+    Analytics.capture(AnalyticsEvent.NeedsYouOpened(if (found) NeedsYouTarget.Card else NeedsYouTarget.NoCard))
     return true
 }
 
@@ -237,7 +238,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
         }
     } finally {
         // Equal card requests exist across visits; only the generation that started this page may clear one.
-        if (!found() && cardRequestEpoch.get() == request && state.value.cardRequest == (botId to task)) takeCardRequest(botId)
+        if (!found() && cardRequestEpoch.get() == request && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
     }
 }
 
@@ -487,9 +488,11 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         if (withContext(Dispatchers.IO) { requireNotNull(database).hasNonce(send.botId, send.nonce) }) return
         savePending(send)
         val active = channel
-        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty()) {
+        // The mailbox seals to the key the computer's own hello pinned: without one, nothing can wait in the relay.
+        val boxKey = state.value.computer.pinnedBoxKey
+        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty() && boxKey != null) {
             savePending(send.copy(status = SendStatus.Waiting))
-            try { active.enqueue(send); ReviewPrompt.promptSent(application, send); return }
+            try { active.enqueue(send, boxKey); ReviewPrompt.promptSent(application, send); return }
             catch (error: IOException) {
                 if (error.message != "hostOnline") throw error
                 // Relay presence can lag; use the same nonce after the channel becomes ready.
@@ -548,7 +551,7 @@ internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): 
 /** Can't reach a computer with no relay: text waits on this phone until it can (iOS `BotStore.holdsOnPhone`). */
 internal fun holdsOnPhone(cloud: String?, link: LinkState): Boolean = cloud == null && when (link) {
     LinkState.Connecting -> true
-    is LinkState.Failed -> link.status !in listOf(403, 426)
+    is LinkState.Failed -> !link.isTerminal
     else -> false
 }
 

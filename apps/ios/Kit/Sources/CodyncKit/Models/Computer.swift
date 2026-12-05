@@ -9,7 +9,7 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     /// Pinned host signing key: the QR's `sk`, or the account flow's key once its SAS matched.
     public var signKey: String
-    /// Pinned mailbox key: only from the QR's `bk` or the E2E `hello`; nil = no mailbox yet.
+    /// Pinned mailbox key, only from the E2E `hello`: see `mailboxKey`.
     public var boxKey: String?
     /// Direct candidates (`http://ip:port`), tried before the relay.
     public var urls: [String]
@@ -41,6 +41,12 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
         color = previous.color
         route = previous.route
         notifications = previous.notifications
+    }
+
+    /// The pinned X-Wing mailbox key (§3.3); nil = no mailbox yet. A key pinned before 2.58.1 is classical
+    /// X25519: not one, until the next `hello` pins the computer's X-Wing key over it.
+    public var mailboxKey: Data? {
+        boxKey.flatMap { Data(base64URL: $0) }.flatMap { $0.count == RelayCrypto.kemPublicCount ? $0 : nil }
     }
 
     /// `true` when `id` really is the computer ID of `signKey`.

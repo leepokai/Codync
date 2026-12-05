@@ -113,6 +113,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var planDoc: PlanVersion?
     /// notice in a plan thread (`Working · … started`): the working threads it started (task ids).
     public var planWork: [String]?
+    /// agent in a group: the member's line about a task it started there (`GroupTask.swift`); `text` is its English.
+    public var groupTask: GroupTask?
 
     /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
     /// words does a skill later in the text count (host `market::Words`).

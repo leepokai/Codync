@@ -142,7 +142,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
  *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
     openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
-    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null) {
+    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
+    openGroupTask: ((GroupTask) -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
@@ -153,7 +154,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) AuthorLabel(entry.data.text("author"), state)
-            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote)
+            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -222,35 +223,35 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
-        // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
-        // A stored stub shows its short label, so the chip is taken from that label and a tap still opens the stored row.
+        // A message that starts with a command leads with its capsule, as the composer showed it; a skill later on is set off in the text.
+        // A stored stub shows its short label, so the capsule is taken from that label and a tap still opens the stored row.
         val commands = if ('/' in shown) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
-        val chip = SlashCommands.chip(shown, commands)
-        val marks = SlashCommands.skillWords(shown, SlashCommands.chipSkills(commands),
+        val leading = SlashCommands.leading(shown, commands)
+        val marks = SlashCommands.capsuleWords(shown, commands,
             later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
         if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
                 menu.textItems(textCopyItem(context, shown))
-            }) { UserText(shown, quote, openQuote, chip, marks) }
+            }) { UserText(shown, quote, openQuote, leading, marks) }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the skills [text] names ([SlashCommands.skillWords]); a leading one is [chip]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, chip: LeadingCommand? = null,
+/** [marks]: the commands [text] names ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
     marks: List<IntRange> = emptyList()) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (chip != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SkillChip(chip.command, Modifier.alignByBaseline())
-            val lead = text.length - chip.rest.length
-            if (chip.rest.isNotEmpty()) Text(skillMarked(chip.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
+        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CommandCapsule(leading.command, Modifier.alignByBaseline())
+            val lead = text.length - leading.rest.length
+            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
 
-/** [text] with each skill it names later on ([marks]) set off on the chip's fill (iOS `UserBubble.words`). */
-@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+/** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
+@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
     val fill = Palette.field
     return buildAnnotatedString {
         append(text)
@@ -340,12 +341,13 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
 }
 
 @Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, openTrace: (() -> Unit)?, reply: (() -> Unit)?,
-    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?) {
+    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?, openGroupTask: ((GroupTask) -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val files = entry.files
     val artifact = entry.artifact
     val voiceNote = entry.voiceNote
+    val groupTask = entry.groupTask
     val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
     val shown = entry.stubLabel()
     val textMenu = { menu.textItems(textCopyItem(context, shown)) }
@@ -377,11 +379,29 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
         // Each card holds its own menu: a picture's copies the picture.
         else if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (file in files) FileDownloadCard(entry, file, menu, state, store)
+        } else if (openGroupTask != null && groupTask != null) {
+            val (head, summary) = groupTaskLines(groupTask, translator())
+            Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+                .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); openGroupTask(groupTask) },
+                    preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
+                GroupTaskMessage(head, summary)
+            }
         } else if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { AgentText(shown, selectable = true) }, items = textMenu)) {
             AgentText(shown, selectable = false)
         }
         WorkThreadLine(entry, Modifier.padding(start = 4.dp))
+    }
+}
+
+/** A member's line in a group about a task it started there ([GroupTask]): how the task stands, and what it reported under it. */
+@Composable private fun GroupTaskMessage(head: String, summary: String?) {
+    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("checklist", size = 15.dp, tint = Palette.text)
+            Text(head, style = Type.body, color = Palette.text)
+        }
+        if (summary != null) Text(summary, style = Type.body, color = Palette.secondary)
     }
 }
 

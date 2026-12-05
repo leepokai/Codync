@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.GroupTask
 import com.codync.android.core.SourceKind
 import com.codync.android.core.ReplyThread
 import com.codync.android.core.ThreadAwaiting
@@ -98,6 +99,15 @@ internal fun outsideLine(bot: Bot, tr: (String) -> String): String = when {
 /** Which outside app started it, under the thread's title; null for the user's own. */
 internal fun startedByLine(task: WorkTask, tr: (String) -> String): String? =
     task.startedBy?.label?.takeIf { it.isNotEmpty() }?.let { tr("Started by {name} (MCP)").replace("{name}", it) }
+
+/** The group chat its bot started it from, under the thread's title; null for any other. */
+internal fun groupLine(task: WorkTask, tr: (String) -> String): String? =
+    task.group?.name?.takeIf { it.isNotEmpty() }?.let { fill(tr("From group {name}"), "name" to it) }
+
+/** A member's line about its task in a group, as its bubble shows it: how the task stands (the template translated first,
+ *  then the title, which is content), and what it reported under it. */
+internal fun groupTaskLines(link: GroupTask, tr: (String) -> String): Pair<String, String?> =
+    fill(tr(link.status.template), "title" to link.title) to link.summary
 
 /** Why a waiting task waits; [clock] writes when one waiting for a limit to reset goes on. */
 internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String = RelativeTime::clock): String {

@@ -99,6 +99,8 @@ export type AnalyticsEvent =
   | { event: 'quote_opened'; found: boolean }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  | { event: 'group_task_opened'; found: boolean }
+  | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
@@ -142,6 +144,8 @@ export type AnalyticsEvent =
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
+  | { event: 'channel_version_refused'; needs: 'host' | 'app' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

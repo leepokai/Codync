@@ -47,14 +47,31 @@ class ChannelIntegrationTest {
     private fun identity(): DeviceIdentity = DeviceIdentity(ByteArray(32) { 3 }, ByteArray(32) { 12 })
 
     private fun enqueueHost(forgeSignature: Boolean = false, holdCalls: Boolean = false, burst: Int = 0, welcomeDelay: Long = 0,
-        snapshotHead: Int = 5, reject: String? = null, screenBurst: Int = 0, helloUrls: List<String> = emptyList()) {
+        snapshotHead: Int = 5, reject: String? = null, screenBurst: Int = 0, helloUrls: List<String> = emptyList(),
+        refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false) {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             private lateinit var opener: FrameOpener
             private lateinit var sealer: FrameSealer
-            override fun onOpen(webSocket: WebSocket, response: Response) { sockets.add(webSocket) }
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                sockets.add(webSocket)
+                if (asRelay) webSocket.send(buildJsonObject { put("t", "presence"); put("online", true) }.toString())
+            }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val wire = Json.parseToJsonElement(text).jsonObject
                 if (wire.text("t") == "hello") {
+                    // Every hello is v2 with an X-Wing key, else the host refuses it before any cryptography.
+                    assertEquals("2", wire.text("v"))
+                    if (closeOnHello != null) { webSocket.close(closeOnHello, null); return }
+                    if (refusal != null) {
+                        // A host from 2.58.1 says its version and minApp; an older one says neither.
+                        webSocket.send(buildJsonObject {
+                            put("t", "reject"); put("code", "unsupportedVersion"); put("message", "Unsupported channel version.")
+                            refusal.hostVersion?.let { put("version", it) }
+                            refusal.minApp?.let { put("minApp", it) }
+                        }.toString())
+                        webSocket.close(4400, "unsupportedVersion")
+                        return
+                    }
                     if (reject != null) {
                         webSocket.send(buildJsonObject { put("t", "reject"); put("code", reject); put("message", "Refused: $reject") }.toString())
                         webSocket.close(4001, reject)
@@ -62,19 +79,19 @@ class ChannelIntegrationTest {
                     }
                     if (welcomeDelay > 0) Thread.sleep(welcomeDelay)
                     val dk = requireNotNull(wire.text("dk")).decodeBase64Url(32)
-                    val ek = requireNotNull(wire.text("ek")).decodeBase64Url(32)
+                    val ek = requireNotNull(wire.text("ek")).decodeBase64Url(XWing.PUBLIC_SIZE)
                     val nonce = requireNotNull(wire.text("n")).decodeBase64Url(32)
                     assertTrue(RelayCrypto.verify(dk, RelayCrypto.hs1Input(cid.decodeBase64Url(16), dk, ek, nonce),
                         requireNotNull(wire.text("sig")).decodeBase64Url(64)))
-                    val hostEphemeral = ByteArray(32) { 5 }
-                    val ekH = RelayCrypto.agreementPublic(hostEphemeral)
-                    val transcript = RelayCrypto.transcriptHash(cid.decodeBase64Url(16), dk, ek, nonce, ekH)
-                    val keys = RelayCrypto.channelKeys(RelayCrypto.sharedSecret(hostEphemeral, ek), transcript)
+                    // The host side of §6.2: encapsulate to the phone's key, sign the transcript over the ciphertext.
+                    val encapsulated = XWing.encapsulate(ek)
+                    val transcript = RelayCrypto.transcriptHash(cid.decodeBase64Url(16), dk, ek, nonce, encapsulated.ciphertext)
+                    val keys = RelayCrypto.channelKeys(encapsulated.secret, transcript)
                     opener = FrameOpener(keys.d2h, RelayCrypto.MAX_OUTBOUND)
                     sealer = FrameSealer(keys.h2d)
                     val signature = RelayCrypto.sign(hostSeed, transcript)
                     if (forgeSignature) signature[0] = (signature[0].toInt() xor 1).toByte()
-                    webSocket.send(buildJsonObject { put("t", "welcome"); put("ek", ekH.base64Url()); put("sig", signature.base64Url()) }.toString())
+                    webSocket.send(buildJsonObject { put("t", "welcome"); put("v", 2); put("ct", encapsulated.ciphertext.base64Url()); put("sig", signature.base64Url()) }.toString())
                     return
                 }
                 if (wire.text("t") != "f") return
@@ -237,6 +254,50 @@ class ChannelIntegrationTest {
         assertEquals("Refused: leaseExpired", lapsed?.message)
         val revoked = runCatching { HostConnector.connect(computer(), identity()) }.exceptionOrNull()
         assertEquals(403, (revoked as HostError).status)
+    }
+
+    @Test fun `a host from 2_58_1 that refuses this app's channel names the app's minimum`() = runBlocking {
+        enqueueHost(refusal = VersionRefusal("2.70.0", "2.70.0"))
+        val refused = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
+        val refusal = (refused as VersionRefused).refusal
+        assertEquals(426, refused.status)
+        assertEquals(VersionRefusal("2.70.0", "2.70.0"), refusal)
+        assertEquals(VersionMismatch.UpdateApp("2.70.0"), refusal.mismatch("2.58.1"))
+    }
+
+    @Test fun `a host from before 2_58_1 refuses the X-Wing hello without a version, and the computer needs the update`() = runBlocking {
+        enqueueHost(refusal = VersionRefusal(null, null))
+        val refused = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
+        assertEquals(VersionRefusal(null, null), (refused as VersionRefused).refusal)
+        assertEquals(VersionMismatch.UpdateHost(null, VersionMismatch.MIN_HOST), refused.refusal.mismatch("2.58.1"))
+        assertEquals("Update Codync on that computer.", refused.message)
+        // A close 4400 with no reject before it reads the same.
+        enqueueHost(closeOnHello = 4400)
+        val closed = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
+        assertEquals(VersionRefusal(null, null), (closed as VersionRefused).refusal)
+    }
+
+    @Test fun `an unauthenticated direct LAN version refusal falls back to the relay on automatic route`() = runBlocking {
+        enqueueHost(refusal = VersionRefusal(null, null))
+        enqueueHost(asRelay = true)
+        val previous = LocalCloud.allowed
+        LocalCloud.allowed = true
+        try {
+            val cloudComputer = computer().copy(cloud = server.url("/").toString(), route = ConnectionRoute.Automatic)
+            val connected = withTimeout(5_000) { HostConnector.connect(cloudComputer, identity()) }
+            try {
+                assertEquals(HostRoute.Relay, connected.route)
+                assertEquals(LinkState.Ready(HostRoute.Relay), connected.state.value)
+            } finally { connected.close() }
+        } finally { LocalCloud.allowed = previous }
+    }
+
+    @Test fun `pairing a computer whose Codync refuses the X-Wing channel asks to update the computer`() = runBlocking {
+        enqueueHost(refusal = VersionRefusal(null, null))
+        val pairing = Pairing(computer(), ByteArray(16) { 8 }.base64Url())
+        val failure = runCatching { withTimeout(5_000) { HostConnector.pair(pairing, identity(), "Android phone", certificate, appVersion = "2.58.1") } }
+            .exceptionOrNull()
+        assertEquals(PairingProblem.Kind.OutdatedHost, (failure as PairingProblem).kind)
     }
 
     @Test fun `an uncertain call timeout cancels its response without replaying the mutation`() = runBlocking {

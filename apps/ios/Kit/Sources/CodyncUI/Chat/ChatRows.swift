@@ -29,6 +29,8 @@ struct ChatRow: View {
     var openPlanThread: ((String) -> Void)?
     /// A `Plan saved · v3 · …` row in a plan thread: that version of the plan.
     var openPlanVersion: ((Int) -> Void)?
+    /// A group member's line about a task it started there: that member's thread.
+    var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -47,7 +49,8 @@ struct ChatRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
                 if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author) }
-                AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote)
+                AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
+                            openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? 34 : 0)
             }
@@ -213,13 +216,13 @@ struct UserBubble: View {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
                     let commands = SlashCommands.all(for: entry.botId, in: model)
-                    let marks = SlashCommands.skillWords(text, skills: SlashCommands.skills(in: commands),
-                                                         later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
-                    if text.hasPrefix("/"), let chip = SlashCommands.chip(text, commands: commands) {
-                        let lead = text.count - chip.rest.count
+                    let marks = SlashCommands.capsuleWords(text, commands: commands,
+                                                           later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
+                    if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
+                        let lead = text.count - leading.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            SkillChip(command: chip.command)
-                            if !chip.rest.isEmpty { words(chip.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
+                            CommandCapsule(command: leading.command)
+                            if !leading.rest.isEmpty { words(leading.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
                         }
                     } else {
                         words(text, marks: marks)
@@ -232,7 +235,7 @@ struct UserBubble: View {
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
     }
 
-    /// The text, a skill it names later on (`marks`, character offsets) set off on the chip's fill.
+    /// The text, a skill it names later on (`marks`, character offsets) set off on the capsule's fill.
     private func words(_ text: String, marks: [Range<Int>] = []) -> some View {
         var styled = AttributedString(text)
         for mark in marks {
@@ -291,6 +294,7 @@ struct AgentBubble: View {
     var selectText: (() -> Void)?
     var openArtifact: ((ArtifactRef) -> Void)?
     var openQuote: ((String) -> Void)?
+    var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
     /// In a task's thread a message has Copy alone: reactions and "Show what it did" are the chat's.
     @Environment(\.workThread) private var thread
@@ -308,6 +312,8 @@ struct AgentBubble: View {
                         ArtifactCard(botId: entry.botId, ref: artifact) { openArtifact?(artifact) }
                     } else if let voiceNote = entry.data.voiceNoteFile {
                         VoiceNoteBubble(entry: entry, file: voiceNote)
+                    } else if let openGroupTask, let link = entry.data.groupTask, let lines = link.lines() {
+                        GroupTaskBubble(head: lines.head, summary: lines.summary) { openGroupTask(link) }
                     } else {
                         MarkdownText(entry.data.text ?? "").equatable()
                             .padding(.horizontal, 16)
@@ -340,6 +346,28 @@ struct AgentBubble: View {
     }
 }
 
+/// A member's line in a group about a task it started there (`GroupTask`): how the task stands, what it reported under
+/// it, in the member's bubble; a tap opens its thread.
+struct GroupTaskBubble: View {
+    let head: String
+    let summary: String?
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(head, systemImage: "checklist").foregroundStyle(Palette.text)
+                if let summary { Text(summary).foregroundStyle(Palette.secondary) }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(L10n.tr("Open thread"))
+    }
+}
 
 struct NoticeRow: View {
     let entry: Entry

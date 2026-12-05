@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, claudeStatusline, openPage, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, openPage, withPrefs, withUsageShown, workBot } from './sandbox.ts'
 
 type Work = { bot: { work: { id: string; title: string; status: string; plan?: { id: string; percent: number } }[] } }
 
@@ -11,6 +11,8 @@ test("a thread's ring in the window's bar shows its account's plan, the week unt
   const task = 'Refactor the store'
   const quiet = 'Write the notes'
   const restore = await withPrefs(page, { listHidden: false, threadsGroup: 'bot' })
+  // The rings read Claude Code's plan only while the Usage page shows it, whatever another spec left chosen.
+  const restoreUsage = await withUsageShown(page, 'claude', true)
   const bots: string[] = []
   try {
     // A bot on Claude Code (the scripted agent standing in), whose plan the status line reads; one on a custom agent,
@@ -51,8 +53,12 @@ test("a thread's ring in the window's bar shows its account's plan, the week unt
     await expect(page.locator('.window-bar-title')).toContainText(quiet)
     await expect(ring).toHaveCount(0)
   } finally {
+    // The sandbox reads no plan of its own (`npm run dev -- --cdp`), so the full one posted above would stay: a low one
+    // keeps later specs' Claude Code bots off the usage guard.
+    await claudeStatusline(5, 5).catch(() => {})
     await page.emulateMedia({ colorScheme: null }).catch(() => {})
     await restore()
+    await restoreUsage().catch(() => {})
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }

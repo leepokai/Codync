@@ -9,6 +9,8 @@ data class GroupDraft(
     val description: String = "",
     val members: List<String> = emptyList(),
     val pinned: Boolean = false,
+    /** Its limits on room turns ([GROUP_LIMITS]); null from a host without them, so they aren't sent. */
+    val limits: Map<String, Limit>? = null,
 ) {
     fun body(roster: List<Bot>): JsonObject {
         val picked = members.distinct().map { id ->
@@ -24,13 +26,14 @@ data class GroupDraft(
             put("description", description.trim())
             put("members", JsonArray(picked.map { JsonPrimitive(it.id) }))
             put("pinned", pinned)
+            limits?.let { put("limits", WireJson.encodeToJsonElement(it)) }
         }
     }
 
     companion object {
         fun from(bot: Bot): GroupDraft {
             require(bot.kind == "group")
-            return GroupDraft(bot.id, bot.name, bot.description, bot.members, bot.pinned)
+            return GroupDraft(bot.id, bot.name, bot.description, bot.members, bot.pinned, bot.limits)
         }
     }
 }

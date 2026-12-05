@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { standIn } from './app-model.ts'
-import { api, attach, echoBot, holdTask, openPage, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, dragRow, echoBot, holdTask, openPage, withPrefs, workBot } from './sandbox.ts'
 
 // A scripted agent that asks before editing a.txt (host/tests/fake_agent.py): its bot needs you.
 const asking = join(resolve(__dirname, '../../..'), 'host/tests/fake_agent.py')
@@ -24,17 +24,6 @@ const placed = (page: Page) => page.locator('[data-section-computer] .roster-lab
   }
   return { rows, headings }
 })
-
-/** Drags row `held` onto row `target` with the pointer, as a person would. */
-async function drag(page: Page, held: string, target: string) {
-  await page.locator(`[data-roster-row][title="${held}"]`).scrollIntoViewIfNeeded()
-  const from = (await page.locator(`[data-roster-row][title="${held}"]`).boundingBox())!
-  const to = (await page.locator(`[data-roster-row][title="${target}"]`).boundingBox())!
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
-  await page.mouse.up()
-}
 
 test('Group by status puts the bots under counted headings, drags them only within theirs and keeps the order the user made', async () => {
   const { browser, page } = await attach()
@@ -61,9 +50,9 @@ test('Group by status puts the bots under counted headings, drags them only with
     expect(headings.map((heading) => heading.title)).toEqual(['Needs you', 'Unread', 'Working', 'Idle'].filter((title) => headings.some((h) => h.title === title)))
 
     // Within its group a bot moves; onto another group's it is refused.
-    await drag(page, first, second)
+    await dragRow(page, first, second)
     await expect.poll(async () => (await under()).map((row) => row.title)).toEqual([asks, second, first])
-    await drag(page, asks, second)
+    await dragRow(page, asks, second)
     await expect.poll(async () => (await under()).map((row) => row.title)).toEqual([asks, second, first])
 
     // The groups only show: off, the list is the order the user made.

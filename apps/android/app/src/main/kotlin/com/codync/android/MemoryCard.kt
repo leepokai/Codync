@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotMemory
+import com.codync.android.core.DreamFailure
 import com.codync.android.core.DreamRun
 import com.codync.android.core.MemoryEntry
 import com.codync.android.core.MemoryFileDetail
@@ -79,7 +80,7 @@ private data class MemoryNote(val name: String, val shared: Boolean)
                 view == null -> if (memory.error == null) row { Text(tr("Loading memory…"), color = Palette.secondary) }
                 section == MemorySection.Yours || section == MemorySection.Bot ->
                     layerRows(view, bot, section == MemorySection.Yours, state, store, harness, lines, unfold, { info = MemoryInfo.Harness }) { note = it }
-                section == MemorySection.Dreams -> dreamRows(view.dreams, lines, unfold) { info = MemoryInfo.Dreams }
+                section == MemorySection.Dreams -> dreamRows(view.dreams, view.dreamFailure, lines, unfold) { info = MemoryInfo.Dreams }
                 else -> harnessRows(view.projectMemory)
             }
         }
@@ -172,13 +173,15 @@ private fun CardRows.noteRows(files: MemoryFiles, shared: Boolean, open: (Memory
 }
 
 /** What dreaming did. */
-private fun CardRows.dreamRows(runs: List<DreamRun>, lines: (String) -> Int, unfold: (String) -> Unit, about: () -> Unit) {
+private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lines: (String) -> Int, unfold: (String) -> Unit,
+    about: () -> Unit) {
     row {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Between chats the bot tidies its memory from your own words."), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
             IconButton("About dreaming", "info.circle", action = about)
         }
     }
+    if (failure != null) row { DreamFailureRow(failure) }
     if (runs.isEmpty()) row { EmptyMemory("moon", "No dreams yet.") }
     for (run in runs) row {
         val limit = lines("dream:${run.id}")
@@ -191,6 +194,19 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, lines: (String) -> Int, unf
                 Text(tr("Added to {name}").replace("{name}", file.name), style = Type.body, color = Palette.secondary)
             }
         }
+    }
+}
+
+/** Dreaming keeps failing: since when, how often, and the error, until a run goes through. */
+@Composable private fun DreamFailureRow(failure: DreamFailure) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("exclamationmark.triangle", size = 16.dp, tint = Palette.attention)
+            Text(tr("Dreaming failed") + " · " + relative(failure.at), style = Type.body.semibold, color = Palette.attention)
+        }
+        Text(tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
+            .replace("{count}", "${failure.failures}"), style = Type.footnote, color = Palette.secondary)
+        SelectionContainer { Text(failure.error, style = Type.caption, color = Palette.tertiary) }
     }
 }
 

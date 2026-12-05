@@ -311,7 +311,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
                     Log.i("CodyncScreen", "screen reconnect failed: ${error.message}")
                     // The host answers most errors with 400 (a restarting helper, a replaced session): only a denial or a
                     // required update ends recovery early, and the last attempt fails at once, as on the iPhone.
-                    if ((error is HostError && error.status in screenTerminalStatuses) || recoveryAttempts >= 3) {
+                    if ((error is HostError && error.isTerminal) || recoveryAttempts >= 3) {
                         close()
                         phase = Phase.Failed(lastError ?: "Couldn't reconnect to the remote screen.")
                         return@launch

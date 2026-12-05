@@ -113,8 +113,8 @@ uses a temporary copy rather than exposing the private cache.
   (`python3 tools/symbols.py` regenerates them; SF Symbols may not ship on Android).
   Screens use these components, never Material widgets beyond `Text`.
 
-Ed25519/X25519 seeds use Android Keystore AES-GCM wrapping; no global crypto
-provider is replaced. Local data is excluded from backup and device transfer.
+The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
+AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.
 The mirror commits updates, send reconciliation and the event cursor together.
 It loads only a window of each chat into memory (`Residency`); older rows stay on disk
 until the reader scrolls back ([chat messages](../../docs/features/chat-messages.md)).
@@ -179,7 +179,7 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | AndroidX Activity / Lifecycle | 1.12.2 / 2.10.0 | [AndroidX](https://developer.android.com/jetpack/androidx/releases), Apache-2.0; platform lifecycle |
 | Coroutines / serialization | 1.10.2 / 1.9.0 | [Kotlin libraries](https://github.com/Kotlin), Apache-2.0; concurrency and JSON |
 | OkHttp | 4.12.0 | [Square](https://square.github.io/okhttp/), Apache-2.0; WebSockets and test server |
-| Bouncy Castle | 1.86 | [BC Java](https://www.bouncycastle.org/download/bouncy-castle-java/), [BC license](https://www.bouncycastle.org/licence.html); lightweight Ed25519/X25519/ChaCha20-Poly1305 |
+| Bouncy Castle | 1.86 | [BC Java](https://www.bouncycastle.org/download/bouncy-castle-java/), [BC license](https://www.bouncycastle.org/licence.html); lightweight Ed25519, X-Wing (ML-KEM-768 + X25519), ChaCha20-Poly1305 |
 | JUnit / AndroidX Test | 4.13.2 / runner 1.7.0 / ext 1.3.0 | [JUnit](https://junit.org/junit4/), EPL-1.0; [AndroidX Test](https://developer.android.com/training/testing), Apache-2.0 |
 | CommonMark and GFM extensions | 0.30.0 | [CommonMark Java](https://github.com/commonmark/commonmark-java), BSD-2-Clause; selectable Markdown, tables and strikethrough |
 | Coil | 3.4.0 | [Coil](https://github.com/coil-kt/coil/releases/tag/3.4.0), Apache-2.0; bounded image loading and caching |

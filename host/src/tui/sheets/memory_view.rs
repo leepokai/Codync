@@ -137,7 +137,11 @@ fn dreams(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
                  from the chat: + added, − taken out or moved word for word into a note, which keeps one line per \
                  topic pointing to it. Pasted text and its replies never count. A record: to change a memory, tell \
                  the bot.";
-    let top = caption(buf, body, about);
+    let mut top = caption(buf, body, about);
+    if let Some(failure) = memory.view.as_ref().map(|v| &v["dreamFailure"]).filter(|f| f.is_object()) {
+        top +=
+            dream_failure(buf, Rect::new(body.x, body.y + top, body.width, body.height.saturating_sub(top)), failure);
+    }
     let rows = memory.rows();
     if rows.is_empty() {
         let empty = tr("No dreams yet.");
@@ -169,6 +173,34 @@ fn dreams(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
             x = put(buf, x, y + 1, body.right().saturating_sub(x), &note, palette.secondary.patch(palette.panel));
         }
     }
+}
+
+/// The most rows a dreaming failure's error takes.
+const FAILURE_ERROR_ROWS: usize = 4;
+
+/// Dreaming keeps failing: since when, how often, and the error, wrapped, until a run goes through. Returns how far
+/// down what goes under it starts.
+fn dream_failure(buf: &mut Buffer, area: Rect, failure: &Value) -> u16 {
+    let palette = theme();
+    let head = format!("⚠ {} · {}", tr("Dreaming failed"), when(failure["at"].as_i64().unwrap_or(0)));
+    let tries = tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
+        .replace("{count}", &failure["failures"].as_u64().unwrap_or(0).to_string());
+    let parts = [
+        (head, palette.amber, usize::MAX),
+        (tries, palette.secondary, usize::MAX),
+        (s(failure, "error").to_owned(), palette.dim, FAILURE_ERROR_ROWS),
+    ];
+    let lines: Vec<_> = parts
+        .into_iter()
+        .flat_map(|(text, style, most)| {
+            wrap(&[Span::styled(text, style.patch(palette.panel))], usize::from(area.width), &[], &[])
+                .into_iter()
+                .take(most)
+        })
+        .collect();
+    let rows = u(lines.len()).min(area.height);
+    Paragraph::new(lines).render(Rect::new(area.x, area.y, area.width, rows), buf);
+    (rows + 1).min(area.height)
 }
 
 /// `text` wrapped whole at the top of `body`, muted; returns how far down what goes under it starts.
@@ -281,6 +313,33 @@ mod tests {
             assert!(line(rows - 1).trim_end().ends_with("tell the bot."), "{width}: {}", line(rows - 1));
             assert_eq!(line(rows + 1).trim_end(), "No dreams yet.", "{width}");
         }
+    }
+
+    #[test]
+    fn a_dreaming_failure_shows_above_the_log_with_its_error() {
+        let area = Rect::new(0, 0, 74, 14);
+        let mut buf = Buffer::empty(area);
+        let error = "API Error: 401 Not logged in · Please run /login; the gateway at http://gw refused the token \
+                     it was given";
+        let failure = serde_json::json!({"at": 1, "error": error, "failures": 3});
+        let memory = MemorySheet {
+            bot: String::new(),
+            view: Some(serde_json::json!({"dreams": [], "dreamFailure": failure})),
+            section: Section::Dreams,
+            cursor: 0,
+            scroll: Scroll::default(),
+            mode: MemoryMode::Browse,
+            error: None,
+            busy: false,
+        };
+        dreams(&mut buf, area, &memory);
+        let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        assert!(line(6).starts_with("⚠ Dreaming failed · "), "{}", line(6));
+        assert!(line(7).starts_with("Tried 3 times in a row."), "{}", line(7));
+        assert_eq!(line(8).trim_end(), "remembered.", "the end of the sentence wraps, not cut");
+        let shown = (9..11).map(line).map(|l| l.trim_end().to_owned()).collect::<Vec<_>>().join(" ");
+        assert_eq!(shown, error);
+        assert_eq!(line(12).trim_end(), "No dreams yet.");
     }
 
     #[test]

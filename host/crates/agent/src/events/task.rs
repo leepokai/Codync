@@ -1,4 +1,4 @@
-//! Work an agent runs apart from its turn, as claude-agent-acp reports it (`async_task_spawned`,
+//! Work an agent runs apart from its turn, as Claude's adapter reports it (`async_task_spawned`,
 //! `async_task_progress`, `async_task_state_update`) to a client that asked for it
 //! ([`background_tasks_meta`](crate::acp::claude::background_tasks_meta)): a command or a workflow it started in
 //! the background, a monitor, and a turn it began by itself (to answer what such work said when it ended).

@@ -1,13 +1,13 @@
-//! A task's thread asks the bot that handed it out a question and waits for the answer (`ask_chat`), `ask_thread`
-//! the other way round: the question is a turn of its own in the bot's chat (`Cmd::TaskAnswer`, as a late answer
-//! is), which answers it with `answer_thread` from what it knows. What only the user can decide, the chat says so and
+//! A task's thread asks the bot that handed it out a question and waits for the answer (`ask_chat`), `tell_thread`'s
+//! `reply` the other way round: the question is a turn of its own in the bot's chat (`Cmd::TaskAnswer`, as a thread's
+//! answer is), which answers it with `answer_thread` from what it knows. What only the user can decide, the chat says so and
 //! the thread asks them itself (`request_decision`): a host-started turn can't put a card in front of them. The
 //! thread's call waits [`WAIT`]; past that it goes on without, and a later `answer_thread` is passed on to it as
 //! `tell_thread`'s `now` (never to a thread whose task ended: that answer came too late). Only for the bot's own
 //! tasks; one question at a time a thread.
 
 use super::tasks;
-use super::tell::{self, Ended};
+use super::tell::{self, Ended, Passed};
 use super::thread::Refused;
 use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
@@ -152,7 +152,7 @@ pub(super) fn answer(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         }
     }
     // Nothing waits for it any more: it goes to the task as words passed on.
-    let status = tell::tell(hub, bot, id, answer, true, Ended::Refuse)?.status();
+    let status = tell::tell(hub, bot, id, answer, true, Passed::Told, Ended::Refuse)?.status();
     let note = "It stopped waiting for your answer, so it gets it at its next step.";
     Ok(json!({"taskId": id, "status": status, "note": note}))
 }

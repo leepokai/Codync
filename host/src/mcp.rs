@@ -363,10 +363,6 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
             ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
         }
-        // `ask_thread` waits for the thread's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
-            ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
-        }
         // `ask_chat` waits for the bot's answer.
         Server::Chat if params["name"] == crate::chat::work::ask_chat::TOOL => {
             ("chatCall", crate::chat::work::ask_chat::WAIT + Duration::from_secs(20))

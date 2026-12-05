@@ -262,10 +262,11 @@ pub enum Event {
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
-    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
-    TaskAsked,
+    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
+    /// chat, answered but not delivered there, or its task ended first.
+    ThreadReplied,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
@@ -566,7 +567,7 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::TaskAsked => "task_asked",
+            Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",

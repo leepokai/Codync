@@ -18,8 +18,9 @@ run at once is the user's setting. For more of the same work, add a task with af
 steer_task moves a task first, starts it now, replaces its brief or stops it. You talk to a thread by its task's \
 id: tell_thread passes words on to it without starting its task over (what the user adds about work under way, a fact \
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
-something (CI, a review), tell_thread it to go on rather than adding a new task. ask_thread asks a working thread a \
-short question and gives you its answer; a thread that asks you something (ask_chat) waits for answer_thread. \
+something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
+working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
+doing now, work_status shows without asking). A thread that asks you something (ask_chat) waits for answer_thread. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
 
@@ -106,7 +107,8 @@ message of this turn is again the report the chat gets.";
 const RELAYED: &str = "your chat passed this on to you while you work on this task (it may carry what the user said \
 there). Take it into account and go on; your last message of this turn is again the report the chat gets.";
 
-/// Said after the bot's question to a thread (`ask_thread`): its next message goes back to the bot as the answer.
+/// Said after the bot's question to a thread (`tell_thread`'s `reply`): its next message goes back to the bot as the
+/// answer.
 const ASKED: &str = "the bot that gave you this task asks you this while you work on it. Answer it in one short \
 message, then go on with your task: your last message of this turn is still the report the chat gets.";
 
@@ -115,13 +117,13 @@ pub fn asked(text: &str) -> String {
     format!("{text}\n\n[Codync: {ASKED}]")
 }
 
-/// The turn a thread's answer to the bot's question starts in its chat, once the call stopped waiting for it.
-pub(super) fn late_answer(title: &str, task: &str, question: &str, answer: &str) -> String {
+/// The turn a thread's answer to the bot's question (`tell_thread`'s `reply`) starts in its chat.
+pub(super) fn answer(title: &str, task: &str, question: &str, answer: &str) -> String {
     format!(
         "[Codync: the thread of your task \"{title}\" ({task}) answered the question you asked it with {} \
-         («{question}»), after your call stopped waiting.]\n{answer}\n\n[Codync: this is your thread's answer, not the user speaking: act on \
-         it if it matters, and tell the user only what they need to know.]",
-        super::ask::TOOL
+         («{question}»):]\n{answer}\n\n[Codync: this is your thread's answer, not the user speaking: act on it if it \
+         matters, and tell the user only what they need to know.]",
+        super::tools::TELL
     )
 }
 

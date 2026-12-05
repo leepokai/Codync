@@ -12,14 +12,13 @@
 //! they see `work` on the bot and fetch a thread's transcript by id.
 //!
 //! Here: a thread's life from its turn's end to its report. [`steer`] has what the user and the bot do to a task,
-//! [`tools`] the bot's tools ([`tell`] the one that passes words on to a thread, [`recall`] the one that looks back, [`ask`] the one that asks a thread and waits for its
-//! answer, [`ask_chat`] a thread's question to its bot), [`prompts`] the words, [`worktree`] the git worktree of a
-//! thread that works beside another in one repository ([`fill`] what a new one is given), [`plain`] threads without a
-//! bot, [`watch`] the watchdog that wakes the bot for a thread that looks stuck, [`archive`] the threads that ended
-//! over a week ago.
+//! [`tools`] the bot's tools ([`tell`] the one that passes words on to a thread, [`recall`] the one that looks back,
+//! [`ask_chat`] a thread's question to its bot), [`reply`] the answer a thread owes its bot's question (`tell_thread`'s
+//! `reply`), [`prompts`] the words, [`worktree`] the git worktree of a thread that works beside another in one
+//! repository ([`fill`] what a new one is given), [`plain`] threads without a bot, [`watch`] the watchdog that wakes
+//! the bot for a thread that looks stuck, [`archive`] the threads that ended over a week ago.
 
 pub mod archive;
-pub mod ask;
 pub mod ask_chat;
 pub mod context_use;
 mod dispatch;
@@ -33,6 +32,7 @@ mod prompts;
 pub mod pull;
 mod recall;
 mod rename;
+pub mod reply;
 mod seen;
 mod sources;
 mod steer;
@@ -187,9 +187,9 @@ pub struct Work {
     requests: Mutex<HashMap<String, crate::chat::team::BotRequest>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).
     watch: Mutex<watch::Memory>,
-    /// Thread → the question of its bot's it hasn't answered (`ask`). Gone with the host process: an answer that
+    /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
     /// comes after a restart is the thread's report's.
-    asks: Mutex<HashMap<String, ask::Pending>>,
+    replies: Mutex<HashMap<String, reply::Pending>>,
     /// Thread → its question to its bot that waits for the answer (`ask_chat`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
     /// Thread → its pull request's last look (`pull`).
@@ -752,7 +752,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.
 fn ended(hub: &Hub, bot: &str, task: &Task) {
     if let Some(thread) = &task.thread {
-        ask::forget(hub, thread);
+        reply::forget(hub, thread);
         ask_chat::forget(hub, thread);
     }
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());

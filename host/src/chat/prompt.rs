@@ -34,7 +34,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
         return asked;
     }
     // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
-    // (`ask_thread`), which the thread's next message answers.
+    // (`tell_thread`'s `reply`), which the thread's next message answers.
     let asked = match crate::chat::work::Passed::of(data) {
         Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked),
         Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked),

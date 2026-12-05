@@ -1,10 +1,11 @@
 //! The `chat` server's work tools, and what a thread itself may not call. What works on the event box keeps "task"
 //! (`add_task`, `steer_task`, `work_status`, `recall_task`); what talks to a thread's session is named for the thread
-//! (`tell_thread` here, `ask_thread` in `ask.rs`, `answer_thread` in `ask_chat.rs`).
+//! (`tell_thread` here, with `reply` the bot's question, whose answer `reply.rs` brings back; `answer_thread` in
+//! `ask_chat.rs`).
 
 use super::steer::{self, Steer};
 use super::tasks::{self, FolderKind, Shown, Status, Task};
-use super::tell::{self, Ended, Told};
+use super::tell::{self, Ended, Passed, Told};
 use super::thread;
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, MAX_WAITING, dispatch, recall, sources};
@@ -25,8 +26,7 @@ pub const ADD: &str = "add_task";
 pub const TELL: &str = "tell_thread";
 
 /// The `chat` server's tools that are the box's and its threads'.
-pub const TOOLS: [&str; 7] =
-    [ADD, "steer_task", TELL, super::ask::TOOL, super::ask_chat::ANSWER, "work_status", "recall_task"];
+pub const TOOLS: [&str; 6] = [ADD, "steer_task", TELL, super::ask_chat::ANSWER, "work_status", "recall_task"];
 
 /// A thread can't do what only makes sense from the chat. `what`: the tool, as the refusal names it.
 fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
@@ -145,16 +145,8 @@ pub fn tools() -> Vec<Value> {
                 "thread": {"type": "string", "description": "The thread: the taskId of the task it works or worked on."},
                 "text": {"type": "string", "description": "What to pass on, as the thread should read it."},
                 "now": {"type": "boolean", "description": "Hand it to a working thread at its next step."},
+                "reply": {"type": "boolean", "description": "Ask for an answer: text is your question (how far it is, what it found, what it assumed). A working thread answers in one short message and goes on with its task; its answer comes to you later as a message of its own, so you never wait for it: end your turn or go on. With now it answers at its next step, else once its current turn ends. One question at a time a thread. A thread whose task waits or ended answers in its report instead. To see what a thread is doing, work_status shows it without asking."},
             }, "required": ["thread", "text"]},
-            "annotations": {"readOnlyHint": false, "idempotentHint": false},
-        }),
-        json!({
-            "name": super::ask::TOOL,
-            "description": "Ask one of your working threads a short question and get its answer: how far it is, what it found so far, what it assumed. The question goes into its running turn at its next step, marked as yours (an agent that can't take a message mid-turn stops its current turn for it); it answers in one short message and goes on with its task. Waits up to a minute: without an answer by then you get status \"no answer yet\", and the answer comes to you later as a message of its own. Not for a thread whose task waits or ended (tell_thread it, or read its report), a routine's run or another bot's request.",
-            "inputSchema": {"type": "object", "properties": {
-                "thread": {"type": "string", "description": "The working thread: the taskId of the task it works on."},
-                "question": {"type": "string", "description": "What to ask, as the thread should read it."},
-            }, "required": ["thread", "question"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
         }),
         super::ask_chat::answer_tool(),
@@ -166,7 +158,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "recall_task",
-            "description": "Look back at your tasks, ended ones too, up to 30 days. With task: its brief, what the user said and your chat passed on about it, its whole result, the tasks it follows and that follow it, and a page of its thread's steps (a thread is kept a week; for the page before, pass before: the earlierSteps it gave). With query: the tasks whose title, brief or result has those words. With neither: the latest ones.",
+            "description": "Look back at your tasks, ended ones too, up to 30 days. With task: its brief, what the user said and your chat passed on about it, its whole result, the tasks it follows and that follow it, while it works its thread's phase as work_status shows it, and a page of its thread's steps (a thread is kept a week; for the page before, pass before: the earlierSteps it gave). With query: the tasks whose title, brief or result has those words. With neither: the latest ones.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "A task's id."},
                 "query": {"type": "string", "description": "Words to find in a task's title, brief or result."},
@@ -177,11 +169,9 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-/// A work tool's call from `bot`'s chat: `ask_thread` waits for its thread's answer, the others run on a blocking thread.
+/// A work tool's call from `bot`'s chat, on a blocking thread. None waits for a thread: what a thread answers comes
+/// back later as a turn of its own.
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
-    if name == super::ask::TOOL {
-        return super::ask::ask(hub, bot, args).await;
-    }
     let (hub, bot, name, args) = (hub.clone(), bot.to_owned(), name.to_owned(), args.clone());
     tokio::task::spawn_blocking(move || call_now(&hub, &bot, &name, &args)).await?
 }
@@ -444,13 +434,13 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
 }
 
 fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
-    let now = args["now"] == true;
-    let told = told(hub, bot, args, now);
+    let (now, reply) = (args["now"] == true, args["reply"] == true);
+    let told = told(hub, bot, args, now, if reply { Passed::Asked } else { Passed::Told });
     let properties = match &told {
-        Ok((_, to)) => json!({"outcome": "told", "to": to.to(), "now": now}),
+        Ok((_, to)) => json!({"outcome": "told", "to": to.to(), "now": now, "reply": reply}),
         Err(error) => {
             let category = error.downcast_ref::<thread::Refused>().map_or("other", |refused| refused.category);
-            json!({"outcome": "failed", "error": category, "now": now})
+            json!({"outcome": "failed", "error": category, "now": now, "reply": reply})
         }
     };
     analytics::capture(hub, Event::WorkTold, properties.as_object().cloned().unwrap_or_default());
@@ -462,11 +452,16 @@ fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         Told::Working { queued: true } => "It takes this once its current turn ends, before it reports.",
         Told::Reopened => "Its task works again: it goes on from this in the same session and reports to you again.",
     };
-    Ok(json!({"taskId": id, "status": to.status(), "note": note}))
+    let answer = match to {
+        _ if !reply => "",
+        Told::Working { .. } => " Its answer comes to you later as a message of its own: don't wait for it.",
+        Told::Waiting | Told::Reopened => " It has no turn running to answer from: its answer is in its report.",
+    };
+    Ok(json!({"taskId": id, "status": to.status(), "note": format!("{note}{answer}")}))
 }
 
 /// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went.
-fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool) -> Result<(String, Told)> {
+fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, passed: Passed) -> Result<(String, Told)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
     let id = tell::named(args)?;
@@ -475,7 +470,7 @@ fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool) -> Result<(String, T
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     the_bots(hub, bot, id)?;
-    Ok((id.to_owned(), tell::tell(hub, bot, id, words, now, Ended::Reopen)?))
+    Ok((id.to_owned(), tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?))
 }
 
 fn status(hub: &Hub, bot: &str) -> Result<Value> {

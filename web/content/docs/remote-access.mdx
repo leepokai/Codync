@@ -105,7 +105,7 @@ In the desktop app, open the **Computers** page and turn on **Reach from anywher
 
 ## Your own relay
 
-You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md).
+You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md). Update your relay before or together with Codync on its computers: a relay from before 2.58.1 turns away computers on 2.58.1 or newer, and they can't be reached through it until it's updated.
 
 On the computer, open the **Computers** page, turn on **Reach from anywhere** (choose **Use your own relay** if Codync asks you to add the computer to your account), and set **Relay address** to your relay, such as `https://relay.example.com`. A **Relay token** field then appears: paste the token the relay was started with. The field never shows the token again; it says it's saved, and typing a new one replaces it. On a computer without the desktop app:
 

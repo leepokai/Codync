@@ -20,7 +20,7 @@ its selected host.
   service user. An unavailable keyring gives an actionable error. There is no
   plaintext, kernel-keyring-only or automatic ephemeral fallback.
 - A [Codync Cloud](../plans/codync-cloud.md) computer has no keyring and no vault of its own: its secrets live in
-  its keeper (`host/src/keeper/`), a separate process under its own system user, sealed with a key the Codync Worker
+  its keeper (`host/src/keeper/`), a separate process under its own system user, sealed with a key Codync's Cloudflare Worker
   hands only to that keeper and that never touches the disk. The host and its agents (another user, without sudo) use
   most of them through the keeper's local proxy without reading them; the ones a process has to receive (website
   logins, the 1Password token, stdio connectors' environment, unproxied agent variables, and a remote connector's URL,
@@ -77,7 +77,7 @@ A local connector is found and started the way a bot runs it (`shell::program`, 
 npm's `.cmd` shims on Windows too), in the folder of the first bot that has it on, or
 the host's folder when none does, so a relative path means the same thing in both.
 
-Installing a registry connector that is already installed (Add again after a failed
+Installing a registry connector that is already installed (Connect again after a failed
 check, or Connect on a request card) keeps it as it is when nothing new is typed and
 it would run the same way, so its sign-in survives. New values or another way to run
 it (package runtime or hosted) rebuild it in place, under the same id, so each bot

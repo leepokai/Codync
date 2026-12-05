@@ -119,17 +119,17 @@ class FallbacksTest {
 
         val old = BotDraft.from(Bot("b", "Scout", backend = "claude"))
         assertFalse("fallbacks" in old.body() || "selfFallbacks" in old.body())
-        assertFalse("nor Advisor mode", "threadAgent" in old.body() || "threadFallbacks" in old.body())
+        assertFalse("nor Thread settings", "threadAgent" in old.body() || "threadFallbacks" in old.body())
         assertNull(old.withAgent(Login("codex")).fallbacks)
     }
 
-    @Test fun `Advisor mode starts the threads on the bot's own agent and chain, and another threads' agent drops its login from theirs`() {
+    @Test fun `Thread settings starts the threads on the bot's own agent and chain, and another threads' agent drops its login from theirs`() {
         val codex = Fallback("codex")
         val draft = BotDraft.from(HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Scout","backend":"claude","model":"opus",
             "fallbacks":[{"backend":"codex"}],"threadAgent":null,"threadFallbacks":[]}""").jsonObject))
-        assertEquals("a host with Advisor mode: off is sent as null", JsonNull, draft.body()["threadAgent"])
+        assertEquals("a host with Thread settings: off is sent as null", JsonNull, draft.body()["threadAgent"])
         assertEquals(JsonArray(emptyList()), draft.body()["threadFallbacks"])
-        val on = draft.withAdvisor(true, emptyList())
+        val on = draft.withThreadSettings(true, emptyList())
         assertEquals(Fallback("claude", model = "opus"), on.threadAgent)
         assertEquals(listOf(codex), on.threadFallbacks)
         assertEquals("claude", on.body()["threadAgent"]?.jsonObject?.get("backend")?.jsonPrimitive?.content)
@@ -140,12 +140,12 @@ class FallbacksTest {
         assertEquals(listOf(Login("codex", "c1")), moved.threadFallbacks?.map { it.login })
         assertSame(moved, moved.withThreadAgent(Login("codex")))
         assertEquals("the chat's chain is its own", listOf(codex), moved.fallbacks)
-        val off = moved.withAdvisor(false, emptyList())
+        val off = moved.withThreadSettings(false, emptyList())
         assertNull(off.threadAgent)
         assertEquals(emptyList<Fallback>(), off.threadFallbacks)
         val missing = WireJson.decodeFromString<AgentBackend>("""{"id":"qwen","name":"Qwen"}""")
         val gemini = WireJson.decodeFromString<AgentBackend>("""{"id":"gemini","name":"Gemini","available":true}""")
-        assertEquals("the picker has no custom command", Fallback("gemini"), draft.copy(backend = "custom").withAdvisor(true, listOf(missing, gemini)).threadAgent)
+        assertEquals("the picker has no custom command", Fallback("gemini"), draft.copy(backend = "custom").withThreadSettings(true, listOf(missing, gemini)).threadAgent)
     }
 
     @Test fun `a step runs on a login profile, and rests and the step in use match by login`() {
@@ -230,15 +230,25 @@ class FallbacksTest {
         assertEquals(Fallback("claude", loginProfile = "a1"), claude.stepOn(taken))
         val own = Fallback("claude", model = "opus", modelOptions = mapOf("effort" to "high"), loginProfile = "a2")
         assertEquals(own, claude.stepOn(taken, own))
-        // Unless another step has its login now.
-        assertEquals("a1", claude.stepOn(taken + own.login, own).loginProfile)
-        // Its signed-out login stays a choice, and so does its agent.
-        assertEquals(listOf("a1", "a2"), claude.stepLogins(own.login, taken))
-        val full = taken + Login("claude", "a1")
-        assertEquals(emptyList<AgentBackend>(), listOf(claude, codex).usable(full))
-        assertEquals(listOf("claude"), listOf(claude, codex).usable(full, listOf(own.login)).map { it.id })
-        // Its remembered login is gone once another step has it and no other is free: picking that agent would land on the bot's own login.
-        assertEquals(emptyList<AgentBackend>(), listOf(claude, codex).usable(full + own.login, listOf(own.login)))
+        // A login the chain has comes again on another model: an agent with every login taken lands on its first.
+        assertEquals(Fallback("codex"), codex.stepOn(taken))
+        // Its signed-out login stays a choice, and so do the ones the chain has.
+        assertEquals(listOf(null, "a1", "a2"), claude.stepLogins(own.login))
+    }
+
+    @Test fun `one login comes again in the chain on another model`() {
+        val opus = Fallback("claude", model = "opus"); val sonnet = Fallback("claude", model = "sonnet")
+        assertFalse(opus.sameStep(sonnet))
+        assertTrue("default is no model", Fallback("claude").sameStep(Fallback("claude", model = "default")))
+        val chain = listOf(sonnet, Fallback("claude"), Fallback("codex"))
+        assertEquals(chain, chain.behind(opus))
+        assertEquals(listOf(Fallback("claude"), Fallback("codex")), chain.behind(sonnet))
+        assertEquals(emptyList<Fallback>(), listOf(Fallback("codex", model = "o3")).behind(Fallback("codex")))
+        // Two models of one login name their models, and the host says how the head's own model rests.
+        val bot = Bot("b", "Scout", backend = "claude", model = "opus",
+            agentStep = AgentStep(step = 1, agent = "claude", model = "sonnet", headRest = ThreadFallback.Rest(5000, "usageLimit")))
+        val phrase = bot.stepBannerPhrase({ login, _ -> login.backend }, { "3:00 PM" }, now = 1000)!!
+        assertEquals("Using claude · sonnet: claude · opus reached its usage limit, resets 3:00 PM", fill(phrase.key, phrase.values))
     }
 
     @Test fun `switching agent drops only the step on that agent's own login`() {

@@ -39,7 +39,8 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
+Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
+database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
 to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
@@ -110,10 +111,13 @@ for [what Codex is asked without a model turn](#codexs-own-api); pi runs through
 the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npx` and
 `node` they need, then resolve the same way):
 
-1. the process's own `PATH`;
-2. the `PATH` a fresh login would get: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written to a file in
-   a folder only this user can open, as a background job from an rc file can hold a pipe open), on Windows the
-   user's and the machine's from the registry (`shell::user_path`);
+1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
+   `java`/`python3` stubs ahead of the user's own: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written
+   to a file in a folder only this user can open, as a background job from an rc file can hold a pipe open), on
+   Windows the machine's and then the user's from the registry, as Windows orders them (`shell::user_path`;
+   unreadable: the `login_path_unreadable` event). Only `CODYNC_PATH_FIRST`'s folders come before it: the e2e
+   sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
+2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
    `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
    Hermes's folders.
@@ -345,7 +349,14 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   rank as the most permissive, so they never stand in for another. `asks_nothing(mode)` is rank 4: the host lets
   Codync's own actions run without a card only then. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
-  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
+  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`) or a plan thread (`ReadOnly`: only a
+  read-only or plan mode, `read_only(mode)`), never freer than the bot is set.
+- **Read only** (`readonly.rs`): `hold(backend)` says what keeps an agent from changing files while it only reads
+  and plans (`Hold::Mode` its own read-only mode: Claude Code, Codex, Copilot; `Hold::Gate` its asking mode, every
+  request answered by the app: OpenCode, Antigravity; `Hold::Copy` a throwaway copy of the folder: every agent no
+  check has placed), and `claude_settings`, `codex_config` and `opencode_config` the config such a session starts
+  with. Used by [plan threads](../plans/plan-threads.md#what-each-agent-gets); each agent's check is its page's
+  "Read only" section in [upstream agents](../upstream-agents/README.md).
 - `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).
@@ -373,6 +384,11 @@ Two agents lose servers an app asks for, and the crate gets them through.
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+- **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
+  `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
+  (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
+  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  [commands](marketplace.md#commands).
 
 ## The agent's own memory
 
@@ -402,6 +418,8 @@ choose another login, how it signs in (its CLI in a terminal, or ACP `authentica
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.
+Claude Code's global `CLAUDE.md` is linked and listed in the slot's `claudeMdExcludes`, so it loads once, as the
+user's: a bot folder under the user's home would otherwise find `~/.claude/CLAUDE.md` again as a project's.
 `shares_sessions` says whether a session one login opened can be reopened on another: false for OpenCode and Devin,
 whose slot keeps its own sessions. The host uses it when the user switches a bot's or a
 [thread's](work.md#a-threads-model) agent or login ([carrying the turn over](agent-fallback.md#carrying-the-turn-over),

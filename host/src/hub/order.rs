@@ -229,7 +229,7 @@ mod tests {
         hub.set_hop_review(false).unwrap();
         assert!(a_rx.try_recv().is_err(), "turning review off does not refresh");
 
-        assert!(hub.team.open_lift("a", "b", hub.team.generation("b")).is_some());
+        assert!(hub.team.open_review("a", 8, "peer", "text").is_some());
         hub.set_hop_review(true).unwrap();
         assert!(matches!(a_rx.try_recv(), Ok(Cmd::RefreshTools)));
         assert!(matches!(b_rx.try_recv(), Ok(Cmd::RefreshTools)), "a lead with a lift open gains the tools too");

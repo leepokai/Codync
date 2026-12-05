@@ -21,7 +21,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
-    /// notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once.
+    /// notice: the user started a new session here (the bot's menu or `/new`): a divider, nothing above it reaches the agent.
+    public var newSession: Bool?
+    /// notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once.
     public var continueChain: Bool?
     /// notice (info): offers the bot's chat this project's agent settings (`setProjectSettings`).
     public var projectSettings: String?
@@ -100,6 +102,21 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var thread: ThreadRef?
     /// The task that thread works on.
     public var task: TaskRef?
+    /// user: the outside app that wrote it over MCP (host `work::external`).
+    public var mcp: MCPSender?
+    /// notice in a bot's chat (`Planning · …`, `Working from plan · …`): the plan thread a tap opens, by its task id.
+    public var planThread: ThreadRef?
+    /// user: the first message of a plan thread opened from the chat, with the chat's last messages it opened with
+    /// (plain text), folded above the topic as "From the chat".
+    public var planContext: String?
+    /// notice in a plan thread (`Plan saved · v3 · …`): the version a tap opens.
+    public var planDoc: PlanVersion?
+    /// notice in a plan thread (`Working · … started`): the working threads it started (task ids).
+    public var planWork: [String]?
+
+    /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
+    /// words does a skill later in the text count (host `market::Words`).
+    public var userWrote: Bool { from != "host" && mcp == nil }
 
     public init(text: String? = nil, status: String? = nil, clientNonce: String? = nil) {
         self.text = text
@@ -158,6 +175,11 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
 
 /// A memory line from an older host, known only to keep it out of the chat.
 public struct MemoryLine: Codable, Hashable, Sendable {}
+
+/// The outside app that wrote a message over MCP.
+public struct MCPSender: Codable, Hashable, Sendable {
+    public var label: String
+}
 
 /// One bot's emoji on a message.
 public struct BotReaction: Codable, Hashable, Sendable {

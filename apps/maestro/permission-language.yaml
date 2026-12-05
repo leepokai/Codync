@@ -35,11 +35,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "想要修改文件"
     timeout: 20000
-# What the agent wrote stays as it wrote it; Codync's own words follow the app language.
+# What the agent wrote stays as it wrote it, its answers included; Codync's own words follow the app language.
 - assertVisible: "Edit a.txt"
 - assertVisible: ".*运行于.*"
-- assertVisible: "允许一次"
-- assertVisible: "始终允许"
-- tapOn: "拒绝"
-- assertVisible: "已拒绝"
+- assertVisible: "Allow"
+- assertVisible: "Always"
 - assertNotVisible: "允许一次"
+- tapOn: "Reject"
+# Settled (the options gone), the card shows the answer picked, in the agent's words.
+- assertNotVisible: "Allow"
+- assertVisible: "Reject"
+- assertNotVisible: "已拒绝"

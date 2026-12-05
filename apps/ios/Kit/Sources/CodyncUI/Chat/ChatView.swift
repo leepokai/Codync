@@ -15,6 +15,8 @@ public struct ChatView: View {
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
     @State var selectingText: Entry?
+    /// The message a rewind waits to be confirmed for.
+    @State var rewinding: RewindTarget?
     @State var botChat: BotChatTarget?
     @State var openArtifact: ArtifactTarget?
     @State var openCall: Entry?
@@ -34,6 +36,8 @@ public struct ChatView: View {
     @State var findReveal = 0
     /// The card last brought into view from the bot's details, or the message a tapped quote quotes.
     @State var revealed: ConversationReveal?
+    /// The plan thread a `Planning · …` notice pushed over the chat.
+    @State var planThread: WorkTask?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var bot: Bot? { model.bots[botId] }
@@ -98,6 +102,10 @@ public struct ChatView: View {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { reportFind(found: !matches.isEmpty) }
         }
+        // The computer's skills, which a skill's chip names (the box's and a sent bubble's), once it is reachable.
+        .task(id: model.connection == .online) {
+            if model.connection == .online, model.installedSkills.isEmpty { await model.refreshPlugins() }
+        }
     }
 
     // MARK: find
@@ -148,6 +156,7 @@ public struct ChatView: View {
             // The details sheet's Library and the picture viewer present their own downloads.
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .codyncSheet(isPresented: $showTrace) {
                 TraceView(botId: botId)
             }
@@ -170,6 +179,12 @@ public struct ChatView: View {
             }
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
+            }
+            // The stack's root carries no store: the pushed thread gets this chat's.
+            .navigationDestination(item: $planThread) {
+                ThreadChatView(botId: botId, task: $0)
+                    .environment(model)
+                    .toolbar(.hidden, for: .tabBar)
             }
     }
 
@@ -236,15 +251,20 @@ public struct ChatView: View {
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
+                        rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
                         addFallback: { details = .fallbacks(of: e.data.author ?? e.botId) },
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
-                        openQuote: { showQuoted($0) })
+                        openQuote: { showQuoted($0) },
+                        openPlanThread: { planThread = model.task($0, of: botId) })
                     .equatable()
             }
         }
     }
+
+    /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -516,7 +536,7 @@ extension ChatView {
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
         if let bot, working {
-            rows.append(ConversationRow("working") {
+            rows.append(ConversationRow("working", isStatus: true) {
                 // Each turn starts folded.
                 WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
                     .id(bot.startedAt)

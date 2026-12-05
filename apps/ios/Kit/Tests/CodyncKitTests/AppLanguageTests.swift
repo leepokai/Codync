@@ -124,7 +124,7 @@ struct AppLanguageTests {
         #expect(L10n.tr("New skill", preference: .zh, systemIsChinese: false) == "新建技能")
         #expect(L10n.tr("Composio API key", preference: .zh, systemIsChinese: false) == "Composio API 密钥")
         #expect(L10n.tr("When to use it", preference: .zh, systemIsChinese: false) == "何时使用")
-        #expect(L10n.tr("Add connector", preference: .zh, systemIsChinese: false) == "添加连接器")
+        #expect(L10n.tr("Not connected", preference: .zh, systemIsChinese: false) == "未连接")
         #expect(L10n.tr("Name your group", preference: .zh, systemIsChinese: false) == "给群聊起个名字")
         #expect(L10n.tr("Nothing installed", preference: .zh, systemIsChinese: false) == "还没有安装")
         #expect(L10n.tr("No setup needed.", preference: .zh, systemIsChinese: false) == "无需设置。")

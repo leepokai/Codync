@@ -59,6 +59,8 @@ data class Bot(
     val compaction: Compaction? = null,
     /** The sizes its agent's window allows; null until the agent has told its window. */
     val compactionTokens: CompactionTokens? = null,
+    /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
+    val agentCompactSize: Long? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,
@@ -92,9 +94,9 @@ data class Bot(
     val fallbacks: List<Fallback>? = null,
     /** The bot may set its own fallbacks, for example when the user asks it to; null from an older host. */
     val selfFallbacks: Boolean? = null,
-    /** Advisor mode: the agent its threads run on; null when they run on the bot's own. */
+    /** Thread settings: the agent its threads run on; null when they run on the bot's own. */
     val threadAgent: Fallback? = null,
-    /** In Advisor mode, the threads' fallbacks; null from an older host (no Advisor mode there). */
+    /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
     val threadFallbacks: List<Fallback>? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
@@ -114,13 +116,22 @@ data class Bot(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(with = MaxThreadsSerializer::class)
     val maxThreads: Int? = null,
+    /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its box
+     *  and its seats. Empty from a host before them. */
+    @Serializable(with = ReplyThreadsSerializer::class)
+    val replyThreads: List<ReplyThread> = emptyList(),
     /** A thread that starts while another of its threads works in the same repository gets a git worktree of its own; null from an older host. */
     // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
     @JsonNames("taskWorktrees")
     val threadWorktrees: Boolean? = null,
-    /** Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to [maxThreads]. Null from
-     *  an older host: no setting to show. */
+    /** Usage limits, the bot's usage brakes (off by default). Past [slowNearLimitPercent] of its agent's usage limit it runs
+     *  one thread at a time; off, up to [maxThreads]. Null from an older host: no setting to show. */
     val slowNearLimit: Boolean? = null,
+    val slowNearLimitPercent: Int? = null,
+    /** Past [pauseNearLimitPercent] of an agent's usage limit, work bots hand each other without the user pauses for a
+     *  Continue. Null from an older host: no setting to show. */
+    val pauseNearLimit: Boolean? = null,
+    val pauseNearLimitPercent: Int? = null,
     /** Its folder is in a git repository: where [threadWorktrees] matters. */
     val gitRepo: Boolean = false,
     /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`). */

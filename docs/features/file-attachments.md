@@ -56,7 +56,7 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   JPEG or GIF, made off the main thread, upright, and scaled down past 4096 pixels on its long side
   like the viewer (`ImageData.largestPixels`), so a small compressed HEIC or TIFF can't run the phone
   out of memory; Android clips the original file as a FileProvider `content://` link) and, for a
-  bot-shared file, its Download button by the close button. Holding a picture, in the chat or the
+  bot-shared file, its Download button by the close button (Android: Share, then Download). Holding a picture, in the chat or the
   viewer, opens that same message menu; in the Library it offers only Copy image and Copy name.
 - Terminal UI: has no full-size viewer, zoom or Copy image: a terminal can't draw a picture, and the
   clipboard it reaches is text only. A picture shows as a file line like any other file, and `f` saves a
@@ -98,7 +98,10 @@ clients need Control access. It returns `{data: <base64>, size}` in chunks of at
 Updated clients show a filename, size, file icon and download action. File extension
 only selects the icon; it never restricts saving or changes bytes. Desktop uses its
 native Save dialog, iPhone hands the verified temporary file to the native share
-sheet (including Save to Files), and the terminal's selected-message `f` action saves
+sheet (including Save to Files), Android saves it to Downloads/Codync through MediaStore
+(no storage permission from Android 10, its minimum; a name already there gets a number) and offers
+Share (the system share sheet, which holds no save of its own) as a separate action in the card's
+menu, the Library row's menu and the picture viewer, and the terminal's selected-message `f` action saves
 to Downloads without replacing existing files. Progress and errors appear alongside
 the action; cancel stops further reads, discards late responses and removes partial
 files. Retry starts from zero. Account/computer retirement cancels its transfers.

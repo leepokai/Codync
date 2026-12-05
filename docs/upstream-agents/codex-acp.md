@@ -18,3 +18,18 @@ Upstream: [agentclientprotocol/codex-acp](https://github.com/agentclientprotocol
 ## Fork
 
 Checked 2026-11-15 for threads ([spikes](../archive/background-tasks-plan-2026-11-15.md#spikes)). codex-acp 2.6.0 on Codex CLI 0.167.0 (`npx -y @agentclientprotocol/codex-acp@2.6.0`, model `gpt-6.1-sol`) advertises `sessionCapabilities.fork: {}`, which the host reads (`host/crates/agent/src/acp/capabilities.rs`). `session/fork` from a second process, right after the first one's turn and while it still held the session, returned a new session that knew the chat; the original never saw what the fork was told after. No history is replayed. The fork's first turn read 7,168 of 25,728 input tokens from the cache (the chat's one turn before it had written none yet); its second read 25,600 of 25,751. Through the host (2026-11-16, an isolated host on the default login, two agents at once): a bot added two tasks, both threads began with `start: fork` with Codync's MCP servers and instructions, the chat answered in between, and both reports came back.
+
+## Prompt cache across a reopen
+
+Measured on Codync Dev's turns (2026-12-03, one small test bot, October, hosts 2.22–2.25): 6 of 6 first turns after
+the agent restarted and reopened its session, 4–107 minutes after the previous turn, read the cache (48k–141k read,
+380–1,231 uncached), and one 345 minutes later too; 768 and 1,501 minutes later were cold. Consistent with a resume
+that keeps the prefix, but too few and too small to build on: `Adapter::resume_reads_cache` stays off for Codex
+([idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)).
+
+## Read only (plan threads)
+
+Checked 2026-12-05 (`hold: mode`): no logged-in Codex on the test computer, so no ACP turn ran. `codex sandbox` with
+`-c sandbox_mode="read-only"` blocked writes at the OS level; a plan thread starts with that config and the `read-only`
+mode. An approval it asks to run a command outside the sandbox goes through the host's gate (only read-only commands
+pass).

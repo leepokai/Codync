@@ -124,10 +124,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).
                 "autoOrder": hub.auto_order(),
-                // Whether another bot may review a chain stopped at the hop limit (`setHopReview`). Off when unset.
+                // Whether another bot may review an outbound chain stopped at 8 network hops (`setHopReview`). Off when unset.
                 "hopReview": hub.hop_review_enabled(),
-                // How many days after it last ended a thread is deleted, 0 never (`setThreadKeepDays`); a host that
-                // says it also lists older threads (`olderThreads`).
+                // How many days after it last ended a thread is deleted, 0 never, 30 until the user chooses
+                // (`setThreadKeepDays`); a host that says it also lists older threads (`olderThreads`).
                 "threadKeepDays": crate::chat::work::archive::keep_days(&hub.store),
                 // `resetCredentials` can be used here (a Codync Cloud computer's keeper holds its credentials).
                 "credentialsReset": !crate::remote::managed::is_managed(&hub.store),
@@ -148,6 +148,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();
+            // Plan threads (`chat::work::plan`): `/plan`, `startThread {plan}`, `readPlan`, plan rows on `work`.
+            hello["planThreads"] = true.into();
             // Bots' agents run under shims, so an update (or any restart) doesn't stop their turns.
             hello["keepsWork"] = crate::agent::shim::shim().is_some().into();
             // Whether the Threads lists show bot-started threads' status marks (`setBotThreadStatus`).
@@ -160,7 +162,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello
         }
         "refreshBackends" => {
-            tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
         }

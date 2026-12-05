@@ -28,8 +28,9 @@ use std::time::Duration;
 const POLL_EVERY: Duration = Duration::from_mins(5);
 /// How long a forced refresh holds up whoever asked. A slower reader lands through `usage` events.
 const REFRESH_WAIT: Duration = Duration::from_mins(1);
-/// Usage of a plan above which background work (dreaming, the lead's check-ins) waits, and a bot that slows down near
-/// its limit runs one thread at a time.
+/// Usage of a plan above which background work (dreaming, the lead's check-ins, waking a bot for its threads) waits.
+/// The bot's own usage brakes go by the percents the user set (`BotConfig::slow_near_limit_percent`,
+/// `pause_near_limit_percent`).
 pub(crate) const HEADROOM_PERCENT: f64 = 75.0;
 /// While the agent's checks fail (offline, the API unreachable), a reading older than this says nothing about now.
 /// Checks that succeed keep their reading however old: a reader that reads seldom (Copilot's, every 30 minutes)
@@ -40,11 +41,16 @@ const STALE_AFTER_MS: i64 = 30 * 60 * 1000;
 /// [`HEADROOM_PERCENT`] in any window. A note (today's tokens, a dollar balance) is not a plan window. Not knowing is
 /// not near: no reading, one older than [`STALE_AFTER_MS`] while checks fail, or a window that has reset since.
 pub fn near_limit(hub: &Hub, cfg: &crate::store::BotConfig) -> bool {
+    above(hub, cfg, HEADROOM_PERCENT)
+}
+
+/// Usage of the plan `cfg`'s agent runs on above `percent` in any window, read as [`near_limit`] reads it.
+pub fn above(hub: &Hub, cfg: &crate::store::BotConfig, percent: f64) -> bool {
     let profile = crate::agent::login_profiles::of_bot(&hub.store, &cfg.backend, cfg);
     let model = cfg.model.as_deref().unwrap_or_default();
     let usage = hub.usage.locked();
     let plan = usage.plan_for(&cfg.backend, profile, model);
-    plan.is_some_and(|(windows, checked)| over_headroom(&windows, checked, crate::store::now_ms()))
+    plan.is_some_and(|(windows, checked)| over(&windows, checked, percent, crate::store::now_ms()))
 }
 
 /// The windows of `backend`'s plan that hold back `model`: a model's own weekly window (Claude's `seven_day_opus`,
@@ -86,9 +92,9 @@ fn running(w: &Window, now: i64) -> bool {
     w.text.is_none() && w.resets_at.is_none_or(|at| at > now)
 }
 
-fn over_headroom(windows: &[Window], checked: Checked, now: i64) -> bool {
+fn over(windows: &[Window], checked: Checked, percent: f64, now: i64) -> bool {
     let stale = checked.updated_at == 0 || (checked.failed_at.is_some() && now - checked.updated_at >= STALE_AFTER_MS);
-    !stale && windows.iter().filter(|w| running(w, now)).any(|w| w.percent > HEADROOM_PERCENT)
+    !stale && windows.iter().filter(|w| running(w, now)).any(|w| w.percent > percent)
 }
 
 /// Everything the apps show about limits (wire shape of the `usage` event).
@@ -282,6 +288,15 @@ impl Usage {
     }
 }
 
+#[cfg(test)]
+impl Hub {
+    /// Claude Code's default login read `percent` of its 5-hour window used.
+    pub fn claude_usage_for_test(&self, percent: f64) {
+        let window = Window::new("five_hour", "5-hour", percent, None);
+        self.update_usage(|u| u.land_for_test("claude", vec![window]));
+    }
+}
+
 /// How a reading changes the windows a login already shows.
 enum Reading {
     /// Some windows at a time, for Claude's status line and rate-limit events. The others stay.
@@ -346,7 +361,7 @@ pub async fn refresh(hub: &Arc<Hub>) {
     });
     // Past the wait the reading carries on by itself.
     if let Ok(Err(error)) = tokio::time::timeout(REFRESH_WAIT, reading).await {
-        tracing::warn!(%error, "a usage refresh failed");
+        tracing::warn!(error = format!("{error:#}"), "a usage refresh failed");
     }
 }
 
@@ -362,7 +377,7 @@ async fn read_all(hub: &Arc<Hub>) {
 async fn readers(hub: &Arc<Hub>, pick: fn(&Hub) -> Vec<&'static Reader>) -> Vec<&'static Reader> {
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || pick(&hub)).await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't list the agents to read");
+        tracing::warn!(error = format!("{error:#}"), "couldn't list the agents to read");
         Vec::new()
     })
 }
@@ -598,8 +613,8 @@ mod tests {
         let now = crate::store::now_ms();
         let checked = Checked { updated_at: now, failed_at: None };
         let note = Window { percent: 99.0, ..Window::note("cost", "Cost today", "$9") };
-        assert!(!over_headroom(&[note], checked, now));
-        assert!(over_headroom(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, now));
+        assert!(!over(&[note], checked, HEADROOM_PERCENT, now));
+        assert!(over(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, HEADROOM_PERCENT, now));
     }
 
     #[test]
@@ -607,15 +622,18 @@ mod tests {
         let now = crate::store::now_ms();
         let high = [Window::new("five_hour", "5-hour", 90.0, Some(now + 3_600_000))];
         let read = |ago: i64, failed: bool| Checked { updated_at: now - ago, failed_at: failed.then_some(now) };
-        assert!(over_headroom(&high, read(60_000, false), now), "a fresh reading counts");
-        assert!(over_headroom(&high, read(60_000, true), now), "one failed check keeps a fresh reading");
+        assert!(over(&high, read(60_000, false), HEADROOM_PERCENT, now), "a fresh reading counts");
+        assert!(over(&high, read(60_000, true), HEADROOM_PERCENT, now), "one failed check keeps a fresh reading");
         // Checks failing for an hour (the API unreachable): what was read then says nothing about now.
-        assert!(!over_headroom(&high, read(STALE_AFTER_MS + 1, true), now));
+        assert!(!over(&high, read(STALE_AFTER_MS + 1, true), HEADROOM_PERCENT, now));
         // A reader that reads seldom (Copilot's, every 30 minutes) or on a turn only: its last reading still holds.
-        assert!(over_headroom(&high, read(31 * 60 * 1000, false), now), "an old reading no check contradicts");
-        assert!(!over_headroom(&high, Checked::default(), now), "never read");
+        assert!(over(&high, read(31 * 60 * 1000, false), HEADROOM_PERCENT, now), "an old reading no check contradicts");
+        assert!(!over(&high, Checked::default(), HEADROOM_PERCENT, now), "never read");
         let reset = [Window::new("five_hour", "5-hour", 90.0, Some(now - 1))];
-        assert!(!over_headroom(&reset, read(60_000, false), now), "a window that has reset since is empty again");
+        assert!(
+            !over(&reset, read(60_000, false), HEADROOM_PERCENT, now),
+            "a window that has reset since is empty again"
+        );
     }
 
     #[test]

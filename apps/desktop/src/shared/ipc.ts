@@ -1,4 +1,4 @@
-import type { SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -287,6 +287,8 @@ export interface CodyncBridge {
     openBot(ref: string): void
     newBot(): void
     openApp(): void
+    /** An analytics event from the island window, sent on through the host. */
+    track(event: AnalyticsEvent): void
   }
   /** The Codync cloud's `/v1` API with the signed-in session (and the device key for `signed`). */
   cloud: {

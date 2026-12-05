@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import type { Entry } from '@shared/models'
 import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange'
 import { settledAs } from './requests'
@@ -46,27 +45,6 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     lastDate = e.createdAt
   }
   return out
-}
-
-/**
- * Rows that arrived after the list first showed, while it follows the newest: they pop in
- * (`.row-in`, Grok Bot's). Earlier pages and rows that came in while reading history don't.
- */
-export function useArrivals(ids: string[], following: boolean): Set<string> {
-  const seen = useRef<Set<string> | null>(null)
-  const fresh = useRef(new Set<string>())
-  if (seen.current === null) seen.current = new Set(ids)
-  for (const id of ids) {
-    if (seen.current.has(id)) continue
-    seen.current.add(id)
-    if (following) fresh.current.add(id)
-  }
-  return fresh.current
-}
-
-/** A new row pops in from its bubble's side. */
-export function rowIn(item: ChatItem): string {
-  return item.kind === 'entry' && item.entry.kind === 'user' ? 'row-in mine' : 'row-in'
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })

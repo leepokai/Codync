@@ -45,7 +45,7 @@ pub(super) fn forget_folders(tasks: &[Task]) {
     let remove = move || {
         for dir in dirs.iter().filter(|dir| dir.exists()) {
             if let Err(error) = std::fs::remove_dir_all(dir) {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't remove a thread's own folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't remove a thread's own folder");
             }
         }
     };

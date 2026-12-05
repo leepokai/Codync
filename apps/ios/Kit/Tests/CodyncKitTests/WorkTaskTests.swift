@@ -71,6 +71,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(work[0].backgroundLabel?.text == "after-change, npm test")
     }
 
+    @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
+        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"}]"#).work
+        #expect(work.map { $0.line(english) } == [
+            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend",
+        ], "a phase this app doesn't know says what it did before")
+        #expect(work[2].line(traditional) == "正在寫報告")
+        #expect(work[0].phaseWords == "In the background")
+        #expect(work[3].phaseWords == nil, "a turn's activity says more")
+    }
+
     @Test func aBotCarriesItsWork() throws {
         let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
         #expect(work == [
@@ -306,6 +316,41 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(wire.work.first?.seat == false)
     }
 
+    @Test func liveTasksSplitIntoTheSeatsAndOutsideTheLimitNeedsYouFirst() {
+        var mine = task("u"), asking = task("q", .needsYou), seated = task("s")
+        mine.seat = false
+        asking.seat = false
+        seated.seat = true
+        let work = sections(mine, seated, asking, task("o"), task("w", .waiting), task("d", .done))
+        #expect(work.seated.map(\.id) == ["s", "o"], "an older host's live task (no word) takes a seat")
+        #expect(work.outside.map(\.id) == ["q", "u"], "needs you, then working; nothing waiting or ended")
+        #expect(work.threadsCount(maxThreads: 3) == "2 / 3")
+        #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
+    }
+
+    @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
+        let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
+        #expect(replies == [
+            ReplyThread(group: "g1", status: .working, activity: "Reading", startedAt: 5),
+            ReplyThread(group: "g2", status: .needsYou),
+        ], "a status it doesn't know and one without a group are left out")
+        #expect(replies.map(\.id) == ["g1", "g2"])
+        #expect(replies[0].line(english) == "Reading")
+        #expect(replies[1].line(english) == "Needs you")
+        #expect(replies[1].status.mark == .needsYou)
+        #expect(ReplyThread(group: "g", status: .working).line(english) == "Replying in the group")
+        #expect(try bot("").replyThreads.isEmpty)
+        #expect(try bot(#","replyThreads":"nonsense""#).replyThreads.isEmpty, "one that doesn't read leaves the bot usable")
+    }
+
+    @Test func theOutsideWordsAreInEveryLanguage() {
+        for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
+            for word in ["Outside the limit", "Group chat", "Replying in the group"] {
+                #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
+            }
+        }
+    }
+
     @Test func everyThreadIsBusyOnlyWhenAsManyAreLiveAsMayBe() {
         #expect(!sections(task("a", .waiting)).isFull(maxThreads: 1))
         #expect(sections(task("a"), task("b", .needsYou)).isFull(maxThreads: 2))
@@ -497,7 +542,7 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         """).work
         #expect(work[0].pinned)
         #expect(work[0].fallbackRun == FallbackRun(on: AgentLogin(backend: "codex", loginProfile: "w"), head: AgentLogin(backend: "claude"),
-                                                   headRest: HeadRest(until: 5, reason: "usageLimit")))
+                                                   headRest: HeadRest(until: 5, reason: "usageLimit"), models: ("gpt-5.5", nil)))
         // One it can't read (no head) is no fallback, and the row still reads; an older host's says neither.
         #expect(work[1].fallback == nil)
         #expect(!work[2].pinned && work[2].fallback == nil)
@@ -539,7 +584,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
             for word in ["Free", "Later", "{count} waiting", "Next up", "{count} ahead", "Follows what it works on",
                          "Waiting: {agent} usage near limit", "Waiting: usage near limit", "Start anyway", "Slow down near usage limit",
-                         "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                         "Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                         "Pause bot-to-bot work near usage limit", "Starts at",
+                         "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
                          "Was cut in on; starts again", "First", "Cut in", "Drop", "Threads at once", "Let \"{title}\" cut in"] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }
@@ -665,6 +712,20 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(unsent?["slowNearLimit"] == nil)
         let base = BotDraft(slow), fresh = BotDraft(try bot(#","slowNearLimit":false"#))
         #expect(base.rebased(from: base, onto: fresh).slowNearLimit == false)
+    }
+
+    @Test func aBotsUsageBrakesAndTheirPercentsAreSavedOnlyToAHostThatHasThem() throws {
+        let old = try bot("")
+        #expect(old.pauseNearLimit == nil && old.pauseNearLimitPercent == nil && old.slowNearLimitPercent == nil)
+        let brakes = try bot(#","slowNearLimit":false,"slowNearLimitPercent":75,"pauseNearLimit":false,"pauseNearLimitPercent":90"#)
+        #expect(brakes.pauseNearLimit == false && brakes.pauseNearLimitPercent == 90 && brakes.slowNearLimitPercent == 75)
+        var draft = BotDraft(brakes)
+        draft.pauseNearLimit = true
+        draft.pauseNearLimitPercent = 80
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: draft))) as? [String: Any]
+        #expect(sent?["pauseNearLimit"] as? Bool == true && sent?["pauseNearLimitPercent"] as? Int == 80)
+        let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(old)))) as? [String: Any]
+        #expect(unsent?["pauseNearLimit"] == nil && unsent?["pauseNearLimitPercent"] == nil)
     }
 
     // MARK: outside the chat

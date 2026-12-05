@@ -255,7 +255,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
         Standing::Wait(Wait::Usage) => {
             return Some(format!(
                 "It would start now, but the agent is near its usage limit: {}",
-                dispatch::usage_guard_note()
+                dispatch::usage_guard_note(&cfg)
             ));
         }
         Standing::Wait(Wait::After) => FOLLOWS,
@@ -367,8 +367,9 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         sources::deliver(hub, bot, &dropped);
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
-    super::worktree::leave(std::slice::from_ref(&dropped));
+    super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));
     super::plain::forget_folders(std::slice::from_ref(&dropped));
+    super::plan::forget(std::slice::from_ref(&dropped));
     settle(hub, bot, None);
     Ok(())
 }

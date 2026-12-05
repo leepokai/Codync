@@ -188,6 +188,16 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::tests::assert_tool_arrays_declare_items;
+
+    #[test]
+    fn computer_tool_arrays_declare_items() {
+        let tools = serde_json::from_str::<Value>(include_str!("cua_tools.json")).expect("valid driver tool JSON");
+        assert_tool_arrays_declare_items("computer/driver", &tools);
+        assert_tool_arrays_declare_items("computer", &json!([type_login_tool()]));
+        #[cfg(target_os = "linux")]
+        assert_tool_arrays_declare_items("computer/helper", &json!(helper_tools::tools()));
+    }
 
     #[tokio::test]
     async fn a_call_whose_computer_use_was_turned_off_while_it_waited_gives_the_computer_back() {

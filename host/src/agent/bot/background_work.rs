@@ -2,8 +2,12 @@
 //! it still runs Codync's MCP servers, and what a thread's turn left running detached that its task waits on (#634).
 
 use super::{Actor, Done};
+use crate::chat::work::{self, SettleWhy};
+use crate::hub::{BackgroundKind, BackgroundTask};
+use crate::store::now_ms;
 use codync_agent::acp::{Acp, StopReason};
 use codync_agent::process::{self, JobProcess};
+use std::time::{Duration, Instant};
 
 /// Whether one of Codync's MCP servers (`codync-host mcp`) still runs under the agent. OpenCode 2.x drops them from a
 /// live session once it has been idle a while (#508). Unsure counts as running.
@@ -108,32 +112,31 @@ async fn detached_now(_acp: &Acp) -> Option<Vec<i32>> {
 
 /// Whether a thread's agent left something running detached that its task may wait on: a session of its own
 /// ([`background_work`]) that isn't one of `before` (already there when its task's round began), where nothing
-/// listens. A server left listening is meant to stay, and shows among the bot's dev servers. Unsure counts as
-/// nothing, so no task waits on a guess.
+/// listens. A server left listening is meant to stay, and shows among the bot's dev servers. None when unsure: a turn's
+/// end counts that as nothing, so no task waits on a guess; a later look as still running ([`Actor::tend_detached`]).
 #[cfg(unix)]
-async fn left_detached(acp: &Acp, before: &[i32]) -> bool {
+async fn left_detached(acp: &Acp, before: &[i32]) -> Option<bool> {
     left_detached_under(acp.pid(), before).await
 }
 
 #[cfg(unix)]
-async fn left_detached_under(leader: Option<u32>, before: &[i32]) -> bool {
-    let Some(sessions) = detached_sessions_of(leader).await else { return false };
+async fn left_detached_under(leader: Option<u32>, before: &[i32]) -> Option<bool> {
+    let sessions = detached_sessions_of(leader).await?;
     let sessions: Vec<i32> = sessions.into_iter().filter(|sid| !before.contains(sid)).collect();
     if sessions.is_empty() {
-        return false;
+        return Some(false);
     }
-    let listening = tokio::task::spawn_blocking(crate::dev_servers::ports::listening).await;
-    let Ok(Ok(listening)) = listening else { return false };
+    let listening = tokio::task::spawn_blocking(crate::dev_servers::ports::listening).await.ok()?.ok()?;
     let serving: Vec<i32> = listening.iter().filter_map(|l| process::session(l.pid)).collect();
-    sessions.iter().any(|sid| !serving.contains(sid))
+    Some(sessions.iter().any(|sid| !serving.contains(sid)))
 }
 
 /// Windows has no sessions to tell what the agent left running from its own servers ([`runs_something_else`]): unsure,
 /// so nothing.
 #[cfg(windows)]
 #[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix version's async signature")]
-async fn left_detached(_acp: &Acp, _before: &[i32]) -> bool {
-    false
+async fn left_detached(_acp: &Acp, _before: &[i32]) -> Option<bool> {
+    None
 }
 
 impl Actor {
@@ -162,11 +165,69 @@ impl Actor {
         if conn.sessions.tasks {
             return self.waits_on_background().await.then_some(Left::Reported);
         }
-        left_detached(&conn.acp, self.detached_before.as_deref().unwrap_or_default())
-            .await
+        (self.still_detached().await == Some(true))
             .then(|| Left::Detached("a command started in the background".to_owned()))
     }
+
+    /// Whether what the thread's turn left running detached ([`Left::Detached`]) still runs; None when unsure. Nothing
+    /// runs without an agent.
+    async fn still_detached(&self) -> Option<bool> {
+        let Some(conn) = self.conn.as_ref() else { return Some(false) };
+        left_detached(&conn.acp, self.detached_before.as_deref().unwrap_or_default()).await
+    }
+
+    /// A thread's turn ended while what it started detached still runs (`running`, words that fit "while … still
+    /// runs"), and its task waits on that: it shows as the thread's background work, which keeps it busy and its agent
+    /// running until it ends ([`Self::tend_detached`]).
+    pub(super) fn note_left_detached(&mut self, running: String) {
+        let task = BackgroundTask {
+            id: DETACHED.into(),
+            kind: BackgroundKind::Other,
+            name: running,
+            activity: None,
+            started_at: now_ms(),
+        };
+        self.detached_checked = Instant::now();
+        self.capture(task.kind, "started");
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.background.retain(|t| t.id != DETACHED);
+            r.background.push(task);
+        });
+    }
+
+    /// On the actor's tick, every [`DETACHED_EVERY`], for a thread between turns that waits on what it left running
+    /// detached: once that ended (or ran [`DETACHED_MAX`]), nothing runs any more and the thread is asked for its
+    /// report (`work::settle`), unless it waits on someone.
+    pub(super) async fn tend_detached(&mut self) {
+        if !self.cfg.is_thread() || self.turn.is_some() {
+            return;
+        }
+        let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
+        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
+        self.detached_checked = Instant::now();
+        if now_ms() - since >= DETACHED_MAX {
+            // A watcher (`tsc --watch`) never ends by itself: what runs now is no longer what the task waits on, so the
+            // report the thread is asked for ends it.
+            if let Some(conn) = &self.conn {
+                self.detached_before = Some(detached_now(&conn.acp).await.unwrap_or_default());
+            }
+        } else if self.still_detached().await != Some(false) {
+            return;
+        }
+        self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
+        self.capture(BackgroundKind::Other, "completed");
+        if !self.runs_in_background() && !self.held() {
+            work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
+        }
+    }
 }
+
+/// How often what a thread left running detached is looked for: a process listing each time.
+const DETACHED_EVERY: Duration = Duration::from_secs(15);
+/// How long a thread's task waits on what its turn left running detached before it is asked for its report anyway.
+const DETACHED_MAX: i64 = 4 * 60 * 60 * 1000;
+/// The id of the entry in `runtime.background` that stands for what a thread's turn left running detached.
+const DETACHED: &str = "detached";
 
 /// What a thread's turn left running that its task waits on ([`Actor::left_running`]).
 pub(super) enum Left {
@@ -417,17 +478,18 @@ mod tests {
         let detached = spawn("use POSIX (); my $pid = fork; if (!$pid) { POSIX::setsid(); sleep 30; exit } sleep 30");
         // The children exist once perl has forked them: wait for that instead of a fixed pause,
         // which a busy CI runner can outlast.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while !detached_work(detached.id()).await {
             assert!(tokio::time::Instant::now() < deadline, "the detached child never showed up");
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(!detached_work(plain.id()).await);
         assert!(!detached_work(grouped.id()).await);
         // #634: what a thread's task waits on, unless it serves (a dev server left listening is meant to stay).
-        assert!(left_detached_under(detached.id(), &[]).await);
+        assert_eq!(left_detached_under(detached.id(), &[]).await, Some(true));
         let before = detached_sessions_of(detached.id()).await.expect("its sessions");
-        assert!(!left_detached_under(detached.id(), &before).await, "there before its task's round began");
+        let before = left_detached_under(detached.id(), &before).await;
+        assert_eq!(before, Some(false), "there before its task's round began");
         let serving = spawn(
             "use POSIX (); use IO::Socket::INET; my $pid = fork; if (!$pid) { POSIX::setsid(); \
              my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => 0, Listen => 1) or die; sleep 30; \
@@ -435,14 +497,14 @@ mod tests {
         );
         while !detached_work(serving.id()).await {
             assert!(tokio::time::Instant::now() < deadline, "the serving child never showed up");
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        while left_detached_under(serving.id(), &[]).await {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while left_detached_under(serving.id(), &[]).await == Some(true) {
             assert!(tokio::time::Instant::now() < deadline, "a detached server still reads as work its task waits on");
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert!(!left_detached_under(None, &[]).await, "unsure is nothing");
+        assert_eq!(left_detached_under(None, &[]).await, None, "unsure");
         for child in [plain, grouped, detached, serving] {
             if let Some(pid) = child.id() {
                 let _ = std::process::Command::new("/bin/kill").args(["-KILL", "--", &format!("-{pid}")]).status();

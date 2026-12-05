@@ -33,6 +33,13 @@ pub struct Theme {
     pub shade: Color,
 }
 
+impl Theme {
+    /// A skill a `/<id>` names, drawn as one chip (the composer's and a sent message's).
+    pub fn chip(&self) -> Style {
+        self.btn.add_modifier(Modifier::BOLD)
+    }
+}
+
 pub(super) fn rgb(hex: u32) -> Color {
     Color::Rgb(((hex >> 16) & 0xFF) as u8, ((hex >> 8) & 0xFF) as u8, (hex & 0xFF) as u8)
 }

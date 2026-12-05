@@ -4,7 +4,7 @@ use super::{Actor, Cmd, Done, Queued};
 use crate::analytics::{self, Steer, TurnSource};
 use crate::chat::team::RequestStatus;
 use crate::chat::uploads;
-use crate::store::Lane;
+use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::Steered;
 use serde_json::{Value, json};
@@ -178,12 +178,9 @@ impl Actor {
             }
             return;
         }
-        // The row check the send path (queue.rs:44) and the batch start (queue.rs:574) make, for an answer
-        // queued by the agent's own task on the same command channel, ahead of `Shutdown`, and handled
-        // after the delete's row write and `team.forget`: `steered` then called `user_message_started` with no row
-        // check, so the answer re-created the hop-limit entry the delete just dropped (one entry per create/delete
-        // cycle in a long-lived host). The row is the authority, and the delete took the transcript the message
-        // joined with it.
+        // The row check the send path and the batch start make, for an answer queued by the agent's own task on
+        // the same command channel, ahead of `Shutdown`, and handled after the delete's row write. The row is the
+        // authority, and the delete took the transcript the message joined with it.
         //
         // Only a row that is known to be gone drops the answer. A read that failed is not a delete: the message
         // joined the running turn, so it is taken as before.
@@ -206,9 +203,6 @@ impl Actor {
         let Queued::User { text, .. } = &item else { return };
         let text = text.clone();
         self.unheard.push(item);
-        // A steered message joins the running turn instead of starting its own, so the queue path's
-        // `user_message_started` never runs for it: the user's own message still closes an open lift, any
-        // unused grant and a remembered reset, and restarts the reset budget, exactly as a new turn would.
         self.hub.team.user_message_started(&self.cfg.id);
         // The host's copy, never `removed`, also brings it back to a client that took it back meanwhile.
         if let Some(mut e) = self.hub.store.entry(entry_id) {
@@ -278,6 +272,26 @@ impl Actor {
             self.delete_uploads(&e.data);
             // The roster previews the chat's newest message.
             self.hub.emit_bot(&self.cfg.id);
+        }
+    }
+
+    /// The user's messages still queued in the bot's own chat, written again as its newest entries (the old copies
+    /// removed), so they read below what was just added there: the *New session* divider.
+    pub(super) fn requeue_below(&mut self) {
+        let main = Lane::main(&self.cfg.id);
+        for queued in &mut self.queue {
+            let Queued::User { lane, entry_id, .. } = queued else { continue };
+            let Some(old) = self.hub.store.entry(entry_id).filter(|_| *lane == main) else { continue };
+            let mut data = old.data.clone();
+            // The clients' optimistic copy already gave way to the old entry.
+            if let Some(fields) = data.as_object_mut() {
+                fields.remove("clientNonce");
+            }
+            let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
+            let mut gone = old.data;
+            gone["removed"] = true.into();
+            self.hub.set_entry(entry_id, &gone);
+            *entry_id = moved.id;
         }
     }
 

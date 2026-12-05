@@ -13,6 +13,7 @@ Upstream: [agentclientprotocol/claude-agent-acp](https://github.com/agentclientp
 | `claude auth status` still says signed in when the token was revoked | `host/crates/agent/src/backends/sign_in.rs`, `host/src/agent/bot/sign_in.rs`: a prompt refused for auth wins until a sign-in finishes | none | The status check notices |
 | The process keeps the credentials it started with | `host/src/agent/bot/sign_in.rs`: restart after a turn that failed signing in | none | The adapter reads them again |
 | Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/acp.rs`: close stdin first, 10 s `EXIT_GRACE` | none | Keep: a graceful stop costs nothing |
+| An API it can't reach (the computer offline, a firewall) arrives as `server_error`, "API Error: Connection refused … (ECONNREFUSED)" (0.114.0), the same category as an overload | `host/src/agent/fallback/network.rs`, `host/src/agent/bot/fallback.rs` (`went_offline`): before moving on, the host checks the network itself; offline, the turn waits for it on the same chain | none | A distinct `errorKind` for a connection failure |
 | A usage limit arrives as `rate_limit` / `billing_error` text | `host/src/agent/fallback/reason.rs`: matches the Agent SDK's usage-limit prefixes | none | A distinct `errorKind` |
 | Why Fast mode is refused is only in the option's description | `host/crates/agent/src/config.rs`, `host/src/agent/bot/fast_mode.rs`: split on `" — "` | none | A structured reason |
 | The compaction summary rides on one of several `completed` `compaction_update`s | `host/crates/agent/src/events.rs` (reads `compactionId`), `host/src/agent/bot/updates.rs`, `host/src/agent/bot/compaction.rs`: dedupe by `compactionId`, attach a late summary | none | One update per compaction |
@@ -20,6 +21,7 @@ Upstream: [agentclientprotocol/claude-agent-acp](https://github.com/agentclientp
 | Reports background work (`async_task_*`) only to a client that names itself JetBrains AIR (`_meta.jetbrains.air`, `asyncTasks`); no ACP capability for it | `host/src/agent/bot/launch.rs` (`Background::Reported`, a thread's session only), `host/crates/agent/src/acp/claude.rs` (`background_tasks_meta`), `host/crates/agent/src/events/task.rs` | none | ACP or the adapter offers background tasks to any client |
 | In that mode it sends a tool call's `_meta.claudeCode` keys (`toolName`, `parentToolUseId`) only when they change, and a permission request's `toolCall` without its kind and diff | `host/crates/agent/src/acp/calls.rs`: remembers them per call (the last 256) and fills them back in | none | The adapter sends every update and permission request whole in that mode |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
+| Setting the `plan` mode switched the session's model by itself (haiku to sonnet, adapter 0.114.0, 2026-12-05): its plan mode carries its own model choice | none: a plan thread runs in Plan mode with whatever model that picks; the model panel shows the session's model | No issue opened yet: may be intended (`opusplan`-style) | Plan mode keeps the session's model |
 
 ## Subagents
 
@@ -58,3 +60,22 @@ same session, whose end is its own `async_task_state_update`. A stopped task sta
 (`tools/agent-upstream`) runs a chat's turn, which doesn't ask for `asyncTasks`, so a new adapter that changes these
 updates or what its AIR form leaves out passes it: only the captures above test them, so check them again by hand
 when the adapter's version moves.
+
+## Prompt cache across a reopen
+
+A session reopened in a new process (`session/load`) sends the same prompt prefix, so its first turn reads the
+provider's cache while that is warm: measured on Codync Dev's turns (2026-12-03), 12 of 12 first turns after an idle
+stop, 31–60 minutes into a one-hour cache, wrote only the new message (0.8k–31k tokens against 256k–862k read). The
+host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adapter::resume_reads_cache`,
+[idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)). Claude Code's changelog has broken this before
+(2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
+(`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.
+
+## Read only (plan threads)
+
+Checked 2026-12-05 with adapter 0.114.0 for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).
+Plan mode stops edits, but runs read-only commands (`ls`, `git status`) and any command an `allow` rule covers without
+asking, in Plan and Manual alike. A session `_meta.settings` with `permissions.ask: ["Bash"]` makes every command ask
+(an `ask` rule beats an `allow` from the same settings), and `permissions.deny` for `Edit`/`Write` removes those tools.
+Leaving Plan (ExitPlanMode) asks as a permission request of kind `switch_mode`, titled "Approve Plan"; refusing it ends
+the turn with `stopReason: cancelled`. A project's `.claude` settings are ignored in a folder Claude Code doesn't trust.

@@ -28,10 +28,10 @@ mod requests;
 pub mod restart;
 pub use ceilings::Ceilings;
 pub(crate) use remote::expire_loop;
-pub use requests::{Requests, Turn, hop_generation};
+use requests::MAX_PENDING_MESSAGES_PER_SENDER;
+pub use requests::{Requests, Turn};
 
 const MAX_MESSAGE_BYTES: usize = 32_000;
-const MAX_PENDING_MESSAGES: usize = 64;
 /// What an exchange notice keeps of a reply.
 const NOTICE_REPLY_BYTES: usize = 4000;
 /// What the sender's reply turn quotes of its request: the session taking the reply may not have sent it.
@@ -52,46 +52,7 @@ conversation, working directory, tools and permissions, not your context. Coordi
 asking for edits in a shared project. Native subagents are managed by your own harness; these tools are for \
 collaborating with the user's existing bots.";
 
-/// Team tools. The five hop-limit tools are included only when `expose_lift` is set.
-pub fn tools_for(expose_lift: bool) -> Value {
-    let mut tools = all_tools();
-    if !expose_lift && let Some(list) = tools.as_array_mut() {
-        list.retain(|tool| {
-            !matches!(
-                tool["name"].as_str(),
-                Some(
-                    "explain_hop_block"
-                        | "ask_hop_clarification"
-                        | "answer_hop_clarification"
-                        | "reset_hop_count"
-                        | "deny_hop_reset"
-                )
-            )
-        });
-    }
-    tools
-}
-
-/// Every team tool, including the lift tools. Tests check names against this catalog.
-#[cfg(test)]
-pub fn tools() -> Value {
-    tools_for(true)
-}
-
-/// Whether `bot`'s team server should list the five hop-limit tools.
-///
-/// A non-lead has them whenever review is on: it calls `explain_hop_block` in the turn that opens
-/// the lift, so a list taken only after the lift exists would miss that call. The lead judges on
-/// a later turn and sees them only while a lift is open.
-pub fn expose_lift_tools(hub: &Hub, bot: &str) -> bool {
-    if bot.is_empty() || !hub.hop_review_enabled() {
-        return false;
-    }
-    let is_lead = hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && row.config.lead);
-    !is_lead || hub.team.any_lift_open() || hub.team.in_control(bot)
-}
-
-fn all_tools() -> Value {
+fn base_tools() -> Value {
     json!([
         {
             "name": "list_bots",
@@ -114,7 +75,7 @@ fn all_tools() -> Value {
         },
         {
             "name": "message_bot",
-            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
+            "description": format!("Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. At most {MAX_PENDING_MESSAGES_PER_SENDER} of your requests wait for their recipients to start them at a time (one that runs no longer counts). Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request."),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -125,77 +86,91 @@ fn all_tools() -> Value {
             },
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
             "_meta": {"anthropic/alwaysLoad": true},
-        },
+        }
+    ])
+}
+
+/// Team tools without the hop-review tools. A list taken when the host can't be read uses this.
+pub fn tools() -> Value {
+    tools_for(false)
+}
+
+/// Team tools. The hop-review tools are included only when `expose_lift` is set.
+pub fn tools_for(expose_lift: bool) -> Value {
+    let mut tools = base_tools();
+    if expose_lift
+        && let Some(list) = tools.as_array_mut()
+        && let Some(extra) = review_tools().as_array()
+    {
+        list.extend(extra.iter().cloned());
+    }
+    tools
+}
+
+/// Whether `bot`'s team server should list the hop-review tools.
+///
+/// A non-lead has them whenever review is on, so it can explain in the turn that was just refused. The lead sees
+/// them only while a review is open, or during a clarification turn.
+pub fn expose_lift_tools(hub: &Hub, bot: &str) -> bool {
+    if bot.is_empty() || !hub.hop_review_enabled() {
+        return false;
+    }
+    let is_lead = hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && row.config.lead);
+    !is_lead || hub.team.any_review_open() || hub.team.in_control(bot)
+}
+
+fn review_tools() -> Value {
+    json!([
         {
             "name": "explain_hop_block",
-            "description": "Only for a hop-limit lift, and only for the bot that was blocked. Tell the lead, once, why this send should go through. The result does not include the refused message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "refusalId": {"type": "integer", "description": "The refusal id from the hop-limit error."},
-                    "text": {"type": "string", "description": "Why the lead should allow another chain."},
-                },
-                "required": ["refusalId", "text"],
-            },
+            "description": "Only while this computer is reviewing an outbound chain that stopped at 8 network hops, and only for the bot that was blocked. Tell the lead, once, why this send should go through.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
+            "_meta": {"anthropic/alwaysLoad": true}
         },
         {
             "name": "ask_hop_clarification",
-            "description": "Only for a hop-limit lift, and only for the lead bot. Ask the blocked bot one question. That question wakes the blocked bot on a hop-limit turn, where message_bot stays unavailable.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "refusalId": {"type": "integer", "description": "The refusal id from the hop-limit notice."},
-                    "botId": {"type": "string", "description": "botId from the hop-limit notice: the blocked bot."},
-                    "text": {"type": "string", "description": "The question for the blocked bot."},
-                },
-                "required": ["refusalId", "botId", "text"],
-            },
+            "description": "Only for the lead, once, about an outbound chain stopped at 8 network hops. The question wakes the blocked bot, and message_bot stays unavailable on that turn.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "botId", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
+            "_meta": {"anthropic/alwaysLoad": true}
         },
         {
             "name": "answer_hop_clarification",
-            "description": "Only for a hop-limit lift, and only for the bot that was blocked, after the lead has asked. Answer that question once. The result does not include the refused message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "refusalId": {"type": "integer", "description": "The refusal id from the hop-limit turn."},
-                    "text": {"type": "string", "description": "The answer for the lead."},
-                },
-                "required": ["refusalId", "text"],
-            },
+            "description": "Only for the blocked bot, once, after the lead has asked about an outbound chain stopped at 8 network hops.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
-        },
-        {
-            "name": "reset_hop_count",
-            "description": "Only for a hop-limit lift, and only for the lead bot. Let the blocked bot start another chain. At most 3 successful resets since that bot's last user message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "refusalId": {"type": "integer", "description": "The refusal id from the hop-limit notice."},
-                    "botId": {"type": "string", "description": "botId from the hop-limit notice: the blocked bot."},
-                },
-                "required": ["refusalId", "botId"],
-            },
-            "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
+            "_meta": {"anthropic/alwaysLoad": true}
         },
         {
             "name": "deny_hop_reset",
-            "description": "Only for a hop-limit lift, and only for the lead bot. Deny another chain. The result does not include the refused message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "refusalId": {"type": "integer", "description": "The refusal id from the hop-limit notice."},
-                    "botId": {"type": "string", "description": "botId from the hop-limit notice: the blocked bot."},
-                },
-                "required": ["refusalId", "botId"],
-            },
+            "description": "Only for the lead. This outbound chain stays stopped. It does not reset a hop count.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"}
+            }, "required": ["refusalId", "botId"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
+            "_meta": {"anthropic/alwaysLoad": true}
+        },
+        {
+            "name": "approve_remote_chain",
+            "description": "Only for the lead. Allow one outbound letter that the other computer will accept. It does not reset the sender's hop count, and it does not send when the usage brake has tripped.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"}
+            }, "required": ["refusalId", "botId"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
         }
     ])
 }
@@ -241,22 +216,17 @@ impl BotRequest {
         self.lifetime.start();
     }
 
-    /// The agent heard the prompt: the notice this request carries reached the recipient.
-    pub fn prompt_delivered(&mut self) {
-        self.lifetime.prompt_delivered();
-    }
-
     /// The bot on this computer that sent it, if one did.
     pub fn sender(&self) -> Option<&str> {
         match &self.lifetime.back {
             Back::Local { sender } => Some(sender),
-            Back::Remote(_) | Back::Assistant { .. } | Back::Lift { .. } => None,
+            Back::Remote(_) | Back::Assistant { .. } | Back::Lift => None,
         }
     }
 
-    /// A hop-limit notice for the lead. It stays a request turn in the lead's chat.
+    /// A lead's hop-review notice stays in this chat. It is not a task in the work box.
     pub fn hop_notice(&self) -> bool {
-        matches!(self.lifetime.back, Back::Lift { .. })
+        matches!(self.lifetime.back, Back::Lift)
     }
 
     /// The start of the request, as it was written.
@@ -382,19 +352,8 @@ enum Back {
     Assistant {
         request: String,
     },
-    /// A hop-limit notice for the lead: no message reservation and no reply turn.
-    /// `opening` is set only for the first notice of a lift. Stop before that notice
-    /// runs closes the lift without a denial, so a later refusal can notify again.
-    /// An explanation or an answer leaves the lift as the lead left it.
-    Lift {
-        opening: Option<OpeningNotice>,
-    },
-}
-
-/// The lift whose opening notice has not been judged yet.
-struct OpeningNotice {
-    actor: String,
-    refusal: u64,
+    /// A lead's hop-review notice. Not a request, and not restored after a restart.
+    Lift,
 }
 
 /// Owned by the recipient's command/queue/turn after admission, never by the sender.
@@ -413,17 +372,8 @@ struct MessageLifetime {
     /// Its sender was told it is queued, so however it ends, the sender hears. A local sender whose request is
     /// refused before that hears it from its own tool call instead.
     admitted: bool,
-    progress: Progress,
+    started: bool,
     finished: bool,
-}
-
-/// How far a request got at its recipient: queued in its actor, a turn started, its prompt reached the agent.
-/// One value rather than flags, so "delivered" cannot be true while "started" is false.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Progress {
-    Queued,
-    Started,
-    Delivered,
 }
 
 impl MessageLifetime {
@@ -438,7 +388,7 @@ impl MessageLifetime {
             entries: vec![],
             target_name: target_name.to_owned(),
             hops,
-            progress: Progress::Queued,
+            started: false,
             finished: false,
         }
     }
@@ -457,8 +407,14 @@ impl MessageLifetime {
         })
     }
 
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's own queue (one
+    /// turn at a time, or its `maxThreads`) bounds the work, as on another computer.
     fn start(&mut self) {
-        self.progress = Progress::Started;
+        if !std::mem::replace(&mut self.started, true)
+            && let Back::Local { sender } = &self.back
+        {
+            self.hub.team.release_message(sender);
+        }
         if let Back::Assistant { request } = &self.back {
             self.hub.assistant.started(request);
         }
@@ -470,12 +426,6 @@ impl MessageLifetime {
                 self.hub.set_entry(id, &e.data);
             }
         }
-    }
-
-    /// The recipient's agent has the prompt: its turn started and reached the model. This, not [`Self::start`],
-    /// says the notice was carried.
-    fn prompt_delivered(&mut self) {
-        self.progress = Progress::Delivered;
     }
 
     fn finish(&mut self, status: RequestStatus, detail: &str, reply: Option<&str>) {
@@ -497,19 +447,7 @@ impl MessageLifetime {
                     assistant::cancelled(&self.hub, request);
                 }
                 Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
-                // The lead judges with the hop-limit tools. The blocked bot is not woken with this text.
-                Back::Local { .. } => {}
-                Back::Lift { opening } => {
-                    // The lead never got the prompt: the notice was dropped before its turn ran, or the turn
-                    // started and then failed before the agent heard it (a lead's agent that won't start).
-                    // Either way the lift was not judged, and the same refund applies: a later refusal can
-                    // notify again. A turn that did hear the prompt may already have approved, denied, or asked.
-                    if self.progress != Progress::Delivered
-                        && let Some(opening) = opening
-                    {
-                        self.hub.team.abort_unsent_notice(&opening.actor, opening.refusal);
-                    }
-                }
+                Back::Local { .. } | Back::Lift => {}
             }
             return;
         };
@@ -573,7 +511,7 @@ impl Drop for MessageLifetime {
     fn drop(&mut self) {
         // A host going down leaves its notices waiting: the next start sends it again or tells the sender (`restart`).
         if !self.finished && !self.hub.routines.stopping() {
-            let detail = if self.progress >= Progress::Started {
+            let detail = if self.started {
                 "Recipient stopped. Partial work may have happened."
             } else {
                 "Cancelled before execution."
@@ -584,7 +522,9 @@ impl Drop for MessageLifetime {
                 self.finish(RequestStatus::Cancelled, detail, None);
             }
         }
-        if let Back::Local { sender } = &self.back {
+        if !self.started
+            && let Back::Local { sender } = &self.back
+        {
             self.hub.team.release_message(sender);
         }
     }
@@ -601,15 +541,13 @@ struct Exchange<'a> {
     peer_name: Option<&'a str>,
     /// A request between this computer's bots: its chain's handoffs, kept so a restart can send it again.
     hops: Option<u8>,
+    /// A lead's hop-review notice: a restart closes it instead of sending it as work.
+    hop_lift: bool,
 }
 
 impl Exchange<'_> {
     /// Saves its notice in `bot`'s chat, waiting for the reply; the recipient's opens its next turn.
     fn notice(&self, hub: &Hub, bot: &str, heading: &str, recipient: bool) -> Result<String> {
-        self.save_notice(hub, bot, heading, recipient, false)
-    }
-
-    fn save_notice(&self, hub: &Hub, bot: &str, heading: &str, recipient: bool, lift: bool) -> Result<String> {
         let mut message = json!({"sourceBotId": self.source, "targetBotId": self.target, "text": self.text});
         if let Some(peer) = self.peer_name {
             message["peerName"] = peer.into();
@@ -619,11 +557,11 @@ impl Exchange<'_> {
             "heading": heading, "style": "info", "status": RequestStatus::Queued, "delegationId": self.request,
             "sourceBotId": self.source, "targetBotId": self.target, "botMessage": message,
         });
-        if lift {
-            data["hopLift"] = true.into();
-        }
         if let Some(hops) = self.hops {
             data["hops"] = hops.into();
+        }
+        if self.hop_lift {
+            data["hopLift"] = true.into();
         }
         let turn = hub.store.max_turn(bot) + i64::from(recipient);
         let entry = hub.add_entry(&Lane::main(bot), EntryKind::Notice, turn, &data);
@@ -636,7 +574,7 @@ impl Exchange<'_> {
 fn request_prompt(who: &str, to: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     format!(
-        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
+        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. Your turn's end sends that reply, and nothing you send after it reaches {to}: don't end your turn while something you started in the background whose result belongs in this reply (a subagent, a command) still runs: wait for it in the foreground and put its result in the reply. A server meant to keep running can stay. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
     )
 }
 
@@ -698,6 +636,59 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     }
 }
 
+/// An outbound chain already at 8 network hops, after the usage brake has allowed it and no permit was taken.
+/// Review off, the sender is the lead, or this computer has no other lead: the ordinary refusal. Otherwise one
+/// notice to the lead, and still no request.
+pub(super) fn review_or_refuse(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    turn: &str,
+    peer: &str,
+    message: &str,
+    hops: u8,
+) -> Result<Value> {
+    let plain = || {
+        anyhow!(
+            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
+            codync_network::guard::MAX_HOPS
+        )
+    };
+    if !hub.hop_review_enabled() || source.lead {
+        return Err(plain());
+    }
+    let Some(lead) = local_lead(hub) else { return Err(plain()) };
+    if lead.id == source.id {
+        return Err(plain());
+    }
+    if !matches!(hub.store.bot(turn), Ok(Some(row)) if !row.deleted) {
+        return Err(plain());
+    }
+    let shown = truncate(message, 400);
+    let Some(refusal) = hub.team.open_review(turn, hops, peer, &shown) else { return Err(plain()) };
+    let prompt = format!(
+        "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
+        source.name
+    );
+    let queued = lead_notice(
+        hub,
+        source,
+        &lead,
+        &format!("Outbound chain stopped at 8 hops. Refusal {refusal} from {}.", source.name),
+        &prompt,
+        &shown,
+    );
+    if let Err(error) = queued {
+        hub.team.abort_unsent_notice(turn, refusal);
+        reviewed(hub, "notice", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "notice", "delivered");
+    bail!(
+        "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn (refusal {refusal})",
+        codync_network::guard::MAX_HOPS
+    )
+}
+
 /// Whether `to` names one of this computer's bots (its id or address name).
 fn names_bot(hub: &Hub, to: &str) -> bool {
     matches!(hub.network.recipient(to), Ok(Recipient::Here(id)) if visible_bot(hub, &id).is_ok())
@@ -718,10 +709,192 @@ fn call(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args: &Value) -> Res
         "explain_hop_block" => explain_hop_block(hub, &source, turn, args),
         "ask_hop_clarification" => ask_hop_clarification(hub, &source, args),
         "answer_hop_clarification" => answer_hop_clarification(hub, &source, turn, args),
-        "reset_hop_count" => reset_hop_count(hub, &source, args),
         "deny_hop_reset" => deny_hop_reset(hub, &source, args),
+        "approve_remote_chain" => approve_remote_chain(hub, &source, args),
         _ => bail!("unknown team tool: {name}"),
     }
+}
+
+fn local_lead(hub: &Hub) -> Option<BotConfig> {
+    hub.store.bots().ok()?.into_iter().find(|row| !row.deleted && row.config.lead).map(|row| row.config)
+}
+
+fn reviewed(hub: &Hub, action: &str, outcome: &str) {
+    analytics::capture(
+        hub,
+        Event::RemoteChainReviewed,
+        Map::from_iter([("action".into(), action.into()), ("outcome".into(), outcome.into())]),
+    );
+}
+
+fn refusal_arg(args: &Value) -> Result<u64> {
+    args["refusalId"]
+        .as_u64()
+        .or_else(|| args["refusalId"].as_i64().and_then(|n| u64::try_from(n).ok()))
+        .ok_or_else(|| anyhow!("refusalId is required"))
+}
+
+fn same_bot(args: &Value, actor: &str) -> Result<()> {
+    if let Some(named) = args["botId"].as_str()
+        && named != actor
+    {
+        bail!("botId does not match this hop review");
+    }
+    Ok(())
+}
+
+fn lead_notice(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    lead: &BotConfig,
+    heading: &str,
+    prompt: &str,
+    shown: &str,
+) -> Result<()> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut lifetime = MessageLifetime::new(hub, &id, shown, Back::Lift, &lead.name, 0);
+    let exchange = Exchange {
+        request: &id,
+        source: &source.id,
+        target: &lead.id,
+        text: shown,
+        peer_name: None,
+        hops: None,
+        hop_lift: true,
+    };
+    lifetime.entries.push(exchange.notice(hub, &lead.id, heading, true)?);
+    let _ = hub.send_cmd(&lead.id, Cmd::RefreshTools);
+    lifetime.deliver(&lead.id, Access::Allow, prompt.to_owned())?;
+    Ok(())
+}
+
+fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, text: String) -> Result<()> {
+    hub.send_cmd(actor, Cmd::RemoteReview { text, refusal_id: refusal, hops, control })
+        .map_err(|_| anyhow!("{actor} isn't running"))?;
+    Ok(())
+}
+
+fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
+    if !hub.hop_review_enabled() {
+        bail!("hop review is off on this computer");
+    }
+    let refusal = refusal_arg(args)?;
+    let text = args["text"].as_str().unwrap_or("").trim();
+    check_message(text)?;
+    let stored = hub.team.explain(turn, refusal, text)?;
+    let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
+    let heading = format!("Explanation from {} for refusal {refusal}.", source.name);
+    let prompt = format!(
+        "The blocked bot explained why its outbound send should go through. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
+        source.name
+    );
+    if let Err(error) = lead_notice(hub, source, &lead, &heading, &prompt, &stored) {
+        hub.team.abort_unsent_explanation(turn, refusal);
+        reviewed(hub, "explain", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "explain", "delivered");
+    Ok(json!({ "refusal": refusal, "status": "recorded" }))
+}
+
+fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    if !hub.hop_review_enabled() {
+        bail!("hop review is off on this computer");
+    }
+    if !source.lead {
+        bail!("only the lead bot can ask about a stopped outbound chain");
+    }
+    let refusal = refusal_arg(args)?;
+    let text = args["text"].as_str().unwrap_or("").trim();
+    check_message(text)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    hub.team.ask(refusal)?;
+    let hops = hub.team.review_hops(refusal)?;
+    let shown = truncate(text, 400);
+    if let Err(error) = wake(
+        hub,
+        &actor,
+        refusal,
+        hops,
+        true,
+        format!(
+            "The lead asked about refusal {refusal}. Answer with answer_hop_clarification. Do not use message_bot.\n{shown}"
+        ),
+    ) {
+        hub.team.abort_unsent_ask(refusal);
+        reviewed(hub, "ask", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "ask", "queued");
+    Ok(json!({ "refusal": refusal, "status": "asked" }))
+}
+
+fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
+    if !hub.hop_review_enabled() {
+        bail!("hop review is off on this computer");
+    }
+    let refusal = refusal_arg(args)?;
+    let text = args["text"].as_str().unwrap_or("").trim();
+    check_message(text)?;
+    let stored = hub.team.answer(turn, refusal, text)?;
+    let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
+    let heading = format!("Answer from {} for refusal {refusal}.", source.name);
+    let prompt = format!(
+        "The blocked bot answered your question. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
+        source.name
+    );
+    if let Err(error) = lead_notice(hub, source, &lead, &heading, &prompt, &stored) {
+        hub.team.abort_unsent_answer(turn, refusal);
+        reviewed(hub, "answer", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "answer", "delivered");
+    Ok(json!({ "refusal": refusal, "status": "answered" }))
+}
+
+fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    if !hub.hop_review_enabled() {
+        bail!("hop review is off on this computer");
+    }
+    if !source.lead {
+        bail!("only the lead bot can deny a stopped outbound chain");
+    }
+    let refusal = refusal_arg(args)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    hub.team.deny(refusal)?;
+    reviewed(hub, "deny", "done");
+    Ok(json!({ "refusal": refusal, "status": "denied" }))
+}
+
+fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    if !hub.hop_review_enabled() {
+        bail!("hop review is off on this computer");
+    }
+    if !source.lead {
+        bail!("only the lead bot can approve an outbound chain");
+    }
+    let refusal = refusal_arg(args)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    let hops = hub.team.approve(refusal)?;
+    if let Err(error) = wake(
+        hub,
+        &actor,
+        refusal,
+        hops,
+        false,
+        format!(
+            "Refusal {refusal} was approved for one outbound letter. Send that remote message once with message_bot. Your own hop count was not reset. A second remote send in this chain is refused again."
+        ),
+    ) {
+        hub.team.spend_permit_unsent(&actor);
+        reviewed(hub, "approve", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "approve", "queued");
+    Ok(json!({ "refusal": refusal, "status": "approved" }))
 }
 
 /// `message_bot`'s recipient and message.
@@ -747,15 +920,30 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
-/// the user a notice to continue it. When this computer has a lead and the sender is not that lead, the send also
-/// opens a hop-limit lift: the lead gets one notice and can reset or deny the chain.
-fn reserve(hub: &Hub, source: &str, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(source, turn).inspect_err(|_| {
-        if hub.team.at_hop_limit(turn) {
-            limit::stopped(hub, source, turn, limit::Via::Message);
-        }
-    })
+/// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
+/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
+fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
+    let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
+        .map_err(|why| anyhow!(why))?;
+    let hops = hub
+        .team
+        .reserve_message_in(&source.id, turn)
+        .inspect_err(|error| {
+            if let Some(full) = error.downcast_ref::<requests::Full>() {
+                let properties =
+                    Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
+            }
+        })?
+        // The chain's hops so far, also when they came through work (`limit::hops`).
+        .max(hops.saturating_add(1));
+    let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
+    analytics::capture(hub, Event::BotMessageSent, properties);
+    Ok(hops)
 }
 
 fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
@@ -764,13 +952,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         bail!("a bot cannot message itself");
     }
     let target = visible_bot(hub, to)?;
-    let hops = match reserve(hub, &source.id, turn) {
-        Ok(hops) => hops,
-        Err(error) if hop_limit_error(&error) => {
-            return on_hop_limit(hub, source, turn, &target.name, message, error);
-        }
-        Err(error) => return Err(error),
-    };
+    let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.
     let back = Back::Local { sender: source.id.clone() };
@@ -782,6 +964,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         text: message,
         peer_name: None,
         hops: Some(hops),
+        hop_lift: false,
     };
     let (asked, from) =
         (format!("Messaged {}: {message}", target.name), format!("Message from {}: {message}", source.name));
@@ -793,268 +976,6 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn in your chat: don't wait or poll for it.",
     }))
-}
-
-pub(super) fn hop_limit_error(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<requests::HopLimited>().is_some()
-}
-
-/// What the lead reads when the blocked bot explains itself or answers a question: a hop notice in the lead's chat,
-/// at hop 0, asking it to judge with the hop-limit tools. The stored text is the text delivered; it is never logged.
-fn hop_notice_to_lead(
-    hub: &Arc<Hub>,
-    source: &BotConfig,
-    actor: &str,
-    refusal: u64,
-    heading: &str,
-    introduction: &str,
-    text: &str,
-) -> Result<()> {
-    // No lead (deleted mid-lift): nothing was delivered, so the caller's once-only state must not be spent.
-    let Some(lead) = local_lead(hub) else {
-        bail!("this computer has no lead bot to judge hop-limit refusal {refusal}")
-    };
-    let id = uuid::Uuid::new_v4().to_string();
-    let prompt = format!(
-        "{introduction} Refusal {refusal}. Blocked bot: {} (botId {actor}). Use only the hop-limit tools. Do not use message_bot.\n{text}",
-        source.name
-    );
-    let mut lifetime = MessageLifetime::new(hub, &id, text, Back::Lift { opening: None }, &lead.name, 0);
-    let exchange = Exchange { request: &id, source: &source.id, target: &lead.id, text, peer_name: None, hops: None };
-    // A hop-limit lift keeps its origin, so a restart cannot restore it as an ordinary request.
-    lifetime.entries.push(exchange.save_notice(hub, &lead.id, heading, true, true)?);
-    lifetime.deliver(&lead.id, Access::Allow, prompt)
-}
-
-fn refusal_arg(args: &Value) -> Result<u64> {
-    let value = if args["refusalId"].is_null() { &args["refusal"] } else { &args["refusalId"] };
-    value
-        .as_u64()
-        .or_else(|| value.as_i64().and_then(|n| u64::try_from(n).ok()))
-        .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
-        .ok_or_else(|| anyhow!("refusalId is required"))
-}
-
-fn local_lead(hub: &Hub) -> Option<BotConfig> {
-    hub.store.bots().ok()?.into_iter().find(|row| !row.deleted && row.config.lead).map(|row| row.config)
-}
-
-/// One lift's use and its outcome, with no message text or bot/refusal id. Delivery failures are `not_queued`.
-pub(crate) fn hop_lift_finished(hub: &Hub, action: &str, outcome: &str) {
-    analytics::capture(
-        hub,
-        Event::HopLiftFinished,
-        Map::from_iter([("action".into(), action.into()), ("outcome".into(), outcome.into())]),
-    );
-}
-
-fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop-limit review is off on this computer");
-    }
-    let refusal = refusal_arg(args)?;
-    let explanation = args["text"].as_str().unwrap_or("").trim();
-    if explanation.is_empty() || explanation.len() > MAX_MESSAGE_BYTES {
-        bail!("text must be nonempty and at most {MAX_MESSAGE_BYTES} bytes");
-    }
-    let stored = hub.team.explain(turn, refusal, explanation)?;
-    let heading = format!("Explanation from {} for hop-limit refusal {refusal}.", source.name);
-    let introduction = "The bot blocked by the hop limit explained why its send should go through.";
-    // The explanation stays once-only only after the notice is queued. A send that cannot queue it leaves the
-    // text in place, the same way an unsent reset gives its grant back.
-    if let Err(error) = hop_notice_to_lead(hub, source, turn, refusal, &heading, introduction, &stored) {
-        hub.team.abort_unsent_explanation(turn, refusal);
-        hop_lift_finished(hub, "explain", "not_queued");
-        return Err(error);
-    }
-    hop_lift_finished(hub, "explain", "delivered");
-    tracing::info!(actor = %turn, refusal, "hop-limit explanation recorded");
-    Ok(json!({ "refusal": refusal, "status": "recorded" }))
-}
-
-fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop-limit review is off on this computer");
-    }
-    if !source.lead {
-        bail!("only the lead bot can ask about a hop-limit block");
-    }
-    let refusal = refusal_arg(args)?;
-    let question = args["text"].as_str().unwrap_or("").trim();
-    if question.is_empty() || question.len() > MAX_MESSAGE_BYTES {
-        bail!("text must be nonempty and at most {MAX_MESSAGE_BYTES} bytes");
-    }
-    let actor = hub.team.lift_actor(refusal)?;
-    if let Some(named) = args["botId"].as_str()
-        && named != actor
-    {
-        bail!("botId does not match this hop-limit block");
-    }
-    hub.team.ask(refusal)?;
-    let shown = truncate(question, 400);
-    let wake = Cmd::HopLift {
-        text: format!(
-            "The lead asked for more about hop-limit refusal {refusal}. Answer with answer_hop_clarification. Do not use message_bot.\n{shown}"
-        ),
-        refusal_id: refusal,
-        control: true,
-    };
-    if let Err(error) = hub.send_cmd(&actor, wake) {
-        // The wake was never queued: the ask did not happen, so the lead can ask again.
-        hub.team.abort_unsent_ask(refusal);
-        hop_lift_finished(hub, "ask", "not_queued");
-        return Err(error);
-    }
-    hop_lift_finished(hub, "ask", "queued");
-    tracing::info!(lead = %source.id, refusal, "hop-limit clarification asked");
-    Ok(json!({ "refusal": refusal, "status": "asked" }))
-}
-
-fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop-limit review is off on this computer");
-    }
-    let refusal = refusal_arg(args)?;
-    let answer = args["text"].as_str().unwrap_or("").trim();
-    if answer.is_empty() || answer.len() > MAX_MESSAGE_BYTES {
-        bail!("text must be nonempty and at most {MAX_MESSAGE_BYTES} bytes");
-    }
-    let stored = hub.team.answer(turn, refusal, answer)?;
-    let heading = format!("Answer from {} for hop-limit refusal {refusal}.", source.name);
-    let introduction = "The bot blocked by the hop limit answered your clarification.";
-    if let Err(error) = hop_notice_to_lead(hub, source, turn, refusal, &heading, introduction, &stored) {
-        hub.team.abort_unsent_answer(turn, refusal);
-        hop_lift_finished(hub, "answer", "not_queued");
-        return Err(error);
-    }
-    hop_lift_finished(hub, "answer", "delivered");
-    tracing::info!(actor = %turn, refusal, "hop-limit clarification answered");
-    Ok(json!({ "refusal": refusal, "status": "answered" }))
-}
-
-fn reset_hop_count(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop-limit review is off on this computer");
-    }
-    if !source.lead {
-        bail!("only the lead bot can reset a hop count");
-    }
-    let refusal = refusal_arg(args)?;
-    let actor = hub.team.lift_actor(refusal)?;
-    if let Some(named) = args["botId"].as_str()
-        && named != actor
-    {
-        bail!("botId does not match this hop-limit block");
-    }
-    hub.team.approve(refusal)?;
-    if hub.team.grant_is_pending(&actor) {
-        // The wake is the only consumer of this grant. If it cannot be queued, drop the grant too: leaving it
-        // pending would block every later notice, and the tool is about to report that the reset did not happen.
-        let text = format!(
-            "Hop-limit refusal {refusal} was approved: your hop count was reset, so your next send starts at 0. \
-             This is not a message from the user; nothing here asks you to reply to them."
-        );
-        if let Err(error) = hub.send_cmd(&actor, Cmd::HopLift { text, refusal_id: refusal, control: false }) {
-            hub.team.abort_unsent_reset(&actor, refusal);
-            hop_lift_finished(hub, "reset", "not_queued");
-            return Err(error);
-        }
-    }
-    hop_lift_finished(hub, "reset", "queued");
-    tracing::info!(lead = %source.id, actor = %actor, refusal, "hop count reset");
-    Ok(json!({ "refusal": refusal, "status": "reset" }))
-}
-
-fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop-limit review is off on this computer");
-    }
-    if !source.lead {
-        bail!("only the lead bot can deny a hop reset");
-    }
-    let refusal = refusal_arg(args)?;
-    let actor = hub.team.lift_actor(refusal)?;
-    if let Some(named) = args["botId"].as_str()
-        && named != actor
-    {
-        bail!("botId does not match this hop-limit block");
-    }
-    hub.team.deny(refusal)?;
-    hop_lift_finished(hub, "deny", "done");
-    tracing::info!(lead = %source.id, refusal, "hop reset denied");
-    Ok(json!({ "refusal": refusal, "status": "denied" }))
-}
-
-pub(super) fn on_hop_limit(
-    hub: &Arc<Hub>,
-    source: &BotConfig,
-    turn: &str,
-    target_name: &str,
-    message: &str,
-    error: anyhow::Error,
-) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        return Err(error);
-    }
-    if source.lead {
-        return Err(error);
-    }
-    let Some(lead) = local_lead(hub) else { return Err(error) };
-    if lead.id == source.id {
-        return Err(error);
-    }
-    // Captured with the rejection. A later read can belong to a user message that started in the gap, and storing
-    // that generation would let an approval reset the new chain.
-    let Some(generation) = hop_generation(&error) else { return Err(error) };
-    // The bot was deleted while its refusal was in flight: `open_lift` reads a missing actor as generation 0 and would
-    // insert a fresh entry for a bot that is gone, staying for the life of the process. The row is the authority, and
-    // `Hub::delete_bot` drops the entry only after its row is deleted. Nothing is delivered and the sender gets the
-    // plain hop-limit error, as if review were off: a graceful degradation, the bot can no longer act on it.
-    if !matches!(&hub.store.bot(turn), Ok(Some(row)) if !row.deleted) {
-        return Err(error);
-    }
-    let Some(refusal) = hub.team.open_lift(&source.id, turn, generation) else { return Err(error) };
-    let shown = truncate(message, 400);
-    let id = uuid::Uuid::new_v4().to_string();
-    let prompt = format!(
-        "Hop limit reached. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {target_name}. Use only the hop-limit tools. Do not use message_bot.\nRefused text:\n{shown}",
-        source.name
-    );
-    let notice = (|| -> Result<()> {
-        let mut lifetime = MessageLifetime::new(
-            hub,
-            &id,
-            &shown,
-            Back::Lift { opening: Some(OpeningNotice { actor: turn.to_owned(), refusal }) },
-            &lead.name,
-            0,
-        );
-        let exchange =
-            Exchange { request: &id, source: &source.id, target: &lead.id, text: &shown, peer_name: None, hops: None };
-        lifetime.entries.push(exchange.save_notice(
-            hub,
-            &lead.id,
-            &format!("Hop limit refusal {refusal} from {}.", source.name),
-            true,
-            true,
-        )?);
-        // The notice is the lead's next turn. Mark the process stale so that turn lists tools again,
-        // now that a lift is open. A lead with no actor yet lists them on its first start.
-        let _ = hub.send_cmd(&lead.id, Cmd::RefreshTools);
-        lifetime.deliver(&lead.id, Access::Allow, prompt)
-    })();
-    if let Err(delivery) = notice {
-        // The lift never reached the lead: close it so a later send can open a fresh notice instead of sitting
-        // open with no refusal the tool results name. The lift is keyed by the actor whose turn was blocked
-        // (`turn`, the caller of `reserve`), not the sender; they differ when a thread acts for its bot.
-        let actor = hub.team.lift_actor(refusal).unwrap_or_else(|_| source.id.clone());
-        hub.team.abort_unsent_notice(&actor, refusal);
-        hop_lift_finished(hub, "notice", "not_queued");
-        return Err(delivery);
-    }
-    hop_lift_finished(hub, "notice", "delivered");
-    tracing::info!(actor = %turn, refusal, "hop-limit notice queued");
-    bail!("bot request hop limit ({}) reached; the lead was notified (refusal {refusal})", hub.team.hop_limit())
 }
 
 #[cfg(test)]

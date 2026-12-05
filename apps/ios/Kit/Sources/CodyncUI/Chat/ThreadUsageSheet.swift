@@ -66,7 +66,7 @@ private struct PlanWindowRow: View {
                 Spacer()
                 Text(window.reading).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
             }
-            // The ring's colors: ink, amber past the usage guard's 75%, coral used up.
+            // The ring's colors: ink, amber past the host's fixed 75%, coral used up.
             let tint = PlanRing.Level(percent: window.percent).tint
             UsageTicks(percent: window.percent, tint: tint, height: 10, full: tint)
             if let reset = window.resetsShort() {

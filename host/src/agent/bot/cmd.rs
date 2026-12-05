@@ -7,6 +7,15 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// Who started a bot's new session (`Cmd::NewSession`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartedBy {
+    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
+    User,
+    /// A group member's reply thread that took its most turns (`chat::group::thread`): nobody reads that chat.
+    Rollover,
+}
+
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
@@ -56,11 +65,12 @@ pub enum Cmd {
     BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),
-    /// A hop-limit lift the host starts: a clarification, an explanation or answer for the lead, or a reset.
-    /// `control` is a clarification (or other hop-limit turn) where `message_bot` stays unavailable.
-    HopLift {
+    /// A hop-review wake. `hops` is the chain's real count, never a reset to 0. `control` is a clarification,
+    /// where `message_bot` stays unavailable.
+    RemoteReview {
         text: String,
         refusal_id: u64,
+        hops: u8,
         control: bool,
     },
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
@@ -131,7 +141,15 @@ pub enum Cmd {
         detail: String,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    NewSession,
+    /// The bot's main session starts over: who asked decides whether the chat shows it.
+    NewSession(StartedBy),
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
@@ -164,10 +182,11 @@ pub(super) enum Queued {
     },
     BotRequest(crate::chat::team::BotRequest),
     BotReply(crate::chat::team::BotReply),
-    /// A hop-limit lift (`Cmd::HopLift`).
-    HopLift {
+    /// A hop-review wake (`Cmd::RemoteReview`).
+    RemoteReview {
         text: String,
         refusal_id: u64,
+        hops: u8,
         control: bool,
     },
     Prompt {
@@ -196,8 +215,8 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A hop-limit lift (`Cmd::HopLift`): alerts no one and isn't resumed after a restart.
-    HopLift,
+    /// A hop-review wake (`Cmd::RemoteReview`): alerts no one and isn't resumed after a restart.
+    RemoteReview,
     /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
     /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
@@ -207,7 +226,7 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::TaskReport | Self::Watchdog | Self::HopLift | Self::TaskAnswer => false,
+            Self::Opening | Self::TaskReport | Self::Watchdog | Self::RemoteReview | Self::TaskAnswer => false,
             Self::FollowUp => true,
         }
     }
@@ -215,7 +234,7 @@ impl HostTurn {
     /// Whether its end alerts the user, as a reply's does.
     pub(super) fn alerts(self) -> bool {
         match self {
-            Self::Opening | Self::HopLift => false,
+            Self::Opening | Self::RemoteReview => false,
             Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => true,
         }
     }
@@ -223,7 +242,7 @@ impl HostTurn {
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::TaskReport | Self::HopLift | Self::TaskAnswer => TurnSource::Host,
+            Self::Opening | Self::TaskReport | Self::RemoteReview | Self::TaskAnswer => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
         }

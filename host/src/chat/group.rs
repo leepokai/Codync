@@ -250,6 +250,11 @@ fn ask(
     Ok((member_prompt(hub, group, members, me, lane, fresh)?, shown))
 }
 
+/// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
+pub(crate) fn members_skills(hub: &Hub, group: &BotConfig) -> Vec<String> {
+    members(hub, group).into_iter().flat_map(|m| m.skills).collect()
+}
+
 fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
     group
         .members
@@ -434,12 +439,11 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
-        let attachments = e.data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
         let reply = crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).map(|n| format!("{n} "));
         return format!(
             "User: {}{}{reacted}",
             reply.unwrap_or_default(),
-            crate::chat::prompt::of_message(&hub.store, &me.skills, &root, text, attachments)
+            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data)
         );
     }
     let author = e.data["author"].as_str().unwrap_or_default();

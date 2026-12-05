@@ -145,7 +145,7 @@ async fn send(
         headers.insert(name, value);
     }
     client().request(parts.method.clone(), url.clone()).headers(headers).body(body).send().await.map_err(|e| {
-        tracing::warn!(slot, error = %e.without_url(), "the upstream couldn't be reached");
+        tracing::warn!(slot, error = format!("{:#}", e.without_url()), "the upstream couldn't be reached");
         StatusCode::BAD_GATEWAY
     })
 }

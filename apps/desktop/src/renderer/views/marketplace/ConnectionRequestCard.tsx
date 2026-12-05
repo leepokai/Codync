@@ -7,7 +7,7 @@ import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { AgentSheet, AgentTile } from './AgentSheet'
 import { ComposioConnectSheet } from './ComposioViews'
-import { InstallConnectorSheet } from './ConnectorSheets'
+import { ConnectorDetailSheet } from './ConnectorDetail'
 import {
   errorText, market, needsSignIn,
   type ComposioApp, type ConnectionRequest, type MarketConnector,
@@ -108,7 +108,7 @@ export function ConnectionRequestCard({ entry }: { entry: Entry }) {
       ) : null}
       {error ? <Text size="footnote" tone="danger">{tr(error)}</Text> : null}
       <FormSheet open={item !== null} onClose={() => setItem(null)}>
-        {item ? <InstallConnectorSheet item={item} requestId={entry.id} done={() => setItem(null)} /> : null}
+        {item ? <ConnectorDetailSheet item={item} from="chat" requestId={entry.id} /> : null}
       </FormSheet>
       <FormSheet open={app !== null} onClose={() => setApp(null)}>
         {app ? <ComposioConnectSheet app={app} requestId={entry.id} done={() => setApp(null)} /> : null}

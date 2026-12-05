@@ -84,7 +84,7 @@
   flex: none;
   transition: background-color var(--hover);
 }
-.switch-track.on {
+.switch[data-checked] .switch-track {
   background: var(--accent-fill);
 }
 .switch-knob {
@@ -97,7 +97,7 @@
   background: #fff;
   transition: transform var(--hover), background-color var(--hover);
 }
-.switch-track.on .switch-knob {
+.switch-knob[data-checked] {
   transform: translateX(14px);
   background: var(--on-accent);
 }
@@ -139,6 +139,9 @@
   top: 3px;
   bottom: 3px;
   left: 3px;
+  /* Base UI's indicator vars: where the chosen label is in the track; `left` is the track's padding. */
+  width: var(--active-tab-width);
+  transform: translateX(calc(var(--active-tab-left) - 3px));
   border-radius: var(--radius-pill);
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
@@ -158,7 +161,7 @@
 .segmented-option:hover {
   color: var(--text);
 }
-.segmented-option.on {
+.segmented-option[data-active] {
   color: var(--text);
 }
 
@@ -189,7 +192,7 @@
 .tab-choice-option:hover {
   color: var(--text);
 }
-.tab-choice-option.on {
+.tab-choice-option[data-active] {
   background: var(--chat-button);
   color: var(--text);
 }
@@ -210,7 +213,7 @@
 .chip-choice:active {
   transform: scale(0.96);
 }
-.chip-choice.on {
+.chip-choice[data-checked] {
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
   color: var(--text);
@@ -497,7 +500,7 @@
   transition: transform var(--layout);
 }
 
-/* A feature still in beta (Network, Codync Cloud): a quiet tag beside its title. */
+/* A feature still in beta: a quiet tag beside its title. */
 .beta-tag {
   padding: 1px 7px;
   border-radius: var(--radius-pill);

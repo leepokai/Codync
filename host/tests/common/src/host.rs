@@ -21,7 +21,12 @@ pub struct Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        super::stop(&mut self.child);
+        // A host whose agents run under shims leaves them running as it stops; killed, it leaves none behind.
+        if self.env.iter().any(|(k, v)| k == "CODYNC_AGENT_SHIMS" && v == "on") {
+            self.crash();
+        } else {
+            super::stop(&mut self.child);
+        }
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }

@@ -20,8 +20,7 @@ use super::time::clock;
 pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
     let t = theme();
     let r = centered(area, 84, area.height.saturating_sub(4).min(26));
-    let title = format!("{} · {}", tr("Network"), tr("Beta"));
-    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_str(), t.text)));
+    let inner = frame_box(buf, r, t.text, t.panel, Some((&tr("Network"), t.text)));
     if inner.height < 8 {
         return;
     }
@@ -409,6 +408,8 @@ mod tests {
             buf.content.iter().map(ratatui::buffer::Cell::symbol).collect::<String>()
         };
         let tall = text(30);
+        // Network is out of beta: the sheet's title is the name alone.
+        assert!(tall.contains("Network") && !tall.contains("Beta"), "{tall}");
         assert!(tall.contains("Agents") && tall.contains("Working · Checks its mail"), "{tall}");
         let at = |s: &str| tall.find(s).unwrap_or(usize::MAX);
         assert!(at("Fix refunds") < at("web-codex") && at("web-codex") < at("infra-codex"), "{tall}");

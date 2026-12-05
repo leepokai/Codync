@@ -6,7 +6,7 @@ use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -135,6 +135,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             work::refuse_chat_only(hub, bot, name)?;
             if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
+            } else if work::plan::tools::is_plan_tool(name) {
+                work::plan::tools::call(hub, bot, name, &b["arguments"])?
             } else if name == work::ask_chat::TOOL {
                 work::ask_chat::ask(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
@@ -206,8 +208,25 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Its files, uploaded to that bot (or the box) first.
             let uploads: Vec<String> = attachment_ids(&b).into_iter().map(str::to_owned).collect();
             let (hub, owner) = (hub.clone(), bot.clone());
-            let id =
-                tokio::task::spawn_blocking(move || work::add_thread(&hub, &owner, &text, &uploads, setup)).await??;
+            // Plan first: a plan thread, which reads and plans with the user (`chat::work::plan`).
+            let plan = b["plan"] == true;
+            // A plan's first message is its topic alone: files go to it once it opens.
+            ensure!(!plan || uploads.is_empty(), "a plan thread starts with words only: attach files once it opens");
+            let id = tokio::task::spawn_blocking(move || {
+                if plan {
+                    let opening = work::plan::Opening {
+                        title: text.clone(),
+                        brief: text,
+                        context: None,
+                        setup,
+                        via: work::plan::Via::NewThread,
+                    };
+                    work::plan::open(&hub, &owner, opening)
+                } else {
+                    work::add_thread(&hub, &owner, &text, &uploads, setup)
+                }
+            })
+            .await??;
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
@@ -250,6 +269,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (before, only) = (b["before"].as_i64(), b["botId"].as_str().map(str::to_owned));
             let hub = hub.clone();
             tokio::task::spawn_blocking(move || work::archive::older(&hub, only.as_deref(), before)).await??
+        }
+        // A plan thread's plan: the latest, or `version`, with every version listed.
+        "readPlan" => {
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let (hub, version) = (hub.clone(), b["version"].as_i64());
+            tokio::task::spawn_blocking(move || work::plan::read(&hub.store, &bot, &task, version)).await??
         }
         // A thread's transcript, for its details: no chat an app holds has it.
         "threadEntries" => work::entries(hub, str_arg(&b, "botId")?, str_arg(&b, "threadId")?, 500)?,
@@ -567,8 +592,36 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 .await??;
             json!({})
         }
+        // Takes the chat back to one of the user's messages (`agent::bot::rewind`); `taskId` for one in a task's
+        // thread. The message's text comes back for the message box.
+        "rewind" | "rewindPoint" => {
+            let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
+            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
+            let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            if thread.is_none() && (crate::store::is_thread_id(bot) || row.config.is_group()) {
+                bail!("only a bot's own chat or a task's thread can be rewound");
+            }
+            if method == "rewindPoint" {
+                // Only a bot's own folder goes back, never a thread's.
+                json!({"folder": thread.is_none() && crate::agent::bot::rewind_point(hub, &row.config, &entry_id)})
+            } else {
+                // A thread whose task ended has no actor: it runs for the rewind, then rests again.
+                let woke = thread.as_deref().map(|t| work::wake(hub, t)).transpose()?.unwrap_or(false);
+                let (reply, answer) = tokio::sync::oneshot::channel();
+                let to = thread.as_deref().unwrap_or(bot);
+                let sent = hub.send_cmd(to, Cmd::Rewind { entry_id, folder: b["folder"] == true, reply });
+                let done = match sent {
+                    Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it rewound")),
+                    Err(error) => Err(error),
+                };
+                if woke {
+                    work::rest(hub, bot, to);
+                }
+                serde_json::to_value(done??)?
+            }
+        }
         "newSession" => {
-            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession)?;
+            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession(crate::agent::bot::StartedBy::User))?;
             json!({})
         }
         "memory" | "memoryFile" => crate::chat::memory::call(hub, method, &b).await?,

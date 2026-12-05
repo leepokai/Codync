@@ -22,6 +22,7 @@ mod network_rules;
 mod network_setup;
 mod older;
 mod pages;
+mod plan;
 mod replies;
 mod routines;
 mod scroll;
@@ -53,11 +54,12 @@ pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
 pub use older::OlderThreads;
 pub use pages::Page;
+pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
-pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
+pub use work::{CutIn, DetailRow, DetailSection, Offers, Outline, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
 pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
 pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};
@@ -102,6 +104,8 @@ pub enum Reply {
     CallEntries(String),
     /// A thread's transcript (`threadEntries`), by thread id.
     ThreadEntries(String),
+    /// `readPlan` for a plan thread's sheet, by the plan's task id.
+    Plan(String),
     /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
     /// the host has the message.
     ThreadSent(String),
@@ -128,6 +132,8 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
+    /// `installConnector` from a connector's form (its Connect): saved like `FieldsSaved`, and how it ended is reported.
+    ConnectorInstalled,
     /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
     ThreadRenamed {
         bot: String,

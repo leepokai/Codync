@@ -144,8 +144,17 @@ fun AppStore.cancelResend(botId: String, taskId: String? = null) =
 /** Busy while a waiting turn of the bot's chat, or of its task [taskId]'s thread, is being cancelled. */
 internal fun cancelResendKey(botId: String, taskId: String? = null) = "cancelResend:" + botId + (taskId?.let { "/$it" } ?: "")
 
-/** The bot's agent starts over with a fresh context; the chat stays. */
-fun AppStore.newSession(bot: Bot) = command("newSession", body("botId" to bot.id), "newSession:" + bot.id)
+/** Where the user started a bot's new session (`newSession`'s `via`, iOS `NewSessionVia`). */
+enum class NewSessionVia(val wire: String) {
+    /** New session in the bot's menu, after its confirm. */
+    Menu("menu"),
+    /** `/new` sent alone in the bot's chat. */
+    Command("command"),
+}
+
+/** The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. */
+fun AppStore.newSession(bot: Bot, via: NewSessionVia = NewSessionVia.Menu) =
+    command("newSession", body("botId" to bot.id, "via" to via.wire), "newSession:" + bot.id)
 
 fun AppStore.deleteBot(bot: Bot, onDeleted: () -> Unit) = action("delete:" + bot.id) {
     val active = ready()

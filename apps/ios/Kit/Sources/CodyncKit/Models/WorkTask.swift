@@ -69,10 +69,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         public struct Head: Codable, Hashable, Sendable {
             public var agent: String
             public var loginProfile: String?
+            /// Its model; nil from an older host.
+            public var model: String?
 
-            public init(agent: String, loginProfile: String? = nil) {
+            public init(agent: String, loginProfile: String? = nil, model: String? = nil) {
                 self.agent = agent
                 self.loginProfile = loginProfile
+                self.model = model
             }
         }
 
@@ -273,13 +276,46 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var pinned: Bool
     /// The fallback step its thread runs on; nil on the head of its chain, and from an older host.
     public var fallback: Fallback?
+    /// What its thread does while the task works, as its host decides; nil otherwise, and from an older host.
+    public var phase: Phase?
+    /// Whom its thread waits on while `phase` is `awaiting`.
+    public var awaiting: Awaiting?
+
+    /// What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is.
+    public enum Phase: String, Codable, Hashable, Sendable {
+        /// A turn runs.
+        case turn
+        /// Work its turn left runs in the background (a build, CI): never taken for stuck.
+        case background
+        /// It waits on someone (`awaiting`).
+        case awaiting
+        /// Nothing runs: the host asked it for its report.
+        case settling
+    }
+
+    /// Whom a thread in `Phase.awaiting` waits on.
+    public enum Awaiting: String, Codable, Hashable, Sendable {
+        case user, chat, resend
+    }
+    /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
+    public var kind: Kind
+    /// A plan's latest saved version; nil before its first save, and for work.
+    public var planDoc: PlanVersion?
+    /// A plan's working threads started from it (task ids), in the order they started.
+    public var started: [String]
+    /// A working task started from a plan: that plan and the version.
+    public var fromPlan: FromPlan?
+    /// What keeps a plan read only; nil for work, and where the host didn't say.
+    public var hold: PlanHold?
+    /// A plan's start card is open (its status then reads `needsYou`).
+    public var startCard: Bool
 
     /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
     public var fallbackRun: FallbackRun? {
         guard let fallback else { return nil }
         return FallbackRun(on: AgentLogin(backend: fallback.agent, loginProfile: fallback.loginProfile),
                            head: AgentLogin(backend: fallback.head.agent, loginProfile: fallback.head.loginProfile),
-                           headRest: fallback.headRest, headBack: fallback.headBack)
+                           headRest: fallback.headRest, headBack: fallback.headBack, models: (fallback.model, fallback.head.model))
     }
 
     /// The agent its thread runs on, or will: its own, else the one it was started on, else `bot`'s (none for the box
@@ -298,7 +334,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
-                fallback: Fallback? = nil) {
+                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
+                startCard: Bool = false) {
         self.id = id
         self.title = title
         self.status = status
@@ -329,6 +367,14 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.dot = origin == .user ? dot : nil
         self.pinned = pinned
         self.fallback = fallback
+        self.phase = phase
+        self.awaiting = awaiting
+        self.kind = kind
+        self.planDoc = planDoc
+        self.started = started
+        self.fromPlan = fromPlan
+        self.hold = hold
+        self.startCard = startCard
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -369,6 +415,16 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
         pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false
         fallback = (try? c.decodeIfPresent(Fallback.self, forKey: .fallback)) ?? nil
+        // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
+        phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil
+        awaiting = (try? c.decodeIfPresent(Awaiting.self, forKey: .awaiting)) ?? nil
+        // A kind this app doesn't know (a newer host's) is ordinary work.
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)).flatMap { $0 } ?? .work
+        planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
+        started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
+        fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -417,8 +473,25 @@ public extension WorkTask {
     /// What a live task is doing, in a few words.
     func what(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         if status == .needsYou { return tr("Needs you") }
+        if let phase = phaseLine(tr) { return phase }
         return activity.isEmpty ? title : tr(activity)
     }
+
+    /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
+    /// turn (its activity says more), and from an older host.
+    public var phaseWords: String? {
+        switch (phase, awaiting) {
+        case (.background, _): "In the background"
+        case (.awaiting, .user): "Needs you"
+        case (.awaiting, .chat): "Waiting for the chat's answer"
+        case (.awaiting, .resend): "Waiting to resend"
+        case (.settling, _): "Writing its report"
+        case (.turn, _), (.awaiting, nil), (nil, _): nil
+        }
+    }
+
+    /// `phaseWords`, translated.
+    func phaseLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? { phaseWords.map(tr) }
 
     /// Which outside app started it, under the thread's title; nil for the user's own.
     func startedByLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
@@ -449,7 +522,7 @@ public extension WorkTask {
     func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         switch status {
         case .needsYou: tr("Needs you")
-        case .working: tr(activity.isEmpty ? "Working" : activity)
+        case .working: phaseLine(tr) ?? tr(activity.isEmpty ? "Working" : activity)
         case .waiting: waitLine(tr)
         case .done, .failed, .stopped: endLine(tr)
         }
@@ -497,8 +570,8 @@ public enum WorkAction: String, Sendable {
     public var destructive: Bool { self == .stop || self == .drop }
 }
 
-/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on), the event box
-/// (what waits), Recent.
+/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on, in its seats),
+/// Outside the limit (the same, taking no seat), the event box (what waits), Recent.
 public struct WorkSections: Equatable, Sendable {
     public var needsYou: [WorkTask]
     public var working: [WorkTask]
@@ -515,6 +588,11 @@ public struct WorkSections: Equatable, Sendable {
 
     /// The tasks a thread has now: each has one of the bot's threads.
     public var live: [WorkTask] { needsYou + working }
+    /// The live tasks in the bot's seats, in `live`'s order: the Threads card.
+    public var seated: [WorkTask] { live.filter(\.takesSeat) }
+    /// The live tasks that take no seat, as the host says (one the user or an outside app started), in `live`'s
+    /// order: the dashed Outside the limit card, with the bot's group reply threads.
+    public var outside: [WorkTask] { live.filter { !$0.takesSeat } }
     /// Nothing live or waiting: no capsule.
     public var isIdle: Bool { live.isEmpty && waiting.isEmpty }
     /// The one working task with nothing else going on: the capsule says what it does, and since when.
@@ -529,7 +607,7 @@ public struct WorkSections: Equatable, Sendable {
     }
 
     /// The seats taken, as the host says: a thread the user started takes none.
-    public var inUse: Int { live.filter(\.takesSeat).count }
+    public var inUse: Int { seated.count }
 
     /// Every thread is busy: a task starts now only when a live one gives way.
     public func isFull(maxThreads: ThreadLimit?) -> Bool {
@@ -595,6 +673,9 @@ public extension Bot {
     /// How many threads a bot runs at once unless the user changed it.
     static let defaultMaxThreads = 3
     static let maxThreadsRange = 1...6
+    /// The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of `brakeStep`.
+    static let brakePercents = 50...95
+    static let brakeStep = 5
 
     /// What a roster row says under the bot's name, the most pressing thing first.
     enum RosterLine: Equatable, Sendable {

@@ -22,7 +22,7 @@ pub use catalog::HARNESSES;
 pub use install_info::install_info;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
-pub use search_path::{hydrate_path, on_path, which, which_in};
+pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};
 pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, note_prompt_refused,
     refresh_sign_in, run_cli, set_signed_in, signed_in,

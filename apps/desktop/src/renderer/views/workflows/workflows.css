@@ -178,7 +178,7 @@
 .workflow-node .card-row { padding: 10px 0; }
 .workflow-node .hairline.inset { margin-inline: 0; }
 .workflow-node .schedule-input,
-.workflow-node .chip-choice.on {
+.workflow-node .chip-choice[data-checked] {
   background: var(--field);
   box-shadow: none;
 }
@@ -404,72 +404,6 @@
   min-width: 0;
 }
 
-.anchored-panel.workflow-title-panel {
-  overflow: visible;
-  background: transparent;
-  box-shadow: none;
-}
-
-.workflow-title-menu {
-  min-width: 248px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  background: var(--bubble-agent);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-l);
-}
-
-.workflow-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(var(--text-rgb), 0.28);
-  display: grid;
-  place-items: center;
-  flex: none;
-  color: var(--text);
-}
-
-.workflow-mark.on {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--background);
-}
-
-.workflow-version-anchor {
-  position: relative;
-}
-
-.workflow-version-pop {
-  position: absolute;
-  left: 100%;
-  top: -6px;
-  padding-left: 8px;
-  z-index: 1;
-}
-
-.workflow-version-pop.flip {
-  left: auto;
-  right: 100%;
-  padding-left: 0;
-  padding-right: 8px;
-}
-
-.workflow-version-menu {
-  min-width: 280px;
-  max-height: 320px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-y: auto;
-  background: var(--bubble-agent);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-l);
-}
-
 .workflow-tools {
   position: absolute;
   left: 50%;
@@ -514,9 +448,7 @@
   font-size: 13px;
 }
 
-.workflow-add-menu { max-height: min(400px, var(--anchored-room)); }
-
-.workflow-add-heading { padding: 8px 8px 2px; }
+.workflow-add-menu .menu-panel { max-height: min(400px, var(--available-height)); }
 
 .workflow-tip {
   position: relative;
@@ -644,6 +576,7 @@
 
 .dialog-card.workflow-script-dialog {
   width: min(960px, calc(100vw - 48px));
+  max-width: none;
   max-height: calc(100vh - 48px);
 }
 .workflow-script {

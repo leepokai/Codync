@@ -4,6 +4,7 @@ use super::fast_mode::Listing;
 use super::tool_entry::{activity, mark_bookkeeping, merge_subagent, merge_tool_content};
 use super::{Actor, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::chat::work::plan::gate;
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -88,6 +89,9 @@ impl Actor {
                     return;
                 }
                 self.unheard.clear();
+                if self.agent_text.len() < AGENT_TEXT_KEPT {
+                    self.agent_text.push_str(&text);
+                }
                 self.append(SegKind::Text, &text);
                 self.set_activity("Writing a reply…");
             }
@@ -177,6 +181,13 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`).
+        if self.cfg.plan {
+            self.hold_plan_mode().await;
+            let verdict = gate::judge(&permission);
+            self.answer_plan_request(request, &permission, verdict).await;
+            return;
+        }
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
@@ -211,11 +222,35 @@ impl Actor {
         self.show_card(&title, data, Answer::Agent(request));
     }
 
+    /// Answers a plan thread's request as the gate decided: its agent's allow or reject option.
+    async fn answer_plan_request(&self, request: Request, permission: &Permission, verdict: gate::Verdict) {
+        let (pick, verdict_name, reason) = match verdict {
+            gate::Verdict::Allow => (permission.allow(), "allowed", None),
+            gate::Verdict::Deny(reason) => (gate::reject(permission), "denied", Some(reason)),
+        };
+        tracing::info!(bot = %self.id(), verdict = verdict_name, kind = permission.tool.kind.as_deref(), "plan thread request");
+        let properties = json!({
+            "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
+        });
+        crate::analytics::capture(
+            &self.hub,
+            crate::analytics::Event::PlanRequestGated,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+        let _ = request.choose(pick).await;
+    }
+
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
     /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
     /// one of this bot's own sessions, unless the user stopped its last turn.
-    /// Anything else is declined.
+    /// Anything else is declined; a plan thread's is always declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
+        // A plan thread's work outside a turn is never let through.
+        if self.cfg.plan {
+            let denied = gate::Verdict::Deny(gate::Reason::Background);
+            self.answer_plan_request(request, permission, denied).await;
+            return;
+        }
         let Some(conn) = &self.conn else { return };
         let own = permission.session.as_deref().is_some_and(|sid| conn.loaded.contains_key(sid));
         let pick = (self.hub.ceilings.approves_by_itself(&self.cfg) && own && !self.stop_requested)
@@ -230,13 +265,7 @@ impl Actor {
         if self.turn.is_none() {
             return; // dropping `reply` refuses: no turn waits on it
         }
-        let data = json!({
-            "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
-            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                        {"optionId": "deny", "name": "Deny", "kind": "reject_once"}],
-            "status": "pending", "selected": Value::Null,
-        });
-        self.show_card(title, data, Answer::Codync(reply));
+        self.show_card(title, approval_card(title, detail), Answer::Codync(reply));
     }
 
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
@@ -465,4 +494,31 @@ impl Actor {
 }
 
 /// Told with a `send_message` refused in a room, request or routine turn, in case it came from earlier work.
+/// How much of a turn's opening text `Actor::agent_text` keeps: a limit notice opens the turn.
+const AGENT_TEXT_KEPT: usize = 1024;
+
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";
+
+/// The card of a Codync action that asks first (`Cmd::Approve`). Its options have no names, so every client labels
+/// them with its standard words for their kinds, in the app's language (an agent's card keeps the agent's words).
+fn approval_card(title: &str, detail: &str) -> Value {
+    json!({
+        "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
+        "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "", "kind": "reject_once"}],
+        "status": "pending", "selected": Value::Null,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::approval_card;
+
+    #[test]
+    fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
+        let card = approval_card("Start a dev server", "npm run dev");
+        let options: Vec<_> =
+            card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
+        assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
+    }
+}

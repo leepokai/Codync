@@ -3,11 +3,12 @@ import { api, attach } from './sandbox.ts'
 
 test('typing / lists the bot\'s commands, and the keyboard moves, picks and hides', async () => {
   const { browser, page } = await attach()
-  const run = Date.now().toString(36)
+  // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query (`/fa`).
+  const run = String(Date.now())
   const name = `Command Bot ${run}`
   const { skill } = await api<{ skill: { id: string } }>(page, 'installSkill', { name: `Menu Skill ${run}`, description: 'Checks the list', instructions: 'Say hi.' })
   let botId: string | undefined
-  const field = page.locator('.composer textarea')
+  const field = page.locator('.composer .composer-input')
   const list = page.getByRole('listbox', { name: 'Commands' })
   const rows = list.getByRole('option')
   const sent = async () => {
@@ -19,12 +20,14 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 
-    // Fast mode first, then Side question, then the bot's skill.
+    // Fast mode first, then Side question, New session and Plan (a host with plan threads), then the bot's skill.
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(5)
     await expect(rows.nth(0)).toContainText('Fast mode')
     await expect(rows.nth(1)).toContainText('Side question')
-    await expect(rows.nth(2)).toContainText('Checks the list')
+    await expect(rows.nth(2)).toContainText('New session')
+    await expect(rows.nth(3)).toContainText('Plan')
+    await expect(rows.nth(4)).toContainText('Checks the list')
     // The outline every floating layer has.
     expect(await page.locator('.composer-menu').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth)).toBe('1px')
 
@@ -34,19 +37,21 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowDown')
     await field.press('ArrowDown')
+    await field.press('ArrowDown')
+    await field.press('ArrowDown')
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowUp')
-    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
 
     // Off the end of the draft, they move the caret and leave the highlight.
     await field.press('Home')
     await field.press('ArrowDown')
-    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
     await field.press('End')
 
     // Return fills in the skill and sends nothing.
     await field.press('Enter')
-    await expect(field).toHaveValue(`/${skill.id} `)
+    await expect(field).toHaveAttribute('data-value', `/${skill.id} `)
     await expect(list).toHaveCount(0)
     expect(await sent()).toBe(0)
 
@@ -54,32 +59,39 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.fill(`/${skill.id.slice(0, -1)}`)
     await expect(rows).toHaveCount(1)
     await field.press('Tab')
-    await expect(field).toHaveValue(`/${skill.id} `)
+    await expect(field).toHaveAttribute('data-value', `/${skill.id} `)
 
     // Return on Side question fills in `/side ` for the question and sends nothing.
     await field.fill('/side')
     await expect(rows).toHaveCount(1)
     await expect(rows.nth(0)).toContainText('Side question')
     await field.press('Enter')
-    await expect(field).toHaveValue('/side ')
+    await expect(field).toHaveAttribute('data-value', '/side ')
+    expect(await sent()).toBe(0)
+
+    // Return on Plan fills in `/plan ` for the topic and sends nothing.
+    await field.fill('/plan')
+    await expect(rows).toHaveCount(1)
+    await field.press('Enter')
+    await expect(field).toHaveAttribute('data-value', '/plan ')
     expect(await sent()).toBe(0)
 
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(5)
     await field.press('Escape')
     await expect(list).toHaveCount(0)
-    await expect(field).toHaveValue('/')
+    await expect(field).toHaveAttribute('data-value', '/')
     await field.fill('')
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(5)
 
     // Return runs Fast mode here: the box empties and the row now offers the opposite.
     await field.fill('/fa')
     await expect(rows).toHaveCount(1)
     const before = await rows.nth(0).textContent()
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     expect(await sent()).toBe(0)
     await field.fill('/fa')
     await expect(rows.nth(0)).not.toHaveText(before!)
@@ -88,7 +100,7 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.fill(`/${skill.id}`)
     await expect(rows).toHaveCount(1)
     await field.press('Enter')
-    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('data-value', '')
     await expect.poll(sent).toBe(1)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

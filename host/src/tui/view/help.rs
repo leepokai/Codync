@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 88] = [
+const HELP: [(&str, &str, &str); 94] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -31,6 +31,7 @@ const HELP: [(&str, &str, &str); 88] = [
     ("CHAT", "1…9", "pick an approval option"),
     ("CHAT", "p  n", "use the project's agent settings / not now (while offered)"),
     ("CHAT", "s", "stop the bot, or cancel a resend that waits for a limit"),
+    ("CHAT", "esc esc", "stop the running turn"),
     ("CHAT", "S", "send the next queued message now"),
     ("CHAT", "D", "take back the last queued message"),
     ("CHAT", "B", "details: what the bot does in the background"),
@@ -48,9 +49,11 @@ const HELP: [(&str, &str, &str); 88] = [
     ("CHAT", "o", "picking an artifact: open it in the browser"),
     ("CHAT", "o", "picking: show a summary, handoff or note change"),
     ("CHAT", "q", "picking a quote: show the quoted message"),
+    ("CHAT", "z", "picking your message: rewind the chat to it"),
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
     ("CHAT", "↵", "picking a bot message: open its conversation"),
+    ("CHAT", "↵", "picking a plan's notice: open the plan thread"),
     ("CHAT", "/  ^f", "find in the chat: ↵ ↓ next · ↑ previous · esc closes"),
     ("CHAT", "esc", "cancel the reply"),
     ("TYPE", "↵", "send"),
@@ -61,7 +64,7 @@ const HELP: [(&str, &str, &str); 88] = [
     ("TYPE", "alt b / f", "word left / right"),
     ("TYPE", "^w ^u", "delete word / line"),
     ("TYPE", "@name", "group: ask just that bot"),
-    ("TYPE", "/", "commands: /fast, /servers, skills"),
+    ("TYPE", "/", "commands: /fast, /servers, /side, /plan, skills"),
     ("BOTS", "n", "new bot"),
     ("BOTS", "m", "new group chat"),
     ("BOTS", "e", "settings, or edit a group"),
@@ -74,6 +77,7 @@ const HELP: [(&str, &str, &str); 88] = [
     ("BOTS", "W", "rename / remove section"),
     ("BOTS", WORK_KEY, "work: every bot's tasks"),
     ("BOTS", "z", "fold / unfold section"),
+    ("BOTS", "H", "unhide, in the Hidden section"),
     ("BOTS", "M", "memory"),
     ("BOTS", "^k session", "new session: fresh agent context; the chat stays"),
     ("BOTS", "R", "details: threads, event box, routines, recent"),
@@ -83,6 +87,8 @@ const HELP: [(&str, &str, &str); 88] = [
     ("BOTS", "i S D", "a task's thread: write to it / send now / take back"),
     ("BOTS", "tab ↵", "a task's thread: pick what it put in the chat / show it there"),
     ("BOTS", "b F", "on a fallback: switch back; a pinned thread: follow the bot"),
+    ("BOTS", "P ← →", "a plan thread: its plan / older and newer versions"),
+    ("BOTS", "l ↵", "a thread's links (plan, working threads): pick one / open it"),
     ("BOTS", "O", "computer: where it runs, use the computer"),
     ("BOTS", "L", "library: artifacts and files; open, save, rename"),
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),

@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// The Threads tab's list, the desktop's: what needs the user, then the groups the list's options make (folders and
+/// The Threads tab's list, the desktop's: what needs the user, then the plan threads (Plans), then the groups the list's options make (folders and
 /// routines, bots or computers, a heading that folds it on this device; or status groups, a heading with a count over
 /// each), then the rest, newest first, the last of
 /// it on demand. A row is a thread's title (a routine's run: when it started) and one mark at its end for how it
@@ -76,6 +76,11 @@ public struct ThreadList: View {
             label("Needs you", count: byStatus ? sections.needsYou.count : nil)
             rows(sections.needsYou, in: "needs")
         }
+        // Plan threads, whatever the grouping.
+        if !sections.plans.isEmpty {
+            label("Plans", count: byStatus ? sections.plans.count : nil)
+            rows(sections.plans, in: "plans")
+        }
         // Grouped by status: each group below Needs you, flat, under its heading and count.
         ForEach(sections.byStatus, id: \.group) { part in
             label(part.group.title(bots: false), count: part.rows.count)
@@ -106,7 +111,7 @@ public struct ThreadList: View {
     }
 
     private var rowCount: Int {
-        sections.needsYou.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.recent.count
+        sections.needsYou.count + sections.plans.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.recent.count
     }
 
     private func title(_ kind: ThreadSections<RosterItem>.Group.Kind) -> String {

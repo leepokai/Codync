@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
-use super::super::app::{App, Overlay, WorkTask};
+use super::super::app::{App, BotWork, Overlay, WorkTask};
 use super::{DetailsPage, Reply};
 
 /// A bot's older threads, as far as they were paged.
@@ -58,17 +58,17 @@ impl App {
 
     /// A page of `bot`'s older threads arrived for request `asked` (`None`: it couldn't come); the cursor stays on its row.
     pub(in crate::tui) fn older_threads(&mut self, bot: &str, asked: u64, page: Option<&Value>) {
-        let (work, max_threads) = self.bots.get(bot).map_or((&[][..], None), |b| (&b.work, b.max_threads));
+        let w = BotWork::of(self.bots.get(bot));
         for o in &mut self.overlays {
             let Overlay::Details(l) = o else { continue };
             if l.bot != bot || l.older.asked != asked {
                 continue;
             }
-            let picked = l.picked(work, max_threads).map(|row| row.id().to_owned());
+            let picked = l.picked(w).map(|row| row.id().to_owned());
             l.older.loading = false;
             l.older.more = page.is_some_and(|p| p["more"] == true);
             l.older.add(page.and_then(|p| p["threads"].as_array()).map_or(&[][..], Vec::as_slice));
-            l.keep_cursor(picked.as_deref(), work, max_threads);
+            l.keep_cursor(picked.as_deref(), w);
         }
     }
 
@@ -90,10 +90,10 @@ impl App {
             let Overlay::Details(l) = &self.overlays[i] else { continue };
             let older = self.first_older(&l.bot);
             let Overlay::Details(l) = &mut self.overlays[i] else { continue };
-            let (work, max_threads) = self.bots.get(&l.bot).map_or((&[][..], None), |b| (&b.work, b.max_threads));
-            let picked = l.picked(work, max_threads).map(|row| row.id().to_owned());
+            let w = BotWork::of(self.bots.get(&l.bot));
+            let picked = l.picked(w).map(|row| row.id().to_owned());
             *l.older = older;
-            l.keep_cursor(picked.as_deref(), work, max_threads);
+            l.keep_cursor(picked.as_deref(), w);
         }
     }
 }
@@ -118,9 +118,9 @@ mod tests {
         app.older_threads("a", 0, Some(&first));
         app.older_threads("a", 0, Some(&json!({"threads": [thread("o1", 200), thread("o2", 100)], "more": false})));
         let Some(Overlay::Details(l)) = app.overlays.last() else { panic!("the page is open") };
-        let work = &app.bots["a"].work;
+        let work = BotWork { max_threads: None, ..app.box_of("a") };
         let recent: Vec<&str> = l
-            .sections(work, None)
+            .sections(work)
             .into_iter()
             .filter(|s| s.title == "Recent")
             .flat_map(|s| s.rows)

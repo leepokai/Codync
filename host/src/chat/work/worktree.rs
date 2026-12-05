@@ -305,14 +305,28 @@ async fn discard(workspace: &Path, dir: &Path, branch: &str) {
 
 /// `worktree`'s task is over: a worktree with no changes goes, with its branch, when it has no commits of its own or
 /// they are merged into the repository's own checkout; anything else stays. One Codync didn't make, or can't read, is
-/// never touched.
-pub async fn settle(worktree: &Worktree) -> Left {
+/// never touched. One that should go and can't is counted (`hub`, `worktree_remove_failed`), again at each later look
+/// while it stays (the hourly sweep, host start).
+pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
     match remove_if_done(worktree).await {
         Ok(left) => left,
         Err(error) => {
             tracing::warn!(path = worktree.path, error = format!("{error:#}"), "left a thread's worktree as it is");
+            if let Some(hub) = hub.filter(|_| error.downcast_ref::<NotRemoved>().is_some()) {
+                crate::analytics::capture(hub, crate::analytics::Event::WorktreeRemoveFailed, serde_json::Map::new());
+            }
             Left::Kept
         }
+    }
+}
+
+/// A worktree [`remove_if_done`] found done with that git didn't remove.
+#[derive(Debug)]
+struct NotRemoved;
+
+impl std::fmt::Display for NotRemoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("couldn't remove a worktree its task is done with")
     }
 }
 
@@ -336,21 +350,26 @@ async fn remove_if_done(worktree: &Worktree) -> Result<Left> {
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
     // From the repository itself: a worktree can't remove the folder it is run in.
-    let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).await?;
-    let repo = Path::new(&common);
+    let repo = crate::git::rev_parse_path(dir, &["--git-common-dir"], LIMIT).await?;
     // Commits of its own stay until the repository's own checkout has them (the user merged them).
     if tip != worktree.base
-        && crate::git::run(repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
+        && crate::git::run(&repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
     {
         return Ok(Left::Kept);
     }
+    remove(dir, &repo, worktree).await.context(NotRemoved)?;
+    Ok(Left::Removed)
+}
+
+/// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
+async fn remove(dir: &Path, repo: &Path, worktree: &Worktree) -> Result<()> {
     super::fill::unlink(dir, repo.parent().unwrap_or(repo)).await?;
     // Without --force: git refuses a worktree that changed meanwhile, and a branch that isn't merged.
     crate::git::run(repo, &["worktree", "remove", &worktree.path], LIMIT).await?;
     if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
         tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
     }
-    Ok(Left::Removed)
+    Ok(())
 }
 
 /// The worktree of task `id` of `tasks`, when the task is over and no work waits to follow it there: taken to be
@@ -404,7 +423,7 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
         let Ok(mut bots) = tokio::fs::read_dir(root()).await else { return };
         while let Ok(Some(bot)) = bots.next_entry().await {
             let tasks = super::tasks::load(&hub.store, &bot.file_name().to_string_lossy());
-            removed += tidy_orphans(&bot.path(), &known(&tasks)).await;
+            removed += tidy_orphans(&hub, &bot.path(), &known(&tasks)).await;
         }
         if removed > 0 {
             let properties = serde_json::json!({"removed": removed}).as_object().cloned().unwrap_or_default();
@@ -422,7 +441,7 @@ fn known(tasks: &[Task]) -> HashSet<String> {
 
 /// The worktrees in a bot's folder of them, `dir`, whose task isn't one of `known`: each goes when its commits are
 /// merged, as [`settle`] says. How many went.
-async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
+async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> usize {
     let mut removed = 0;
     let Ok(mut tasks) = tokio::fs::read_dir(dir).await else { return 0 };
     while let Ok(Some(task)) = tasks.next_entry().await {
@@ -434,9 +453,21 @@ async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
         let path = dir.to_string_lossy().into_owned();
         // No base known: only its merged commits let it go.
         let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept };
-        removed += usize::from(settle(&orphan).await == Left::Removed);
+        let gone = settle(Some(hub), &orphan).await == Left::Removed;
+        if gone {
+            end_servers_in(hub, &orphan);
+        }
+        removed += usize::from(gone);
     }
     removed
+}
+
+/// A worktree that went takes the dev servers that ran in it along: nothing keeps running out of a deleted folder.
+pub(super) fn end_servers_in(hub: &Hub, worktree: &Worktree) {
+    let ended = hub.dev_servers.forget_folder(hub, Path::new(&worktree.path));
+    if ended > 0 {
+        tracing::info!(path = worktree.path, ended, "stopped the dev servers of a worktree that went");
+    }
 }
 
 /// The worktrees of `tasks` that are over and that nothing works in any more (`busy`: a thread's turn still runs),
@@ -467,7 +498,10 @@ pub(super) fn settle_then(
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
-        let left = settle(&worktree).await;
+        let left = settle(Some(&hub), &worktree).await;
+        if !left.there() {
+            end_servers_in(&hub, &worktree);
+        }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
             let task = tasks.iter_mut().find(|i| i.id == task);
             if let Some(w) = task.and_then(|i| i.worktree.as_mut()).filter(|w| w.left == Left::Settling) {
@@ -482,11 +516,19 @@ pub(super) fn settle_then(
     });
 }
 
-/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it.
-pub(super) fn leave(tasks: &[Task]) {
+/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it,
+/// and the dev servers that ran there with it (`hub`; none for a deleted bot, whose servers went with it).
+pub(super) fn leave(hub: Option<&Arc<Hub>>, tasks: &[Task]) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     for worktree in tasks.iter().filter_map(|i| i.worktree.clone()).filter(|w| w.left == Left::InUse) {
-        runtime.spawn(async move { settle(&worktree).await });
+        let hub = hub.cloned();
+        runtime.spawn(async move {
+            if !settle(hub.as_deref(), &worktree).await.there()
+                && let Some(hub) = hub
+            {
+                end_servers_in(&hub, &worktree);
+            }
+        });
     }
 }
 
@@ -663,7 +705,7 @@ mod tests {
         let web = repo.join("web").to_string_lossy().into_owned();
         let made = create(&web, BOT, &task(), "Merged and removed").await.expect("a worktree");
         crate::git::run(&repo, &["worktree", "remove", &made.path], LIMIT).await.expect("removed by its thread");
-        assert_eq!(settle(&made).await, Left::Gone);
+        assert_eq!(settle(None, &made).await, Left::Gone);
         let _ = std::fs::remove_dir_all(repo);
     }
 
@@ -708,10 +750,10 @@ mod tests {
         // A repository that hides untracked files from `git status` still keeps a thread's new file.
         crate::git::run(&repo, &["config", "status.showUntrackedFiles", "no"], LIMIT).await.expect("a setting");
 
-        assert_eq!(settle(&clean).await, Left::Removed);
+        assert_eq!(settle(None, &clean).await, Left::Removed);
         assert!(!Path::new(&clean.path).exists());
-        assert_eq!(settle(&dirty).await, Left::Kept, "an uncommitted file");
-        assert_eq!(settle(&committed).await, Left::Kept, "a commit of its own");
+        assert_eq!(settle(None, &dirty).await, Left::Kept, "an uncommitted file");
+        assert_eq!(settle(None, &committed).await, Left::Kept, "a commit of its own");
         assert!(Path::new(&dirty.cwd).join("new.txt").exists() && Path::new(&committed.path).exists());
         assert_eq!(branches(&repo).await, "codync/docs\ncodync/fix-login-2", "the untouched one's branch went too");
         assert!(usable(&dirty) && !usable(&Worktree { left: Left::Removed, ..clean.clone() }));
@@ -719,17 +761,33 @@ mod tests {
 
         // A record that points elsewhere is left alone, whatever is there.
         let foreign = Worktree { path: web.clone(), cwd: web.clone(), ..clean };
-        assert_eq!(settle(&foreign).await, Left::Kept);
+        assert_eq!(settle(None, &foreign).await, Left::Kept);
         assert!(Path::new(&web).exists());
 
         // Once the user merged its commits, a kept one goes, as one no task knows any more (no base) does.
         let orphan = Worktree { base: String::new(), left: Left::Kept, ..committed.clone() };
-        assert_eq!(settle(&orphan).await, Left::Kept, "not merged yet");
+        assert_eq!(settle(None, &orphan).await, Left::Kept, "not merged yet");
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &committed.branch], LIMIT).await.expect("merged");
-        assert_eq!(settle(&orphan).await, Left::Removed);
+        assert_eq!(settle(None, &orphan).await, Left::Removed);
         assert_eq!(branches(&repo).await, "codync/fix-login-2", "with its branch");
 
         let _ = std::fs::remove_dir_all(&dirty.path);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[tokio::test]
+    async fn an_untouched_worktree_git_wont_remove_stays_and_is_counted_apart() {
+        let Some(repo) = repo().await else { return };
+        let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked").await.expect("a worktree");
+        crate::git::run(&repo, &["worktree", "lock", &made.path], LIMIT).await.expect("locked");
+        let error = remove_if_done(&made).await.expect_err("git refuses a locked worktree");
+        assert!(error.downcast_ref::<NotRemoved>().is_some(), "worktree_remove_failed: {error:#}");
+        assert_eq!(settle(None, &made).await, Left::Kept);
+        let foreign = Worktree { path: repo.to_string_lossy().into_owned(), ..made.clone() };
+        let error = remove_if_done(&foreign).await.expect_err("not Codync's");
+        assert!(error.downcast_ref::<NotRemoved>().is_none(), "one it never meant to remove isn't counted");
+
+        crate::git::run(&repo, &["worktree", "remove", "--force", "--force", &made.path], LIMIT).await.expect("gone");
         let _ = std::fs::remove_dir_all(repo);
     }
 
@@ -751,9 +809,15 @@ mod tests {
         }
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &orphans[0].branch], LIMIT).await.expect("merged");
 
-        assert_eq!(tidy_orphans(&root().join(&bot), &HashSet::from([known])).await, 1);
+        let hub = crate::chat::calls::context::tests::hub();
+        let servers = &hub.dev_servers;
+        for (id, worktree) in [("merged", &orphans[0]), ("kept", &orphans[1])] {
+            servers.add_stopped(&hub.store, id, &worktree.cwd);
+        }
+        assert_eq!(tidy_orphans(&hub, &root().join(&bot), &HashSet::from([known])).await, 1);
         let there = |w: &Worktree| Path::new(&w.path).exists();
         assert!(!there(&orphans[0]) && there(&orphans[1]) && there(&working));
+        assert!(!servers.knows(&hub.store, "merged") && servers.knows(&hub.store, "kept"), "its dev servers with it");
         assert_eq!(branches(&repo).await, "codync/not-merged\ncodync/working");
 
         let _ = std::fs::remove_dir_all(root().join(&bot));
@@ -805,9 +869,12 @@ mod tests {
         }
         let made = create(&project, BOT, &task(), "Fill").await.expect("a worktree");
         let new = Path::new(&made.path);
-        let exclude =
-            crate::git::run(new, &["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], LIMIT);
-        let exclude = PathBuf::from(exclude.await.expect("its exclude file"));
+        let exclude = fill::exclude_file(new).await.expect("its exclude file");
+        // One file, whichever checkout asks: git names it relative in the main one, absolute in a worktree.
+        // Compared resolved: Windows temp folders have a short and a long spelling.
+        let resolved = |path: &Path| std::fs::canonicalize(path).expect("an existing file");
+        assert_eq!(resolved(&exclude), resolved(&repo.join(".git/info/exclude")));
+        assert_eq!(resolved(&fill::exclude_file(&repo).await.expect("the main checkout's")), resolved(&exclude));
         assert!(fill::place(&repo, new, &copies, &links, &exclude).is_empty());
         assert_eq!(std::fs::read_to_string(new.join(".env")).expect("copied"), "KEY=1");
         assert!(new.join("secret/key").exists() && !new.join("notes.txt").exists());
@@ -821,7 +888,7 @@ mod tests {
         assert_eq!(status.expect("a status"), "");
 
         // Nothing done in it: it goes, with its link, and the main checkout keeps its folder.
-        assert_eq!(settle(&made).await, Left::Removed);
+        assert_eq!(settle(None, &made).await, Left::Removed);
         assert!(!new.exists() && repo.join("node_modules/pkg/index.js").exists());
         let _ = std::fs::remove_dir_all(repo);
     }

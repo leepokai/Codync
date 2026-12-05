@@ -5,7 +5,7 @@
 mod kept;
 
 pub use kept::Adoptions;
-pub(crate) use kept::{Keeping, Kept, OpenSeg, Unkept, left_running, report, save, stop};
+pub(crate) use kept::{Keeping, Kept, OpenSeg, Tie, Unkept, left_running, report, save, stop};
 
 use crate::hub::Hub;
 use codync_agent::acp::Acp;
@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static SHIM: OnceLock<codync_agent::shim::Shim> = OnceLock::new();
 
 /// Bots' agents start under shims from now on: the running host only, so tests and one-off commands keep theirs.
-pub fn enable(hub: &Hub) {
+pub async fn enable(hub: &Hub) {
     // The test suite's hosts keep their agents as their children (`tests/common`), so a stopped one leaves none behind.
     if !cfg!(unix) || std::env::var_os("CODYNC_AGENT_SHIMS").is_some_and(|v| v == "off") {
         return;
@@ -26,12 +26,29 @@ pub fn enable(hub: &Hub) {
     let folder = crate::service::data_dir().join("shim");
     match std::env::current_exe().and_then(|exe| program(&exe, &folder)) {
         Ok(program) => {
+            warm(program.clone()).await;
             let _ = SHIM.set(codync_agent::shim::Shim { program, args: vec![SUBCOMMAND.into()], dir: dir() });
         }
         Err(error) => {
-            tracing::warn!(%error, "agents won't outlive the host: its executable couldn't be copied");
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "agents won't outlive the host: its executable couldn't be copied"
+            );
             report(hub, Keeping::Unavailable(Unavailable::NoCopy), None);
         }
+    }
+}
+
+/// Runs the shims' program once before any shim starts: macOS checks a new executable the first time it runs, which
+/// on a busy Mac took longer than a shim may take to answer, so the agents started with the host ran without one.
+/// Bounded, so a check that hangs never keeps the host from starting.
+async fn warm(program: PathBuf) {
+    let mut command = tokio::process::Command::new(program);
+    command.arg("--version").stdout(std::process::Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(std::time::Duration::from_secs(30), command.status()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => tracing::warn!(error = format!("{error:#}"), "couldn't run the shims' program"),
+        Err(_) => tracing::warn!("the shims' program didn't answer --version in 30 s: stopped it"),
     }
 }
 

@@ -95,6 +95,9 @@ import kotlinx.coroutines.delay
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
     // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it.
     LaunchedEffect(state.callRequest) { if (store.takeCallRequest(bot.id) && state.voice == null) startCall() }
+    // The computer's skills, which a skill's chip names (the box's and a sent bubble's), once it is reachable.
+    val online = state.actualConnection is LinkState.Ready
+    LaunchedEffect(online) { if (online && state.plugins == null) store.refreshPlugins() }
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -107,6 +110,11 @@ import kotlinx.coroutines.delay
     val reply = { entry: Entry, part: String? -> replyId = entry.id; replyPart = part }
     // The message whose text is open to select a part of.
     var selecting by remember(bot.id) { mutableStateOf<Entry?>(null) }
+    // The message a rewind waits to be confirmed for; a bot's own chat on a computer that rewinds offers it.
+    var rewinding by remember(bot.id) { mutableStateOf<RewindTarget?>(null) }
+    val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
+        bot.kind != "group" && state.rewinds && state.mismatch == null
+    }
     // The chat ignores Full conversation over it: it stays put underneath.
     val chatState = state.copy(trace = false)
     // Find in the conversation: null while its bar is closed; each step bumps `findStep` to bring the match into view.
@@ -176,7 +184,8 @@ import kotlinx.coroutines.delay
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
-            addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+            rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+            openThread = { details = DetailsRequest(thread = it) },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) }) { peer = it }
     }
     CodyncDialog("Microphone access is off", micDenied, { micDenied = false },
@@ -197,9 +206,10 @@ import kotlinx.coroutines.delay
     }
     CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
+    RewindDialog(rewinding, store) { rewinding = null }
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
-    CodyncSheet(connector, { connector = null; setupEntry = null }) { InstallConnectorSheet(it, state, store, setupEntry) }
+    CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
 
 /** The glass back button, the title (tapping it opens the bot's details) and the connection under it. */
@@ -288,8 +298,10 @@ private fun AppState.chatItems(bot: Bot) =
 
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
-    indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
-    openCall: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit, openPeer: (String) -> Unit) {
+    indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
+    addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
+    openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
+    openPeer: (String) -> Unit) {
     val entries = state.chatEntries(bot)
     val items = state.chatItems(bot)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
@@ -305,9 +317,10 @@ private fun AppState.chatItems(bot: Bot) =
     // Find's shown match, else the card or quoted message brought into view: its row, after the earlier-messages row when
     // there is one. `revealed` is an entry id, and a user row is keyed by its nonce.
     val reveal = items.rowOf(found ?: revealed)?.let { ConversationReveal(items[it].id, it + if (more) 1 else 0, findStep) }
-    ConversationList(list, first = items.firstOrNull()?.id, last = items.lastOrNull()?.id, rev = entries.lastOrNull()?.rev, working = working,
+    val rows = remember(items) { items.arriving() }
+    ConversationList(list, rows, rev = entries.lastOrNull()?.rev, working = working,
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
-        reveal = reveal, onOpened = { settled = true }) {
+        reveal = reveal, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
             Box(Modifier.fillMaxWidth().padding(vertical = 14.dp).clearAndSetSemantics { contentDescription = "Loading earlier messages" },
                 contentAlignment = Alignment.Center) { Spinner(14.dp) }
@@ -325,12 +338,15 @@ private fun AppState.chatItems(bot: Bot) =
         if (items.isEmpty()) item("intro") { IntroCard(bot, state) }
         items(items, key = { it.id }) { item ->
             // The message holding find's shown match is highlighted.
-            Box(Modifier.background(if (item.id == found) Palette.attention.copy(alpha = 0.18f) else Color.Transparent)) {
+            RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.attention.copy(alpha = 0.18f) else Color.Transparent)) {
             when (item) {
                 is ChatItem.Separator -> TimeSeparator(item.at)
                 is ChatItem.Message -> {
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
-                    if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
+                    // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
+                    val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
+                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
+                    else if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
@@ -339,6 +355,7 @@ private fun AppState.chatItems(bot: Bot) =
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
                         selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,
+                        rewind = rewind?.takeIf { item.entry.isRewindable }?.let { { it(item.entry) } },
                         addFallback = addFallback, openArtifact = openArtifact, openQuote = { id ->
                             // ponytail: only among the loaded messages, like a card; page back until it is found if
                             // `quote_opened` shows `found: false` often.
@@ -349,7 +366,7 @@ private fun AppState.chatItems(bot: Bot) =
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
                 is ChatItem.Exchanges -> BotMessageRow(item.group, state) { openPeer(item.group.peerId) }
             }
-            }
+            } }
         }
         if (working) item("working") { WorkingIndicator(bot, workingSteps(state.entries.filter { it.botId == bot.id }), details) }
     }

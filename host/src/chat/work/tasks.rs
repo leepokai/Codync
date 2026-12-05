@@ -2,7 +2,7 @@
 
 use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
-use super::{Failure, Report};
+use super::{Failure, Report, phase};
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
@@ -64,6 +64,38 @@ pub enum Source {
     },
 }
 
+/// What a task is (`work[].kind`, absent for work): work, as every task before plan threads, or a plan thread
+/// (`chat::plan`), which reads and plans and never changes anything.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Work,
+    Plan,
+}
+
+impl Kind {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    pub fn is_work(&self) -> bool {
+        *self == Self::Work
+    }
+
+    /// `work_added` and `work_finished`'s `kind`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Plan => "plan",
+        }
+    }
+}
+
+/// The plan a working task was started from (`work[].fromPlan`): the plan task and the version its brief is.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct FromPlan {
+    pub task: String,
+    pub version: i64,
+}
+
 /// Who started a task (`work[].origin`): only a thread the user started notifies.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +129,10 @@ impl Source {
     /// bot, for its own `add_task`, a routine's run and another bot's request. Only the user's notify.
     pub fn origin(&self) -> Origin {
         if self.is_user() { Origin::User } else { Origin::Bot }
+    }
+
+    pub fn is_routine(&self) -> bool {
+        matches!(self, Self::Routine { .. })
     }
 
     /// `work_added` and `work_finished`'s `source`.
@@ -253,6 +289,9 @@ pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -
 #[serde(rename_all = "camelCase")]
 pub(super) struct Task {
     pub id: String,
+    /// Work, or a plan thread.
+    #[serde(default, skip_serializing_if = "Kind::is_work")]
+    pub kind: Kind,
     pub title: String,
     /// What its thread is told: the bot's brief, a routine run's prompt (written when it starts) or the request.
     pub brief: String,
@@ -292,10 +331,13 @@ pub(super) struct Task {
     /// A host restart already sent it back to waiting once: the next one fails it.
     #[serde(default)]
     pub restarted: bool,
-    /// Its thread ended a turn while what it started in the background still ran, and was asked to wait for it: the
-    /// next such end fails it (`work::hold`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub held: bool,
+    /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settling: Option<phase::Settling>,
+    /// What its thread said last in this round while work it left ran on (`Outcome::Waiting`): the
+    /// report starts with it when the one that follows only points back to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
     #[serde(default)]
     pub hops: u8,
     pub created_at: i64,
@@ -349,6 +391,23 @@ pub(super) struct Task {
     /// until then ([`super::seen`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<i64>,
+    /// The plan it was started from, for work a plan thread started (`chat::plan::start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_plan: Option<FromPlan>,
+    /// For a plan: the working tasks started from it, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub started: Vec<String>,
+    /// For a plan opened from the chat: the chat's last messages it opened with, which every new session of its
+    /// thread is told again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// For a plan thread on a throwaway copy (`plan::copy`, an agent nothing else holds read only): the user's folder
+    /// it copies, which its rows show and its work starts in. Its own folder (`setup.cwd`) is the copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
+    /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_card: Option<String>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -404,6 +463,7 @@ impl Task {
     pub(super) fn waiting(title: &str, brief: &str, words: Option<String>, after: Option<&str>, hops: u8) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
+            kind: Kind::Work,
             title: title.to_owned(),
             brief: brief.to_owned(),
             source: Source::Bot,
@@ -419,7 +479,8 @@ impl Task {
             past_limit: false,
             usage_held: false,
             restarted: false,
-            held: false,
+            settling: None,
+            progress: None,
             hops,
             created_at: now_ms(),
             started_at: None,
@@ -437,17 +498,29 @@ impl Task {
             started_by: None,
             pull: None,
             read_at: None,
+            from_plan: None,
+            started: Vec::new(),
+            context: None,
+            copy_of: None,
+            start_card: None,
         }
     }
 
-    /// Back to waiting at the front of `tasks`, to start again in a new thread, which may be asked to wait once again.
+    /// A new round of its work begins (it waits again, or reopens): what the host asked of the last one and what that
+    /// one said along the way are over.
+    pub(super) fn new_round(&mut self) {
+        self.settling = None;
+        self.progress = None;
+    }
+
+    /// Back to waiting at the front of `tasks`, to start again in a new thread.
     pub(super) fn set_aside(&mut self, front: i64) {
         self.status = Status::Waiting;
         self.order = front;
         self.thread = None;
         self.started_at = None;
         self.began = false;
-        self.held = false;
+        self.new_round();
         self.past_limit = false;
         self.usage_held = false;
     }
@@ -564,6 +637,11 @@ pub(super) fn of_thread<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task>
     tasks.iter().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
 }
 
+/// The task `thread` works on, to change.
+pub(super) fn of_thread_mut<'a>(tasks: &'a mut [Task], thread: &str) -> Option<&'a mut Task> {
+    tasks.iter_mut().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
+}
+
 /// A task as its bot's clients and tools see it now: its status with its thread's card, and what its thread does.
 pub(super) struct Shown {
     pub task: Task,
@@ -574,6 +652,8 @@ pub(super) struct Shown {
     pub background: Vec<crate::hub::BackgroundTask>,
     /// Its notification dot, when the user started it ([`super::seen::dot`]).
     pub dot: Option<crate::hub::Dot>,
+    /// What its thread does, and so whose move it is, while it works ([`phase::of`]).
+    pub phase: Option<phase::Phase>,
 }
 
 /// `cfg`'s tasks worth showing: the working ones (oldest first), the waiting in dispatch order, then the ones ended
@@ -628,7 +708,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let wait = resend.map(|at| Wait::LimitReset { at }).or_else(|| waits.remove(&task.id));
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
             let dot = super::seen::dot(&hub.store, since, &task, status);
-            Shown { task, status, activity, wait, background, dot }
+            let phase = phase::of(hub, &task);
+            Shown { task, status, activity, wait, background, dot, phase }
         })
         .collect()
 }
@@ -666,7 +747,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
-        .map(|Shown { task, status, activity, wait, background, dot }| {
+        .map(|Shown { task, status, activity, wait, background, dot, phase }| {
             let task_id = task.id.clone();
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
@@ -683,7 +764,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
+            let status = super::plan::needs_you(&task, status);
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            if let Some(fields) = row.as_object_mut() {
+                fields.extend(plan);
+            }
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
                 row["wait"]["agent"] = agent.as_str().into();
             }
@@ -691,6 +777,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 row["dot"] = json!(dot);
             }
             on.put(&mut row);
+            if let Some(phase) = phase {
+                phase.put(&mut row);
+            }
             if !background.is_empty() {
                 row["background"] = json!(background);
             }
@@ -751,13 +840,13 @@ pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
 /// that rests, and whether it is back (`headBack`: its next turn goes back to it).
 fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -> Value {
-    let head_rest = crate::agent::fallback::rest::get(store, &crate::agent::fallback::login(thread, 0), now_ms());
+    let head_rest = crate::agent::fallback::head_rest(store, thread, now_ms());
     json!({
         "step": step,
         "agent": on.backend,
         "loginProfile": on.login_profile,
         "model": on.model,
-        "head": {"agent": thread.backend, "loginProfile": thread.login_profile},
+        "head": {"agent": thread.backend, "loginProfile": thread.login_profile, "model": thread.model},
         "headRest": head_rest.map(|r| json!({"until": r.until, "reason": r.reason})),
         "headBack": head_rest.is_none(),
     })
@@ -830,7 +919,7 @@ pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
     let live: Vec<_> = live.iter().map(|s| (s.status, s.task.title.as_str(), s.task.id.as_str())).collect();
     let mut text = summary(&live, cfg.max_threads, cfg.slow_near_limit, whose)?;
     if near_limit > 0 {
-        let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg)));
+        let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg), cfg));
     }
     Some(text)
 }
@@ -841,8 +930,8 @@ fn guarded_name(hub: &Hub, cfg: &BotConfig) -> String {
 }
 
 /// Why `count` tasks wait near `agent`'s usage limit, for the bot to pass on: the user can't tell otherwise.
-fn near_limit_line(count: usize, agent: &str) -> String {
-    format!("{count} of them wait because {agent} is near its usage limit: {}", dispatch::usage_guard_note())
+fn near_limit_line(count: usize, agent: &str, cfg: &BotConfig) -> String {
+    format!("{count} of them wait because {agent} is near its usage limit: {}", dispatch::usage_guard_note(cfg))
 }
 
 /// The tasks still to come whose report comes to the bot's own chat (its `add_task`'s: not a routine's run, another
@@ -1291,7 +1380,7 @@ mod tests {
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(wire(&hub, &cfg)[0]["loginProfile"], "work", "the login its model panel lists the models of");
         // On its fallback, as the actor keeps it: still so once the thread's actor and its runtime are gone.
-        hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::login(&thread, 1)).expect("saved");
+        hub.store.kv_set("fallback.on.thread-a", &crate::agent::fallback::key(&thread, 1)).expect("saved");
         assert_eq!(runs_on(), "codex", "the fallback it switched to");
         let row = wire(&hub, &cfg)[0].clone();
         assert_eq!(
@@ -1299,7 +1388,7 @@ mod tests {
             (Some("o4"), Some("codex-work")),
             "that step's model and login, which its model panel switches"
         );
-        // Waiting for a seat, without a thread yet: the agent its thread will start on, in Advisor mode the threads'.
+        // Waiting for a seat, without a thread yet: the agent its thread will start on, with Thread settings on the threads'.
         cfg.thread_agent = Some(crate::store::Fallback { backend: "gemini".into(), ..Default::default() });
         let tasks = json!([{"id": "w", "title": "w", "brief": "x", "status": "waiting", "order": 1, "createdAt": 1}]);
         hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");

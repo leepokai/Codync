@@ -11,9 +11,9 @@ secrets.
 - **One key per job.** Before adding a key, look for one here that already does the job. Where one secret has two
   ends (a sender and a verifier), it is one key stored twice, and the table says so.
 - **A key leaves with the code that used it.** The change that stops using a key also deletes it everywhere it is
-  stored (Worker or GitHub secret, provider console, local copy) and removes its row here. Keys made for tests
+  stored (Cloudflare Worker or GitHub secret, provider console, local copy) and removes its row here. Keys made for tests
   (Boat, InstaBox) are scoped to what the test needs, short-lived, and deleted once expired or replaced.
-- **Keys that can't be reissued keep one copy outside their service** (marked *no reissue*): a Worker or GitHub
+- **Keys that can't be reissued keep one copy outside their service** (marked *no reissue*): a Cloudflare Worker or GitHub
   secret can't be read back, so the copy lives in `.env.development` / `.env.production`. Keys that can be reissued
   keep no copy: losing one means making a new one.
 - **Each environment has its own keys.** Development and production never share one; `relay/` and `discord/` have
@@ -22,7 +22,7 @@ secrets.
   `wrangler secret put` or `gh secret set` instead of typing it on the command line.
 - This page changes in the same change that adds, renames or removes a key.
 
-## Cloud Worker (`cloud/`)
+## Cloud: Cloudflare Worker (`cloud/`)
 
 `codync-cloud` (main, `api.codync.dev`) and `codync-cloud-dev` (dev, `dev-api.codync.dev`), set with
 `npx wrangler secret put <name> [--env dev]`. Local runs (`[env.local]`) get throwaway values from the test runner.
@@ -47,7 +47,7 @@ One deployment, `codync-relay`, for both environments ([relay/README.md](../../r
 | `FCM_SERVICE_ACCOUNT` | The `codync-fcm` service account that sends Android pushes | Delete its key in Google Cloud, make a new one |
 | `TICKET_KEY` | Seals the push tickets phones give hosts | Put a new random one; phones register again on launch |
 
-## Discord Worker (`discord/`)
+## Discord Cloudflare Worker (`discord/`)
 
 One deployment, `codync-discord` ([discord/README.md](../../discord/README.md)).
 
@@ -57,7 +57,7 @@ One deployment, `codync-discord` ([discord/README.md](../../discord/README.md)).
 | `GITHUB_CLIENT_SECRET` | The GitHub OAuth app members link their account with | Make a new client secret |
 | `GITHUB_TOKEN` | Classic token without scopes, for public reads | Make a new one |
 | `GITHUB_WEBHOOK_SECRET` | Verifies the repository's webhook | Change it on both ends |
-| `SESSION_SECRET` | Signs the Worker's sign-in sessions | Put a new random one; members sign in again |
+| `SESSION_SECRET` | Signs the Cloudflare Worker's sign-in sessions | Put a new random one; members sign in again |
 | `MENTIONS_SECRET` | Verifies release notes posted to `/mentions`; the same key as GitHub's `DISCORD_MENTIONS_SECRET` (one key, two ends) | Change it on both ends |
 
 ## GitHub Actions (`leepokai/Codync`)
@@ -76,7 +76,7 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `PLAY_SERVICE_ACCOUNT` | `android-submit` | Uploads builds to Google Play | Delete its key in Google Cloud, make a new one |
 | `POSTHOG_CLI_API_KEY` | `ios-dsyms` | Uploads iPhone dSYMs to PostHog | Make a new personal API key |
 | `DISCORD_RELEASES_WEBHOOK` | `auto-tag` | Posts release notes to Discord | Delete the webhook, make a new one |
-| `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
+| `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Cloudflare Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
 | `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_AGENT_DEPLOY_KEY` | `memory-crate`, `network-crate`, `agent-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `issue-triage` | Labels new issues and pull requests | `claude setup-token`, then set it again |
 

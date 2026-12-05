@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { api, attach, dropLoginProfile, openPage, sandbox } from './sandbox.ts'
+import { api, attach, claudeStatusline, dropLoginProfile, openPage, sandbox } from './sandbox.ts'
 
 type Window = { id: string; percent: number }
 type Provider = { id: string; windows: Window[]; loginProfiles?: { id: string; name: string; windows: Window[] }[] }
@@ -20,18 +19,6 @@ function markSignedIn(id: string) {
   }
 }
 
-/** What Claude Code's status line hook posts, for the session of `loginProfile` or of the default login. */
-async function statusline(loginProfile: string | null, session: number, weekly: number) {
-  const { home, port } = sandbox()
-  const resets_at = Math.floor(Date.now() / 1000) + 3600
-  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline${loginProfile ? `?loginProfile=${loginProfile}` : ''}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
-    body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: session, resets_at }, seven_day: { used_percentage: weekly, resets_at } } }),
-  })
-  expect(res.status).toBe(204)
-}
-
 async function openUsage(page: Page) {
   await openPage(page, 'Usage')
 }
@@ -46,7 +33,7 @@ test('The Usage page lists each login of an agent with login profiles, with its 
   let profile: string | undefined
   try {
     await api(page, 'setUsageShown', { id: 'claude', shown: true })
-    await statusline(null, 12, 34)
+    await claudeStatusline(12, 34, null)
     await openUsage(page)
     const agent = page.locator('.settings-usage-provider', { hasText: 'Claude' })
     // On one login the agent has no groups.
@@ -65,13 +52,13 @@ test('The Usage page lists each login of an agent with login profiles, with its 
     await expect(groups.nth(1)).toContainText('No reading yet')
 
     // A reading lands on the login its session runs on, and leaves the default login's alone.
-    await statusline(profile, 91, 40)
+    await claudeStatusline(91, 40, profile)
     await expect(groups.nth(1)).toContainText('91%')
     await expect(groups.nth(1)).toContainText('40%')
     await expect(groups.nth(1)).not.toContainText('No reading yet')
     await expect(groups.nth(0)).toContainText('12%')
     await expect(groups.nth(0)).toContainText('34%')
-    await statusline(null, 13, 34)
+    await claudeStatusline(13, 34, null)
     await expect(groups.nth(0)).toContainText('13%')
     await expect(groups.nth(1)).toContainText('91%')
 
@@ -110,7 +97,7 @@ test('The Usage page marks a login whose check failed as out of date, until the 
     const work = page.locator('.settings-usage-login', { hasText: 'Work' })
     // Wait out the new row's own first check, so the reading below is the last word.
     await expect(() => api(page, 'usage', { refresh: true })).toPass({ timeout: 90_000 })
-    await statusline(profile, 77, 40)
+    await claudeStatusline(77, 40, profile)
     await expect(work).toContainText('77%')
     await expect(work).not.toContainText('Out of date')
 
@@ -122,7 +109,7 @@ test('The Usage page marks a login whose check failed as out of date, until the 
     await expect(work).toContainText('77%')
     await expect(work).toContainText('Out of date')
 
-    await statusline(profile, 78, 40)
+    await claudeStatusline(78, 40, profile)
     await expect(work).toContainText('78%')
     await expect(work).not.toContainText('Out of date')
   } finally {

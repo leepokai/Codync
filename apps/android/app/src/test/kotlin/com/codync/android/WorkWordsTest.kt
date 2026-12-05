@@ -9,6 +9,8 @@ import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.SourceKind
 import com.codync.android.core.StartedBy
+import com.codync.android.core.ThreadAwaiting
+import com.codync.android.core.ThreadPhase
 import com.codync.android.core.WaitKind
 import com.codync.android.core.WorkTask
 import com.codync.android.core.WorkSource
@@ -54,6 +56,8 @@ class WorkWordsTest {
         val quiet = working
         assertEquals(CapsuleLabel(WorkStatus.Working, "Fix login", since = 5, stops = quiet), capsuleLabel(listOf(quiet), traditional))
         assertEquals("思考中…", capsuleLabel(listOf(thinking), traditional)?.text)
+        // Between turns, what its thread does, as on the iPhone and the desktop.
+        assertEquals("In the background", capsuleLabel(listOf(thinking.copy(phase = ThreadPhase.Background)), english)?.text)
     }
 
     @Test fun `the capsule counts what works and what waits, a part left out at none`() {
@@ -108,6 +112,17 @@ class WorkWordsTest {
         // Nothing going on: the row reads as usual, its last message.
         assertNull(botLine(bot(), english))
         assertNull(botLine(bot(work = listOf(task(WorkStatus.Done), task(WorkStatus.Stopped))), english))
+    }
+
+    @Test fun `a working thread says what it does between turns as its host decides`() {
+        fun line(phase: ThreadPhase?, awaiting: ThreadAwaiting? = null) =
+            taskLine(task(WorkStatus.Working, activity = "Thinking…").copy(phase = phase, awaiting = awaiting), english)
+        assertEquals("In the background", line(ThreadPhase.Background))
+        assertEquals("Waiting for the chat's answer", line(ThreadPhase.Awaiting, ThreadAwaiting.Chat))
+        assertEquals("Waiting to resend", line(ThreadPhase.Awaiting, ThreadAwaiting.Resend))
+        assertEquals("Writing its report", line(ThreadPhase.Settling))
+        assertEquals("a turn's activity says more", "Thinking…", line(ThreadPhase.Turn))
+        assertEquals("an older host says what it did before", "Thinking…", line(null))
     }
 
     @Test fun `a waiting task says why it waits`() {

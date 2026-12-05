@@ -67,6 +67,9 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else if let Some(steer) = Steer::of_method(method) {
         p.insert("how".into(), serde_json::json!(steer));
         p.insert("by".into(), "user".into());
+        if b["via"] == "doubleEsc" {
+            p.insert("via".into(), "double_esc".into());
+        }
         Event::WorkSteered
     } else {
         call_event(method, b, &mut p)?
@@ -165,9 +168,19 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("attachments".into(), b["attachments"].as_array().map_or(0, Vec::len).into());
             Event::MessageSent
         }
-        "stop" => Event::TurnStopped,
+        "stop" => {
+            // How the user stopped it: a press on Stop, or Esc twice in the chat (`doubleEsc`). A fixed name only.
+            let via = if b["via"] == "doubleEsc" { "double_esc" } else { "button" };
+            p.insert("via".into(), via.into());
+            Event::TurnStopped
+        }
         "unqueue" => Event::QueuedMessageRemoved,
-        "newSession" => Event::SessionReset,
+        "newSession" => {
+            // Where the user started it: the bot's menu, or `/new` typed in its chat. A fixed name only.
+            let via = if b["via"] == "command" { "command" } else { "menu" };
+            p.insert("via".into(), via.into());
+            Event::SessionReset
+        }
         "respondPermission" => Event::PermissionAnswered,
         "react" => Event::ReactionAdded,
         "saveRoutine" => Event::RoutineSaved,
@@ -338,7 +351,7 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = Threshold::deserialize(&b["compaction"]).unwrap_or_default();
                     p.insert("compaction".into(), picked.kind().into());
                 }
-                // Advisor mode turned on or off, and the agent its threads run on.
+                // Thread settings turned on or off, and the agent its threads run on.
                 if fields.iter().any(|f| f == "threadAgent") {
                     let agent = b["threadAgent"]["backend"].as_str();
                     p.insert("advisorMode".into(), agent.is_some().into());
@@ -351,9 +364,21 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
-                // Slow down near usage limit turned on or off.
-                if let Some(on) = b["slowNearLimit"].as_bool().filter(|on| *on != row.config.slow_near_limit) {
-                    p.insert("slowNearLimit".into(), on.into());
+                // A usage brake turned on or off, or its percent moved (Usage limits).
+                let c = &row.config;
+                for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
+                    if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
+                        p.insert(key.into(), on.into());
+                    }
+                }
+                let percents = [
+                    ("slowNearLimitPercent", c.slow_near_limit_percent),
+                    ("pauseNearLimitPercent", c.pause_near_limit_percent),
+                ];
+                for (key, was) in percents {
+                    if let Some(at) = b[key].as_u64().filter(|at| *at != u64::from(was)) {
+                        p.insert(key.into(), at.into());
+                    }
                 }
                 p.insert("fields".into(), fields.into());
             }
@@ -437,7 +462,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         {
             return None;
         }
-        // Add again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
+        // Connect again rebuilt an install left with a set value's `{name}` parts unfilled (issue #711).
         Event::ConnectorInstalled if answer["connector"]["rebuilt"] == true => {
             p.insert("outcome".into(), "rebuilt".into());
         }

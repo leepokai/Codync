@@ -175,7 +175,7 @@ Webhook deliveries are **not** end-to-end encrypted. The relay receives them ove
 
 ## Removing a device's access
 
-- **On the computer:** on the **Computers** page, the list **Devices that can use** the computer has **Revoke access** for each device. Without the desktop app, use `codync-host devices` to list devices and `codync-host devices revoke <key>` to remove one. The device disconnects right away and has to pair or ask again.
+- **On the computer:** on the **Computers** page, the list **… can be used by** (headed with the computer's name) has **Revoke access** for each device. Without the desktop app, use `codync-host devices` to list devices and `codync-host devices revoke <key>` to remove one. The device disconnects right away and has to pair or ask again.
 - **On the iPhone:** in **Manage computers**, remove a paired computer, or revoke this phone's account access to one. The computer keeps its bots and chats.
 - **Remove from account** on a computer's card disconnects every device of the account, phones paired with a QR code included. They have to pair again. On a computer without the desktop app, run `codync-host cloud --leave` in a terminal there; it asks before it removes anything.
 - **A computer that's gone** (reset, reinstalled or given away) stays offline in your account. In the desktop app, the **Computers** page lists it under **Other computers in your account**; choose **Remove from account** on its row. Any offline computer has it, so first make sure it's gone rather than asleep: every device of the account loses access, and it rejoins only when you add it again on that computer. Only the desktop app removes a computer that's gone, from another computer; on a phone you can only forget a computer you paired with a QR code.

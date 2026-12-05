@@ -22,6 +22,7 @@ mod new_bot;
 mod overlay;
 mod pair;
 mod permission;
+mod plan;
 mod project_files;
 mod project_settings;
 mod queue;
@@ -49,7 +50,7 @@ pub(super) use style::theme;
 pub(super) use time::when;
 pub(super) use transcript::{file_size, unfoldable};
 pub(super) use usage::{usage_scroll_max, usage_services, when_future};
-pub(super) use work::work_row;
+pub(super) use work::{reply_row, work_row};
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;

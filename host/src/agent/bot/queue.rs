@@ -3,17 +3,16 @@
 use super::sign_in::Held;
 use super::{
     Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
+    StartedBy,
 };
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
-use crate::analytics::{self, Event};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
-use serde_json::Map;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -34,14 +33,12 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
-                // `Hub::delete_bot` sends `Shutdown` behind a message already in this channel. Handled, it starts a
-                // turn for a bot whose row is gone, and `user_message_started` puts back the hop-limit entry the delete
-                // just dropped: one entry per create/delete cycle in a long-lived host. The row is the authority, as
-                // in `chat::team::on_hop_limit`, and the chat went with the bot.
+                // `Hub::delete_bot` sends `Shutdown` behind a message already in this channel. Handled, it would start a
+                // turn for a bot whose row is gone. The row is the authority, and the chat went with the bot.
                 //
-                // As in the batch start (queue.rs:574), only a row that is known to be gone drops the message. A read
-                // that failed is not a delete: the message was accepted for a live bot, and dropping it because the
-                // store errored once would lose it, so it runs instead.
+                // Only a row that is known to be gone drops the message. A read that failed is not a delete: the
+                // message was accepted for a live bot, and dropping it because the store errored once would lose it,
+                // so it runs instead.
                 match self.hub.store.bot(&self.cfg.id) {
                     Ok(Some(row)) if !row.deleted => {}
                     Ok(_) => {
@@ -83,15 +80,14 @@ impl Actor {
                 }
             }
             // A task in its box, so the chat stays free; a bot that needs its chat's tools for it takes it here.
-            // A hop-limit notice stays a request turn in this chat, including when other requests wait in the box.
             Cmd::BotRequest(request) if work::boxed(&self.base) && !request.hop_notice() => {
                 work::add_request(&self.hub, &self.cfg.id, request);
             }
             Cmd::BotRequest(request) => self.enqueue(Queued::BotRequest(request), done_tx).await,
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
-            Cmd::HopLift { text, refusal_id, control } => {
-                self.enqueue(Queued::HopLift { text, refusal_id, control }, done_tx).await;
+            Cmd::RemoteReview { text, refusal_id, hops, control } => {
+                self.enqueue(Queued::RemoteReview { text, refusal_id, hops, control }, done_tx).await;
             }
             Cmd::SendToUser { text, quote, reply } => {
                 let _ = reply.send(self.send_to_user(text, quote));
@@ -121,17 +117,26 @@ impl Actor {
             Cmd::Stop => self.stop().await,
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
-            Cmd::NewSession => {
+            Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // routines still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
+                let drawn = by == StartedBy::User;
+                // Before the new start is marked, so no agent is ever told what came before the divider.
+                if drawn {
+                    self.new_session_line();
+                }
                 self.forget_parked();
+                // The queued messages run in the new session, so the chat shows them below its divider.
+                if drawn {
+                    self.requeue_below();
+                }
                 self.drop_handoff();
-                // Retain and summarize completed exchanges even when the user starts afresh. The chat shows no line
-                // for it: the user just confirmed it.
+                // Retain and summarize completed exchanges even when the user starts afresh.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
+            Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::SwitchBack => self.switch_back().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
@@ -155,13 +160,12 @@ impl Actor {
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
                 // moved) until `settle_chain` moves it off one it no longer uses.
-                let mut cfg = if crate::agent::fallback::step_of(&old, &crate::agent::fallback::login::of(&self.cfg))
-                    == Some(0)
-                {
-                    crate::agent::fallback::effective(&self.base, 0)
-                } else {
-                    super::fallback::running(&self.base, &self.cfg)
-                };
+                let mut cfg =
+                    if crate::agent::fallback::step_of(&old, &crate::agent::fallback::key_of(&self.cfg)) == Some(0) {
+                        crate::agent::fallback::effective(&self.base, 0)
+                    } else {
+                        super::fallback::running(&self.base, &self.cfg)
+                    };
                 super::fallback::keep_settled_model(&old, &self.base, &self.cfg, &mut cfg);
                 // The harness reads its own memory's switch when it starts: an agent that can resume its session
                 // restarts into it, one that can't starts afresh.
@@ -188,7 +192,10 @@ impl Actor {
                     || cfg.manage_team != self.cfg.manage_team
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
-                    || memory_changed;
+                    || memory_changed
+                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
+                    // under Claude Code's minimum, which it ignores, restarts it all the same).
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
@@ -204,6 +211,10 @@ impl Actor {
                     self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                if new_login || new_model {
+                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    self.set_agents_own_size(None);
+                }
                 if threshold_changed {
                     self.threshold_changed();
                 }
@@ -265,16 +276,6 @@ impl Actor {
                         self.hub.set_entry(&entry_id, &e.data);
                     }
                 }
-                // The approval wake will not run. Take its grant and remember hop 0 for the next reply under the
-                // one lock, so no lift can open in the gap between the grant and the carry. A dropped
-                // clarification wake likewise frees the once-only `asked`: the lead may ask again. In both
-                // cases a user message drops the lift anyway; this only covers Stop landing while it sits.
-                Queued::HopLift { refusal_id, control: false, .. } => {
-                    self.hub.team.drop_wake_grant(&self.cfg.id, refusal_id);
-                }
-                Queued::HopLift { refusal_id, control: true, .. } => {
-                    self.hub.team.abandon_open_ask_by_refusal(refusal_id);
-                }
                 _ => {}
             }
         }
@@ -334,6 +335,8 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
+        self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
@@ -493,36 +496,22 @@ impl Actor {
                     }
                     continue;
                 }
-                Some(Queued::HopLift { .. }) => {
-                    let Some(Queued::HopLift { text, refusal_id, control }) = self.queue.pop_front() else {
-                        unreachable!("front is a hop-limit lift")
+                Some(Queued::RemoteReview { .. }) => {
+                    let Some(Queued::RemoteReview { text, refusal_id, hops, control }) = self.queue.pop_front() else {
+                        unreachable!("front is a hop-review wake")
                     };
-                    if control {
-                        // A clarification that ended (denied, replaced or closed by a user message) starts no turn.
-                        if !self.hub.team.refusal_open(refusal_id) {
-                            tracing::info!(bot = %self.cfg.id, refusal_id, "hop-limit clarification wake dropped");
-                            continue;
-                        }
-                        self.hub.team.control(&self.cfg.id, true);
-                    } else {
-                        // The grant, the carry and the hop-0 reply are settled under the one lock, before this
-                        // turn can fail to start: `take_grant_for_chat_start` consumed the grant and recorded
-                        // the carry, and the turn below replaces the carry with the live hop-0 turn. A start
-                        // that still fails puts the carry back (`start_failed`).
-                        let generation = self.hub.team.generation(&self.cfg.id);
-                        if !self.hub.team.take_grant_for_chat_start(&self.cfg.id, generation, Some(refusal_id)) {
-                            tracing::info!(bot = %self.cfg.id, refusal_id, "hop-limit approval wake dropped");
-                            continue;
-                        }
-                        self.reply_hops = Some(0);
+                    if !self.hub.team.refusal_open(refusal_id) {
+                        continue;
                     }
-                    self.host_turn = Some(HostTurn::HopLift);
-                    tracing::info!(bot = %self.cfg.id, refusal_id, control, "hop-limit lift turn");
+                    if control {
+                        self.hub.team.control(&self.cfg.id, true);
+                    }
+                    // The chain's real hop count. Not zero: hop 0 would skip the usage brake.
+                    self.reply_hops = Some(hops);
+                    self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
                         self.start_error(e, done_tx).await;
                     }
-                    // start_turn spent the carry when the turn was committed (it starts at hop 0). A start that
-                    // failed put the carry back (`start_failed`), so the next reply still begins at 0.
                     continue;
                 }
                 Some(Queued::FollowUp(_)) => {
@@ -589,9 +578,7 @@ impl Actor {
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
             // The row check `Cmd::Send` makes, for a message it accepted while the bot was live: that message waits
             // behind the running turn, and `Hub::delete_bot` sends `Shutdown` behind it, so if the turn's done event
-            // wins the actor's `select!` this batch starts for a bot whose row is gone. `user_message_started` would
-            // put back the hop-limit entry the delete just dropped: one entry per create/delete cycle in a long-lived
-            // host. The row is the authority.
+            // wins the actor's `select!` this batch would start for a bot whose row is gone. The row is the authority.
             //
             // Only a row that is known to be gone drops the batch. A read that failed is not a delete: dropping a live
             // bot's queued message because the store errored once would lose it, so the batch runs instead.
@@ -616,10 +603,8 @@ impl Actor {
             // for a turn that couldn't start.
             if lane == main {
                 self.handoff = self.take_handoff().or_else(|| self.handoff.take());
+                self.hub.team.user_message_started(&self.cfg.id);
             }
-            // The user's own message closes an open hop-limit lift, any unused grant, and a reset whose wake
-            // never started.
-            self.hub.team.user_message_started(&self.cfg.id);
             if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx).await {
                 self.start_error(e, done_tx).await;
             }
@@ -644,12 +629,6 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.reply_hops = None;
-        // A turn that spent the carried reset and still failed to start never used the approval: put it back,
-        // so the next reply still begins at 0.
-        if std::mem::take(&mut self.spent_carry) {
-            self.hub.team.restore_dropped_wake(&self.cfg.id);
-        }
-        let hop_lift_failed = matches!(self.host_turn, Some(HostTurn::HopLift));
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         if self.routine_completion.is_none() {
@@ -665,20 +644,10 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
-        // Capture before the teardown clears it: only the failed clarification turn itself (it set `control`)
-        // frees the ask. A later unrelated failed start must not refund an ask whose prompt was delivered.
         let was_control = self.hub.team.in_control(&self.cfg.id);
         self.hub.end_turn(&self.cfg.id);
         if was_control {
             self.hub.team.abandon_open_ask(&self.cfg.id);
-        }
-        if hop_lift_failed {
-            let action = if was_control { "ask" } else { "reset" };
-            analytics::capture(
-                &self.hub,
-                Event::HopLiftFinished,
-                Map::from_iter([("action".into(), action.into()), ("outcome".into(), "start_failed".into())]),
-            );
         }
     }
 
@@ -689,7 +658,7 @@ impl Actor {
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::HopLift | HostTurn::TaskAnswer) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::RemoteReview | HostTurn::TaskAnswer) | None => {}
         }
         ended
     }

@@ -1,6 +1,6 @@
 //! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task, in the roster's
-//! order, with its Threads rows and its numbered Event box rows under its name. The rows and their keys are the
-//! Details page's (`work.rs`).
+//! order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows and their
+//! keys are the Details page's (`work.rs`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -39,13 +39,15 @@ fn has_work(bot: &Bot) -> bool {
 }
 
 impl AllWork {
-    /// The page top to bottom: each of `roster`'s bots with work, then its threads and what waits, numbered.
+    /// The page top to bottom: each of `roster`'s bots with work, then its live threads (plans among them) and what waits,
+    /// numbered.
     pub fn rows<'a>(roster: &[&'a Bot]) -> Vec<AllWorkRow<'a>> {
         let mut out = vec![];
         for &bot in roster.iter().filter(|b| has_work(b)) {
-            let Sections { threads, waiting, .. } = Sections::of(&bot.work);
+            let Sections { threads, outside, waiting, .. } = Sections::of(&bot.work);
             out.push(AllWorkRow::Bot(bot));
-            out.extend(threads.into_iter().map(|task| AllWorkRow::Task(bot, DetailRow::Thread(task))));
+            let live = threads.into_iter().chain(outside);
+            out.extend(live.map(|task| AllWorkRow::Task(bot, DetailRow::of(task))));
             let numbered = waiting.into_iter().enumerate();
             out.extend(numbered.map(|(i, task)| AllWorkRow::Task(bot, DetailRow::Waiting(i + 1, task))));
         }
@@ -175,6 +177,22 @@ mod tests {
         key(&mut app, 'E');
         assert!(app.overlays.is_empty());
         assert_eq!(app.hint.take().map(|(text, _)| text).as_deref(), Some("No work"));
+    }
+
+    #[tokio::test]
+    async fn a_bots_live_plans_list_with_its_threads_and_an_ended_one_is_left_out() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "w", "status": "working", "thread": "thread-w"},
+            {"id": "p", "title": "p", "status": "working", "thread": "thread-p", "kind": "plan"},
+            {"id": "e", "title": "e", "status": "done", "thread": "thread-e", "kind": "plan"},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        // A plan takes no seat: it follows the threads in the seats, as the Details page's Outside the limit does.
+        assert_eq!(listed(&app), ["A", "w", "p"]);
+        let rows = AllWork::rows(&app.roster());
+        assert!(matches!(rows[2], AllWorkRow::Task(_, DetailRow::Plan(_))));
     }
 
     #[tokio::test]

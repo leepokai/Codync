@@ -195,6 +195,7 @@ def main():
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
+        env["CODYNC_NET_PROBE"] = f"127.0.0.1:{port}"  # online by its own port, whatever this machine's network
         base = f"http://127.0.0.1:{port}"
         log = open(home / "host.log", "w")
         host = None

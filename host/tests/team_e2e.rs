@@ -50,12 +50,17 @@ impl Host {
     }
 
     async fn bot(&self, name: &str) -> String {
+        self.bot_on(name, "custom").await
+    }
+
+    /// A bot on the scripted agent standing in for `backend`, whose usage the host reads as that agent's.
+    async fn bot_on(&self, name: &str, backend: &str) -> String {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         let result = self
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "notify": false,
+                    "name": name, "backend": backend, "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
@@ -232,200 +237,43 @@ async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat(
 }
 
 #[tokio::test]
-async fn message_ping_pong_stops_at_the_hop_limit_and_a_new_user_turn_can_delegate() {
+async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let host = Host::start().await;
-    // The host auto-creates a lead with no runnable agent. Its hop-limit notice would never finish, and a deleted
-    // lead is not made again.
-    let (lead, _) = auto_lead(&host).await;
-    host.call("deleteBot", json!({"botId": lead})).await;
-    let first = host.bot("first").await;
+    let first = host.bot_on("first", "claude").await;
     let second = host.bot("second").await;
     for (name, target) in [("first", &second), ("second", &first)] {
         std::fs::write(common::folder(&host.home, name).join("handoff.json"), json!({"target": target}).to_string())
             .unwrap();
     }
-    let mut previous_rev = 0;
-    // `first` passes the chain on from each reply turn and `second` hands it back, so only the hops each reply
-    // carries stop it. The second user turn must start a fresh budget after the first chain ends.
-    for chain in 1..=2 {
-        host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
-        let stopped = host
-            .wait_for(&first, |e| {
-                e["rev"].as_i64().unwrap_or(0) > previous_rev
-                    && e["kind"] == "agent"
-                    && e["data"]["text"].as_str().is_some_and(|s| s.contains("hop limit (8)"))
-            })
-            .await;
-        assert!(stopped["data"]["text"].as_str().unwrap().contains("Chain stopped"));
-        let sync = host.wait_finished().await;
-        // The streamed text can precede finish_turn. Read its final state only
-        // after both bots and all request notices have completed.
-        let entries = sync["entries"].as_array().unwrap();
-        let completed = entries.iter().find(|e| e["id"] == stopped["id"]).expect("completed stop entry");
-        assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
-        let notices = entries.iter().filter(|e| e["data"]["delegationId"].is_string()).count();
-        assert_eq!(notices, chain * 8 * 2, "the ninth handoff must never be queued");
-        previous_rev = sync["rev"].as_i64().unwrap();
-    }
-    // Each stopped chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
-    let sync = common::snapshot(&host.base, &host.token).await;
+    // `first` passes the chain on from each reply turn and `second` hands it back: with no usage reading nothing
+    // stops it, well past the 8 handoffs that once did (#617).
+    host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
+    let handoffs = || async {
+        let sync = common::snapshot(&host.base, &host.token).await;
+        sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).count()
+    };
+    common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
+    // With the brake off (the default) `first`'s plan at 95% stops nothing; turned on, it pauses its next reply turn.
+    common::claude_statusline(&host.base, &host.token, 95.0).await;
+    let past = handoffs().await;
+    common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 4)
+        .await;
+    host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
+    let paused = host
+        .wait_for(&first, |e| {
+            e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))
+        })
+        .await;
+    assert!(paused["data"]["text"].as_str().unwrap().contains("Chain stopped"));
+    let sync = host.wait_finished().await;
     let entries = sync["entries"].as_array().unwrap();
+    let completed = entries.iter().find(|e| e["id"] == paused["id"]).expect("completed pause entry");
+    assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
+    // The paused chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
     let continues: Vec<_> = entries.iter().filter(|e| e["data"]["continueChain"] == true).collect();
-    assert_eq!(continues.len(), 2, "one notice a stopped chain");
-    let sent = host.call("continueChain", json!({"entryId": continues[1]["id"]})).await;
+    assert_eq!(continues.len(), 1, "one notice a paused chain");
+    let sent = host.call("continueChain", json!({"entryId": continues[0]["id"]})).await;
     assert_eq!(sent["entry"]["kind"], "user");
     assert_eq!(sent["entry"]["data"]["text"], "Continue");
     host.wait_finished().await;
-}
-
-/// The host's auto-made lead, once it exists: `(id, name)`.
-async fn auto_lead(host: &Host) -> (String, String) {
-    let found = tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            let sync = common::snapshot(&host.base, &host.token).await;
-            if let Some(lead) = sync["bots"]
-                .as_array()
-                .expect("bots is a list")
-                .iter()
-                .find(|bot| bot["lead"] == true && bot["deleted"] != true)
-            {
-                return (
-                    lead["id"].as_str().expect("id is a string").to_owned(),
-                    lead["name"].as_str().expect("name is a string").to_owned(),
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    found.expect("the host did not make its lead")
-}
-
-fn refusal_in(text: &str) -> u64 {
-    let rest = text.split("refusal ").nth(1).unwrap_or_else(|| panic!("no refusal id in {text}"));
-    rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().expect("refusal id")
-}
-
-#[tokio::test]
-async fn a_hop_limit_notice_reaches_the_lead_and_a_reset_reopens_the_chain() {
-    let host = Host::start().await;
-    host.call("setHopReview", json!({"enabled": true})).await;
-    let (lead, lead_name) = auto_lead(&host).await;
-    let cwd = host.home.join(&lead_name);
-    std::fs::create_dir_all(&cwd).unwrap();
-    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-    let updated = host
-        .call(
-            "updateBot",
-            json!({
-                "id": lead,
-                "backend": "custom",
-                "cwd": cwd,
-                "permission": "ask",
-                "notify": false,
-                "manageTeam": true,
-                "command": common::python_agent(&agent),
-            }),
-        )
-        .await;
-    assert!(updated["bot"]["command"].as_str().unwrap().contains("team_agent.py"));
-
-    let first = host.bot("first").await;
-    let second = host.bot("second").await;
-    for (name, target) in [("first", &second), ("second", &first)] {
-        std::fs::write(common::folder(&host.home, name).join("handoff.json"), json!({"target": target}).to_string())
-            .unwrap();
-    }
-    host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
-    let stopped = host
-        .wait_for(&first, |e| {
-            e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|text| text.contains("hop limit (8)"))
-        })
-        .await;
-    let stopped_text = stopped["data"]["text"].as_str().unwrap();
-    assert!(stopped_text.contains("Chain stopped"), "{stopped_text}");
-    let refusal = refusal_in(stopped_text);
-    // The revision boundary the wake's delegation must sit after: nothing the wake does may predate it.
-    let before_approval = host.call("history", json!({"botId": first})).await["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["rev"].as_i64().unwrap_or(0))
-        .max()
-        .unwrap_or(0);
-
-    let sync = host.wait_finished().await;
-    let notice = sync["entries"].as_array().unwrap().iter().find(|entry| {
-        entry["botId"] == lead
-            && entry["data"]["heading"]
-                .as_str()
-                .is_some_and(|heading| heading.contains(&format!("Hop limit refusal {refusal}")))
-    });
-    let notice = notice.expect("the lead did not get the hop-limit notice");
-    assert_eq!(notice["data"]["status"], "completed");
-    assert_eq!(notice["data"]["sourceBotId"], first);
-    assert_eq!(notice["data"]["targetBotId"], lead);
-    assert_eq!(notice["data"]["botMessage"]["text"], "CHAIN");
-    assert!(notice["data"]["botMessage"]["reply"].as_str().unwrap().contains("reply:"));
-    let lead_prompts = host.fixture_log(&lead_name, "prompts.jsonl");
-    assert!(lead_prompts.iter().any(|prompt| prompt.as_str().unwrap().contains("Hop limit reached")));
-    assert!(lead_prompts.iter().any(|prompt| prompt.as_str().unwrap().contains("Use only the hop-limit tools")));
-
-    host.call(
-        "send",
-        json!({
-            "botId": lead,
-            "text": format!("TEAM reset_hop_count {{\"refusalId\":{refusal},\"botId\":\"{first}\"}}"),
-        }),
-    )
-    .await;
-    host.wait_for(&lead, |entry| {
-        entry["kind"] == "agent"
-            && entry["data"]["final"] == true
-            && entry["data"]["text"]
-                .as_str()
-                .is_some_and(|text| text.starts_with("Done:") && text.contains("\"reset\""))
-    })
-    .await;
-    tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            let path = common::folder(&host.home, "first").join("prompts.jsonl");
-            if std::fs::read_to_string(&path).unwrap_or_default().contains("starts at 0") {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the reset wake did not reach the blocked bot");
-    // The wake's own turn runs on the grant: its handoff is admitted at hop 0 and the chain goes on. This
-    // delegate happens on the wake, before any user message: only the reset could have admitted it. The entry
-    // must also sit after the pre-approval boundary, so an earlier chain's "Chain forwarded" cannot match.
-    host.wait_for(&first, |entry| {
-        entry["kind"] == "agent"
-            && entry["data"]["text"].as_str() == Some("Chain forwarded")
-            && entry["rev"].as_i64().unwrap_or(0) > before_approval
-    })
-    .await;
-    let wake_rev = host.call("history", json!({"botId": first})).await["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| e["kind"] == "agent" && e["data"]["text"] == "Chain forwarded")
-        .map(|e| e["rev"].as_i64().unwrap())
-        .max()
-        .unwrap();
-    let sync = host.wait_finished().await;
-    let previous_rev = sync["rev"].as_i64().unwrap();
-    assert!(previous_rev > wake_rev, "the wake's delegation was not its own turn");
-
-    // The wake already proved the grant by delegating at hop 0. Another chain from here is admitted too.
-    host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
-    host.wait_for(&first, |entry| {
-        entry["rev"].as_i64().unwrap_or(0) > previous_rev
-            && entry["kind"] == "agent"
-            && entry["data"]["final"] == true
-            && entry["data"]["text"] == "Chain forwarded"
-    })
-    .await;
 }

@@ -10,7 +10,7 @@ use crate::service;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -24,6 +24,7 @@ mod bots;
 mod dot;
 mod groups;
 mod lead;
+pub(crate) mod once;
 mod order;
 mod patch;
 pub(crate) mod projects;
@@ -68,8 +69,15 @@ pub struct Runtime {
     pub background: Vec<BackgroundTask>,
 }
 
+impl Runtime {
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
+    pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
+        self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
+    }
+}
+
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     /// The agent's id for it.
@@ -83,7 +91,7 @@ pub struct BackgroundTask {
     pub started_at: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     Shell,
@@ -147,6 +155,9 @@ pub struct Hub {
     /// Held across "mutate store + broadcast" so events leave in rev order. A bot's config is also settled and
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
+    /// Held while a bot is marked deleted and its actor stopped, and while an actor is started from a saved row
+    /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
+    actors: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
@@ -229,6 +240,7 @@ impl Hub {
             port,
             events,
             emit_lock: Mutex::new(()),
+            actors: Mutex::new(()),
             bots: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
@@ -260,6 +272,7 @@ impl Hub {
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
+        projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
@@ -492,6 +505,17 @@ impl Hub {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
     }
 
+    /// The runtimes of the bots whose id `keep` picks, with their ids.
+    pub fn runtimes(&self, keep: impl Fn(&str) -> bool) -> Vec<(String, Runtime)> {
+        let map = self.runtime.locked();
+        map.iter().filter(|(id, _)| keep(id)).map(|(id, rt)| (id.clone(), rt.clone())).collect()
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
+    pub fn running_agent(&self, cfg: &BotConfig) -> String {
+        self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()
+    }
+
     /// A bot's runtime as what shows it outside its chat reads it (a Live Activity, an ongoing notification): its
     /// chat's, with the status and start its work in the background gives it (`chat::work::outside`).
     pub fn outside_runtime(&self, cfg: &BotConfig) -> Runtime {
@@ -626,6 +650,17 @@ impl Hub {
                 None
             }
         }
+    }
+
+    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
+    /// client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let _g = self.emit_lock.locked();
+        let rewound = self.store.rewind_entries(bot, from_seq)?;
+        for e in &rewound {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(rewound)
     }
 
     /// Changes part of an entry and broadcasts it, reading and writing under the emission lock: an edit made

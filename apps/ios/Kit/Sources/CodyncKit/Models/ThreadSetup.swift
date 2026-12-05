@@ -70,7 +70,7 @@ public struct ThreadSetup: Codable, Hashable, Sendable {
 }
 
 extension Bot {
-    /// What its threads start on, as the host starts them (`fallback::threads`): in Advisor mode its threads' agent,
+    /// What its threads start on, as the host starts them (`fallback::threads`): with Thread settings on its threads' agent,
     /// else its own; with that agent's login and model.
     public var threadsAgent: BotFallback {
         threadAgent ?? BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)

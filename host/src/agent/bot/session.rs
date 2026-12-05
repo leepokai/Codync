@@ -1,12 +1,14 @@
 //! The bot's ACP sessions: starting its agent, new/reopen, routine runs' sessions.
 
 use super::fast_mode::Listing;
-use super::launch::{Background, claude_meta, launch_commands, select_model, start_agent, start_first, system_prompt};
+use super::launch::{
+    Background, claude_meta, codex_config, launch_commands, select_model, start_agent, start_first, system_prompt,
+};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
-use crate::analytics::Retired;
+use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
-use crate::store::run_session_key;
+use crate::store::{EntryKind, Lane, run_session_key};
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
@@ -127,7 +129,8 @@ impl Actor {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
         let mut servers: Vec<Value> =
-            (if self.cfg.connectors.is_empty() { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            // A plan thread gets none of the user's connectors: their tools may write elsewhere.
+            (if self.cfg.connectors.is_empty() || self.cfg.plan { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
                 .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
@@ -138,7 +141,10 @@ impl Actor {
         // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
         // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
         let bots_own = !self.cfg.is_thread() || !self.task_source.own();
+        // A plan thread reads and plans: no routines, team, team management or computer.
+        let plan = self.cfg.plan;
         let gets = |name: &str| match name {
+            "team" | "routines" | "manage" | "computer" | "workflows" | "connectors" | "composio" if plan => false,
             "team" | "routines" => bots_own,
             "manage" => self.cfg.manage_team,
             "computer" => self.cfg.computer,
@@ -148,7 +154,15 @@ impl Actor {
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
-            servers.push(crate::mcp::acp_server(name, &exe, &[name, "--bot", &self.cfg.id], port));
+            let mut args = vec![name, "--bot", &self.cfg.id];
+            // A plan thread's `chat` server lists its plan tools; the lead bot's lists `open_plan`.
+            if name == "chat" && self.cfg.plan {
+                args.push("--plan");
+            }
+            if name == "chat" && self.cfg.lead && !self.cfg.is_thread() {
+                args.push("--lead");
+            }
+            servers.push(crate::mcp::acp_server(name, &exe, &args, port));
         }
         Ok(Value::Array(servers))
     }
@@ -156,7 +170,8 @@ impl Actor {
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
     /// agent starts, and the project's `.mcp.json` servers beside Codync's in every session.
     async fn add_project_servers(&self, servers: &mut Value) {
-        if !crate::agent::project_settings::applies(&self.cfg) {
+        // Nor a project's own servers.
+        if self.cfg.plan || !crate::agent::project_settings::applies(&self.cfg) {
             return;
         }
         let (hub, cfg, starting) = (self.hub.clone(), self.cfg.clone(), self.conn.is_none());
@@ -226,10 +241,14 @@ impl Actor {
         }
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
-        if std::mem::take(&mut self.restart_before_turn)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some())
-        {
-            self.kill_agent().await;
+        let stale = std::mem::take(&mut self.restart_before_turn);
+        let adopted = std::mem::take(&mut self.restart_when_free);
+        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+                self.restart_when_free = true;
+            } else {
+                self.kill_agent().await;
+            }
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
@@ -246,18 +265,22 @@ impl Actor {
             let candidates = launch_commands(&self.cfg)?;
             // Keys saved from an "environment variable" sign-in, and what the harness needs to start.
             let profile = self.cfg.login_profile.as_deref();
-            let on_profile = crate::agent::login_profiles::prepare(&self.hub.store, &self.cfg.backend, profile).await?;
+            let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == "CODEX_CONFIG") {
-                // Codex's `/compact` takes no instructions: the keep-list is its config's `compact_prompt`.
-                let config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-                env.push(("CODEX_CONFIG".into(), config.to_string()));
+            // A plan thread's own config wins over one saved for the agent: it holds the session read only.
+            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == "CODEX_CONFIG")) {
+                env.retain(|(k, _)| k != "CODEX_CONFIG");
+                env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
+            }
+            if self.cfg.plan && self.cfg.backend == "opencode" {
+                env.retain(|(k, _)| k != "OPENCODE_CONFIG_CONTENT");
+                env.push(("OPENCODE_CONFIG_CONTENT".into(), codync_agent::readonly::opencode_config().to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
-            let mut conn = start_first(candidates, &env, |candidate, env, fallback_left| {
+            let mut conn = start_first(&self.hub, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
                 self.start_candidate(candidate, env, budget, &progress)
@@ -269,6 +292,7 @@ impl Actor {
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
         }
+        self.note_agents_own_size().await;
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;
         }
@@ -286,6 +310,8 @@ impl Actor {
             (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid).await?),
             _ => None,
         };
+        // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
+        let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
         if let Some(sid) = current {
             let prompt_current =
@@ -317,15 +343,23 @@ impl Actor {
             match res {
                 Ok(res) => {
                     // A resumed session can come back on the agent's last-used model (Cursor
-                    // keeps one for all its sessions), so the bot's own is set again.
-                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() {
+                    // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
+                    // another model, that one, even when the answer lists none.
+                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) => {
                                 // The agent now holds a session the host doesn't track, and `session/resume` refuses
                                 // one it holds. Stopped, it takes the session again on the next message.
-                                if reopen == acp::Reopen::Resume {
+                                if reopen == acp::Reopen::Resume || moved {
                                     self.kill_agent().await;
+                                }
+                                if moved {
+                                    // It can't switch this session's model: a new one on it, told the conversation so
+                                    // far (the handoff `change_model` owes).
+                                    tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
+                                    self.set_session(slot, None);
+                                    return Box::pin(self.ensure_session(slot)).await;
                                 }
                                 return Err(error);
                             }
@@ -333,7 +367,8 @@ impl Actor {
                     } else {
                         res
                     };
-                    conn.loaded.insert(sid.clone(), Instant::now());
+                    // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
+                    conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
@@ -341,9 +376,12 @@ impl Actor {
                         self.on_session_wide(update);
                     }
                     if let Some(s) = snapshot {
-                        // Its system prompt now names the bot and holds memory as rendered.
-                        context::mark_announced(&self.hub.store, self.cfg.owner(), &s, s.system_identity.clone())?;
-                        memory::opened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)?;
+                        // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
+                        // what it heard since: neither goes back to what that prompt says.
+                        context::mark_applied(&self.hub.store, self.cfg.owner(), &s)?;
+                        if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
+                            analytics::memory_notice(&self.hub, memory::Notice::Held);
+                        }
                         self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);
@@ -436,6 +474,16 @@ impl Actor {
     /// Drops the main ACP session so the next turn starts a fresh one.
     pub(super) fn forget_session(&mut self) {
         self.set_session(None, None);
+    }
+
+    /// The *New session* divider in the bot's own chat: what is above it stays in sight but no agent hears it. In the
+    /// turn the chat is on, not the later ones its queued messages hold.
+    pub(super) fn new_session_line(&self) {
+        let bot = &self.base.id;
+        let data = json!({"text": "New session", "newSession": true});
+        if self.hub.add_entry(&Lane::main(bot), EntryKind::Notice, self.hub.store.live_turn(bot), &data).is_none() {
+            tracing::warn!(bot = %bot, "couldn't add the new session divider");
+        }
     }
 
     /// Whether the agent dropped Codync's MCP servers from its sessions (OpenCode 2.x once it has been idle a while,

@@ -294,7 +294,7 @@ fn runnable(server: &Value, option: &str) -> Result<()> {
 }
 
 /// A server that's installed already stays as it is when the call brings no values and runs it the
-/// same way (Add again after its sign-in or check failed); otherwise it's rebuilt with the new ones,
+/// same way (Connect again after its sign-in or check failed); otherwise it's rebuilt with the new ones,
 /// as is one whose arguments still hold a set value's unfilled `{name}` parts (answering `rebuilt`).
 async fn install_server(
     store: &crate::store::Store,
@@ -495,7 +495,7 @@ mod tests {
         let first =
             install_server(&store, &server, name, "package:0", &json!({"API_KEY": "wrong"})).await.expect("add");
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": "right"})).await.expect("new key");
-        // Add again with nothing typed keeps it (and its sign-in) as it is.
+        // Connect again with nothing typed keeps it (and its sign-in) as it is.
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": ""})).await.expect("retry");
         assert_eq!(
             (only().id, only().env["API_KEY"].clone()),
@@ -590,10 +590,10 @@ mod tests {
                 "ghcr.io/github/github-mcp-server:2.3.0"
             ]
         );
-        // Add again with nothing typed keeps it as it is.
+        // Connect again with nothing typed keeps it as it is.
         let again = install_server(&store, &server, name, "package:0", &json!({})).await.expect("again");
         assert_eq!(again["rebuilt"], Value::Null);
-        // One installed before the fix, with the placeholder in its command line, is rebuilt by Add again.
+        // One installed before the fix, with the placeholder in its command line, is rebuilt by Connect again.
         update_connectors(&store, |all| {
             all[0].args.insert(3, "GITHUB_PERSONAL_ACCESS_TOKEN={token}".into());
             Ok(())

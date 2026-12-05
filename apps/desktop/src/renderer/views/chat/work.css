@@ -246,3 +246,21 @@
 .cut-in-pick:hover {
   background: rgba(var(--text-rgb), 0.11);
 }
+
+/* A message of the user's in a thread: Rewind beside it on hover, as in the chat. */
+.message-body:hover .work-thread-mine-actions,
+.work-thread-mine-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* What runs outside the bot's seats (WorkRows.tsx): the card's outline dashed, the one bordered card with no fill
+   that says "not counted" by its line alone. */
+.outlined-card.dashed {
+  border-style: dashed;
+}
+
+/* A plan thread's first message: the chat's messages it opened with, folded above it. */
+.work-thread-from-chat {
+  align-self: stretch;
+}

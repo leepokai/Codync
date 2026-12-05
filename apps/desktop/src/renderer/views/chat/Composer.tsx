@@ -13,7 +13,9 @@ import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
+import { analytics } from '../../store/analytics'
 import { ComposerField } from './ComposerField'
+import { replaceOffsets } from './chip-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
@@ -22,7 +24,8 @@ import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
 import { mentionSuggestions, returnMentions, withMention } from './mentions'
-import { builtInCommand, returnRuns, slashCommands, slashQuery, type SlashCommand } from './slash-commands'
+import { builtInCommand, chipSkills, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
+import { removedChip, skillInsert, slashTrigger, type Caret } from './skill-chips'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
@@ -47,7 +50,7 @@ export interface ThreadBox {
 
 /**
  * The message box under a chat: send, or stop while the bot (or the group) is working there. A leading `/` lists
- * the commands (a group's are its bots'); in a group, typing `@` lists its bots. While `reply` is set, the
+ * the commands (a group's are its bots'), a `/` later in the text the skills, and a picked skill shows as a chip; in a group, typing `@` lists its bots. While `reply` is set, the
  * message it quotes sits at the top of the box and goes out with the next send. Under an artifact, `about` is the
  * artifact: the box keeps a draft of its own, and every message replies to the artifact's card. For a `thread` it is
  * the same box, writing there: text, dictation and files where the thread takes them, without what only the chat takes
@@ -83,7 +86,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const setDraft = (text: string) => drafts.set(draftKey, text)
   const [voiceSettings, setVoiceSettings] = useState(false)
   const dictation = useDictation((change) => drafts.set(draftKey, change(drafts.get(draftKey))), () => setVoiceSettings(true))
-  const field = useRef<HTMLTextAreaElement>(null)
+  const field = useRef<HTMLDivElement>(null)
+  /** Where the caret is in the draft; null while the box isn't focused (a query then ends the draft). */
+  const [caret, setCaret] = useState<Caret | null>(null)
   /** Text pasted into this draft since the last send. */
   const pasted = useRef<string[]>([])
   const working = thread ? thread.working : !!bot && isWorkingIn(bot, botId)
@@ -111,6 +116,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         ? tr('Queue a message for {name}').replace('{name}', name)
         : tr('Ask {name}').replace('{name}', name)
 
+  // The chat's sent bubbles draw its skills as chips (SkillText), so read them once even before a `/` is typed.
+  useEffect(() => { void plugins.load() }, [plugins])
   // Picking a message to reply to brings the caret here.
   useEffect(() => {
     if (reply) field.current?.focus()
@@ -125,11 +132,14 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     setDraft(withMention(draft, member))
     field.current?.focus()
   }
-  const mentionMenu = useComposerMenu(draft, suggestions, mention, returnMentions)
+  const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
 
-  const slash = slashQuery(draft)
-  // Fast mode is the bot's own, set from its chat.
-  const commands = slash === null ? [] : slashCommands(bot, slash, plugins.installedSkills, members, store.hostVersion?.version).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
+  const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
+  const hostVersion = store.hostVersion?.version
+  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
+  const skills = chipSkills(allCommands, hostVersion)
+  // Fast mode, a side question, a new session and a plan are the bot's own, run from its chat: a thread offers skills and its agent's commands.
+  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -145,21 +155,26 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         setDraft('')
         break
       case 'side':
-        setDraft('/side ')
+      case 'plan':
+        setDraft(`/${command.name} `)
+        break
+      case 'new':
+        store.newSession(bot.id, 'command')
+        setDraft('')
         break
       case 'skill':
-        setDraft(`/${command.action.id} `)
-        break
       case 'agent':
-        setDraft(`/${command.name} `)
+        // In place of the `/partial`, the way typing would, so it can be undone (an agent's command is listed only for a
+        // whole-draft `/partial`, its skills later in the text too).
+        if (trigger && field.current) replaceOffsets(field.current, trigger.start, trigger.end, skillInsert(draft, trigger, command.name))
         break
     }
     field.current?.focus()
   }
-  const commandMenu = useComposerMenu(draft, commands, run, returnRuns)
+  const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, members, store.hostVersion?.version)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, members, hostVersion, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)
@@ -212,14 +227,19 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               value={draft}
               placeholder={placeholder}
               label={thread ? thread.placeholder : tr(reply ? 'Reply' : 'Message')}
-              onChange={(text) => {
+              skills={skills}
+              onCaret={setCaret}
+              onChange={(text, at) => {
+                const removed = removedChip(draft, text, skills)
+                if (removed) analytics.track({ event: 'skill_chip_removed', place: removed })
                 setDraft(text)
+                setCaret(at)
                 // Starting a command: list the computer's skills again.
-                if (bot && text === '/') void plugins.refresh()
+                if (bot && at && slashTrigger(text, at.end)?.query === '') void plugins.refresh()
               }}
               onSend={submit}
-              onKey={(e, inInputMethod) => {
-                if (commandMenu.onKey(e, inInputMethod) || mentionMenu.onKey(e, inInputMethod)) return true
+              onKey={(e, inInputMethod, at) => {
+                if (commandMenu.onKey(e, inInputMethod, at) || mentionMenu.onKey(e, inInputMethod, at)) return true
                 if (e.key !== 'Escape' || !reply) return false
                 e.preventDefault()
                 cancelReply?.()

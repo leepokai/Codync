@@ -22,7 +22,8 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
 
     const root = page.locator('.e2e-agent-models')
     // The model panel opens over the page; its rail picks the login.
-    const panel = page.locator('.model-picker')
+    // The open panel: one closing fades out beside the next for a moment.
+    const panel = page.locator('.model-picker[data-open]')
     const list = panel.locator('.model-picker-list')
     const seat = (login: string) => panel.locator(`.model-picker-agent[aria-label="Google Antigravity · ${login}"]`)
 
@@ -37,8 +38,8 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     await expect(list).toContainText('Gemini 4 Argon')
     await expect(list).not.toContainText('Gemini 4 Carbon')
 
-    // The chain's other login (the bot's own) is no choice for it.
-    await expect(seat('Default login profile')).toHaveCount(0)
+    // The chain's other login (the bot's own) is a choice too: a login comes again in the chain on another model.
+    await expect(seat('Default login profile')).toHaveCount(1)
     await seat('Ultra #8').click()
     await expect.poll(async () => (await calls()).slice(2)).toEqual([
       { backend: 'antigravity', loginProfile: 'ultra-8' },

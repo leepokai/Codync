@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.graphics.Bitmap
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.MAX_FILE_BYTES
@@ -52,5 +53,24 @@ class AttachmentFilesTest {
         val private = File(root, "identity").apply { writeText("private") }
         try { uri(private); fail("Private storage was exposed") }
         catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun aSavedFileLandsInDownloadsCodyncAndASecondCopyGetsItsOwnName() {
+        val name = "save-" + UUID.randomUUID() + ".txt"
+        val source = File(shared, "source.txt").apply { writeText("content") }
+        val resolver = context.contentResolver
+        val columns = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.IS_PENDING)
+        val query = "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+        val pattern = arrayOf(name.removeSuffix(".txt") + "%")
+        try {
+            files.saveToDownloads(source, name)
+            files.saveToDownloads(source, name)
+            val rows = checkNotNull(resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, columns, query, pattern, null)).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(1) to cursor.getInt(2)) }
+            }
+            assertEquals(listOf("Download/Codync/" to 0, "Download/Codync/" to 0), rows)
+        } finally {
+            resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, query, pattern)
+        }
     }
 }

@@ -39,9 +39,18 @@ onFlowComplete:
 - assertNotVisible: ".*/${output.skill.id}.*"
 - assertVisible: "Ask .*"
 - inputText: "/"
+# On iOS a tap read while the list or the keyboard still moves lands where it was (a key, or nothing): wait first.
+- extendedWaitUntil:
+    visible: ${output.skill.name}
+    timeout: 20000
+- waitForAnimationToEnd
 - tapOn: ${output.skill.name}
 - inputText: "merge these"
+- waitForAnimationToEnd
 - tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Ask .*"
+    timeout: 10000
 - runScript:
     file: command-chip.js
     env:

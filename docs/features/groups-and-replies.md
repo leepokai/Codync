@@ -141,14 +141,19 @@ its tasks from its own chat).
 - **The group** gets a line from the member right away (`chat::group::work`): a final agent message, authored by
   the member, whose `data.groupTask` is `{bot, task, title, status: started}` and whose `text` is "Started: <title>"
   for an app that doesn't know the marker. When the task ends it gets a second one, `status` `done`, `failed` or
-  `stopped` with `summary`, the first line of its result (at most 200 characters), and the `text` "Finished:
-  <title>" plus that line. Neither starts a room turn, and their words never @-mention anyone into one
-  (`group::work_line`), but members read them as room lines. The second line is skipped once the group is gone or
-  the member left it. The apps word the first line in the user's language from `status` and `title` and open the
-  member's task thread on a click or tap (its chat once the task left the box); the terminal words it the same way.
+  `stopped` with `summary`, the first line of its result (at most 200 characters), and the `text` "Finished: <title>",
+  "Couldn't finish: <title>" or "Stopped: <title>" plus that line (`group::work::Line`). Neither starts a room turn, and their words never @-mention anyone into one
+  (`group::work_line`), but members read them as room lines; they move no member's read position in the room
+  (`Store::last_spoke`). The end line comes once (`Task::group_told`): rounds the user reopens in the thread post
+  nothing more; Try again posts a new Started line and later its end, and removing a waiting task posts Stopped. The
+  second line is skipped once the group is gone or the member left it. The apps word the lines in the user's language
+  from `status` and `title` and open the member's task thread on a click or tap, its chat once the task left the box
+  (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The group's row in the bot list
+  previews the host's English `text`.
 - **The member's own chat** sees the task in its work like any other, and its next prompt opens with
   `[Codync: In the group chat "<name>" you started a task, now in your event box: "<title>". Its brief: …]`
-  (the brief up to 2,000 characters; told once, kv `group.work.notes.<member>`). The task's report comes to that
+  (the brief up to 2,000 characters; told once, kv `group.work.notes.<member>`, cleared after the prompt that carried it
+  went through). The task's report comes to that
   chat as for any of its tasks, as a turn there.
 - Analytics: `work_added` with `source: group` (its `outcome` the refusal's category), `work_finished` with
   `fromGroup`, and `group_task_opened` (`found`) for the line's click or tap.

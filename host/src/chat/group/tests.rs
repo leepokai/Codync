@@ -611,7 +611,7 @@ async fn a_member_starts_its_own_task_from_the_room_and_the_room_hears_how_it_we
     work::finished(&hub, "a", &crew, &task, "Ship the fix", work::Line::Done, result);
     let lines = hub.store.messages_after(&Lane::main("g"), 0, 10).unwrap();
     let line = lines.last().unwrap();
-    assert_eq!(line.data["text"], "Finished: Ship the fix\nPatched the redirect in auth.rs; tests pass.");
+    assert_eq!(line.data["text"], "Finished: Ship the fix\n\nPatched the redirect in auth.rs; tests pass.");
     assert_eq!(line.data["groupTask"]["summary"], "Patched the redirect in auth.rs; tests pass.");
 
     // A member that left the group: the room hears nothing.

@@ -89,7 +89,7 @@ fn summary(result: &str) -> Option<String> {
 /// starts no room turn.
 fn post(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: Line, summary: Option<String>) {
     let text = match &summary {
-        Some(summary) => format!("{}\n{summary}", line.text(title)),
+        Some(summary) => format!("{}\n\n{summary}", line.text(title)),
         None => line.text(title),
     };
     let mut marker = json!({"bot": bot, "task": task, "title": title, "status": line});

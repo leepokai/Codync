@@ -151,8 +151,27 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
 /// A message's text, which find searches.
 fn message_text(out: &mut Built, e: &Entry, width: usize) {
     let text_from = out.lines.len();
-    out.lines.extend(md::render(e.text(), width, 1));
+    let text = group_task_text(e);
+    out.lines.extend(md::render(text.as_deref().unwrap_or(e.text()), width, 1));
     out.texts.push((text_from, out.lines.len()));
+}
+
+/// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
+/// stands, its title, and the first line of its result.
+fn group_task_text(e: &Entry) -> Option<String> {
+    let marker = &e.data["groupTask"];
+    let template = match marker["status"].as_str()? {
+        "started" => "Started: {title}",
+        "done" => "Finished: {title}",
+        "failed" => "Couldn't finish: {title}",
+        "stopped" => "Stopped: {title}",
+        _ => return None,
+    };
+    let line = fill(&tr(template), &[("title", marker["title"].as_str()?)]);
+    Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
+        Some(summary) => format!("{line}\n\n{summary}"),
+        None => line,
+    })
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the

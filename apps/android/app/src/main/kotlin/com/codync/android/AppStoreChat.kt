@@ -79,7 +79,10 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
     try {
         pageUntil(found, more = { state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
     } finally {
-        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId)
+        if (!found() && state.value.cardRequest == (botId to task)) {
+            Analytics.capture(AnalyticsEvent.NeedsYouOpened(NeedsYouTarget.NoCard))
+            takeCardRequest(botId)
+        }
     }
 }
 

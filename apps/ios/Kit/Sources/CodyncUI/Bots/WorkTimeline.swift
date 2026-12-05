@@ -4,7 +4,8 @@ import SwiftUI
 /// What a bot does, on its details: Threads (the ones that run now in its seats, and the seats not in use), Outside
 /// the limit (dashed: the threads that take no seat, and its group reply threads) and the event box (what waits for
 /// one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
-/// (`openThread`); one that needs the user goes to its card in the chat; a reply thread's opens its group's chat.
+/// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a reply thread's opens
+/// its group's chat.
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
     /// Shows the bot's chat at the card a task waits on; nil where the details aren't over that chat.
@@ -81,6 +82,11 @@ struct WorkTimeline<Between: View>: View {
     }
 
     private func opener(_ task: WorkTask) -> (() -> Void)? {
+        // One that needs the user opens its thread, which shows the card it waits on (a usage limit's resend has none
+        // in the chat); one without a thread, the chat at its card.
+        if task.status == .needsYou, task.thread != nil {
+            return { Analytics.shared.capture(.needsYouOpened(.thread)); openThread(task) }
+        }
         if task.status == .needsYou, let openCard { return { openCard(task) } }
         return task.thread == nil ? nil : { openThread(task) }
     }

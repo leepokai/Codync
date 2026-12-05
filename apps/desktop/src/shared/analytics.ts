@@ -100,6 +100,7 @@ export type AnalyticsEvent =
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   | { event: 'group_task_opened'; found: boolean }
+  | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */

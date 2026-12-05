@@ -103,7 +103,10 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
     content { tasks, list ->
         for ((index, task) in tasks.withIndex()) row {
             val card = if (task.status == WorkStatus.NeedsYou) pendingCard(chat, task) else null
+            // One that needs the user opens its thread, which shows the card it waits on (a usage limit's resend has
+            // none in the chat); one without a thread, the chat at its card.
             val open: (() -> Unit)? = when {
+                task.status == WorkStatus.NeedsYou && task.thread != null -> { { Analytics.capture(AnalyticsEvent.NeedsYouOpened(NeedsYouTarget.Thread)); openThread(task) } }
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
                 else -> task.thread?.let { { openThread(task) } }
             }

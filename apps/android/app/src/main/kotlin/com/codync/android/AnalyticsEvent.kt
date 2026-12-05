@@ -271,6 +271,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
+     *  found or not. */
+    data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
+        override val properties get() = mapOf("target" to target.json)
+    }
     /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group reply thread. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
@@ -291,6 +296,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 /** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+
+internal enum class NeedsYouTarget(override val wire: String) : CatalogValue { Thread("thread"), Card("card"), NoCard("no_card") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 

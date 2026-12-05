@@ -36,6 +36,45 @@ test('a message every agent rested for waits for the reset, and Cancel calls the
   }
 })
 
+// A thread whose every agent rests needs the user until the reset (`wait: limitReset`), with no card in the chat: its
+// row on Details opens its thread, which holds the notice and its Cancel (docs/features/work.md, Fallbacks and sign-in).
+test('a thread waiting for the reset needs you, and its row opens the thread with the notice', async () => {
+  const { browser, page } = await attach()
+  const name = `Resend thread e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await api(page, 'setAutoResend', { enabled: true })
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: `${fixtureCommand(relayAgent)} primary`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'primary.limit'), '')
+    await api(page, 'startThread', { botId: bot.id, text: 'Tidy the docs' })
+    type Work = { title: string; status: string; wait?: { kind: string } }
+    await expect.poll(async () => {
+      const { bot: now } = await api<{ bot: { work: Work[] } }>(page, 'updateBot', { id: bot.id })
+      const task = now.work.find((t) => t.title === 'Tidy the docs')
+      return `${task?.status} ${task?.wait?.kind}`
+    }, { timeout: 30_000 }).toBe('needsYou limitReset')
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const details = await openDetails(page, 'Details')
+    const asking = details.locator('.work-row[data-work-status="needsYou"]', { hasText: 'Tidy the docs' })
+    await asking.locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    await expect(thread.getByText(/^Will resend at /)).toBeVisible()
+    await page.screenshot({ path: 'test-results/fallback-resend-thread.png' })
+    await thread.getByRole('button', { name: 'Cancel' }).click()
+    await expect(thread.getByText(/^Will resend at /)).toHaveCount(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
 // Settings → Computers: "Resend when the limit resets", the computer's own switch (`setAutoResend`, `hello.autoResend`).
 test('Resend when the limit resets is a switch of the computer', async () => {
   const { browser, page } = await attach()

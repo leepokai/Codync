@@ -12,7 +12,7 @@ use super::super::app::{
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
-use crate::analytics::reported::{OutsideThread, Reported};
+use crate::analytics::reported::{NeedsYouTarget, OutsideThread, Reported};
 use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
@@ -309,10 +309,16 @@ impl App {
             return Some(page);
         }
         if act == WorkAct::Open && task.status == WorkStatus::NeedsYou && !task.is_plan() {
-            // Its card in the bot's chat, picked: on screen, and the chat's keys answer it.
-            let card = self.card_of(bot, task).map(|e| e.id.clone());
-            self.show_chat(bot, card);
-            return None;
+            // Its thread, which shows the card it waits on (a usage limit's resend has none); without one, its card in
+            // the bot's chat, picked: on screen, and the chat's keys answer it.
+            if task.thread.is_none() {
+                let card = self.card_of(bot, task).map(|e| e.id.clone());
+                let target = if card.is_some() { NeedsYouTarget::Card } else { NeedsYouTarget::NoCard };
+                self.track(Reported::NeedsYouOpened { target });
+                self.show_chat(bot, card);
+                return None;
+            }
+            self.track(Reported::NeedsYouOpened { target: NeedsYouTarget::Thread });
         }
         self.overlays.push(page);
         match act {
@@ -382,7 +388,7 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui) mod tests {
-    use super::super::super::app::{Focus, Msg, Threads, test_app};
+    use super::super::super::app::{Msg, Threads, test_app};
     use super::*;
     use crossterm::event::KeyModifiers;
 
@@ -746,19 +752,21 @@ pub(in crate::tui) mod tests {
         key(&mut app, 'C');
         assert!(matches!(app.overlays.last(), Some(Overlay::Details(_))));
 
-        // What needs you opens the chat, where its card waits.
+        // What needs you opens its thread, which shows the card it waits on: a usage limit's resend has none in the
+        // chat, so the chat would show nothing.
         bot_with(&mut app, &BOX);
         pick(&mut app, "n");
-        app.chat_scroll = 7;
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert!(app.overlays.is_empty());
-        assert_eq!((app.focus, app.chat_page, app.chat_scroll), (Focus::Chat, true, 0));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.thread == "thread-n" && s.task == "n"));
     }
 
     #[tokio::test]
-    async fn work_that_needs_you_opens_at_its_own_card_and_its_keys_answer_it() {
+    async fn work_that_needs_you_without_a_thread_opens_at_its_own_card_and_its_keys_answer_it() {
         let mut app = test_app();
         bot_with(&mut app, &BOX);
+        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null},
+            {"id": "w1", "title": "Fix login", "status": "working", "thread": "thread-w1"}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         let allow = json!([{"optionId": "ok", "name": "Allow", "kind": "allow_once"}]);
         // Its card, and a newer one of other work below it.
         for (id, seq, task) in [("its", 1, "n"), ("newer", 2, "w1")] {

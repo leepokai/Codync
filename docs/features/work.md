@@ -620,8 +620,10 @@ bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, ke
 `slowNearLimit` and `slowNearLimitPercent`.
 
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
-(`Needs <agent> sign-in`) and opens the chat at the card, as for an approval. When the turn left its agent signed
-out and a fallback was signed out too, there are two cards: the row names, and opens, the one that holds the task's
+(`Needs <agent> sign-in`) and opens its thread, which shows the card, as for an approval or a resend waiting for a
+limit's reset (which has no card in the chat: only its thread's notice and Cancel); a needs-you task without a thread
+opens the chat at its card (`needs_you_opened`). When the turn left its agent signed
+out and a fallback was signed out too, there are two cards: the row names (and a task without a thread opens) the one that holds the task's
 message (`connectionRequest.entryIds`), whose sign-in is what sends the work again; an approval or choice newer than
 it comes first, as what the running turn waits on. In the task's
 [thread](#talking-to-a-thread) the sign-in card shows beside that transcript line as the chat shows it, and on the

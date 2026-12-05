@@ -175,16 +175,21 @@ impl Store {
     /// [`Self::update_entry_turn`] that only lands while the entry is still `scheduled` at the rev the caller
     /// read: a scheduled message's transitions (fire, edit, cancel, send-now) lose the race to anything that
     /// changed it first — a cancel, an edit, even another same-status write — and the caller learns that with
-    /// `None`, so a snapshot taken earlier can never overwrite what landed since. A fire also takes the newest
-    /// history position and timestamp; an edit or cancel keeps the position it had while it waited.
+    /// `None`, so a snapshot taken earlier can never overwrite what landed since. A row a rewind already marked
+    /// `removed` is refused the same way. The check is the current row, so a cancel may still write `removed`
+    /// onto a message that is waiting. A fire also takes the newest history position and timestamp; an edit or
+    /// cancel keeps the position it had while it waited.
     pub fn flip_scheduled(&self, id: &str, turn: Option<i64>, data: &Value, expect_rev: i64) -> Result<Option<Entry>> {
         let c = self.db.locked();
         let rev = next_rev(&c)?;
         let changed = c.execute(
-            "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn),
-                seq = CASE WHEN ?5 IS NOT NULL THEN (SELECT COALESCE(MAX(seq), 0) + 1 FROM entries) ELSE seq END,
-                created_at = CASE WHEN ?5 IS NOT NULL THEN ?4 ELSE created_at END
-             WHERE id = ?1 AND rev = ?6 AND json_extract(data, '$.status') = 'scheduled'",
+            &format!(
+                "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn),
+                    seq = CASE WHEN ?5 IS NOT NULL THEN (SELECT COALESCE(MAX(seq), 0) + 1 FROM entries) ELSE seq END,
+                    created_at = CASE WHEN ?5 IS NOT NULL THEN ?4 ELSE created_at END
+                 WHERE id = ?1 AND rev = ?6 AND json_extract(data, '$.status') = 'scheduled'
+                   AND {NOT_REMOVED}"
+            ),
             params![id, rev, data.to_string(), now_ms(), turn, expect_rev],
         )?;
         if changed == 0 {
@@ -389,12 +394,14 @@ impl Store {
     }
 
     /// The user's scheduled messages in `bot_id`'s chat whose time has come, oldest fire time first
-    /// (`scheduleSend`; the sweep turns each into a queued send).
+    /// (`scheduleSend`; the sweep turns each into a queued send). A rewind marks the row `removed`
+    /// without changing its status or its time, and that row is not due: the user already took it back.
     pub fn scheduled_due(&self, bot_id: &str, now_ms: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
                AND json_extract(data, '$.status') = 'scheduled'
+               AND {NOT_REMOVED}
                AND json_extract(data, '$.notBefore') IS NOT NULL
                AND json_extract(data, '$.notBefore') <= ?2
              ORDER BY json_extract(data, '$.notBefore'), seq"

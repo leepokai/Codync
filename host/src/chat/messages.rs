@@ -48,6 +48,10 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
 
 /// [`post`]'s second half: the saved message `e` goes to the bot's agent, or to a group's members.
 pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
+    // A rewind hides the row without changing its status. Sending it would deliver words the user took back.
+    if e.data["removed"] == true {
+        return Ok(());
+    }
     // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
     if e.data["side"] == true {
         crate::chat::side::handle(hub, cfg, e);

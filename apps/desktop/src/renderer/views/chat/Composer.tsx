@@ -91,6 +91,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const [voiceSettings, setVoiceSettings] = useState(false)
   const dictation = useDictation((change) => drafts.set(draftKey, change(drafts.get(draftKey))), () => setVoiceSettings(true))
   const field = useRef<HTMLDivElement>(null)
+  /** The clock that opened the schedule sheet, so Cancel returns focus to it. */
+  const scheduleOpener = useRef<HTMLButtonElement>(null)
   /** Where the caret is in the draft; null while the box isn't focused (a query then ends the draft). */
   const [caret, setCaret] = useState<Caret | null>(null)
   /** Text pasted into this draft since the last send. */
@@ -286,6 +288,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
             ) : null}
             {canScheduleHere ? (
               <button
+                ref={scheduleOpener}
                 className="press composer-schedule"
                 disabled={!draft.trim() || files.length > 0}
                 aria-label={tr('Schedule send…')}
@@ -335,6 +338,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
           replyTo={reply ?? (about && artifactQuote(about))}
           pasted={pasted.current}
           returnFocus={field}
+          openerRef={scheduleOpener}
           onClose={() => setScheduling(false)}
           onScheduled={() => {
             setDraft('')

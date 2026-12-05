@@ -4,6 +4,7 @@ import {
   nextSheetGeneration,
   scheduleClick,
   scheduleCloseFocus,
+  scheduleFinalFocus,
   scheduleRowConflict,
   sheetAfter,
   sheetDialogTitle,
@@ -134,6 +135,16 @@ test('focus returns to the composer field after a landed schedule, and to the op
   assert.equal(scheduleCloseFocus(true, true), 'field')
   assert.equal(scheduleCloseFocus(true, false), 'opener', 'a tray edit has no composer field to take')
   assert.equal(scheduleCloseFocus(false, true), 'opener', 'cancel and escape return to the clock')
+})
+
+test('cancel returns the opener button, not null', () => {
+  const field = { isConnected: true } as HTMLElement
+  const opener = { isConnected: true } as HTMLElement
+  assert.equal(scheduleFinalFocus(false, field, opener), opener, 'cancel and escape return to the clock')
+  assert.equal(scheduleFinalFocus(true, field, opener), field)
+  assert.equal(scheduleFinalFocus(true, null, opener), opener, 'a tray edit has no composer field')
+  assert.equal(scheduleFinalFocus(false, field, { isConnected: false } as HTMLElement), null)
+  assert.equal(scheduleFinalFocus(false, field, null), null)
 })
 
 test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {

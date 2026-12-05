@@ -79,6 +79,20 @@ export function scheduleCloseFocus(accepted: boolean, hasField: boolean): 'field
 }
 
 /**
+ * The element Base UI focuses when the sheet's exit transition ends. A landed schedule from the
+ * composer returns to the message field. Cancel, Escape, and a tray edit return to the button
+ * that opened the sheet, while it is still in the page.
+ */
+export function scheduleFinalFocus(
+  accepted: boolean,
+  field: HTMLElement | null,
+  opener: HTMLElement | null,
+): HTMLElement | null {
+  if (scheduleCloseFocus(accepted, field !== null) === 'field') return field
+  return opener?.isConnected ? opener : null
+}
+
+/**
  * Escape while a refusal dialog is up belongs to that dialog. Escape while the host still has
  * the action leaves the sheet open. Otherwise the sheet closes.
  */

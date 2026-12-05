@@ -40,6 +40,8 @@ export function QueuedMessages({ botId }: { botId: string }) {
   const actions = canSteer(store.hostVersion?.version)
   const scheduling = canSchedule(store.hello)
   const [editing, setEditing] = useState<Entry | null>(null)
+  /** The clock that opened the sheet, so closing it returns focus to that row. */
+  const scheduleOpener = useRef<HTMLButtonElement | null>(null)
   // The row the sheet was opened on. Closing sets `editing` back to null, and the sheet stays mounted on this
   // copy so its exit transition still has the draft it was showing.
   const retained = useRef<Entry | null>(null)
@@ -53,6 +55,7 @@ export function QueuedMessages({ botId }: { botId: string }) {
       open={sheetOpen}
       botId={botId}
       entry={retained.current}
+      openerRef={scheduleOpener}
       onClose={() => setEditing(null)}
     />
   ) : null
@@ -69,7 +72,10 @@ export function QueuedMessages({ botId }: { botId: string }) {
                   leaving={leaving}
                   actions={actions}
                   scheduling={scheduling}
-                  onEdit={() => setEditing(entry)}
+                  onEdit={(button) => {
+                    scheduleOpener.current = button
+                    setEditing(entry)
+                  }}
                 />
               ))}
             </div>
@@ -92,7 +98,7 @@ function QueuedRow({
   leaving: boolean
   actions: boolean
   scheduling: boolean
-  onEdit: () => void
+  onEdit: (button: HTMLButtonElement) => void
 }) {
   const store = useStore()
   const tr = useTr()
@@ -182,7 +188,9 @@ function QueuedRow({
                 icon="clock"
                 size={26}
                 disabled={answering}
-                onClick={onEdit}
+                onClick={(e) => {
+                  if (e.currentTarget instanceof HTMLButtonElement) onEdit(e.currentTarget)
+                }}
               />
             ) : fireAt !== undefined ? (
               <span className="queued-scheduled" title={tr('Scheduled')}>

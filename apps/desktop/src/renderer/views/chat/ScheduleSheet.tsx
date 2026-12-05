@@ -6,7 +6,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import {
   nextSheetGeneration,
-  scheduleCloseFocus,
+  scheduleFinalFocus,
   scheduleRowConflict,
   sheetAfter,
   sheetDialogTitle,
@@ -31,6 +31,7 @@ export function ScheduleSheet({
   replyTo = null,
   pasted = [],
   returnFocus,
+  openerRef,
   onClose,
   onScheduled,
 }: {
@@ -47,6 +48,8 @@ export function ScheduleSheet({
   pasted?: string[]
   /** Composer only: the message field to focus once a schedule lands and the exit transition ends. */
   returnFocus?: RefObject<HTMLElement | null>
+  /** The button that opened the sheet. Cancel and Escape return focus to it. */
+  openerRef?: RefObject<HTMLElement | null>
   onClose: () => void
   /** New schedule only: the composer's cleanup once the message is scheduled. */
   onScheduled?: () => void
@@ -67,10 +70,7 @@ export function ScheduleSheet({
         // A refusal dialog is its own layer, so Escape reaches this sheet only when that dialog is not the one open.
         if (sheetEscapeAction(busyRef.current, false) === 'close-sheet') onClose()
       }}
-      finalFocus={() => {
-        const field = returnFocus?.current ?? null
-        return scheduleCloseFocus(acceptClose.current, field !== null) === 'field' ? field : null
-      }}
+      finalFocus={() => scheduleFinalFocus(acceptClose.current, returnFocus?.current ?? null, openerRef?.current ?? null)}
     >
       <ScheduleForm
         key={generation}

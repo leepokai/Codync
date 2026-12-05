@@ -1055,6 +1055,61 @@ mod tests {
         assert!(!due.iter().any(|e| e.id == late.id));
     }
 
+    /// A rewind marks a scheduled message `removed` and leaves its status and fire time. It must not
+    /// come due, it must not flip into the queue, and neither the sweep nor `hand_on` may send it.
+    #[tokio::test]
+    async fn a_rewound_schedule_never_fires() {
+        let f = Fixture::new();
+        // A cancel writes `removed` into the new payload. The guard looks at the current row, so this still lands.
+        let live = f.schedule("still waiting", 60_000);
+        let mut cancel = live.data.clone();
+        cancel["status"] = "cancelled".into();
+        cancel["removed"] = true.into();
+        let cancelled = f.hub.store.flip_scheduled(&live.id, None, &cancel, live.rev).unwrap();
+        let cancelled = cancelled.expect("a waiting schedule can still be cancelled");
+        assert_eq!(cancelled.data["status"], "cancelled");
+        assert_eq!(cancelled.data["removed"], true);
+        let e = f.schedule("taken back", -1_000);
+        assert!(
+            f.hub.store.scheduled_due("b", i64::MAX).unwrap().iter().any(|row| row.id == e.id),
+            "it is due before the rewind"
+        );
+        let rewound = f.hub.store.rewind_entries("b", e.seq).unwrap();
+        assert!(rewound.iter().any(|row| row.id == e.id), "the rewind took this row");
+        let row = f.hub.store.entry(&e.id).unwrap();
+        assert_eq!(row.data["status"], "scheduled");
+        assert_eq!(row.data["removed"], true);
+        assert!(
+            f.hub.store.scheduled_due("b", i64::MAX).unwrap().iter().all(|due| due.id != e.id),
+            "a withdrawn schedule is not due"
+        );
+        let flipped = f
+            .hub
+            .store
+            .flip_scheduled(
+                &row.id,
+                Some(2),
+                &json!({"text": "taken back", "status": "queued", "scheduledFired": true}),
+                row.rev,
+            )
+            .unwrap();
+        assert!(flipped.is_none(), "a withdrawn schedule cannot be fired");
+        let still = f.hub.store.entry(&e.id).unwrap();
+        assert_eq!(still.data["status"], "scheduled");
+        assert_eq!(still.data["removed"], true);
+        sweep(&f.hub).unwrap();
+        assert!(f.prompts().is_empty(), "the sweep does not send it: {:?}", f.prompts());
+        let cfg = f.hub.store.bot("b").unwrap().unwrap().config;
+        crate::chat::messages::hand_on(&f.hub, &cfg, &still).unwrap();
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(2) && f.prompts().is_empty() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(f.prompts().is_empty(), "hand_on does not send a withdrawn schedule: {:?}", f.prompts());
+        f.hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
     /// A scheduled message's moves are one-way: the first transition lands, and a later one — a cancel racing a
     /// fire, two fires — is refused, so a snapshot taken earlier can never overwrite it.
     #[test]

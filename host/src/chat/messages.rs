@@ -30,6 +30,8 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
         data["side"] = true.into();
     }
     // `/plan <topic>` opens a plan thread (`chat::work::plan`): like `/side`, never a turn of the bot's own.
+    // Same gate as `is_side`: the user's own typing, not a relayed message or a thread's.
+    let typed = data["from"].is_null() && !cfg.is_thread();
     if typed && !cfg.is_group() && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some() {
         data["plan"] = true.into();
     }

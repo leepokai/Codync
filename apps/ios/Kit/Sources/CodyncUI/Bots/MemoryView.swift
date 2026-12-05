@@ -70,7 +70,7 @@ struct MemoryCard: View {
         if let view = memory.view {
             switch section {
             case .yours, .bot: layer(memory, view: view)
-            case .dreams: dreams(view.dreams)
+            case .dreams: dreams(view.dreams, failure: view.dreamFailure)
             case .harness: harness(view.projectMemory)
             }
         } else if memory.error == nil {
@@ -139,7 +139,7 @@ struct MemoryCard: View {
     }
 
     /// What dreaming did.
-    @ViewBuilder private func dreams(_ runs: [DreamRun]) -> some View {
+    @ViewBuilder private func dreams(_ runs: [DreamRun], failure: DreamFailure?) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(L10n.tr("Between chats the bot tidies its memory from your own words."))
                 .font(.footnote).foregroundStyle(Palette.secondary)
@@ -148,6 +148,7 @@ struct MemoryCard: View {
                 withAnimation(Motion.layout) { info = .dreams }
             }
         }
+        if let failure { dreamFailure(failure) }
         if runs.isEmpty { empty("moon", "No dreams yet.") }
         ForEach(runs) { run in
             VStack(alignment: .leading, spacing: 4) {
@@ -163,6 +164,21 @@ struct MemoryCard: View {
             .onTapGesture { unfold(.dream(run.id)) }
             .padding(.vertical, 6)
         }
+    }
+
+    /// Dreaming keeps failing: since when, how often, and the error, until a run goes through.
+    private func dreamFailure(_ failure: DreamFailure) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("\(L10n.tr("Dreaming failed")) · \(Date(milliseconds: failure.at).formatted(.relative(presentation: .named)))",
+                  systemImage: "exclamationmark.triangle")
+                .fontWeight(.semibold).foregroundStyle(Palette.attention)
+            Text(L10n.tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
+                .replacingOccurrences(of: "{count}", with: "\(failure.failures)"))
+                .font(.footnote).foregroundStyle(Palette.secondary)
+            Text(failure.error).font(.caption).foregroundStyle(Palette.tertiary).textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
     }
 
     @ViewBuilder private func harness(_ project: MemoryView.Project?) -> some View {

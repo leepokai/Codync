@@ -99,6 +99,8 @@ pub enum Event {
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
     SideAnswered,
+    /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
+    DreamFailed,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -495,6 +497,7 @@ impl Event {
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::DreamFailed => "dream_failed",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",

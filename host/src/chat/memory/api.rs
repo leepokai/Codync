@@ -47,6 +47,7 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
         "bot": layer(Some(bot))?,
         "files": super::file_api::listing(hub, cfg)?,
         "dreams": hub.store.memory_read(|c| codync_mem::dream::recent(c, bot, DREAMS_SHOWN))?,
+        "dreamFailure": super::dream::failure(&hub.store, bot),
         "projectMemory": project_memory(cfg),
         "memoryRev": hub.store.memory_rev(),
     }))

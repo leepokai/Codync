@@ -43,6 +43,38 @@ fn bookmark_key(bot: &str) -> String {
     format!("memory.dream.{bot}")
 }
 
+/// Where [`Failure`] is kept.
+fn failure_key(bot: &str) -> String {
+    format!("memory.dream.failure.{bot}")
+}
+
+/// The most of a failure's error the apps are shown.
+const FAILURE_CHARS: usize = 500;
+
+/// Dreaming's last failure, kept until a run goes through (#772): the apps show it on the memory screen, and the
+/// dreamer carries on its backoff from `failures` after a restart.
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    /// When it failed, in milliseconds.
+    pub at: i64,
+    /// What went wrong, in the agent's or the host's own words.
+    pub error: String,
+    /// Runs in a row that failed.
+    pub failures: u32,
+}
+
+/// The bot's dreaming failure, if its last run failed.
+pub(super) fn failure(store: &Store, bot: &str) -> Option<Failure> {
+    store.kv_get_json(&failure_key(bot))
+}
+
+/// Records the bot's `failures`th failure in a row, `error`, for the apps.
+fn record_failure(store: &Store, bot: &str, error: &anyhow::Error, failures: u32) -> Result<()> {
+    let error = format!("{error:#}").chars().take(FAILURE_CHARS).collect();
+    let at = crate::store::now_ms();
+    store.kv_set_json(&failure_key(bot), &Failure { at, error, failures })
+}
+
 fn reviewed_key(bot: &str) -> String {
     format!("memory.dream.reviewed.{bot}")
 }
@@ -90,7 +122,7 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
         let mut waiting = waiting(&hub.store, &bot_id);
         let idle = tokio::time::sleep(IDLE);
         tokio::pin!(idle);
-        let mut failures = 0u32;
+        let mut failures = failure(&hub.store, &bot_id).map_or(0, |f| f.failures);
         let mut retry_at: Option<Instant> = None;
         let quiet_until = |retry_at: Option<Instant>| {
             let after = Instant::now() + IDLE;
@@ -129,6 +161,9 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
             }
             let next = match self::run(&hub, &bot_id).await {
                 Ok(Ran::Done { more }) => {
+                    if failures > 0 {
+                        recovered(&hub, &bot_id);
+                    }
                     failures = 0;
                     retry_at = None;
                     waiting = if more { waiting.max(1) } else { self::waiting(&hub.store, &bot_id) };
@@ -139,6 +174,7 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                     failures += 1;
                     retry_at = Some(Instant::now() + IDLE * 2u32.pow(failures.min(5)));
                     tracing::warn!(bot = %bot_id, failures, error = format!("{e:#}"), "dreaming failed; it retries later");
+                    failed(&hub, &bot_id, &e, failures);
                     quiet_until(retry_at)
                 }
             };
@@ -146,6 +182,24 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
         }
     });
     tx
+}
+
+/// A run failed: the apps show it until one goes through, and analytics counts it (#772).
+fn failed(hub: &Hub, bot: &str, error: &anyhow::Error, failures: u32) {
+    if let Err(e) = record_failure(&hub.store, bot, error, failures) {
+        tracing::warn!(bot, error = format!("{e:#}"), "couldn't record a dreaming failure");
+    }
+    super::screen_changed(hub, bot);
+    let agent = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default();
+    crate::analytics::dream_failed(hub, &agent, error, failures);
+}
+
+/// A run went through after failing: the apps stop showing the failure.
+fn recovered(hub: &Hub, bot: &str) {
+    if let Err(e) = hub.store.kv_delete(&failure_key(bot)) {
+        tracing::warn!(bot, error = format!("{e:#}"), "couldn't clear a dreaming failure");
+    }
+    super::screen_changed(hub, bot);
 }
 
 /// The user's messages since the bookmark, a call's spoken lines each counting as one.
@@ -411,6 +465,63 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    #[test]
+    fn a_failure_is_kept_for_the_apps_across_a_restart_until_a_run_goes_through() {
+        use super::{failure, failure_key, record_failure};
+        let dir = std::env::temp_dir().join(format!("codync-dream-failure-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let open = || crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let store = open();
+        assert!(failure(&store, "b").is_none());
+        let error = anyhow::anyhow!("Not logged in · Please run /login").context("the background job failed");
+        record_failure(&store, "b", &error, 3).expect("recorded");
+        drop(store);
+        let store = open();
+        let kept = failure(&store, "b").expect("kept across a restart");
+        assert_eq!(kept.failures, 3);
+        assert_eq!(kept.error, "the background job failed: Not logged in · Please run /login");
+        let shown = serde_json::to_value(&kept).expect("json");
+        assert_eq!(shown["failures"], 3);
+        assert!(shown["at"].as_i64().is_some_and(|at| at > 0));
+        let long = anyhow::anyhow!("x".repeat(2_000));
+        record_failure(&store, "b", &long, 4).expect("recorded");
+        assert_eq!(failure(&store, "b").expect("kept").error.chars().count(), super::FAILURE_CHARS);
+        store.kv_delete(&failure_key("b")).expect("cleared");
+        assert!(failure(&store, "b").is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn the_memory_screen_shows_a_failure_until_a_run_goes_through() {
+        let dir = std::env::temp_dir().join(format!("codync-dream-shown-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let cfg: crate::store::BotConfig =
+            serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": dir})).expect("bot");
+        store.save_bot(&cfg).expect("saved");
+        let hub = crate::hub::Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).expect("identity"),
+            "test-token".into(),
+            19222,
+        );
+        let screen =
+            || async { crate::chat::memory::call(&hub, "memory", &json!({"botId": "b"})).await.expect("memory") };
+        let before = screen().await;
+        assert!(before["dreamFailure"].is_null());
+        super::failed(&hub, "b", &anyhow::anyhow!("Not logged in · Please run /login"), 2);
+        let failing = screen().await;
+        assert_eq!(failing["dreamFailure"]["failures"], 2);
+        assert_eq!(failing["dreamFailure"]["error"], "Not logged in · Please run /login");
+        assert_ne!(failing["memoryRev"], before["memoryRev"], "the apps fetch the screen again");
+        super::recovered(&hub, "b");
+        let recovered = screen().await;
+        assert!(recovered["dreamFailure"].is_null());
+        assert_ne!(recovered["memoryRev"], failing["memoryRev"]);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

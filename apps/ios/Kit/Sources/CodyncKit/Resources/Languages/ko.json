@@ -2741,5 +2741,7 @@
   "Started: {title}": "시작함: {title}",
   "Finished: {title}": "완료: {title}",
   "Couldn't finish: {title}": "완료하지 못함: {title}",
-  "Stopped: {title}": "중지됨: {title}"
+  "Stopped: {title}": "중지됨: {title}",
+  "Dreaming failed": "기억 정리에 실패했습니다",
+  "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "{count}번 연속으로 시도했습니다. 나중에 다시 시도하며, 그때까지 새로운 내용은 기억되지 않습니다."
 }

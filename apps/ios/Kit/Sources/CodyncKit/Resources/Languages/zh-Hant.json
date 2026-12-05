@@ -2741,5 +2741,7 @@
   "Started: {title}": "已開始：{title}",
   "Finished: {title}": "已完成：{title}",
   "Couldn't finish: {title}": "未能完成：{title}",
-  "Stopped: {title}": "已停止：{title}"
+  "Stopped: {title}": "已停止：{title}",
+  "Dreaming failed": "夢境失敗",
+  "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "已連續嘗試 {count} 次。稍後會再試；在那之前不會記住新的內容。"
 }

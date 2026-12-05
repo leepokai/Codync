@@ -2741,5 +2741,7 @@
   "Started: {title}": "開始：{title}",
   "Finished: {title}": "完了：{title}",
   "Couldn't finish: {title}": "完了できませんでした：{title}",
-  "Stopped: {title}": "停止：{title}"
+  "Stopped: {title}": "停止：{title}",
+  "Dreaming failed": "記憶の整理に失敗しました",
+  "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "{count} 回連続で失敗しました。後でもう一度試します。それまで新しいことは記憶されません。"
 }

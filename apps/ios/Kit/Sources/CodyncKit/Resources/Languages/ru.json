@@ -2741,5 +2741,7 @@
   "Started: {title}": "Запущено: {title}",
   "Finished: {title}": "Готово: {title}",
   "Couldn't finish: {title}": "Не удалось завершить: {title}",
-  "Stopped: {title}": "Остановлено: {title}"
+  "Stopped: {title}": "Остановлено: {title}",
+  "Dreaming failed": "Не удалось упорядочить память",
+  "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "Попыток подряд: {count}. Позже будет новая попытка; до тех пор ничего нового не запоминается."
 }

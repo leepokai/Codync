@@ -2741,5 +2741,7 @@
   "Started: {title}": "Gestartet: {title}",
   "Finished: {title}": "Fertig: {title}",
   "Couldn't finish: {title}": "Nicht abgeschlossen: {title}",
-  "Stopped: {title}": "Gestoppt: {title}"
+  "Stopped: {title}": "Gestoppt: {title}",
+  "Dreaming failed": "Gedächtnispflege fehlgeschlagen",
+  "Tried {count} times in a row. It tries again later; until then nothing new is remembered.": "{count}-mal in Folge versucht. Es wird später erneut versucht; bis dahin wird nichts Neues gemerkt."
 }

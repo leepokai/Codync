@@ -81,6 +81,15 @@ export function MemoryCard({ botId }: { botId: string }) {
             <p className="memory-muted">{tr('Between chats the bot tidies its memory from your own words.')}</p>
             <IconButton title="About dreaming" icon="info.circle" onClick={() => setInfo('dreams')} />
           </div>,
+          ...(view.dreamFailure ? [<div key="failure" className="memory-content fade-in">
+            <HStack gap={6}>
+              <Icon name="exclamationmark.triangle" size={14} color="var(--attention)" />
+              <Text tone="attention" weight="semibold">{tr('Dreaming failed')} · {relativeTime.day(view.dreamFailure.at, tr)}</Text>
+            </HStack>
+            <span className="memory-muted">{tr('Tried {count} times in a row. It tries again later; until then nothing new is remembered.')
+              .replace('{count}', String(view.dreamFailure.failures))}</span>
+            <small className="memory-muted">{view.dreamFailure.error}</small>
+          </div>] : []),
           ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
           ...view.dreams.map((dream) => <div className="memory-content fade-in" key={dream.id}>
             <strong>{relativeTime.day(dream.at, tr)}{dream.undone ? tr(' · undone') : ''}</strong>

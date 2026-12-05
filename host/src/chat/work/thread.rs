@@ -258,7 +258,10 @@ pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
         return Ok(false);
     }
     let row = hub.store.bot(thread)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown thread"))?;
-    hub.spawn_bot(row.config);
+    // The box is already held. `spawn_bot` takes the pause transition, and `update_bot` holds that
+    // transition and then this box (`work::paused`). A thread has no runs, so the flag alone is the pair.
+    let cfg = row.config;
+    hub.spawn_bot_with(cfg.clone(), crate::agent::bot::startup_flag(hub, &cfg));
     Ok(true)
 }
 
@@ -479,6 +482,39 @@ mod tests {
         holder.join().expect("the holder");
         assert!(sent, "the message went to the thread");
         assert!(hub.has_actor("thread-1"), "it started the thread's actor");
+    }
+
+    /// A rewind wakes a finished thread under the box lock. That start must not take the pause transition:
+    /// `update_bot` already holds it and then takes the box.
+    #[tokio::test]
+    async fn a_rewind_wakes_a_thread_while_a_pause_holds_the_transition() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let (acquired, held) = std::sync::mpsc::channel();
+        let (release, parked) = std::sync::mpsc::channel();
+        let holder = {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                let _transition = hub.pause.transition();
+                acquired.send(()).expect("the test waits for the transition");
+                let _ = parked.recv();
+            })
+        };
+        held.recv().expect("the transition is held");
+        let waking = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || wake(&hub, "thread-1").expect("woken"))
+        };
+        let started = tokio::time::timeout(std::time::Duration::from_secs(5), waking)
+            .await
+            .expect("a rewind's wake does not wait for the pause transition")
+            .expect("the wake task");
+        release.send(()).expect("the holder lets go");
+        holder.join().expect("the holder");
+        assert!(started, "the finished thread's actor was started");
+        assert!(hub.has_actor("thread-1"));
     }
 
     #[test]

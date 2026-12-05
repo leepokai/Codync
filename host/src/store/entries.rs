@@ -28,6 +28,10 @@ const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, up
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
 /// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
 pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
+/// Leaves out a message still held for a later time (`scheduleSend`): its text is the user's to see and edit in the
+/// scheduling tray, never an agent's to read before its time. The scheduler alone reads it through
+/// [`Store::scheduled_due`], and the client through `hello.held`/`history`.
+pub(super) const NOT_SCHEDULED: &str = "COALESCE(json_extract(data, '$.status'), '') != 'scheduled'";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting on the user.
@@ -50,31 +54,81 @@ pub struct Expired {
     pub decisions: usize,
 }
 
+/// One entry's row at `rev`, on a connection the caller already holds (and, when it has one, its transaction):
+/// the one place [`Store::insert_entry`] and [`Store::insert_entry_once_nonce`] write it.
+fn insert_row(
+    c: &rusqlite::Connection,
+    rev: i64,
+    lane: &Lane,
+    kind: EntryKind,
+    turn: i64,
+    data: &Value,
+) -> Result<Entry> {
+    let now = now_ms();
+    let id = uuid::Uuid::new_v4().to_string();
+    let added = c.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(Entry {
+        id,
+        seq: c.last_insert_rowid(),
+        bot_id: lane.chat.clone(),
+        rev,
+        kind: kind.as_str().to_owned(),
+        turn,
+        data: data.clone(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+/// The newest of `bot_id`'s messages carrying `nonce` (`clientNonce`), if the chat kept one.
+fn nonce_entry(c: &rusqlite::Connection, bot_id: &str, nonce: &str) -> rusqlite::Result<Option<Entry>> {
+    c.query_row(
+        &format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
+               AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
+        ),
+        params![bot_id, nonce],
+        row_entry,
+    )
+    .optional()
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
         let c = self.db.locked();
         let rev = next_rev(&c)?;
-        let now = now_ms();
-        let id = uuid::Uuid::new_v4().to_string();
-        let added = c.execute(
-            &format!(
-                "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
-            ),
-            params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
-        )?;
-        ensure!(added == 1, "the chat was deleted");
-        Ok(Entry {
-            id,
-            seq: c.last_insert_rowid(),
-            bot_id: lane.chat.clone(),
-            rev,
-            kind: kind.as_str().to_owned(),
-            turn,
-            data: data.clone(),
-            created_at: now,
-            updated_at: now,
-        })
+        insert_row(&c, rev, lane, kind, turn, data)
+    }
+
+    /// [`Self::insert_entry`] unless `lane`'s chat already holds this `client_nonce`: the lookup and the save
+    /// are one transaction, so two retries of a single send racing each other cannot both pass the lookup, be
+    /// saved, and be delivered twice. An empty nonce is never matched - it names no send.
+    pub fn insert_entry_once_nonce(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        client_nonce: &str,
+    ) -> Result<(Entry, bool)> {
+        let mut c = self.db.locked();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !client_nonce.is_empty()
+            && let Some(entry) = nonce_entry(&tx, &lane.chat, client_nonce)?
+        {
+            return Ok((entry, false));
+        }
+        let rev = next_rev(&tx)?;
+        let entry = insert_row(&tx, rev, lane, kind, turn, data)?;
+        tx.commit()?;
+        Ok((entry, true))
     }
 
     /// Deterministic IDs make routine transcript publication retryable after a crash.
@@ -115,6 +169,32 @@ impl Store {
             "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn) WHERE id = ?1",
             params![id, rev, data.to_string(), now_ms(), turn],
         )?;
+        Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
+    }
+
+    /// [`Self::update_entry_turn`] that only lands while the entry is still `scheduled` at the rev the caller
+    /// read: a scheduled message's transitions (fire, edit, cancel, send-now) lose the race to anything that
+    /// changed it first — a cancel, an edit, even another same-status write — and the caller learns that with
+    /// `None`, so a snapshot taken earlier can never overwrite what landed since. A row a rewind already marked
+    /// `removed` is refused the same way. The check is the current row, so a cancel may still write `removed`
+    /// onto a message that is waiting. A fire also takes the newest history position and timestamp; an edit or
+    /// cancel keeps the position it had while it waited.
+    pub fn flip_scheduled(&self, id: &str, turn: Option<i64>, data: &Value, expect_rev: i64) -> Result<Option<Entry>> {
+        let c = self.db.locked();
+        let rev = next_rev(&c)?;
+        let changed = c.execute(
+            &format!(
+                "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn),
+                    seq = CASE WHEN ?5 IS NOT NULL THEN (SELECT COALESCE(MAX(seq), 0) + 1 FROM entries) ELSE seq END,
+                    created_at = CASE WHEN ?5 IS NOT NULL THEN ?4 ELSE created_at END
+                 WHERE id = ?1 AND rev = ?6 AND json_extract(data, '$.status') = 'scheduled'
+                   AND {NOT_REMOVED}"
+            ),
+            params![id, rev, data.to_string(), now_ms(), turn, expect_rev],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
         Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
     }
 
@@ -189,15 +269,7 @@ impl Store {
     }
 
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(
-            &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
-            ),
-            params![bot_id, nonce],
-            row_entry,
-        );
-        logged("entry by nonce", row.optional()).flatten()
+        logged("entry by nonce", nonce_entry(&self.db.locked(), bot_id, nonce)).flatten()
     }
 
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.
@@ -205,7 +277,8 @@ impl Store {
     pub fn call_entries(&self, bot_id: &str, call: &str, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.call') = ?2 AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.call') = ?2
+               AND {NOT_REMOVED} AND {NOT_SCHEDULED} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
@@ -286,7 +359,8 @@ impl Store {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent') AND {NOT_REMOVED}
-               AND {NOT_SIDE} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
+               AND {NOT_SIDE} AND {NOT_SCHEDULED}
+               AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
              ORDER BY seq DESC LIMIT ?2"
         ))?;
         let mut rows: Vec<Entry> = st.query_map(params![bot_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
@@ -317,6 +391,50 @@ impl Store {
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The user's scheduled messages in `bot_id`'s chat whose time has come, oldest fire time first
+    /// (`scheduleSend`; the sweep turns each into a queued send). A rewind marks the row `removed`
+    /// without changing its status or its time, and that row is not due: the user already took it back.
+    pub fn scheduled_due(&self, bot_id: &str, now_ms: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
+               AND json_extract(data, '$.status') = 'scheduled'
+               AND {NOT_REMOVED}
+               AND json_extract(data, '$.notBefore') IS NOT NULL
+               AND json_extract(data, '$.notBefore') <= ?2
+             ORDER BY json_extract(data, '$.notBefore'), seq"
+        ))?;
+        Ok(st.query_map(params![bot_id, now_ms], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Messages the scheduler moved into their delivery turn, but which no agent has started yet: a crash
+    /// between the durable flip and `hand_on` leaves these queued with `scheduledFired`. The scheduler hands
+    /// them on once at the next start, so a due message is neither lost nor sent twice. Delivery turn is the
+    /// queue's order before the restart, not the order in which the schedules happened to be created.
+    pub fn scheduled_dispatched(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user'
+               AND json_extract(data, '$.status') = 'queued'
+               AND json_extract(data, '$.scheduledFired') = 1 AND {NOT_REMOVED}
+             ORDER BY turn, seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every message held for a later time, in any chat (`scheduleSend`), oldest first — due or not. A
+    /// client hears about all of these however far back they sit (`events_stream`): the tray is the only
+    /// place such a message can be seen, edited or taken back.
+    pub fn scheduled_pending(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user'
+               AND json_extract(data, '$.status') = 'scheduled' AND {NOT_REMOVED}
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Cards still waiting for the user to sign in to agent `backend`, oldest first.
@@ -353,7 +471,7 @@ impl Store {
     // An FTS5 trigram table once a bot's search passes a second.
     pub fn search_messages(&self, bot_id: &str, terms: &[String], from: Option<i64>, limit: i64) -> Result<Vec<Entry>> {
         let mut sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SCHEDULED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
         );
         for i in 0..terms.len() {
@@ -395,7 +513,7 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SCHEDULED} AND {NOT_SIDE} AND
                ((bot_id = ?1 AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
                   OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)))
                 OR (bot_id IN (SELECT value FROM json_each(?4)) AND (kind = 'user'
@@ -421,7 +539,7 @@ impl Store {
     pub fn messages_after(&self, lane: &Lane, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SCHEDULED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
@@ -515,7 +633,8 @@ impl Store {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
+                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued'
+                      AND COALESCE(json_extract(data, '$.scheduledFired'), 0) != 1)
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent') AND NOT ({LOCAL_REQUEST}))"
             ))?;
@@ -632,6 +751,92 @@ mod tests {
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), kept, "a side question's snapshot");
         assert_eq!(ids(s.history("b1", i64::MAX, 10).unwrap()), kept, "paging, handoffs and calls");
         assert_eq!(s.last_message("b1").unwrap().text, "ship it", "the roster");
+    }
+
+    #[test]
+    fn a_pending_scheduled_message_reaches_no_agent_reader() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let seen = s.insert_entry(&main, EntryKind::User, 1, &json!({"text": "ship now"})).unwrap();
+        let held = s
+            .insert_entry(
+                &main,
+                EntryKind::User,
+                2,
+                &json!({"text": "the reveal is tomorrow", "status": "scheduled",
+                        "notBefore": now_ms() + 60_000, "call": "c1"}),
+            )
+            .unwrap();
+        let ids = |rows: Vec<Entry>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids(s.messages_after(&main, 0, 10).unwrap()), std::slice::from_ref(&seen.id), "recaps and rooms");
+        assert_eq!(ids(s.conversation_since("b1", &[], 0, 10).unwrap()), std::slice::from_ref(&seen.id), "dreaming");
+        assert!(s.search_messages("b1", &["reveal".to_owned()], None, 10).unwrap().is_empty(), "search_history");
+        assert!(s.call_entries("b1", "c1", 10).unwrap().is_empty(), "voice context");
+        assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), std::slice::from_ref(&seen.id), "a side question's snapshot");
+        let history = ids(s.history("b1", i64::MAX, 10).unwrap());
+        assert_eq!(history, [seen.id, held.id], "the scheduling UI still reads its pending row");
+    }
+
+    #[test]
+    fn firing_a_scheduled_message_moves_it_to_its_delivery_place_in_history() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let scheduled = s
+            .insert_entry(
+                &main,
+                EntryKind::User,
+                1,
+                &json!({"text": "later", "status": "scheduled", "notBefore": now_ms() + 60_000}),
+            )
+            .unwrap();
+        let newer = s.insert_entry(&main, EntryKind::Agent, 2, &json!({"text": "newer work", "final": true})).unwrap();
+        s.backdate_entry(&scheduled.id, 1);
+        let mut edited = scheduled.data.clone();
+        edited["text"] = "edited while held".into();
+        let edited = s.flip_scheduled(&scheduled.id, None, &edited, scheduled.rev).unwrap().unwrap();
+        assert_eq!(edited.seq, scheduled.seq, "an edit does not move the waiting row");
+        assert_eq!(edited.created_at, 1, "an edit keeps its original timestamp");
+
+        let mut fired = edited.data.clone();
+        fired["status"] = "queued".into();
+        fired["scheduledFired"] = true.into();
+        let fired = s.flip_scheduled(&scheduled.id, Some(3), &fired, edited.rev).unwrap().unwrap();
+        assert!(fired.seq > newer.seq, "delivery is newer than work written after the schedule");
+        assert!(fired.created_at > 1, "the chat shows when it was delivered, not when it was scheduled");
+        let history = s.history("b1", i64::MAX, 10).unwrap();
+        assert_eq!(history.last().map(|e| e.id.as_str()), Some(scheduled.id.as_str()));
+        // seq stays the history cursor: the next insert must be strictly newer, never a reused number.
+        let after = s.insert_entry(&main, EntryKind::User, 4, &json!({"text": "typed after delivery"})).unwrap();
+        assert!(after.seq > fired.seq, "the next message is newer than the delivered schedule");
+        let mut seqs: Vec<i64> = s.history("b1", i64::MAX, 10).unwrap().into_iter().map(|e| e.seq).collect();
+        let n = seqs.len();
+        seqs.sort_unstable();
+        seqs.dedup();
+        assert_eq!(seqs.len(), n, "delivery does not reuse a seq");
+    }
+
+    #[test]
+    fn fired_schedules_recover_in_delivery_turn_order() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let created_first = s
+            .insert_entry(
+                &main,
+                EntryKind::User,
+                8,
+                &json!({"text": "created first, fired second", "status": "queued", "scheduledFired": true}),
+            )
+            .unwrap();
+        let created_second = s
+            .insert_entry(
+                &main,
+                EntryKind::User,
+                3,
+                &json!({"text": "created second, fired first", "status": "queued", "scheduledFired": true}),
+            )
+            .unwrap();
+        let recovered = s.scheduled_dispatched().unwrap();
+        assert_eq!(recovered.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [created_second.id, created_first.id]);
     }
 
     #[test]

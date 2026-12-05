@@ -192,6 +192,18 @@ export async function holdTask(page: Page, botId: string, title: string) {
   await expect.poll(async () => (await api<{ bot: { work: { title: string }[] } }>(page, 'updateBot', { id: botId })).bot.work.some((t) => t.title === title)).toBe(true)
 }
 
+/** Holds `text` for later on `botId` through the host's own `scheduleSend`, as another window would, and returns the
+ * saved message's id with its row in the composer's tray (the only one there: its text changes as it is edited). */
+export async function heldMessage(page: Page, botId: string, text: string) {
+  const { entry } = await api<{ entry: { id: string } }>(page, 'scheduleSend', {
+    botId, text, notBefore: Date.now() + 120_000, clientNonce: `e2e-${crypto.randomUUID()}`,
+  })
+  const row = page.locator('.queued-row')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText(text.split('\n')[0])
+  return { id: entry.id, row }
+}
+
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
 export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null } }
 

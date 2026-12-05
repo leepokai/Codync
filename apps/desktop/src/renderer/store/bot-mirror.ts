@@ -97,6 +97,8 @@ export class BotMirror extends Observable {
   hostUpdate: HostUpdate | null = null
   bots = new Map<string, Bot>()
   entries = new Map<string, Entry[]>()
+  /** Highest rev at which a held copy left the tray. A late older response cannot put that row back. */
+  private heldGone = new Map<string, number>()
   private threadTranscripts = new ThreadTranscripts()
   /** Ended threads from before the last day, listed on the Threads page (`hello.threadKeepDays` hosts). */
   readonly olderThreads = new OlderThreads(() => this.changed())
@@ -355,10 +357,69 @@ export class BotMirror extends Observable {
     return this.hello?.backends.find((b) => b.id === id)?.registry ?? id
   }
 
+  /** A held message stopped being held (fired, cancelled, edited into a send): its `hello.held` copy must go so
+   * the tray cannot put the old scheduled row back once `allEntries` hides the removed entry. */
+  /** Remembers the rev at which `id` left the tray, keeping the higher one when both a local cancel and an
+   * event have removed it. */
+  private noteHeldGone(id: string, rev: number) {
+    const recorded = this.heldGone.get(id)
+    if (recorded === undefined || rev >= recorded) this.heldGone.set(id, rev)
+  }
+
+  protected forgetHeld(id: string) {
+    const held = this.hello?.held
+    if (!this.hello || !held?.some((e) => e.id === id)) return
+    const gone = held.find((e) => e.id === id)
+    if (gone) this.noteHeldGone(gone.id, gone.rev)
+    this.hello = { ...this.hello, held: held.filter((e) => e.id !== id) }
+  }
+
+  /** A live entry event for a message the tray may be showing. One still scheduled joins `hello.held` even
+   * when this window has never seen it: another window can schedule a queued message that sits below the loaded
+   * history, and that event is not inserted into the transcript (it would open a gap for `loadOlder`). A new
+   * time or text replaces the copy. Once it fired or was taken back, the copy goes. A removal is remembered
+   * by rev, so an edit response that arrives after the cancel cannot put the row back. */
+  protected trackHeld(entry: Entry) {
+    if (!this.hello) return
+    const recorded = this.heldGone.get(entry.id)
+    // The copy is already gone at a newer rev. The same rev is the local cancel's own undo.
+    if (recorded !== undefined && entry.rev < recorded) return
+    const held = this.hello.held ?? []
+    const previous = held.find((e) => e.id === entry.id)
+    // An older event (a late edit, or a cancel that already lost the race) must not cover a newer revision.
+    if (previous && entry.rev < previous.rev) return
+    const known = previous !== undefined
+    if (entry.data.status === 'scheduled' && entry.data.removed !== true) {
+      this.hello = {
+        ...this.hello,
+        held: known ? held.map((e) => (e.id === entry.id ? entry : e)) : [...held, entry],
+      }
+      if (recorded !== undefined && entry.rev >= recorded) this.heldGone.delete(entry.id)
+      return
+    }
+    // Ordinary sent rows are not remembered. A row that left the tray, or a cancel or fire this window
+    // may not have been showing, is: a late older schedule must not put it back.
+    const watched = known
+      || entry.data.removed === true
+      || entry.data.scheduledFired === true
+      || entry.data.status === 'cancelled'
+    if (watched) this.noteHeldGone(entry.id, entry.rev)
+    if (!known) return
+    this.hello = { ...this.hello, held: held.filter((e) => e.id !== entry.id) }
+  }
+
   /** A bot's or group's chat, trace entries included. */
   allEntries(botId: string) {
     const list = this.entries.get(botId)
     return list ? withoutRemoved(list) : []
+  }
+
+  /** The ids of a chat's rows the user took back (`removed`, which `allEntries` hides): the tray reads this so a
+   * stale `hello.held` copy of one cannot put the row back after the chat has dropped it. */
+  takenBack(botId: string): Set<string> {
+    const gone = new Set<string>()
+    for (const e of this.entries.get(botId) ?? []) if (e.data.removed) gone.add(e.id)
+    return gone
   }
 
   /** Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go. */
@@ -408,7 +469,11 @@ export class BotMirror extends Observable {
     if (i >= 0) {
       // A late API response mustn't undo a newer SSE update.
       if (e.rev < list[i]!.rev) return
+      const moved = list[i]!.seq !== e.seq
       list[i] = e
+      // A scheduled message takes a new seq when it fires. Replacing only its row would leave the delivered
+      // text back at the time it was scheduled instead of beside its reply.
+      if (moved) list.sort((a, b) => a.seq - b.seq)
     } else {
       // Replace the optimistic copy of a message we sent.
       const nonce = e.kind === 'user' ? e.data.clientNonce : undefined

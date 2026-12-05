@@ -253,6 +253,92 @@ impl Actor {
         }
     }
 
+    /// `updateScheduled` on a message still waiting in the live queue: its text changes where it waits, or it
+    /// leaves the queue to fire at its time (`chat::schedule`). One already with the agent (`steer`) goes out
+    /// as asked: the store then says what became of it. A hold that finds nothing to do changes nothing and
+    /// tells the caller, so the API can refuse the optimistic edit. `pasted` is what this edit pasted; those
+    /// blocks are merged onto the row after the new text is in place, so a mark is judged against that text.
+    pub(super) fn hold(
+        &mut self,
+        entry_id: &str,
+        text: Option<&str>,
+        not_before: Option<i64>,
+        expected_rev: Option<i64>,
+        pasted: &[String],
+    ) -> Result<()> {
+        if self.steers_in_flight.contains_key(entry_id) {
+            tracing::warn!(bot = %self.cfg.id, entry = entry_id, "a hold arrived for a message already with the agent");
+            return Err(anyhow!("that message isn't waiting any more"));
+        }
+        let Some(at) = self.queued_at(entry_id) else {
+            tracing::warn!(bot = %self.cfg.id, entry = entry_id, "a hold arrived for a message no longer queued");
+            return Err(anyhow!("that message isn't waiting any more"));
+        };
+        // The store row first: if the row can't be read or written, the message stays live-queued rather
+        // than falling out of both paths — a write that doesn't land (the row is gone, or the write
+        // errored) leaves the queue row exactly where it was.
+        let mut wrote = false;
+        let saved = match self.hub.edit_entry(entry_id, |cur| {
+            if expected_rev.is_some_and(|rev| rev != cur.rev) {
+                return Ok(false);
+            }
+            if let Some(t) = text {
+                crate::chat::messages::set_text(&mut cur.data, t);
+            }
+            // After set_text, so a block that exists only in the new text is still contained.
+            let incoming: Vec<&str> = pasted.iter().map(String::as_str).collect();
+            crate::chat::messages::merge_pasted(&mut cur.data, &incoming);
+            if let Some(at) = not_before {
+                cur.data["status"] = json!("scheduled");
+                cur.data["notBefore"] = json!(at);
+            }
+            // An edit decides the routing too: `/side` is answered off to the side, and `/plan` opens a
+            // plan thread, as a message typed now or a fired schedule is, not handed to the bot as its turn.
+            if crate::chat::messages::is_side(&self.cfg, &cur.data) {
+                cur.data["side"] = true.into();
+            } else if let Some(o) = cur.data.as_object_mut() {
+                o.remove("side");
+            }
+            if crate::chat::messages::is_plan(&self.cfg, &cur.data) {
+                cur.data["plan"] = true.into();
+            } else if let Some(o) = cur.data.as_object_mut() {
+                o.remove("plan");
+            }
+            wrote = true;
+            Ok(true)
+        }) {
+            Ok(saved) if wrote => saved,
+            Ok(_) => {
+                tracing::warn!(bot = %self.cfg.id, entry = entry_id, "a hold arrived for a message changed since it was read");
+                return Err(anyhow!("that message changed underneath you; take another look"));
+            }
+            Err(error) => {
+                tracing::warn!(bot = %self.cfg.id, entry = entry_id, error = format!("{error:#}"), "a hold found no store row; the message stays live-queued");
+                return Err(anyhow!("that message isn't waiting any more"));
+            }
+        };
+        // A message held for later leaves the live queue now. A live one edited into `/side` or `/plan`
+        // does too: its answer comes from that path, never from the queue the bot's next turn drains.
+        let aside = not_before.is_none() && (saved.data["side"] == true || saved.data["plan"] == true);
+        if not_before.is_some() || aside {
+            self.queue.remove(at);
+        } else if text.is_some() {
+            // The queue's copy is the prompt `Cmd::Send` built: its message id, the note it
+            // answers, an expanded `/skill` and its files' paths. An edit rebuilds that from the
+            // row that landed rather than replacing all of it with the sheet's bare text.
+            let prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &saved);
+            if let Some(Queued::User { text: waiting, .. }) = self.queue.get_mut(at) {
+                prompt.clone_into(waiting);
+            }
+        }
+        if aside && let Err(error) = crate::chat::messages::hand_on(&self.hub, &self.cfg, &saved) {
+            tracing::warn!(bot = %self.cfg.id, entry = entry_id, error = format!("{error:#}"), "couldn't hand on a queued /side question or /plan command");
+        }
+        // The roster previews the chat's newest message.
+        self.hub.emit_bot(&self.cfg.id);
+        Ok(())
+    }
+
     /// The user's messages still queued in the bot's own chat, written again as its newest entries (the old copies
     /// removed), so they read below what was just added there: the *New session* divider.
     pub(super) fn requeue_below(&mut self) {

@@ -87,6 +87,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 ref={(el) => { rows.current[i] = el }}
                 role="option"
                 aria-selected={i === menu.index}
+                data-highlighted={i === menu.index ? '' : undefined}
                 className={`menu-row ${i === menu.index ? 'highlight' : ''}`}
                 title={detail || title}
                 onMouseEnter={() => menu.hover(i)}

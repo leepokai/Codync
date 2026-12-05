@@ -30,9 +30,7 @@ impl CodexAgent {
     /// Ends every session's process, once the client has gone away.
     pub async fn stop_all(&self) {
         let sessions: Vec<_> = self.sessions.lock().await.drain().map(|(_, s)| s).collect();
-        for session in sessions {
-            session.stop().await;
-        }
+        futures::future::join_all(sessions.iter().map(|s| s.stop())).await;
     }
 
     async fn session(&self, params: &Value) -> Result<Arc<Session>, RpcError> {

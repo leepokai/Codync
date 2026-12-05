@@ -32,7 +32,7 @@ class SlashCommandsTest {
         assertTrue("an older host doesn't get it", SlashCommands.list(bot, "", emptyList()).none { it.name == "plan" })
         assertNull(SlashCommands.builtIn(bot, "/plan"))
         val listed = SlashCommands.list(bot, "", emptyList(), planThreads = true).map { it.name }.filter { it != "fast" }
-        assertEquals(listOf("side", "plan"), listed)
+        assertEquals(listOf("side", "new", "plan"), listed)
         assertTrue("a bare /plan fills in the topic", SlashCommands.builtIn(bot, "/plan", planThreads = true)!!.fills)
         assertEquals(listOf("plan"), SlashCommands.list(bot, "pl", emptyList(), planThreads = true).map { it.name })
         assertTrue("a group opens none", SlashCommands.list(Bot("g", "Team", kind = "group"), "", emptyList(), planThreads = true).none { it.name == "plan" })

@@ -176,8 +176,8 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 
 @Test func planIsListedBesideSideOnlyOnAHostWithPlanThreads() throws {
     let offered = try bot(#"{"id":"b","fastModeSupport":"offered"}"#)
-    #expect(SlashCommands.list(for: offered, query: "", skills: []).map(\.name) == ["fast", "side"], "an older host has none")
-    #expect(SlashCommands.list(for: offered, query: "", skills: [], plans: true).map(\.name) == ["fast", "side", "plan"])
+    #expect(SlashCommands.list(for: offered, query: "", skills: []).map(\.name) == ["fast", "side", "new"], "an older host has none")
+    #expect(SlashCommands.list(for: offered, query: "", skills: [], plans: true).map(\.name) == ["fast", "side", "new", "plan"])
     #expect(SlashCommands.list(for: offered, query: "pla", skills: [], plans: true).map(\.action) == [.plan])
     #expect(SlashCommands.builtIn(for: offered, draft: "/plan", plans: true)?.action == .plan, "a bare /plan fills in the topic")
     #expect(SlashCommands.builtIn(for: offered, draft: "/plan") == nil, "an older host would send it to the agent")

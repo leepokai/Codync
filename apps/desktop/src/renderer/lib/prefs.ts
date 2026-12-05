@@ -126,6 +126,8 @@ export const prefs = {
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),
+  /** Doubao as only its picture, or the chosen icon large with Doubao in the corner. */
+  agentPortrait: pref<'original' | 'icon'>('agentPortrait', 'icon'),
   onboardingDone: pref('macAccountOnboardingCompleted', false),
   /** Chose to go on without signing in; signing in ends it. */
   withoutAccount: pref('withoutAccount', false),

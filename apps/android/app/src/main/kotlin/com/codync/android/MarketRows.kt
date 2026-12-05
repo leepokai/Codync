@@ -104,11 +104,13 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A coding agent's logo by ACP registry id, in its brand color when it has one; a terminal glyph otherwise. */
+/** A coding agent's logo by ACP registry id, in its brand color when it has one; a terminal glyph otherwise.
+ * A logo that carries its own colors is drawn as itself. */
 @Composable internal fun AgentIcon(registry: String?, size: Dp) {
     val tint = AGENT_TINTS[registry]?.let { Color(it) } ?: Palette.text
     val res = agentIconRes(registry)
-    if (res != null) Image(painterResource(res), null, Modifier.size(size).clearAndSetSemantics {}, colorFilter = ColorFilter.tint(tint))
+    if (res != null) Image(painterResource(res), null, Modifier.size(size).clearAndSetSemantics {},
+        colorFilter = if (agentIconIsColor(registry)) null else ColorFilter.tint(tint))
     else Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = tint)
 }
 

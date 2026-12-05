@@ -6,6 +6,7 @@ public struct BotRow: View {
     /// The agent whose logo marks the avatar, if any.
     let agent: String?
     @Environment(BotStore.self) private var model
+    @AppStorage(AgentPortraits.storageKey) private var portraitStyle = AgentPortraits.icon
 
     public init(bot: Bot, agent: String? = nil) {
         self.bot = bot
@@ -17,11 +18,21 @@ public struct BotRow: View {
     private let lineSpacing: CGFloat = 4
 
     public var body: some View {
+        let registry = agent.map { model.agentRegistry($0) }
+        let original = portraitStyle == AgentPortraits.original
+        let members = model.members(of: bot)
         HStack(spacing: 12) {
-            AvatarWithStatus(bot: bot, members: model.members(of: bot), size: avatar)
+            AvatarWithStatus(bot: bot, members: members, size: avatar, showsCharacter: !original)
+                .background {
+                    if original && bot.isGroup {
+                        GroupAgentFaces(registries: members.map { model.agentRegistry($0.runningAgent) }, size: avatar)
+                    } else if original, let registry {
+                        AgentIcon(registry: registry, size: avatar)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
-                    if let agent {
-                        AgentBadge(registry: model.agentRegistry(agent), size: avatar * 0.4)
+                    if let registry, !original {
+                        AgentBadge(registry: registry, size: avatar * 0.4)
                     }
                 }
             VStack(alignment: .leading, spacing: lineSpacing) {

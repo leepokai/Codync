@@ -19,4 +19,7 @@ cases = {
 }
 for path, expected in cases.items():
     assert icons.compact(path, 24) == expected, (path, icons.compact(path, 24))
+assert icons.android_color("currentColor") == "#FF000000"
+assert icons.android_color("#37E1BE") == "#FF37E1BE"
+assert icons.android_color("#abc") == "#FFAABBCC"
 print("agent_icons: ok")

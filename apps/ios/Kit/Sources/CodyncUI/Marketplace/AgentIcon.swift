@@ -3,26 +3,35 @@ import SwiftUI
 import UIKit
 
 /// A coding agent's logo, by ACP registry id or by Codync's id for agents outside the registry,
-/// tinted like text; a terminal glyph otherwise.
+/// tinted like text; a terminal glyph otherwise. A logo that carries its own colors (its asset is
+/// original, not a template) is drawn as itself.
 public struct AgentIcon: View {
     let registry: String?
     let size: CGFloat
+
+    /// SVGs whose fills are the logo, matching the desktop color marks.
+    /// Kiro's asset is an opaque portrait and is not a template, so it stays original too.
+    private static let colorLogos: Set<String> = ["doubao", "kiro"]
 
     public init(registry: String?, size: CGFloat = 20) {
         self.registry = registry
         self.size = size
     }
 
+    private var drawsItsOwnColors: Bool { registry.map(Self.colorLogos.contains) ?? false }
+
     public var body: some View {
-        Group {
+        let mark = Group {
             if let name = registry.map({ "agent-\($0)" }), Self.exists(name) {
-                Image(name, bundle: .module).resizable().scaledToFit()
+                Image(name, bundle: .module)
+                    .renderingMode(drawsItsOwnColors ? .original : .template)
+                    .resizable().scaledToFit()
             } else {
                 Image(systemName: "terminal").resizable().scaledToFit().padding(size * 0.1)
             }
         }
         .frame(width: size, height: size)
-        .foregroundStyle(tint)
+        if drawsItsOwnColors { mark } else { mark.foregroundStyle(tint) }
     }
 
     /// Registry logos are one-color; paint the ones with a known brand color in it.
@@ -44,7 +53,11 @@ public struct AgentIcon: View {
 
     /// The logo alone, for places that take an `Image` (the system menu).
     public static func image(registry: String?) -> Image {
-        if let name = registry.map({ "agent-\($0)" }), exists(name) { Image(name, bundle: .module) } else { Image(systemName: "terminal") }
+        if let name = registry.map({ "agent-\($0)" }), exists(name) {
+            return Image(name, bundle: .module)
+                .renderingMode(registry.map(colorLogos.contains) == true ? .original : .template)
+        }
+        return Image(systemName: "terminal")
     }
 
     private static func exists(_ name: String) -> Bool {

@@ -351,7 +351,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         // A card the walk kept past the budget's edge may spend the reserve when its whole row is read. Without one the
         // read stays inside [budget], so a resident chat cannot hold the window's ceiling plus the reserve.
         val readBudget = budget + if (rows.any { it.entry.isBeyondWindow }) BEYOND_EDGE_READ_CHARS else 0
-        return answerable(db, rows, readBudget).map { it.entry }
+        return answerable(rows, readBudget).map { it.entry }
     }
 
     /**
@@ -361,13 +361,13 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
      * headroom, so a card behind an already full preview stays a stub without answers until the chat is opened.
      */
     private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int): List<KeptRow> =
-        answerable(db, newestPayloads(db, bot, limit.toLong()) { windowRows(it, limit, PREVIEW_BYTES) }, PREVIEW_BYTES)
+        answerable(newestPayloads(db, bot, limit.toLong()) { windowRows(it, limit, PREVIEW_BYTES) }, PREVIEW_BYTES)
 
     /**
      * [rows] with each approval the computer still waits on read whole, by its stored payload, when that row fits in
      * [budget] together with every retained row ([answerableRows]).
      */
-    private fun answerable(db: SQLiteDatabase, rows: List<KeptRow>, budget: Long): List<KeptRow> =
+    private fun answerable(rows: List<KeptRow>, budget: Long): List<KeptRow> =
         answerableRows(rows, budget) { bot, id -> storedPayload(bot, id) }
 
     /**

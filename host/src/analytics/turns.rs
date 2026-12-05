@@ -127,9 +127,14 @@ pub fn agent_fell_back(
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
-pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
-    capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not; `on_command`:
+/// another agent, which runs on the command of the chain's step on it.
+pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool, on_command: bool) {
+    capture(
+        hub,
+        Event::ChatModelPicked,
+        obj(json!({"agent": agent, "onFallback": on_fallback, "onCommand": on_command})),
+    );
 }
 
 /// What the step a turn fell back to changes (`agent_fell_back`'s `step`).

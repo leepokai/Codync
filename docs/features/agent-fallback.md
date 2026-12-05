@@ -265,7 +265,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   back** (`switchBack {botId}`, or `{botId, taskId}` for a thread) ends the head's rest (its model's too) and moves an
   idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
-  first among its fallbacks (nothing the user set up is dropped). Either way a picked login that rests stops resting and
+  first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
+  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login that rests stops resting and
   an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
 
 ## The handover ledger
@@ -403,7 +404,7 @@ All additive (no `minApp` change):
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
-- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback}`; `agent_returned {agent,
+- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.

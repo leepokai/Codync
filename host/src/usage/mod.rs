@@ -389,8 +389,12 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         return;
     }
     let mut readings: FuturesUnordered<BoxFuture<'_, ()>> = FuturesUnordered::new();
+    let default_logins = default_logins_read();
     for reader in readers {
         readings.push(Box::pin(async move {
+            if !default_logins {
+                return;
+            }
             let reading = match (reader.read)(hub).await {
                 Outcome::Read(windows) => Reading::All(windows),
                 // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
@@ -408,6 +412,13 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         }
     }
     while readings.next().await.is_some() {}
+}
+
+/// `CODYNC_DEFAULT_LOGIN_USAGE=off`, the e2e sandbox (`npm run dev -- --cdp`): the host never reads the plan of the
+/// computer's own default logins, so a test's made-up reading (Claude's status line) is the only one and the result
+/// doesn't depend on the machine's account. Login profiles are the host's own folders and are still read.
+fn default_logins_read() -> bool {
+    std::env::var("CODYNC_DEFAULT_LOGIN_USAGE").map_or(true, |value| value != "off")
 }
 
 /// The login profiles listed under `reader`'s agent, when it can read one.

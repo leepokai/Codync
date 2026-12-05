@@ -80,7 +80,13 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-- assertVisible: "Details"
+# The thread's details are in its header's ⋯ menu (thread-header.yaml walks the rest of that menu).
+- tapOn:
+    id: "thread-more"
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 10000
+- runFlow: subflows/close-menu.yaml
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"

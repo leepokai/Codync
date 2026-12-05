@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { api, attach, claudeStatusline, dropLoginProfile, openPage, sandbox } from './sandbox.ts'
+import { api, attach, claudeStatusline, dropLoginProfile, openPage, sandbox, withUsageShown } from './sandbox.ts'
 
 type Window = { id: string; percent: number }
 type Provider = { id: string; windows: Window[]; loginProfiles?: { id: string; name: string; windows: Window[] }[] }
@@ -31,8 +31,8 @@ test('The Usage page lists each login of an agent with login profiles, with its 
   test.skip(!service, 'Needs Claude Code installed on this computer.')
   if (!service) return
   let profile: string | undefined
+  const restore = await withUsageShown(page, 'claude', true)
   try {
-    await api(page, 'setUsageShown', { id: 'claude', shown: true })
     await claudeStatusline(12, 34, null)
     await openUsage(page)
     const agent = page.locator('.settings-usage-provider', { hasText: 'Claude' })
@@ -74,7 +74,7 @@ test('The Usage page lists each login of an agent with login profiles, with its 
     expect((await claude())?.loginProfiles).toBeUndefined()
   } finally {
     if (profile) await dropLoginProfile(page, profile).catch(() => {})
-    await api(page, 'setUsageShown', { id: 'claude', shown: service.shown }).catch(() => {})
+    await restore().catch(() => {})
     await page.reload().catch(() => {}) // Closes Settings, which would cover the next spec's window.
     await browser.close()
   }
@@ -87,8 +87,8 @@ test('The Usage page marks a login whose check failed as out of date, until the 
   test.skip(!service, 'Needs Claude Code installed on this computer.')
   if (!service) return
   let profile: string | undefined
+  const restore = await withUsageShown(page, 'claude', true)
   try {
-    await api(page, 'setUsageShown', { id: 'claude', shown: true })
     const added = await api<{ loginProfile: { id: string } }>(page, 'addLoginProfile', { backend: 'claude', kind: 'account' })
     profile = added.loginProfile.id
     markSignedIn(profile)
@@ -114,7 +114,7 @@ test('The Usage page marks a login whose check failed as out of date, until the 
     await expect(work).not.toContainText('Out of date')
   } finally {
     if (profile) await dropLoginProfile(page, profile).catch(() => {})
-    await api(page, 'setUsageShown', { id: 'claude', shown: service.shown }).catch(() => {})
+    await restore().catch(() => {})
     await page.reload().catch(() => {}) // Closes Settings, which would cover the next spec's window.
     await browser.close()
   }

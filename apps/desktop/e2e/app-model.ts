@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test'
-import { api, d1 } from './sandbox.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { api, d1, sandbox } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
 
@@ -32,14 +34,40 @@ async function exposeApp(page: Page) {
 /** The bots (and groups) this computer's host has, once the app has caught up with the host's events. */
 export async function localBots(page: Page) {
   await exposeApp(page)
-  const { rev } = await api<{ rev: number }>(page, 'hello', {})
   // A sandbox just started may not show its own computer yet: until it does, nothing has been read (-1).
   const read = () => page.evaluate(() => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     return app?.local ? { rev: app.local.rev, bots: [...app.local.bots.values()].map(({ id, name, lead, createdAt }) => ({ id, name, lead: Boolean(lead), createdAt })) } : { rev: -1, bots: [] }
   })
-  await expect.poll(async () => (await read()).rev, { timeout: 60_000 }).toBeGreaterThanOrEqual(rev)
+  // The app's rev is the last bot or entry change it has, and `hello.rev` counts every change (a setting, a login
+  // profile): caught up is when the host has no bot or entry change after the app's.
+  await expect.poll(async () => (await read()).rev >= 0 && !(await botChangeAfter((await read()).rev)), { timeout: 60_000 }).toBe(true)
   return (await read()).bots
+}
+
+/** The bot and entry events the app's rev counts (`bot-sync.ts`), by the rev each carries. */
+const changeRev = (event: { type: string; rev?: number; bot?: { rev: number }; entry?: { rev: number } }) =>
+  event.type === 'bot' ? event.bot?.rev : event.type === 'botDeleted' ? event.rev : event.type === 'entry' || event.type === 'threadEntry' ? event.entry?.rev : undefined
+
+/** Whether the sandbox host has a bot or entry change after `rev`: its catch-up from `rev` (the events it sends at once,
+ * then nothing while nothing changes) holds one. */
+async function botChangeAfter(rev: number) {
+  const { home, port } = sandbox()
+  const stop = new AbortController()
+  const quiet = setTimeout(() => stop.abort(), 1500)
+  let text = ''
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/events?since=${rev}`, {
+      headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` }, signal: stop.signal,
+    })
+    const decoder = new TextDecoder()
+    for await (const chunk of res.body ?? []) text += decoder.decode(chunk as Uint8Array, { stream: true })
+  } catch (error) {
+    if (!stop.signal.aborted) throw error
+  } finally {
+    clearTimeout(quiet)
+  }
+  return text.split('\n').filter((line) => line.startsWith('data: ')).some((line) => (changeRev(JSON.parse(line.slice(6))) ?? 0) > rev)
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

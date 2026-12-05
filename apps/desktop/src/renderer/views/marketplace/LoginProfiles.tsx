@@ -72,6 +72,7 @@ export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A b
       {(backend.loginProfiles ?? []).map((profile) => (
         <LoginProfileLine
           key={profile.id}
+          id={profile.id}
           name={profile.name ?? tr('New login profile')}
           label={profile.label ?? null}
           detail={profile.kind === 'apiKey' ? keyDetail(profile).map((part) => tr(part)) : [
@@ -115,7 +116,9 @@ export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A b
  * One login profile: its name, which the pencil turns into a field (Enter saves, Escape leaves it; an empty
  * name goes back to who it signs in), what's known of it, and its actions.
  */
-function LoginProfileLine({ name, label, detail, rename, children }: {
+function LoginProfileLine({ id, name, label, detail, rename, children }: {
+  /** The login profile's id (none for the default login), which the row carries as `data-login-profile`. */
+  id?: string
   name: string
   label: string | null
   detail: (string | null | undefined)[]
@@ -129,7 +132,7 @@ function LoginProfileLine({ name, label, detail, rename, children }: {
     if (typed.trim() !== (label ?? '')) rename(typed)
   }
   return (
-    <HStack gap={10} className="agent-step-row login-profile">
+    <HStack gap={10} className="agent-step-row login-profile" data-login-profile={id}>
       <VStack as="span" gap={2} grow>
         {editing ? (
           <input

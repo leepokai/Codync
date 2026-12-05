@@ -2,7 +2,7 @@
    of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
 .model-picker {
   width: 380px;
-  max-height: var(--anchored-room);
+  max-height: var(--available-height);
   display: flex;
   flex-direction: column;
   padding: 0 !important;
@@ -256,11 +256,12 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 4px;
+  padding: 8px 10px;
   background: var(--group);
 }
 .model-picker-speed {
+  flex: none;
   display: flex;
   padding: 2px;
   border-radius: var(--radius-s);
@@ -271,7 +272,7 @@
   align-items: center;
   gap: 4px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 7px;
   border-radius: 6px;
   font-size: var(--text-caption);
   color: var(--secondary);
@@ -281,19 +282,27 @@
   color: var(--text);
   box-shadow: var(--shadow-s);
 }
-/* The footer's menus (summarizing, permissions), together at its right end. */
+/* The footer's menus: summarizing in the middle (between equal margins), permissions at the right end. Only the
+   permissions' label gives way when the panel is narrow. */
 .model-picker-footer-menu {
-  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 28px;
-  padding: 0 8px;
+  min-width: 0;
+  padding: 0 6px;
   border-radius: var(--radius-s);
   color: var(--secondary);
   transition: background-color var(--hover);
 }
-.model-picker-footer-menu + .model-picker-footer-menu {
+.model-picker-compaction {
+  flex: none;
+  margin: 0 auto;
+}
+.model-picker-permissions {
+  margin-left: auto;
+}
+.model-picker-compaction + .model-picker-permissions {
   margin-left: 0;
 }
 .model-picker-footer-menu:hover,

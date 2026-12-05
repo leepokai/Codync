@@ -128,8 +128,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "threadModel": true,
                 // Whether a bot with a new message moves to the top of the roster (`setAutoOrder`).
                 "autoOrder": hub.auto_order(),
-                // How many days after it last ended a thread is deleted, 0 never (`setThreadKeepDays`); a host that
-                // says it also lists older threads (`olderThreads`).
+                // How many days after it last ended a thread is deleted, 0 never, 30 until the user chooses
+                // (`setThreadKeepDays`); a host that says it also lists older threads (`olderThreads`).
                 "threadKeepDays": crate::chat::work::archive::keep_days(&hub.store),
                 // `resetCredentials` can be used here (a Codync Cloud computer's keeper holds its credentials).
                 "credentialsReset": !crate::remote::managed::is_managed(&hub.store),
@@ -168,7 +168,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello
         }
         "refreshBackends" => {
-            tokio::task::spawn_blocking(backends::hydrate_path).await?;
+            crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
         }

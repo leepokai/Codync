@@ -96,7 +96,7 @@ fn project_memory(cfg: &BotConfig) -> Value {
         Ok(text) => json!({"path": path.to_string_lossy(), "text": text}),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({"path": path.to_string_lossy(), "text": ""}),
         Err(error) => {
-            tracing::warn!(%error, "couldn't read Claude Code's memory");
+            tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's memory");
             Value::Null
         }
     }

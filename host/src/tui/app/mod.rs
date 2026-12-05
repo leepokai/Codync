@@ -41,7 +41,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, ModelOption, OwnMemory};
+pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
@@ -64,8 +64,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, Folder, MAX_THREADS, Origin, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts,
-    is_shared, threads_at_once, word,
+    Background, BotWork, Folder, MAX_THREADS, Origin, ReplyThread, Sections, Source, Threads, WorkStatus, WorkTask,
+    can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -178,6 +178,8 @@ pub struct App {
     pub unfolded: HashSet<String>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
+    /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
+    pub hidden_open: bool,
     /// Agents folded on the project files sheet (`foldedProjectAgents` on the other clients); this run only.
     pub folded_project_agents: HashSet<String>,
     /// Section order for this terminal session; the empty name is the unsectioned Bots group.
@@ -295,6 +297,7 @@ impl App {
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
+            hidden_open: false,
             folded_project_agents: HashSet::new(),
             section_order: Vec::new(),
             call_entries: HashMap::new(),

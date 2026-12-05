@@ -9,7 +9,7 @@ conversation and compaction. The design, including what is still to come, is in
 | | Where | Owner | Lifetime |
 |---|---|---|---|
 | Transcript | SQLite `entries` | Codync | One persistent chat per bot; replies quote the message they answer |
-| Model context | ACP session (`bots.session_id`) | The harness | Until *New session* (the bot's menu), a rollover (Fresh conversations), a failed resume, an agent/model/command/folder change, or a sign-in the agent can't carry over; each [fallback agent](agent-fallback.md) keeps its own, parked while another answers |
+| Model context | ACP session (`bots.session_id`) | The harness | Until *New session* (the bot's menu, or `/new`), a rollover (Fresh conversations), a failed resume, an agent/model/command/folder change, or a sign-in the agent can't carry over; each [fallback agent](agent-fallback.md) keeps its own, parked while another answers |
 | Long-term memory | Markdown files per layer (`MEMORY.md` and notes); versions and who wrote what in SQLite `memory_*` tables | Codync: the bots, through their tools or their own file tools, and dreaming | Forever, across sessions |
 
 Codync never replays the transcript into a session. Each turn sends only the new message(s); the harness keeps
@@ -18,7 +18,7 @@ its own context and compacts it itself.
 ## Instruction snapshot (`host/src/chat/context.rs`)
 
 - The bot's instructions are rendered once, in English and kept general: profile (name, description), how to
-  message the user, where the user is (Codync's apps, not the engine's own CLI; one conversation that goes on, with New session in the bot's menu to start over),
+  message the user, where the user is (Codync's apps, not the engine's own CLI; one conversation that goes on, with New session in the bot's menu or `/new` to start over),
   that Codync's instructions are defaults (`PRECEDENCE`, in every session and thread: they apply where the user's own
   instruction files, engine settings, skills, hooks and memory rules say nothing; where those conflict with them or
   a task's brief, the user's win, and the steps they require are part of the work; it covers how the work is done, never where the
@@ -210,8 +210,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
   `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
-- **The user's threshold** (*Summarize long chats* in a Claude Code or Codex bot's settings, the bot's
-  `compaction`): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
+  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
@@ -252,8 +252,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   The iPhone and desktop show the draft card with *Keep this conversation* and a pencil that opens the editor
   sheet; once sent it folds to "Started a fresh conversation with this summary.", which unfolds to what it
   carried, and once kept it leaves no line. In the terminal, pick the line (`v`, `j`/`k`), then `o` unfolds it,
-  `e` edits and `K` keeps the chat. The user starts a new session from the bot's menu (terminal: ^k *New session for this bot…*), not with a
-  `/` command.
+  `e` edits and `K` keeps the chat. The user starts a new session from the bot's menu (terminal: ^k *New session for this bot…*), or with `/new`.
 
 ## Turns
 
@@ -273,10 +272,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one
   that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
   that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).
-- *New session* (`newSession`) cancels the running turn as Stop does (a routine's run in the chat too; tasks that
+- *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
+  `via: "command"`; never a group's) cancels the running turn as Stop does (a routine's run in the chat too; tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new
   session, waiting routines each in their own, and running threads report into it. A handoff card still in draft is
-  withdrawn, so no summary of the old conversation is carried in.
+  withdrawn, so no summary of the old conversation is carried in. The chat gets a notice `{"text": "New session",
+  "newSession": true}` (`Actor::new_session_line`), which every client draws as a divider (a hairline either side of
+  the label; the terminal a `─` rule): the messages above it stay in sight, but the new start is marked at it
+  (`park::fresh_key`), so no recap, catch-up or ledger an agent is told later reaches back past it; messages still
+  waiting in the queue move below it (`requeue_below`), since they run in the new session. A group member's
+  reply thread starting over after its most turns (`StartedBy::Rollover`) draws none; neither do a compaction's
+  rollover (its handoff card says so), a rewind, or a change of agent, model or folder.
 - `turn.inflight.<bot>` records when the running turn in the bot's chat started. If the host stops mid-turn (update, crash, restart), the next
   start resumes that session with a hidden "you were interrupted, don't repeat finished steps" prompt. If the
   session can't be resumed, or the turn started over an hour ago, it does nothing.

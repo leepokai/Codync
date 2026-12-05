@@ -1,18 +1,43 @@
-//! Admission, capacity and the hop limit for bot messages.
+//! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
 use crate::LockExt;
 use anyhow::{Result, bail};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use super::MAX_PENDING_MESSAGES;
-
-const MAX_REQUEST_HOPS: u8 = 8;
-const _: () = assert!(MAX_REQUEST_HOPS == 8, "limit::NOTICE and its translations say 8");
+/// Requests between this computer's bots that wait for their recipients to start them, host-wide.
+const MAX_PENDING_MESSAGES: usize = 64;
 pub(super) const MAX_PENDING_MESSAGES_PER_SENDER: usize = 16;
 
-/// Nothing waits on a message, so there is no wait graph: capacity and the chain's hop count
-/// bound what bots can start.
+/// Which queue a refused message found full: the `queue` of `bot_message_queue_full`. Only requests that wait to
+/// start fill them: a recipient taking one gives its place back (`MessageLifetime::start`).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Full {
+    Sender,
+    Host,
+}
+
+impl std::fmt::Display for Full {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sender => write!(
+                f,
+                "{MAX_PENDING_MESSAGES_PER_SENDER} of your requests already wait for their recipients to start them: send more once some start (each one's reply comes back to you as a turn)"
+            ),
+            Self::Host => write!(
+                f,
+                "{MAX_PENDING_MESSAGES} bot requests already wait to start on this computer: try again once some start"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Full {}
+
+/// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
+/// user pauses near the usage limit (`limit`). Hops are counted, not capped.
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 
@@ -31,8 +56,10 @@ pub(super) struct RequestState {
     pub(super) active: HashMap<String, Turn>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
-    /// Turns whose chain already stopped at the hop limit: the user gets one notice per turn.
-    stopped: HashSet<String>,
+    /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
+    paused: HashSet<String>,
+    /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
+    replied: HashSet<String>,
 }
 
 impl Requests {
@@ -47,11 +74,11 @@ impl Requests {
         let mut state = self.0.locked();
         let hops = state.next_hop(turn)?;
         if state.messages >= MAX_PENDING_MESSAGES {
-            bail!("too many pending bot messages");
+            return Err(Full::Host.into());
         }
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if *count >= MAX_PENDING_MESSAGES_PER_SENDER {
-            bail!("too many pending bot messages from this bot (limit {MAX_PENDING_MESSAGES_PER_SENDER})");
+            return Err(Full::Sender.into());
         }
         *count += 1;
         state.messages += 1;
@@ -80,17 +107,21 @@ impl Requests {
     pub fn start_turn(&self, bot: &str, turn: Turn) {
         let mut state = self.0.locked();
         state.active.insert(bot.to_owned(), turn);
-        state.stopped.remove(bot);
+        state.paused.remove(bot);
+        state.replied.remove(bot);
     }
 
-    /// Whether `turn`'s running turn may make no more handoffs.
-    pub(super) fn at_hop_limit(&self, turn: &str) -> bool {
-        self.0.locked().at_hop_limit(turn)
+    /// The handoffs `turn`'s running turn is into its chain, when it runs in its own chat (0: the user's own turn).
+    pub(crate) fn chain_hops(&self, turn: &str) -> Option<u8> {
+        match self.0.locked().active.get(turn) {
+            Some(&Turn::Chat(hops)) => Some(hops),
+            _ => None,
+        }
     }
 
-    /// Whether this is the first time `turn`'s running turn was stopped at a limit: the user gets one notice a turn.
-    pub(super) fn first_stop(&self, turn: &str) -> bool {
-        self.0.locked().stopped.insert(turn.to_owned())
+    /// Whether this is the first time `turn`'s running turn paused its chain: the user gets one notice a turn.
+    pub(super) fn first_pause(&self, turn: &str) -> bool {
+        self.0.locked().paused.insert(turn.to_owned())
     }
 
     /// Whether `bot`'s running turn answers another bot's request.
@@ -98,33 +129,36 @@ impl Requests {
         matches!(self.0.locked().active.get(bot), Some(Turn::Request))
     }
 
+    /// Whether `bot` has no turn running and its last one answered another bot's request.
+    pub(super) fn replied(&self, bot: &str) -> bool {
+        self.0.locked().replied.contains(bot)
+    }
+
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
-        state.active.remove(bot);
-        state.stopped.remove(bot);
+        if matches!(state.active.remove(bot), Some(Turn::Request)) {
+            state.replied.insert(bot.to_owned());
+        } else {
+            state.replied.remove(bot);
+        }
+        state.paused.remove(bot);
     }
 }
 
 impl RequestState {
-    fn at_hop_limit(&self, turn: &str) -> bool {
-        matches!(self.active.get(turn), Some(&Turn::Chat(hops)) if hops >= MAX_REQUEST_HOPS)
-    }
-
     fn next_hop(&self, from: &str) -> Result<u8> {
-        if self.at_hop_limit(from) {
-            bail!(
-                "bot request hop limit ({MAX_REQUEST_HOPS}) reached: the user has a Continue button in the chat to start a new chain; tell them where things stand and end your turn"
-            )
-        }
         match self.active.get(from) {
-            None => bail!("the requesting bot is no longer working"),
+            None if self.replied.contains(from) => bail!(
+                "message_bot works only while your turn runs, and the turn that answered another bot's request is over: its last message has already gone back as the reply, so a later result can't follow it. Next time, wait in the foreground for background work (a subagent, a command) and put its result in that reply"
+            ),
+            None => bail!("message_bot works only while your turn runs"),
             Some(Turn::Request) => {
                 bail!(
                     "message_bot isn't available while answering another bot's request: say what you need in your reply"
                 )
             }
-            Some(&Turn::Chat(hops)) => Ok(hops + 1),
+            Some(&Turn::Chat(hops)) => Ok(hops.saturating_add(1)),
         }
     }
 }
@@ -134,21 +168,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exhausted_chain_rejects_messages_without_reserving_capacity() {
+    fn a_long_chain_goes_on_counting_its_hops() {
         let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(MAX_REQUEST_HOPS));
-        let message = requests.reserve_message("a");
-        assert!(message.unwrap_err().to_string().contains("hop limit"));
-        assert_eq!(requests.0.locked().messages, 0);
-        requests.start_turn("a", Turn::Chat(0));
-        assert_eq!(requests.reserve_message("a").unwrap(), 1);
-    }
-
-    #[test]
-    fn last_allowed_handoff_is_admitted() {
-        let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(MAX_REQUEST_HOPS - 1));
-        assert_eq!(requests.reserve_message("a").unwrap(), MAX_REQUEST_HOPS);
+        requests.start_turn("a", Turn::Chat(40));
+        assert_eq!(requests.chain_hops("a"), Some(40));
+        assert_eq!(requests.reserve_message("a").unwrap(), 41);
+        requests.start_turn("a", Turn::Chat(u8::MAX));
+        assert_eq!(requests.reserve_message("a").unwrap(), u8::MAX, "the count stops at its top, the chain doesn't");
+        requests.start_turn("a", Turn::Request);
+        assert_eq!(requests.chain_hops("a"), None);
     }
 
     #[test]
@@ -162,10 +190,18 @@ mod tests {
     #[test]
     fn a_bot_outside_a_turn_cannot_send() {
         let requests = Requests::default();
-        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("no longer working"));
+        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("works only while your turn runs"));
         requests.start_turn("a", Turn::Chat(0));
         requests.end_turn("a");
-        assert!(requests.reserve_message("a").is_err());
+        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        assert!(!refusal.contains("already gone back as the reply"), "no request was answered: {refusal}");
+        requests.start_turn("a", Turn::Request);
+        requests.end_turn("a");
+        assert!(requests.replied("a"));
+        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        assert!(refusal.contains("already gone back as the reply"), "{refusal}");
+        requests.start_turn("a", Turn::Chat(0));
+        assert!(!requests.replied("a"), "a new turn clears it");
     }
 
     #[test]
@@ -178,7 +214,7 @@ mod tests {
             requests.reserve_message("a").unwrap();
         }
         let result = requests.reserve_message("a");
-        assert!(result.unwrap_err().to_string().contains("from this bot (limit 16)"));
+        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Sender)));
         assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES_PER_SENDER);
         requests.reserve_message("b").unwrap();
         requests.release_message("a");
@@ -204,7 +240,7 @@ mod tests {
         assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES);
         requests.start_turn("e", Turn::Chat(0));
         let result = requests.reserve_message("e");
-        assert_eq!(result.unwrap_err().to_string(), "too many pending bot messages");
+        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Host)));
         assert!(!requests.0.locked().messages_by_sender.contains_key("e"));
         requests.release_message("a");
         requests.reserve_message("e").unwrap();

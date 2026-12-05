@@ -172,6 +172,10 @@
 .roster-row.selected {
   background: var(--roster-selected);
 }
+/* A hidden bot's row (the Hidden section) shows faded; its hover and selection don't. */
+.roster-row.dimmed > * {
+  opacity: 0.5;
+}
 /* Rows the pointer passes over while dragging don't light up. */
 .pointer-dragging .roster-row.hovered:not(.selected) {
   background: none;
@@ -284,36 +288,16 @@
   text-align: center;
 }
 
-.context-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-.action-menu,
-.action-submenu {
-  position: absolute;
-  padding: 7px;
-  background: var(--panel);
-  box-shadow: var(--shadow-l);
-  animation: panel-in var(--fade) both;
-}
-.action-menu,
-.action-submenu {
+.anchored-panel.action-menu {
   width: 260px;
+  padding: 7px;
   border-radius: var(--radius-l);
+  box-shadow: var(--shadow-l);
 }
 /* Rows past the window's height scroll; the menu's outline stays put. */
 .action-menu-rows {
   max-height: calc(100vh - 30px);
   overflow-y: auto;
-}
-@keyframes panel-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
 }
 .panel-row {
   display: flex;
@@ -324,14 +308,16 @@
   padding: 0 10px;
   border-radius: var(--radius-s);
   color: var(--text);
+  outline: none;
 }
 .panel-row.destructive {
   color: var(--danger);
 }
-.panel-row.highlight {
+.panel-row[data-highlighted],
+.panel-row[data-popup-open] {
   background: rgba(var(--text-rgb), 0.08);
 }
-.panel-row:disabled {
+.panel-row[data-disabled] {
   opacity: 0.4;
 }
 .panel-divider {

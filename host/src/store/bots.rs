@@ -111,8 +111,11 @@ impl Store {
         Ok(())
     }
 
+    /// Marks bot `id` deleted and drops what it kept, in one transaction: all of it or, on an error, none, so a
+    /// failed delete leaves the bot live (`Hub::delete_bot` stops its actor only after this).
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
-        let c = self.db.locked();
+        let mut db = self.db.locked();
+        let c = db.transaction()?;
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
@@ -149,6 +152,7 @@ impl Store {
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
+        c.commit()?;
         Ok(rev)
     }
 
@@ -238,6 +242,27 @@ mod tests {
     use crate::store::tests::temp_store;
 
     #[test]
+    fn a_delete_that_fails_changes_nothing() {
+        let s = temp_store();
+        let cfg: BotConfig =
+            serde_json::from_value(serde_json::json!({"id": "b1", "name": "b1", "backend": "claude", "cwd": "/tmp"}))
+                .unwrap();
+        s.save_bot(&cfg).unwrap();
+        s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &serde_json::json!({"text": "hi", "final": true}))
+            .unwrap();
+        s.kv_set("fallback.on.b1", "codex").unwrap();
+        // Its entries can't go (a busy DB, say), after the row was already marked deleted.
+        s.db.locked()
+            .execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'busy'); END")
+            .unwrap();
+        let rev = s.current_rev();
+        assert!(s.delete_bot("b1").is_err());
+        assert!(!s.bot("b1").unwrap().unwrap().deleted, "the bot stays live");
+        assert_eq!(s.kv_get("fallback.on.b1").as_deref(), Some("codex"), "and keeps what it had");
+        assert_eq!(s.current_rev(), rev, "no rev was taken");
+    }
+
+    #[test]
     fn rev_sync_and_unread() {
         let s = temp_store();
         let cfg = BotConfig {
@@ -286,6 +311,9 @@ mod tests {
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

@@ -527,7 +527,7 @@ extension ChatView {
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
         if let bot, working {
-            rows.append(ConversationRow("working") {
+            rows.append(ConversationRow("working", isStatus: true) {
                 // Each turn starts folded.
                 WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
                     .id(bot.startedAt)

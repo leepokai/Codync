@@ -80,7 +80,7 @@ async fn a_reload_keeps_the_cursor_on_the_row_it_picked() {
         let follow_ups: Vec<Value> = follow_ups.iter().map(|id| json!({"id": id, "note": "Check the build"})).collect();
         let listing = json!({"routines": [{"id": "r1"}, {"id": "r2"}], "followUps": follow_ups, "runs": []});
         app.on_sheet_reply(Reply::Routines("b".into()), Ok(listing));
-        list(app).picked(&[], None).map(|row| row.id().to_owned()).unwrap_or_default()
+        list(app).picked(BotWork::default()).map(|row| row.id().to_owned()).unwrap_or_default()
     }
 
     let mut app = test_app();

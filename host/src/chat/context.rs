@@ -311,7 +311,7 @@ fn environment(cfg: &BotConfig, chat: bool) -> String {
         "Environment: you run inside Codync. The user talks to you through Codync (its phone, desktop or terminal app), not in {engine}'s own CLI, IDE or app. The engine Codync runs you on is {engine}: where your base instructions describe its CLI, terminal, slash commands or keyboard shortcuts, they describe that engine, not where the user is, so don't point the user to them."
     );
     if chat {
-        line.push_str(" A chat in Codync is one conversation that goes on; where Codync offers New session in the bot's menu (^k in the terminal UI), the user can pick it to start over with a fresh context, and the chat stays.");
+        line.push_str(" A chat in Codync is one conversation that goes on; where Codync offers New session (the bot's menu, ^k in the terminal UI, or /new sent alone in its chat), the user can pick it to start over with a fresh context, and the chat stays.");
     }
     line
 }

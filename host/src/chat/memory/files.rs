@@ -43,7 +43,7 @@ pub fn folders(cfg: &BotConfig) -> Vec<PathBuf> {
         .map(|layer| {
             let dir = folder(layer.as_deref());
             if let Err(error) = std::fs::create_dir_all(&dir) {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't create a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't create a memory folder");
             }
             dir
         })
@@ -127,7 +127,7 @@ fn scan_layer(hub: &Hub, layer: Option<&str>) -> Result<bool> {
         let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
             Err(error) => {
-                tracing::warn!(file = %name, error = %error, "couldn't read a memory file");
+                tracing::warn!(file = %name, error = format!("{error:#}"), "couldn't read a memory file");
                 continue;
             }
         };
@@ -170,7 +170,7 @@ fn listing(dir: &Path) -> (Vec<(String, PathBuf)>, Vec<String>) {
         });
         if let Err(error) = read {
             if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't read a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't read a memory folder");
             }
             unread.push(prefix);
         }
@@ -395,6 +395,6 @@ pub fn remove_bot(id: &str) {
     if let Err(error) = std::fs::remove_dir_all(folder(Some(id)))
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %error, "couldn't remove a deleted bot's memory files");
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's memory files");
     }
 }

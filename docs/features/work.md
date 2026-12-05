@@ -9,11 +9,12 @@ tasks too ([other sources](#other-sources)).
 
 | | The chat | A thread |
 |---|---|---|
+| The agent working in it ([names](../architecture/file-structure.md#names)) | The coordinator | A worker |
 | Session | The bot's main one | Its own, new, told its task and nothing of the chat ([how it begins](#how-a-threads-session-begins)) |
 | Agent process | The bot's | Its own |
 | Transcript | The chat | Its own, read from the task's details |
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
-| Its result | A message | Its task's report, which the bot turns into a message |
+| Its result | A message | Its task's report, which the coordinator turns into a message |
 
 How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Design: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
@@ -35,11 +36,11 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 | Status | Meaning |
 | --- | --- |
 | `waiting` | In the box; no thread works on it |
-| `working` | A thread works on it |
-| `needsYou` | Its thread waits on an approval, a choice or its agent's [sign-in](#fallbacks-and-sign-in) (never saved: a working task reads so while its thread's card is open) |
+| `working` | A thread works on it (also while it waits for the network to come back: activity "Waiting for the network to come back", [offline](agent-fallback.md#the-network); it needs no one) |
+| `needsYou` | Its thread waits on an approval, a choice, its agent's [sign-in](#fallbacks-and-sign-in) or a usage limit to reset (never saved: a working task reads so while its thread's card is open) |
 | `done` | Finished; `result` is what its thread reported |
 | `failed` | It could not be finished; `result` says why |
-| `stopped` | The user or the bot stopped it |
+| `stopped` | The user or the coordinator stopped it |
 
 ## A thread is a bot of its own inside the host
 
@@ -112,9 +113,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   left out, and `placeNote` says why; with `after` it says the task works where that one does. Refused
   outside the bot's own chat with the user (a room, another bot's request, a routine run: `add_task works only in
   your own chat with the user`), in a thread, past 20 waiting tasks, when `after` names
-  no task that is working or waiting, and for the ninth task added in a row with no message from the user (a task
-  added from a report's turn carries that report's hops; the user gets a Continue notice, as at the
-  [handoff limit](bot-collaboration.md#limits)). Stopping the turn that added a task drops it. Refused
+  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
+  carries that report's hops) while the bot's agent or the one its threads start on is past 90% of its plan (the
+  [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
   ([ceilings](codync-network.md#ceilings-auto-and-ask)): its work would run without it.
 - `steer_task {task, how, brief?, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `now` (it cuts in),
@@ -134,7 +135,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and the words are that turn's message; its end is the task's end and its report comes again. So a thread that ended waiting on CI is
   told to go on, in the session that holds the work, instead of a new task starting over. Unlike the user's message it
   keeps to the bot's ceiling as the dispatcher counts it (`full` while `maxThreads` of its work runs, or is still stopping) and counts as one more hop, as a task added
-  from a report does (past `MAX_HOPS`: the Continue notice). A thread that has since gone on to a task that followed
+  from a report does (near the usage limit: the usage brake's Continue notice, refused as `usage`). A thread that has since gone on to a task that followed
   it (`after`) gets the words there, in the same session (with `now`, at its next step). A task in the
   [archive](#older-threads) whose thread works on a task that followed it is told there the same way: it stays in
   the archive and takes no seat or hop check. One with no follower comes back to go on once it may and there is room;
@@ -173,7 +174,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   bot's own tasks, one question at a time a thread; it goes when its task ends or is set aside. Counted in
   `chat_asked`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
-  does now, why it waits, seconds, result.
+  does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `usersNotes`, `chatPassedOn`, whole result,
   `after`, `followedBy`, local times, and a page of 30 of its thread's steps (user, agent, notice, tool and card lines,
@@ -428,17 +429,14 @@ also checks, as a fact, never from the message's wording (`Actor::left_running`,
   [dev servers](dev-servers.md). Unsure counts as nothing, so no task waits on a guess; Windows can't tell (no
   sessions there), so it never waits on a process.
 
-The first time (`Task::held`, saved with the task), the task stays working (`Outcome::LeftRunning` →
-`work::hold`): the host posts a message in the thread (`from: host`, which every client shows as what the thread was
-told) asking it to wait for that in the foreground and then report, and the agent and its session stay as they are
-(`release_spent` and `stop_spent` are skipped). That turn's end is the task's end. If it ends normally again while
-something still runs, the task fails with `Failure::Background` and the result `it ended its turn while … still ran`,
-followed by its last message, so every client shows it failed, with that reason and **Try again**. No alert goes out
-for the held turn's end. A message the user wrote to the thread that still waits comes first (`thread::unheard`) and
-doesn't use the hold up: the task goes on with the agent and session kept the same way, and that turn's end is
-checked again; a turn held for a [sign-in](#fallbacks-and-sign-in) never reaches this check; the watchdog looks at the waiting turn as
-at any long one; the hold adds no hop (no report, `MAX_HOPS`). Analytics: `work_held` when a task is held, and
-`work_finished` says `held` with how it then ended.
+Either way the task stays working (`Outcome::Waiting`, `work::finished`) in the [`background` phase](#phases-and-whose-move-it-is):
+its last message is kept as progress (`Task::progress`), no report goes out, and the agent and its session stay as
+they are (`release_spent` and `stop_spent` are skipped). What runs detached shows as the thread's background work
+(`runtime.background`, an `other` entry with id `detached`, `note_left_detached`), so its thread counts as busy and
+every client shows the capsule; the actor looks every 15 s whether it still runs (`tend_detached`,
+`still_detached`; a look that can't tell keeps waiting), and once it ended, or after 4 hours (`DETACHED_MAX`: a
+watcher never ends; what runs then no longer counts as left running), the host asks for the report (`settling`). A message the user wrote to the
+thread that still waits comes first (`thread::unheard`).
 
 ### Background work its agent reports
 
@@ -468,16 +466,58 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
+  it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
+  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
+  host asks for the report (`settling`, `background_ended`). A thread that still reaches its idle stop with its task
+  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
+  (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
+  a sign-in) stops as before.
+- **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
+  host takes it over
+  ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
-  the last that ran and no turn runs, the host asks the thread for its report (`work::ask_report`,
-  `prompts::report_after_stop`). Stopping the task while it waits between turns stops its agent and that work
+  the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).
 - **Its agent stops.** However it stops (it quits or crashes, or the host stops it: a cancel it ignored, a restart
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent
   began by itself ends failed, and a task that waited between turns fails (`Failure::Agent`, "its agent stopped
   while its background work still ran").
-- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped) and
-  `thread_agent_turn` (`agent`).
+- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped; `other` for what a
+  turn left running detached) and `thread_agent_turn` (`agent`).
+
+### Phases and whose move it is
+
+A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
+which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
+that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
+`needsYou`; `chat`: its `ask_chat` call waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
+the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `host`), additive; `work_status` too. Every client
+shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
+answer**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+
+- **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
+  right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
+  a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
+  agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
+  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
+  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
+  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
+  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
+  on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
+  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A host restart that adopts the
+  thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
+  deadline.
+- **A report that only points back.** A report the host asked for (settling) under 200 characters after a longer
+  progress message of the same round starts with that message (`with_progress`, `work_finished` `progressJoined`), so
+  the chat never gets "see above". A report the thread's own turn gives unasked stays as it is. While asked, the
+  thread keeps its agent and session for the request (`work::finished` returns true), as for background work.
+- **No phase** on a working task is a bug: nothing would move it. The watchdog reports one found twice in a row, the
+  sweep each one it fails as lost (`thread_phase_invalid`).
+- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`; `why`;
+  `agent`) and `thread_phase_invalid` (`agent`, `found_by`: `idle`, `watchdog`, `sweep`).
 
 ## Approvals
 
@@ -492,9 +532,9 @@ runs switches its session's mode there and then (`Actor::mode_changed`: Claude C
 an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
 stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
-keeps them; a thread on another agent than the bot's (Advisor mode, or a user's thread on another agent) keeps the
+keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the
 bot's mode as is, which that agent runs in its stand-in where it lacks it (`Modes::stand_in`: never freer than the
-picked mode, [agent fallback](agent-fallback.md)), as Advisor mode's threads always have. A waiting card stops only its thread; the chat goes on.
+picked mode, [agent fallback](agent-fallback.md)), as Thread settings' threads always have. A waiting card stops only its thread; the chat goes on.
 
 ## Fallbacks and sign-in
 
@@ -502,7 +542,7 @@ A thread runs its bot's [fallback chain](agent-fallback.md) with the same actor 
 out of usage, is rate limited, signed out or won't start, the same turn goes on with the next agent. Rests are the
 computer's, so the chat and every thread skip a resting login together.
 
-- **The chain is the bot's** (its threads' own in [Advisor mode](#advisor-mode)), behind the thread's head ([a
+- **The chain is the bot's** (its threads' own in [Thread settings](#thread-settings)), behind the thread's head ([a
   thread's model](#a-threads-model)). A thread takes it when it starts; a change reaches its threads at once
   (`work::bot_changed`, from `Hub::update_bot`), for their next agent, each keeping its head.
 - **Every agent resting for a limit**: with *Resend when the limit resets* on, the task waits, needing the user, until
@@ -539,7 +579,7 @@ Near its agent's usage limit a bot that has **Slow down near usage limit** on ru
 headroom isn't spent by several threads at once. It is off unless the user turns it on. Only a task that would start now (a seat free, or a thread the user started, which takes none) waits for usage;
 one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::near_limit`):
 
-- **Over 75%** (`HEADROOM_PERCENT`) of any plan window of the login the new thread would start on
+- **Over the bot's percent** (`slowNearLimitPercent`, 75% unless the user moved it, 50 to 95 in steps of 5) of any plan window of the login the new thread would start on
   (`fallback::starting`, its login profile or the default login). The windows come from `hub.usage`: the agent's
   usage check every five minutes, and for Claude its status line and the ACP rate-limit event
   ([usage limits](usage-limits.md)). A note (today's tokens, a balance) is no window.
@@ -553,14 +593,15 @@ one waiting for a seat reads as such (`next`, `behind`). What counts (`usage::ne
   has passed don't count. A reading no check contradicts holds however old: Copilot's reader reads every 30 minutes,
   and Claude's status line comes only with a turn.
 
-**Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch: off, the
+**Slow down near usage limit** (`slowNearLimit`, per bot, off unless turned on, `updateBot`) is the switch, in the
+bot's **Usage limits** section with its **Starts at** percent ([usage brakes](usage-limits.md#usage-brakes)): off, the
 bot runs up to `maxThreads` near the limit too (`dispatch::capacity`'s `near_limit` is false). It is off by default
 because a bot that stops starting threads for no reason the user can see reads as stuck; the user who wants the last
 headroom kept turns it on. It was on by default at first (dev builds of 2.56.0): schema 15 turns it off on every bot,
 since the store had written that default into each bot's config and can't tell it from a choice. It is per bot like
-Threads at once, beside it in Settings: whether to spend the last headroom fast is a choice about that bot's work, and
+Threads at once: whether to spend the last headroom fast is a choice about that bot's work, and
 two bots on the same agent may want it differently. Dreaming, the lead's check-ins and the watchdog's wake-up turns
-(`watch.rs`, `Skip::NearLimit`) still wait near the limit whatever it says: they are background work the user didn't
+(`watch.rs`, `Skip::NearLimit`) still wait past 75% (`HEADROOM_PERCENT`) whatever it says: they are background work the user didn't
 ask for.
 
 A task held by it reads `wait: {kind: "usage", agent: "<agent name>"}`; the apps show **Waiting: Claude Code usage near
@@ -572,7 +613,7 @@ so a request that arrives after another app took the last seat leaves it waiting
 a thread. A bot's own `steer_task now` is an ordinary cut-in: it is told why the task waits, and to tell the user. The row, the box lines and
 `usage_guard` name the same agent (`dispatch::guarded_agent`: the one a new thread starts on). The bot's box lines name the reason and both ways out, so the
 bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, kept as `usageHeld` on it, `started_anyway`), `bot_updated`'s
-`slowNearLimit`.
+`slowNearLimit` and `slowNearLimitPercent`.
 
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
 (`Needs <agent> sign-in`) and opens the chat at the card, as for an approval. When the turn left its agent signed
@@ -583,22 +624,22 @@ it comes first, as what the running turn waits on. In the task's
 terminal's thread page `C` signs in there as in the chat; the failure that offers
 **Add a fallback** has no line there, since the transcript holds the failure itself.
 
-## Advisor mode
+## Thread settings
 
 The bot's chat plans and hands work on; its threads may run on another agent, model or login, with fallbacks of their
 own: a strong model in the chat and a cheaper or faster one for the work, or another vendor's. Bot settings → Agent →
-**Advisor mode** sets `threadAgent` (a fallback-shaped step; null: off, the threads run on the bot's own) and
+**Thread settings** sets `threadAgent` (a fallback-shaped step; null: off, the threads run on the bot's own) and
 `threadFallbacks` (`updateBot`; `threadAgent: null` turns it off, and the host then keeps no threads' chain).
 Turning it on in the apps starts the threads on the bot's own agent, model and fallbacks, for the user to change.
 
 - **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain, and
   Auto for a mode the chat's agent named (the chat's Fast mode only on the same agent). Every thread starts from it,
   routine runs and other bots' requests too.
-- **A change of the threads' agent leaves threads already started on theirs.** Turning Advisor mode on or off, or
+- **A change of the threads' agent leaves threads already started on theirs.** Turning Thread settings on or off, or
   picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
   starts there. The user can still move one thread to another agent or login from its model chip
   ([a thread's model](#a-threads-model)).
-- **Both chains count**: the host validates the threads' chain as a bot's own (each login once, at most three
+- **Both chains count**: the host validates the threads' chain as a bot's own (each login and model once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
 - `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
 
@@ -836,7 +877,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   whatever the user's `status.showUntrackedFiles` says), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced), and the report says so. Anything else that is still there is kept, with its branch, and the task's report to the chat names
+  forced; one git refuses to remove stays, and is counted, `worktree_remove_failed`), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
+  it ([dev servers](dev-servers.md)). Anything else that is still there is kept, with its branch, and the task's report to the chat names
   the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
   over once its thread's turn has ended; it reports nothing.
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
@@ -933,10 +975,12 @@ host from before kept tasks for `recall_task` in kv `work-past.<bot>`; they move
 a thread a task in the box still names staying where it is. Most of their threads were already gone: those tasks are
 only recalled, never listed.
 
-- **Kept for good by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to 3650,
-  `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days after it
-  last ended: the archived task, its parked thread bot with its transcript (`Hub::delete_bot`), its own folder (a
-  thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
+- **Deleted after 30 days by default.** `threadKeepDays` (kv, per computer; `setThreadKeepDays {days}`, 0 or 7 to
+  3650, `hello.threadKeepDays`, a `threadKeepDays {days}` event to connected apps) deletes a thread that many days
+  after it last ended (`DEFAULT_DAYS`, 30, while the kv has no choice; every choice is stored, 0 "keep forever" and 30
+  included, so a later default never overrides it; hosts before 2.57.3 stored "keep forever" as no key, so those got
+  the default too): the archived task, its parked thread bot with its
+  transcript (`Hub::delete_bot`), its own folder (a thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
   start, once a day and as the choice changes. The `threadKeepDays` event goes out after the deletion, as the choice
   changes and whenever the daily look deleted some, and apps list their older threads again on every one, the same
   number or not. Writing to a thread reopens it and its clock starts again when it ends.
@@ -952,7 +996,7 @@ only recalled, never listed.
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
-- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`),
+- Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
   `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
 
 ## Wire
@@ -981,7 +1025,11 @@ only recalled, never listed.
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
 - Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
-- Bot: `threadAgent` and `threadFallbacks` ([Advisor mode](#advisor-mode)), set with `updateBot`. Absent on an older host.
+- Bot: `replyThreads`: its [group reply threads](groups-and-replies.md) that work now or wait on the user (a card in
+  their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
+  `chat::group::thread::working`, read from the runtimes, so a reply thread's turn starting or ending re-sends the
+  member, as any thread's does, and so does a reply thread deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
+- Bot: `threadAgent` and `threadFallbacks` ([Thread settings](#thread-settings)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
 - Bot: `projects` (strings, the first the default; `createBot` / `updateBot`, the whole list), and `projectGitRepos`
@@ -1000,7 +1048,7 @@ only recalled, never listed.
 - Bot: `sharedFolders` (`{<project path>: [<folder>]}`, `updateBot`; [filling a new worktree](#filling-a-new-worktree)).
   `hello.worktreeFill: true` on a host that fills new worktrees.
 - `hello.threadFolders: true`: a thread without a bot that names no `cwd` gets [a folder of its own](#threads-without-a-bot).
-- `hello.threadKeepDays` (0: never), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
+- `hello.threadKeepDays` (0: never, 30 until the user chooses), `setThreadKeepDays {days}`, the `threadKeepDays {days}` event and
   `olderThreads {botId?, before?}` → `{threads: [task + botId], more}`: [older threads](#older-threads).
 - `startThread {botId?, text, attachments?, setup?: {backend?, loginProfile?, cwd?, place?, model?: {id, options}, approval?: {mode}}}` →
   `{botId, taskId}`: [a thread the user starts](#other-sources), without `botId` [without a bot](#threads-without-a-bot).
@@ -1136,13 +1184,29 @@ aliases: the host sends and takes only the new names. What it had stored is read
   conversation again.
 - **Thread ids**: a new thread is `thread-<uuid>`. A thread started before the update keeps its id `task-<uuid>`
   (`store::is_thread_id` knows both), since its transcript, session and cards are keyed by it; it goes when its task
-  is deleted ([older threads](#older-threads): only as the user's `threadKeepDays` says, never by default).
+  is deleted ([older threads](#older-threads): as the computer's `threadKeepDays` says, 30 days after it last ended by default).
 
 ## In the apps
 
 The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers, Recent), `Threads at once` in its
 Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
+
+**Outside the limit.** The Details' **Threads** card lists only the live tasks that take a seat (`work[].seat`, the
+host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
+`seat` counts every live task). Right under it, a card with a **dashed outline** instead of the solid one (what runs
+there isn't counted), titled **Outside the limit** with how many rows it has, lists
+what works beside the seats: the live tasks with `seat: false`, needs-you first, as the Threads rows (same actions,
+the row opens its thread or its card), then the bot's `replyThreads`, each the group's name, what it does (else
+*Replying in the group*; *Needs you* while a card waits) and its time, opening the group's chat. It is hidden when
+empty; the Threads card shows while any task is live or waits and it has a row (a seated thread or a free seat), so
+a bot with only reply threads at work, or an Unlimited one with only threads the user started, shows the dashed card
+alone. An older host (before 2.55.0) lends the seat of a thread of the bot's own that asks the user (`seat: false`
+while it asks), so on it that thread moves to this card while its card waits. The split is each client's work sections (`workSections` on the desktop, `WorkSections`
+in CodyncKit and Android's core, `Sections` in the terminal); the terminal draws the card as its heading with a
+dashed rule, and Return on a reply row opens the group. Plan threads ([plan threads](../plans/plan-threads.md)) take
+no seat (`seat: false`), so they land here with no change in the apps. Opening a row of the card counts
+`outside_thread_opened` (`kind`: `thread` or `reply`; [analytics events](../reference/analytics-events.md)).
 
 ## Restart and cleanup
 
@@ -1184,7 +1248,11 @@ aren't watched: their result has an owner other than the bot's chat. What it fla
 - **card**: an approval or choice card of the thread has waited on the user for 2 hours. The user gets one reminder
   per card: the needs-you alert (`AlertKind::NeedsInput`, opening the bot's chat; none when the bot's alerts are off).
 
-A thread that waits on the user (a card, a sign-in) is never flagged otherwise, nor is one between turns.
+Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
+background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
+resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
+the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`) and reports one in no phase found twice
+in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
 hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.
@@ -1230,7 +1298,10 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
   in the transcript, and the report is the last turn's.
 - No subagent rows. A workflow shows its name and its latest activity, not its phases and agents.
 - Background work an agent reports needs Claude's adapter (`async_task_*`); other agents' background work is only
-  what [background work left running](#background-work-left-running) sees.
+  what [background work left running](#background-work-left-running) sees. OpenCode's background subagents run inside
+  its engine (`opencode serve`), which that check counts as the agent's own (#515), so a task never waits on them:
+  only the prompts (`task_prompt`, `request_prompt`) ask the thread to wait for them, and a result it tries to send
+  after a request's reply is refused (#725, [bot collaboration](bot-collaboration.md)).
 - A worktree is a new checkout: what git ignores in the bot's folder (installed packages, build output, local env
   files) isn't in it, and removing an untouched one deletes what its thread left there ignored.
 - On Windows a worktree whose agent process is still in it can't be removed and stays (kept). A host that stops

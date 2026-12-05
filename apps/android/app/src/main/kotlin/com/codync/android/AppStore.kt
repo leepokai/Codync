@@ -229,7 +229,7 @@ class AppStore internal constructor(
             cantWait(link)?.let { throw it }
             delay(100)
         }
-        @Suppress("UNREACHABLE_CODE") error("Unreachable")
+        @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
     } ?: throw waitedTooLong(channel?.state?.value)
 
     /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */

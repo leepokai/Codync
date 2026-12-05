@@ -34,18 +34,6 @@ fn has_reading(usage: &Value, id: &str) -> bool {
     usage["providers"].as_array().is_some_and(|providers| providers.iter().any(|provider| provider["id"] == id))
 }
 
-/// Claude's status line, which needs no CLI: the one reading a test host can get.
-async fn claude_reading(host: &Host) {
-    let response = reqwest::Client::new()
-        .post(format!("{}/ingest/statusline", host.base))
-        .bearer_auth(&host.token)
-        .json(&json!({"rate_limits": {"five_hour": {"used_percentage": 12.0}}}))
-        .send()
-        .await
-        .expect("the request reaches the server");
-    assert!(response.status().is_success());
-}
-
 #[tokio::test]
 async fn a_choice_reaches_the_other_clients_and_a_hidden_reading_stays_on_the_host() {
     let host = Host::start().await;
@@ -55,7 +43,8 @@ async fn a_choice_reaches_the_other_clients_and_a_hidden_reading_stays_on_the_ho
 
     usage_until(&mut other_client, "a new bot's agent is listed and on", |usage| shown(usage, "claude") == Some(true))
         .await;
-    claude_reading(&host).await;
+    // Claude's status line, which needs no CLI: the one reading a test host can get.
+    common::claude_statusline(&host.base, &host.token, 12.0).await;
     let landed = usage_until(&mut other_client, "Claude's reading landed", |usage| has_reading(usage, "claude")).await;
     assert_eq!(landed["usage"]["providers"][0]["registry"], "claude-acp");
 

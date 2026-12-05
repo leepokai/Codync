@@ -45,6 +45,10 @@ pub(crate) struct Kept {
     pub plan_entry: Option<String>,
     pub sent: Vec<String>,
     pub last_text: Option<String>,
+    /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
+    /// refusal a usage limit, also once this turn is taken over.
+    #[serde(default)]
+    pub agent_text: String,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
@@ -69,8 +73,11 @@ pub(crate) enum Keeping {
     Left { idle: bool },
     /// This host took it over.
     Adopted { idle: bool },
-    /// It wasn't taken over (or, `NotSaved`, left): the agent was stopped and the turn resumed the old way, if at all.
+    /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
+    /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
+    /// working or not (`task`): the agent stopped with the host.
+    Stopped { why: Unkept, idle: bool, task: bool },
     /// Bots' agents run without shims on this host.
     Unavailable(Unavailable),
 }
@@ -96,15 +103,70 @@ pub(crate) enum Unkept {
     Unreadable,
     /// The host stopped while the agent ran without a shim (one didn't start), so the agent stopped with it.
     Unshimmed,
+    /// The host stopped while something tied the agent to it, so the agent stopped with it.
+    Tied(Tie),
+}
+
+/// What tied an agent to the host that stopped, so it stopped with that host instead of staying in its shim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tie {
+    /// A cloud computer's keeper grants, which end with the host.
+    Grants,
+    /// A turn the next host wouldn't resume (a request from another bot, a group's, a routine's or a workflow's).
+    NotResumable,
+    /// A card or question waiting on the user.
+    Card,
+    /// Another bot's request, a group or routine turn, or a workflow step it answers.
+    Request,
+    Compaction,
+    /// A turn the agent began by itself, which no prompt answer ends.
+    AgentTurn,
+    /// A steer whose answer the turn's end waits for.
+    Steer,
+    /// A stop the agent hasn't answered yet.
+    Cancel,
+    /// A switch or restart it is due for (another agent, model or folder, a stale process, a spent session).
+    Restart,
+    /// A session it is opening, or a turn whose prompt hasn't gone out yet.
+    Opening,
+    /// Its session isn't open in it.
+    NoSession,
+    /// A thread's agent whose task ended: the next host takes up no thread without one.
+    NoTask,
+    /// The shim refused to let it go, or its answer arrived as it detached.
+    Detach,
+}
+
+impl Tie {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Grants => "grants",
+            Self::NotResumable => "not_resumable",
+            Self::Card => "card",
+            Self::Request => "request",
+            Self::Compaction => "compaction",
+            Self::AgentTurn => "agent_turn",
+            Self::Steer => "steer",
+            Self::Cancel => "cancel",
+            Self::Restart => "restart",
+            Self::Opening => "opening",
+            Self::NoSession => "no_session",
+            Self::NoTask => "no_task",
+            Self::Detach => "detach",
+        }
+    }
 }
 
 /// Reports `keeping` for a turn on `backend`.
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
-    let idle = matches!(keeping, Keeping::Left { idle: true } | Keeping::Adopted { idle: true });
+    let idle = matches!(
+        keeping,
+        Keeping::Left { idle: true } | Keeping::Adopted { idle: true } | Keeping::Stopped { idle: true, .. }
+    );
     let (outcome, error) = match keeping {
         Keeping::Left { .. } => ("left", None),
         Keeping::Adopted { .. } => ("adopted", None),
-        Keeping::Failed(why) => ("failed", Some(why.name())),
+        Keeping::Failed(why) | Keeping::Stopped { why, .. } => ("failed", Some(why.name())),
         Keeping::Unavailable(Unavailable::NoCopy) => ("unavailable", Some("no_copy")),
         Keeping::Unavailable(Unavailable::NoStart) => ("unavailable", Some("no_start")),
     };
@@ -115,11 +177,14 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     if let Some(error) = error {
         props.insert("error".to_owned(), error.into());
     }
+    if let Keeping::Stopped { task: true, .. } = keeping {
+        props.insert("task".to_owned(), "working".into());
+    }
     analytics::capture(hub, Event::TurnKept, props);
 }
 
 impl Unkept {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::AgentChanged => "agent_changed",
             Self::NoMark => "no_mark",
@@ -130,6 +195,7 @@ impl Unkept {
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",
             Self::Unshimmed => "unshimmed",
+            Self::Tied(tie) => tie.name(),
         }
     }
 }
@@ -228,6 +294,7 @@ mod tests {
             plan_entry: None,
             sent: Vec::new(),
             last_text: None,
+            agent_text: String::new(),
             seg: None,
             message: None,
             renamed: None,

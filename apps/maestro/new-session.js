@@ -1,8 +1,9 @@
 // Makes the bot and group `new-session.yaml` checks, on the host the phone is paired with (HOST_PORT and HOST_TOKEN,
 // passed with `-e`). The bot's agent is host/tests/fixtures/mode_agent.py (MODE_AGENT, its full path), which answers each
 // message with `mode agent · ` and what it was sent; the first message of a session also carries the bot's profile, so
-// an answer holding `</bot-profile>` ran in a fresh session. `STEP=second` sends the message after New session and
-// fails unless it opened one; `CLEANUP`, when the flow completes, deletes both again.
+// an answer holding `</bot-profile>` ran in a fresh session. `STEP=<word>` sends that word and fails unless it opened
+// one; `DIVIDERS` and `SENT` check how many New session dividers and messages of the user's the chat holds; `CLEANUP`,
+// when the flow completes, deletes the bot and group again.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -26,8 +27,15 @@ const answer = (botId, text) => {
 if (typeof CLEANUP !== 'undefined') {
   if (output.group) api('deleteBot', { botId: output.group.id })
   if (output.bot) api('deleteBot', { botId: output.bot.id })
-} else if (typeof STEP !== 'undefined' && STEP === 'second') {
-  if (!answer(output.bot.id, 'second').includes('</bot-profile>')) throw new Error('the next turn ran in the old session')
+} else if (typeof STEP !== 'undefined') {
+  if (!answer(output.bot.id, STEP).includes('</bot-profile>')) throw new Error(`${STEP} ran in the old session`)
+} else if (typeof DIVIDERS !== 'undefined') {
+  const entries = api('history', { botId: output.bot.id }).entries
+  const dividers = entries.filter((e) => e.kind === 'notice' && e.data.newSession === true).length
+  const sent = entries.filter((e) => e.kind === 'user').length
+  if (dividers !== Number(DIVIDERS) || sent !== Number(SENT)) {
+    throw new Error(`expected ${DIVIDERS} dividers and ${SENT} messages, got ${dividers} and ${sent}`)
+  }
 } else {
   const tag = Math.random().toString(36).slice(2, 6)
   const name = `Session check ${tag}`

@@ -22,6 +22,16 @@ pub enum OwnMemory {
     Shared,
 }
 
+/// One of the agent's own `/` commands, as the bot lists it (`agentCommands`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentCommand {
+    pub name: String,
+    /// What it says it does, else what it takes after its name.
+    pub about: String,
+    /// One of the agent's skills the host hands over by file: it counts later in a message too.
+    pub skill: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Bot {
     pub id: String,
@@ -51,6 +61,8 @@ pub struct Bot {
     /// Where the user dragged it (see `App::roster`).
     pub position: i64,
     pub hidden: bool,
+    /// The computer's box of threads without a bot (`plain`): always hidden, never listed.
+    pub plain: bool,
     /// Its roster section; `None` for none (the host trims and checks the name).
     pub section: Option<String>,
     pub notify: bool,
@@ -75,14 +87,20 @@ pub struct Bot {
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
     pub self_fallbacks: bool,
-    /// Advisor mode: the agent its threads run on; `None`: off.
+    /// Thread settings: the agent its threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
-    /// The threads' fallbacks; `None`: the host has no Advisor mode.
+    /// The threads' fallbacks; `None`: the host has no Thread settings.
     pub thread_fallbacks: Option<Vec<crate::store::Fallback>>,
     /// The fallback agent it's on now; `None` on its own.
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
     pub step_login_profile: Option<String>,
+    /// Which step of its chain that is (1: its first fallback): what tells two steps on one login apart.
+    pub step: Option<usize>,
+    /// The model that step runs.
+    pub step_model: Option<String>,
+    /// How its own agent rests while it is on that step: its login, or its own model on it (`agentStep.headRest`).
+    pub head_rest: Option<(i64, Reason)>,
     /// On a fallback, its own login rests no more: the next message goes back to it (`agentStep.headBack`).
     pub head_back: bool,
     /// Agents of its chain resting now.
@@ -91,8 +109,8 @@ pub struct Bot {
     pub dev_servers: Vec<super::super::manage::DevServer>,
     pub connectors: Vec<String>,
     pub skills: Vec<String>,
-    /// The `/` commands of the agent it runs on now, as `(name, description)`.
-    pub agent_commands: Vec<(String, String)>,
+    /// The `/` commands of the agent it runs on now.
+    pub agent_commands: Vec<AgentCommand>,
     pub status: Status,
     pub activity: String,
     pub started_at: Option<i64>,
@@ -113,13 +131,17 @@ pub struct Bot {
     pub work: Vec<WorkTask>,
     /// The most threads it runs at once; `None` from a host before the box.
     pub max_threads: Option<work::Threads>,
+    /// Its group reply threads at work, oldest first: threads outside its box and seats.
+    pub reply_threads: Vec<work::ReplyThread>,
     /// How it stands outside its chat (`bot.outside.status`); `None` from a host before it.
     pub outside: Option<Status>,
     /// A thread that starts beside another in the same git repository gets a worktree of its own; `None` from a host
     /// before worktrees.
     pub thread_worktrees: Option<bool>,
     /// One thread at a time near its agent's usage limit (`slowNearLimit`); `None` from a host without the setting.
-    pub slow_near_limit: Option<bool>,
+    pub slow_near_limit: Option<Brake>,
+    /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
+    pub pause_near_limit: Option<Brake>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
     pub git_repo: bool,
     /// The host can run git; true from a host that doesn't say.
@@ -300,6 +322,7 @@ impl Bot {
             lead: v["lead"] == true,
             position: v["position"].as_i64().unwrap_or(0),
             hidden: v["hidden"].as_bool().unwrap_or(false),
+            plain: v["plain"] == true,
             section: v["section"].as_str().map(str::to_owned),
             notify: v["notify"].as_bool().unwrap_or(true),
             computer: v["computer"].as_bool().unwrap_or(false),
@@ -321,6 +344,12 @@ impl Bot {
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
+            step: v["agentStep"]["step"].as_u64().and_then(|s| usize::try_from(s).ok()),
+            step_model: v["agentStep"]["model"].as_str().map(str::to_owned),
+            head_rest: {
+                let rest = &v["agentStep"]["headRest"];
+                rest["until"].as_i64().zip(Reason::deserialize(&rest["reason"]).ok())
+            },
             head_back: v["agentStep"]["headBack"] == true,
             resting: serde_json::from_value(v["resting"].clone()).unwrap_or_default(),
             dev_servers: serde_json::from_value(v["devServers"].clone()).unwrap_or_default(),
@@ -333,7 +362,11 @@ impl Bot {
                 .filter_map(|c| {
                     // What it says it does, else what it takes after its name, as the other apps show.
                     let about = c["description"].as_str().filter(|d| !d.is_empty()).or(c["hint"].as_str());
-                    Some((c["name"].as_str()?.to_owned(), about.unwrap_or_default().to_owned()))
+                    Some(AgentCommand {
+                        name: c["name"].as_str()?.to_owned(),
+                        about: about.unwrap_or_default().to_owned(),
+                        skill: c["skill"].as_bool().unwrap_or(false),
+                    })
                 })
                 .collect(),
             status: status(&v["status"]).unwrap_or(Status::Idle),
@@ -350,8 +383,10 @@ impl Bot {
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
+            reply_threads: work::ReplyThread::list(&v["replyThreads"]),
             thread_worktrees: v["threadWorktrees"].as_bool(),
-            slow_near_limit: v["slowNearLimit"].as_bool(),
+            slow_near_limit: Brake::parse(v, "slowNearLimit"),
+            pause_near_limit: Brake::parse(v, "pauseNearLimit"),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
             projects: strs(&v["projects"]),
@@ -439,6 +474,31 @@ fn chat_dot(v: &Value) -> Option<Dot> {
     }
     let count = |key: &str| v[key].as_i64().unwrap_or(0);
     Dot::of_chat(Badge { unread: count("unread"), waiting: count("waiting") })
+}
+
+/// A usage brake of the bot's (Usage limits): on or off, and the usage percent it starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brake {
+    pub on: bool,
+    /// `None` from a host before the brakes' percents (2.57.2 has only `slowNearLimit`).
+    pub percent: Option<u8>,
+}
+
+impl Brake {
+    /// `key` and `<key>Percent` of bot `v`; `None` from a host without the brake.
+    fn parse(v: &Value, key: &str) -> Option<Self> {
+        let on = v[key].as_bool()?;
+        let percent = v[format!("{key}Percent")].as_u64().and_then(|p| u8::try_from(p).ok());
+        Some(Self { on, percent })
+    }
+
+    /// One step ([`crate::store::BRAKE_STEP`]) up or down, within what the host takes.
+    #[must_use]
+    pub fn stepped(self, d: isize) -> Self {
+        let (range, step) = (crate::store::BRAKE_PERCENTS, crate::store::BRAKE_STEP);
+        let step = |p: u8| if d < 0 { p.saturating_sub(step) } else { p.saturating_add(step) };
+        Self { percent: self.percent.map(|p| step(p).clamp(*range.start(), *range.end())), ..self }
+    }
 }
 
 #[cfg(test)]

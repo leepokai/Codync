@@ -60,7 +60,10 @@ fn shield() {
     {
         // SAFETY: PR_SET_DUMPABLE takes plain integers and touches no memory of ours.
         if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
-            tracing::warn!(error = %std::io::Error::last_os_error(), "couldn't keep this cloud computer's host from its agents");
+            tracing::warn!(
+                error = format!("{:#}", std::io::Error::last_os_error()),
+                "couldn't keep this cloud computer's host from its agents"
+            );
         }
     }
 }
@@ -90,7 +93,7 @@ async fn follow_host(hub: &Arc<Hub>, keeper: &str) {
     match tokio::task::spawn_blocking(move || client::update(&asked.store, host)).await {
         Ok(Ok(())) => tracing::info!(from = keeper, to = host, "updated this computer's keeper"),
         Ok(Err(e)) => tracing::warn!(error = format!("{e:#}"), "couldn't update this computer's keeper"),
-        Err(e) => tracing::warn!(error = %e, "couldn't update this computer's keeper"),
+        Err(e) => tracing::warn!(error = format!("{e:#}"), "couldn't update this computer's keeper"),
     }
 }
 

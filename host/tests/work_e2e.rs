@@ -266,8 +266,9 @@ async fn finals(host: &Host, bot: &str, thread: &Value) -> Vec<String> {
 }
 
 /// #634: a thread that ends its turn while something it started in the background still runs (a review, a CI run it
-/// watches) hasn't finished its task: its progress line isn't the report, and the work it waits on isn't cut off. The
-/// host asks it once to wait for that, and its next turn's end is the task's.
+/// watches) hasn't finished its task: it is in the background phase, its progress line isn't the report, and the work
+/// it waits on isn't cut off. Once that work ends the host asks it for its report, once, and that turn's end is the
+/// task's.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not_over() {
@@ -289,15 +290,18 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     let alive = std::process::Command::new("/bin/kill").args(["-0", pid.trim()]).status().unwrap().success();
     release(&host, &bot, "review");
     assert_eq!(now["status"], "working", "its background work still runs, so the task isn't over: {now}");
+    assert_eq!((&now["phase"], &now["next"]), (&json!("background"), &json!("thread")), "{now}");
     assert_ne!(now["result"], progress, "a progress line isn't its report");
     assert!(alive, "the work it waits on isn't cut off with its agent");
     let done = task(&host, &bot, "Review", "done").await;
-    assert_eq!(done["result"], "Report Review: it finished, all green", "its report came once the work had: {done}");
+    let report = format!("{progress}\n\nReport Review: it finished, all green");
+    assert_eq!(done["result"], report, "its report, asked for once the work ended, starts with its progress: {done}");
     assert!(host.workspace(&bot).join("detached-done").exists());
-    let asked = host.log(&bot, "prompts.jsonl").into_iter().filter(|p| {
-        p["text"].as_str().unwrap_or_default().contains("[Codync: you ended your turn while a command started")
-    });
-    assert_eq!(asked.count(), 1, "asked once to wait");
+    let asked = host
+        .log(&bot, "prompts.jsonl")
+        .into_iter()
+        .filter(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: What you left running has ended"));
+    assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
 /// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
@@ -349,7 +353,12 @@ async fn a_stopped_workflow_has_its_thread_asked_for_the_report() {
     wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
     release(&host, &bot, "review");
     let done = task(&host, &bot, "Review", "done").await;
-    assert_eq!(done["result"], "Report after the stop", "{done}");
+    // Short, after what it said as the work started: the report asked for starts with that.
+    assert_eq!(
+        done["result"],
+        "Report Review: briefed; no chat; started the workflow, waiting for it to finish\n\nReport after the stop",
+        "{done}"
+    );
 }
 
 /// A turn the agent begins by itself just as the thread's turn ends is part of it: the task ends once both have, with
@@ -422,23 +431,46 @@ async fn a_task_waiting_on_its_agents_workflow_stops_or_fails_with_its_agent() {
     assert_eq!(failed["result"], "its agent stopped while its background work still ran", "{failed}");
 }
 
-/// #634: a thread that ends its turn again while its background work still runs, after it was asked to wait, has
-/// stopped early: its task fails saying what still ran, never done with a progress line.
+/// A thread whose report, once asked for, only points back to what it said before ("see above") reports that too: the
+/// task's report starts with its progress line.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_thread_that_ends_again_while_its_background_work_runs_stopped_early() {
+async fn a_report_that_only_points_back_starts_with_what_the_thread_said_before() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Review|DETACH:review AGAIN").await;
-    let failed = task(&host, &bot, "Review", "failed").await;
+    let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
     release(&host, &bot, "review");
-    let why = "it ended its turn while a command started in the background still ran. Its last message:\n\n\
-               Still waiting for it";
-    assert_eq!(failed["result"], why, "what it said stays with why: {failed}");
+    let done = task(&host, &bot, "Review", "done").await;
+    let report =
+        "Report Review: briefed; no chat; started the review, waiting for it to finish\n\nStill waiting for it";
+    assert_eq!(done["result"], report, "{done}");
+}
+
+/// A thread whose turn ends with nothing to report, nothing running and nothing it waits on, is asked for its report at
+/// once, not at its idle stop; one that still says nothing fails, never done with an empty report.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_that_ends_without_a_report_is_asked_for_it_at_once() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|SILENT").await;
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: asked, so here it is", "{done}");
+    let asked = host
+        .log(&bot, "prompts.jsonl")
+        .into_iter()
+        .filter(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: Your turn ended without a report"));
+    assert_eq!(asked.count(), 1, "asked once");
+
+    host.reply(&bot, "ADD Quiet|SILENT MUTE").await;
+    let failed = task(&host, &bot, "Quiet", "failed").await;
+    assert_eq!(failed["result"], "it ended without a report", "{failed}");
 }
 
 /// #634: a message the user wrote to the thread while its turn ran takes the next turn first, with the work it left
-/// running still its task's: that turn's end asks it to wait, once, and the task ends with the report.
+/// running still its task's: once that work ends the thread is asked for its report, once, and the task ends with it.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_still_waits_for_it() {
@@ -449,15 +481,21 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let sent = tell(&host, &bot, &working, "also the tests").await;
     assert_eq!(sent["queued"], true, "{sent}");
     release(&host, &bot, "slow");
-    let asked = "[Codync: you ended your turn while a command started";
-    let prompts = wait("the host to ask it to wait", async || {
+    let tell_turn = "in this task's thread";
+    wait("the user's message to be heard", async || {
+        let prompts = host.log(&bot, "prompts.jsonl");
+        prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(tell_turn)).then_some(())
+    })
+    .await;
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    assert_eq!(now["status"], "working", "{now}");
+    release(&host, &bot, "review");
+    let asked = "[Codync: What you left running has ended";
+    let prompts = wait("the host to ask for the report", async || {
         let prompts = host.log(&bot, "prompts.jsonl");
         prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
     })
     .await;
-    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
-    release(&host, &bot, "review");
-    assert_eq!(now["status"], "working", "{now}");
     let at = |what: &str| prompts.iter().position(|p| p["text"].as_str().unwrap_or_default().contains(what)).unwrap();
     assert!(at("in this task's thread") < at(asked), "the user's message first: {prompts:?}");
     let pid = |what: &str| &prompts[at(what)]["pid"];
@@ -466,7 +504,7 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     assert_eq!(done["result"], "Report Review: it finished, all green", "{done}");
     let asked =
         host.log(&bot, "prompts.jsonl").into_iter().filter(|p| p["text"].as_str().unwrap_or_default().contains(asked));
-    assert_eq!(asked.count(), 1, "asked once to wait");
+    assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
 #[tokio::test]
@@ -889,7 +927,7 @@ async fn the_chat_passes_words_on_to_a_task_and_its_one_report_comes_after_them(
 }
 
 #[tokio::test]
-async fn in_advisor_mode_tasks_run_on_the_threads_agent() {
+async fn with_thread_settings_tasks_run_on_the_threads_agent() {
     let host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     let worker = common::fixture_command("work_agent.py", "as=worker");
@@ -1053,6 +1091,106 @@ async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() 
     task(&host, &bot, "Next", "done").await;
     let reports = relayed(&host, &bot).await.into_iter().filter(|t| t.contains("Report Long one:")).count();
     assert_eq!(reports, 1);
+}
+
+/// A thread between turns, waiting on a long workflow its agent reports, keeps its agent past its idle stop and across
+/// a host restart: the idle stop counts from the workflow's end, not from the thread's last turn, so the turn the agent
+/// begins by itself once it read the workflow's end (seconds later, as Claude's does) finds it running; and the
+/// restart leaves the agent in its shim for the next host. The task ends with that turn's report, nothing said of a
+/// restart, and the thread's agent never started twice (2026-12-03: both killed after-change runs mid-task).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart() {
+    let idle = 4;
+    let secs = idle.to_string();
+    let env = [("CODYNC_AGENT_SHIMS", OsStr::new("on")), ("CODYNC_IDLE_STOP_SECS", OsStr::new(&secs))];
+    let mut host = Host::start_with(&env).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review GAP:2").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    thread_turn_ended(&host, &bot, &working["thread"]).await;
+
+    // Past its idle stop many times over while the workflow runs, then a host restart, then past it again.
+    tokio::time::sleep(Duration::from_secs(idle * 3)).await;
+    host.restart(|_| {}).await;
+    tokio::time::sleep(Duration::from_secs(idle * 2)).await;
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    assert_eq!((&now["status"], &now["background"][0]["name"]), (&json!("working"), &json!("after-change")), "{now}");
+
+    // The workflow ends; the agent's own turn comes seconds later, past the host's next looks at its idle stop.
+    release(&host, &bot, "review");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the workflow passed", "the agent's own turn reported: {done}");
+    let report = relayed_for(&host, &bot, "Review").await;
+    assert!(!report.contains("Codync restarted"), "{report}");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let to_thread = prompts.iter().filter(|p| p["session"] != prompts[0]["session"]).count();
+    assert_eq!(to_thread, 1, "the thread was told nothing again: {prompts:?}");
+    assert_eq!(thread_agents_started(&host, &bot), 1, "the thread's agent never started again");
+}
+
+/// A thread whose task still waits keeps its agent across a host restart whatever its agent still reports running:
+/// here a command beside the server it left listening, once the workflow the task waited on dropped off the list
+/// without a report (2026-12-03: such a thread's agent stopped with the host, `waits_on_background` being false beside
+/// a server, and its task failed as cut off by the restart).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart() {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let port = (20_000 + u16::try_from(uuid::Uuid::new_v4().as_u128() % 10_000).unwrap()..32_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .unwrap();
+    host.reply(&bot, &format!("ADD Review|WORKFLOW:review STOP SERVE:{port}")).await;
+    let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    release(&host, &bot, "review");
+    let only_server = |i: &Value| i["background"].as_array().is_some_and(|b| b.len() == 1);
+    wait_for_row(&host, &bot, "Review", only_server).await;
+    let agent = task_prompts(&host, &bot, "Review")[0]["pid"].to_string();
+
+    host.restart(|_| {}).await;
+    assert!(common::alive(&agent), "the thread's agent outlived the host");
+    let row = wait_for_row(&host, &bot, "Review", only_server).await;
+    assert_eq!((&row["status"], &row["background"][0]["name"]), (&json!("working"), &json!("npm run dev")), "{row}");
+    assert_eq!(thread_agents_started(&host, &bot), 1, "no second agent for the thread");
+    host.call("stopWork", json!({"botId": bot, "taskId": id(&row)})).await;
+    common::eventually("its agent to stop", Duration::from_secs(10), async || !common::alive(&agent)).await;
+}
+
+/// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with
+/// nothing behind it (which the hourly look would then fail as lost): the thread is asked for its report, in the same
+/// agent, without waiting for its idle stop.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_whose_agent_never_takes_up_its_ended_work_is_asked_for_its_report() {
+    let host = Host::start_with(&[("CODYNC_OWN_TURN_WAIT_SECS", OsStr::new("2"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    // Its own turn comes long after the workflow's end: the idle stop comes first.
+    host.reply(&bot, "ADD Review|WORKFLOW:review GAP:60").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    thread_turn_ended(&host, &bot, &working["thread"]).await;
+    release(&host, &bot, "review");
+    let done = task(&host, &bot, "Review", "done").await;
+    // Short, after what it said as the work started: the report asked for starts with that.
+    assert_eq!(
+        done["result"],
+        "Report Review: briefed; no chat; started the workflow, waiting for it to finish\n\nReport after the work ended",
+        "{done}"
+    );
+    assert_eq!(thread_agents_started(&host, &bot), 1, "its agent kept running");
+}
+
+/// Waits for `thread`'s turn to end.
+#[cfg(unix)]
+async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
+    wait("the thread's turn to end", async || (!finals(host, bot, thread).await.is_empty()).then_some(())).await;
+}
+
+/// How many agents started for `bot`'s threads (those that report background work).
+#[cfg(unix)]
+fn thread_agents_started(host: &Host, bot: &str) -> usize {
+    host.log(bot, "initialize.jsonl").iter().filter(|i| i["asyncTasks"] == true).count()
 }
 
 #[tokio::test]
@@ -2867,9 +3005,7 @@ esac
 async fn a_thread_that_says_a_pull_request_link_is_tied_to_it_as_its_turn_ends() {
     let bin = std::env::temp_dir().join(format!("codync-gh-{}", uuid::Uuid::new_v4()));
     stub_gh(&bin);
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&inherited))).unwrap();
-    let host = Host::start_with(&[("PATH", path.as_os_str())]).await;
+    let host = Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await;
     let views = || {
         let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default();
         calls.lines().filter(|l| l.starts_with("pr view")).count()
@@ -2927,12 +3063,23 @@ async fn a_threads_row_carries_how_full_its_context_is_and_takes_a_new_name() {
     assert!(quiet.get("context").is_none(), "an agent that reports nothing has no reading: {quiet}");
 }
 
-/// Slow down near usage limit is off for a new bot, and the user turns it on and off again (`slowNearLimit`). What it
-/// changes (one thread at a time near the limit, or up to Threads at once) is `chat::work::dispatch`'s unit tests'.
+/// The usage brakes (Usage limits) are off for a new bot, at 75% and 90%, and the user turns them on and off again and
+/// moves their percents within 50 to 95 (`slowNearLimit`, `pauseNearLimit`, `…Percent`). What they change is
+/// `chat::work::dispatch`'s and `chat::team`'s unit tests'.
 #[tokio::test]
-async fn slow_down_near_the_usage_limit_is_off_until_the_user_turns_it_on() {
+async fn the_usage_brakes_are_off_until_the_user_turns_them_on() {
     let host = Host::start().await;
     let bot = bot_with(&host, 3).await;
+    let saved = row(&host, &bot).await;
+    assert_eq!((&saved["pauseNearLimit"], &saved["pauseNearLimitPercent"]), (&json!(false), &json!(90)));
+    assert_eq!(saved["slowNearLimitPercent"], 75);
+    host.call("updateBot", json!({"id": bot, "pauseNearLimit": true, "pauseNearLimitPercent": 80})).await;
+    let saved = row(&host, &bot).await;
+    assert_eq!((&saved["pauseNearLimit"], &saved["pauseNearLimitPercent"]), (&json!(true), &json!(80)));
+    for percent in [45, 93, 100] {
+        let refused = host.refused("updateBot", json!({"id": bot, "slowNearLimitPercent": percent})).await;
+        assert_eq!(refused, "slowNearLimitPercent and pauseNearLimitPercent are 50 to 95 in steps of 5");
+    }
     assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true);

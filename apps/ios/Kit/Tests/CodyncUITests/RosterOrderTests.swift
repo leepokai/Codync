@@ -343,3 +343,19 @@ private func refused(_ moves: [SectionMove], in order: [Int]) -> String? {
     drop(store, "w1", in: ["p2", "p1", "w1", "b", "a"]) // A bot of its section isn't on screen: nothing moves.
     #expect(order() == ["p2", "p1", "w1", "b", "w2", "a"])
 }
+
+/// The Hidden section lists the hidden bots by name, never the plain box or a shown bot, and folds until unfolded.
+@MainActor @Test func hiddenSectionListsHiddenBotsByName() throws {
+    let bot = { (json: String) in try JSONDecoder().decode(Bot.self, from: Data(json.utf8)) }
+    let (store, done) = rosterStore([
+        try bot(#"{"id":"z","name":"Zed","hidden":true}"#), try bot(#"{"id":"a","name":"alpha","hidden":true,"section":"Work"}"#),
+        try bot(#"{"id":"s","name":"Shown"}"#), try bot(#"{"id":"box","plain":true,"hidden":true}"#),
+        try bot(#"{"id":"s2","name":"Sprint 2","hidden":true}"#), try bot(#"{"id":"s10","name":"Sprint 10","hidden":true}"#),
+    ])
+    defer { done() }
+    #expect(HiddenRoster.items([store], accountId: nil).map(\.bot.id) == ["a", "s10", "s2", "z"])
+    #expect(!HiddenRoster.isOpen("mac", stored: ""))
+    let opened = HiddenRoster.toggled("mac", stored: "")
+    #expect(HiddenRoster.isOpen("mac", stored: opened) && !HiddenRoster.isOpen(MergedRoster.scope, stored: opened))
+    #expect(!HiddenRoster.isOpen("mac", stored: HiddenRoster.toggled("mac", stored: opened)))
+}

@@ -5,7 +5,7 @@ description: Review, fix, clean up, and end-to-end test a finished Codync code c
 
 # After change
 
-Run Codync's review → fix → E2E workflow with Codex's available agent and computer-use tools. This is an instruction-driven skill; it does not execute the Claude workflow JavaScript or require Claude Code.
+Run Codync's review → fix → E2E → docs workflow with Codex's available agent and computer-use tools. This is an instruction-driven skill; it does not execute the Claude workflow JavaScript or require Claude Code.
 
 ## Scope and inputs
 
@@ -34,7 +34,7 @@ Give every reviewer the same absolute worktree, base commit, owned scope, change
 | Reviewer | Focus |
 | --- | --- |
 | Correctness | Concrete bugs, regressions, error handling, security, and compatibility with older hosts/clients; consult `docs/reference/compatibility.md`. |
-| Completeness | All affected clients, stale documentation (including the user manual page, `docs/guides/user-docs.md`), missing behavioral tests, release versions and iOS What's New requirements. |
+| Completeness | All affected clients, missing behavioral tests and release versions. Stale docs, the user manual and What's New are the Docs step's, not findings here (a docs-only diff has no Docs step, so there they are findings). |
 | Refactor | Responsibility splits, large files that split cleanly, long functions, layer leaks, missed reuse, and applicable language conventions. Only suggestions worth their diff. |
 
 Each finding includes file, line when available, severity (`high`, `medium`, `low`), summary, concrete failure scenario (or cost of leaving a refactor), and suggested fix. Empty results are valid. Style preferences alone are not defects.
@@ -63,6 +63,10 @@ Give one tester (or yourself) the final change, exact flows and the plan's e2e p
 
 Fix change-caused E2E failures, run the checks touched by the fix, and walk only the failed flows again. Keep retries bounded to one E2E fix/retest round; if still failing, report unresolved failures and keep the work available for follow-up instead of calling it green.
 
+## Docs
+
+Last, on the final code, one docs editor (or yourself) reads the diff and brings in step what it made stale: `docs/` (grep it and `web/content/docs/` for what the diff touches; a plan part the change builds is marked Built and loses "next"/"proposed"), the user manual page for anything users see or do differently ([user docs](../../../docs/guides/user-docs.md); then `npm run check:docs` in `web/`), that version's sections in `apps/ios/WhatsNew.md` and `apps/android/WhatsNew.md` (zh-Hant and en-US) when a phone app changed in a way its users notice, and a CLAUDE.md/AGENTS.md pointer or rule the change made wrong. Every sentence is checked against the code, not the change description; no code or test is edited. Commit only those files as one `docs: …` commit (`git commit -m … -- <paths>`, the pre-commit hook runs, never `--no-verify`), or report that no doc was affected and which docs were checked. Skip it when the plan says `docsOnly` (only Markdown docs changed), after an unfinished fix pass or with an E2E failure left. Time limit 15 minutes.
+
 ## Report and handoff
 
 Report:
@@ -70,6 +74,7 @@ Report:
 - Review: confirmed findings and their disposition; refuted findings and why; incomplete review work.
 - Fix: fixes/cleanup/refactors applied, suggestions skipped and why, builds/tests and results.
 - E2E: each check's platform, flow, result and evidence; checks not run and why.
+- Docs: the docs commit and files, or why no doc changed or the step was skipped.
 - Next: readiness to commit, any unresolved failures or material skipped fixes, and any task-owned processes still running.
 
 Do not label missing validation as passed. Follow the existing task's commit/merge/push authorization and the repository's handoff rules; the skill itself does not authorize publishing unrelated work. Only the coordinator performs git handoff. Passing on the worktree is enough, even when `dev` has moved on: a rebase needs only its conflicts resolved and what they touched still building.

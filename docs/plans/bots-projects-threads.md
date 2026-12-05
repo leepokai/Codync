@@ -23,16 +23,17 @@ As in the [Names](../architecture/file-structure.md#names) table; this plan uses
 
 | Said in discussion | The word | In code |
 | --- | --- | --- |
-| coordinator, main bot | **bot**; where the user talks to it: **chat** | `BotConfig` |
-| worker, thread-worker | **thread** | a thread bot: `BotConfig::thread_of`, id `thread-<uuid>` |
+| what the user builds | **bot** | `BotConfig` |
+| the main conversation / the agent working in it | **chat** / **coordinator** | the bot's own row and actor |
+| a conversation away from the chat / the agent working in it | **thread** / **worker** | a thread bot: `BotConfig::thread_of`, id `thread-<uuid>` |
 | one piece of work | **task** | `Task` |
-| what a thread is told | **brief** | `brief` |
+| what a worker is told | **brief** | `brief` |
 | what it hands back | **report** | `report` |
 | the queue | **event box** | kv `work.<bot>` |
 | what an agent remembers now | **session** | a thread *has* sessions, never *is* one |
 | project folder | **working folder**: a **project** (the user's) or an **own folder** (Codync's) | `cwd` |
 
-"Coordinator" is on the Names table's Never list (for chat); "worker" is no product word.
+A chat has a coordinator, a thread a worker; a worker can change session while its thread stays.
 
 ## 1. The model
 
@@ -522,7 +523,7 @@ does. Refused for an ended task, a user's thread, a routine's run and a request.
 7. **Threads are told only their task**: the thread profile, skills kept, memory looked up (§7). A thread the user
    starts with a bot is the bot: its name, description, skills and memory opening, without the chat's paragraphs.
 8. **No session fork** for any thread (§7).
-9. **The words**: bot, chat, task, brief, thread, report, event box; not coordinator or worker.
+9. **The words**: bot, chat, coordinator, task, brief, thread, worker, report, event box.
 
 ## Open
 

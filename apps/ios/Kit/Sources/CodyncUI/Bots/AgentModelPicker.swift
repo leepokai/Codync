@@ -23,6 +23,8 @@ struct AgentModelPicker: View {
     /// The mode the bot works in (its permissions, `ModeMenu`); nil for a fallback's or the threads' agent, which run
     /// in the bot's.
     var mode: Binding<String?>?
+    /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
+    var compaction: Binding<CompactionThreshold>?
     /// Starts open on its choices (a fallback just added).
     var expanded = false
     private enum Stage { case closed, agents, models, settings }
@@ -142,12 +144,7 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
-                if let mode {
-                    HStack {
-                        Spacer(minLength: 0)
-                        ModeMenu(mode: mode, catalog: models.catalog)
-                    }
-                }
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {

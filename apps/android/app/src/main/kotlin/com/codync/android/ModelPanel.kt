@@ -57,7 +57,7 @@ private const val NEWEST = 6
  * ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
  * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
- * bottom right when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
+ * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
  * permission control (the [mode], where [setMode] is given: [ModeMenu]), then [notes]. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
@@ -182,8 +182,9 @@ private const val NEWEST = 6
 
 /**
  * The model's effort as a slider and its other settings as menus ([setOptions] takes them all), then Fast mode (when
- * [setFast] is given; [refusal]: why the agent turned it down), then at the bottom right the permission control (when
- * [setMode] is given), with when the chat is summarized ([compaction]) before it: one card, none when there's nothing to set.
+ * [setFast] is given; [refusal]: why the agent turned it down), then at the bottom ([PanelMenus]) when the chat is
+ * summarized ([compaction], middle) and the permission control (right, when [setMode] is given): one card, none when
+ * there's nothing to set.
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
@@ -211,12 +212,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        if (setMode != null || compaction != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-            compaction?.let { CompactionPicker(it.choice, it.bot?.compactionTokens, it.bot?.agentCompactSize, CompactionPlacement.Panel, it.select) }
-            if (setMode != null) ModeMenu(mode, catalog, setMode)
-        }
+        PanelMenus(compaction, mode, catalog, setMode)
     }
 }
-
-/** When the bot's chat is summarized, as the panel can change it: its [choice], the [bot] for its sizes, and [select]. */
-private class CompactionControl(val choice: Compaction, val bot: Bot?, val select: (Compaction) -> Unit)

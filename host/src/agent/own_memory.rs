@@ -66,7 +66,7 @@ async fn set_in_folder(backend: &str, folder: &str, on: bool) {
     {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(error = format!("{error:#}"), "couldn't set the harness's own memory"),
-        Err(error) => tracing::warn!(%error, "couldn't set the harness's own memory"),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't set the harness's own memory"),
     }
 }
 

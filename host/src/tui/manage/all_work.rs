@@ -43,9 +43,10 @@ impl AllWork {
     pub fn rows<'a>(roster: &[&'a Bot]) -> Vec<AllWorkRow<'a>> {
         let mut out = vec![];
         for &bot in roster.iter().filter(|b| has_work(b)) {
-            let Sections { threads, waiting, .. } = Sections::of(&bot.work);
+            let Sections { threads, outside, waiting, .. } = Sections::of(&bot.work);
             out.push(AllWorkRow::Bot(bot));
-            out.extend(threads.into_iter().map(|task| AllWorkRow::Task(bot, DetailRow::Thread(task))));
+            let live = threads.into_iter().chain(outside);
+            out.extend(live.map(|task| AllWorkRow::Task(bot, DetailRow::Thread(task))));
             let numbered = waiting.into_iter().enumerate();
             out.extend(numbered.map(|(i, task)| AllWorkRow::Task(bot, DetailRow::Waiting(i + 1, task))));
         }

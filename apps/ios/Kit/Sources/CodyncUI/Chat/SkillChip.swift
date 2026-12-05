@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A picked skill as one token: its symbol and name, on a fill step, no line.
+/// A skill leading a sent message as one token: its symbol and name, on a fill step, no line.
 struct SkillChip: View {
     let command: SlashCommand
 

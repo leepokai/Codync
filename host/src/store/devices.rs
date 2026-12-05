@@ -290,7 +290,7 @@ impl Store {
     pub fn take_activity_tickets(&self, bot_id: &str) -> Vec<String> {
         let tickets = self.activity_tickets(bot_id);
         if let Err(error) = self.db.locked().execute("DELETE FROM activity_tickets WHERE bot_id = ?1", [bot_id]) {
-            tracing::warn!(%error, bot = bot_id, "couldn't forget Live Activity tickets");
+            tracing::warn!(error = format!("{error:#}"), bot = bot_id, "couldn't forget Live Activity tickets");
         }
         tickets
     }

@@ -49,14 +49,17 @@ private struct DevServerRow: View {
             Text(server.name)
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Kept in sight beside a long list of ports.
+                .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
             if server.status == .starting { Spinner(size: 11) }
             Text(L10n.tr(server.rowValue))
                 .monospacedDigit()
                 .foregroundStyle(server.status == .failed ? Palette.danger : Palette.secondary)
                 .lineLimit(1)
-                // A long name gives way, never the ports.
-                .fixedSize()
+                .truncationMode(.middle)
+                // A long name gives way first; the ports give way only past the row's width (a server on many
+                // ports), never widening the card and the page with it, as `.fixedSize()` did.
+                .layoutPriority(1)
         }
         .contentShape(Rectangle())
     }

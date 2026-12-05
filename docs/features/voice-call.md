@@ -352,7 +352,7 @@ carries audio and talks to these methods:
   key.**
 - **`callTool`** `{callId, name, arguments, lines}` → `{result}` runs the voice's tool calls on the host
   (`calls::tools`): `send_to_bot(text)`, `bot_status()` (a group's: its busy member's; a bot's includes its work), `recent_messages(count)`,
-  `answer_approval(option)` (only after the user said which; matched by option name or id), `stop_bot()` (the bot's turn and every task of its box),
+  `answer_approval(option)` (only after the user said which; matched by option name, the standard words for its kind when it has none (Allow once, Deny…), or id), `stop_bot()` (the bot's turn and every task of its box),
   `search_memory(query)`. A failure is the tool's answer. The engines hold replies while a tool runs, so the model
   gets each result first.
 - **The user's own words:** `send_to_bot` attaches what the user said since the bot last heard from the call, word

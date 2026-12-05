@@ -22,8 +22,6 @@ public struct NetworkSheet: View {
                 HStack(spacing: 8) {
                     Image.codyncNetwork.resizable().scaledToFit().frame(width: 26, height: 26).accessibilityHidden(true)
                     Text(L10n.tr("Network"))
-                    // The network is a beta feature.
-                    BetaTag()
                 }
             }
             CardForm {

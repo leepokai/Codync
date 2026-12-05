@@ -74,10 +74,9 @@ class LiveRoutingTest {
                         reject(link(id = "absent-" + UUID.randomUUID()), "bot is no longer available")
                         reject(Uri.parse(link().toString() + "&scope=local"), "invalid destination")
                         val parent = saved.getValue("parent").jsonPrimitive.content
-                        // Usage opens from State, which Settings shows.
+                        // Usage opens from the Settings tab's Usage card.
                         compose.onNode(hasText("Settings") and isSelectable()).performClick()
-                        compose.onNodeWithText("Show status").performClick()
-                        compose.onNodeWithContentDescription("Usage limits").performClick()
+                        compose.onNodeWithText("Usage limits").performClick()
                         val usage = hasText("Usage") and isHeading()
                         compose.waitUntil(10_000) { compose.onAllNodes(usage).fetchSemanticsNodes().size == 1 }
                         instrumentation.runOnMainSync { accounts.openLink(link(id = parent)) }

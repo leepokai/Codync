@@ -20,6 +20,11 @@ export interface RosterItem {
   store: BotStore
 }
 
+/** `bot` of `store`'s computer as a roster row. */
+export function rosterItem(store: BotStore, bot: Bot): RosterItem {
+  return { ref: { computerId: store.computer.id, botId: bot.id }, bot, computer: store.computer, store }
+}
+
 /** A device asking a computer this app manages for access. */
 export interface Approval {
   id: string
@@ -187,11 +192,6 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => store.roster)
   }
 
-  /** Every computer's bots hidden from the roster, computer by computer, by name. */
-  get hiddenBots(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.hiddenBots)
-  }
-
   /** Every computer's box of threads without a bot, where one started. */
   get plainBoxes(): RosterItem[] {
     return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
@@ -202,7 +202,7 @@ export class AppModel extends Observable {
     for (const computer of this.computers) {
       const store = this.stores.get(computer.id)
       if (!store) continue
-      for (const bot of bots(store)) items.push({ ref: { computerId: computer.id, botId: bot.id }, bot, computer: store.computer, store })
+      for (const bot of bots(store)) items.push(rosterItem(store, bot))
     }
     return items
   }

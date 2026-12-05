@@ -320,7 +320,7 @@ impl Actor {
             && let Err(error) =
                 memory::mark_announced(&self.hub.store, self.cfg.owner(), &sid, &self.turn_memory_revision)
         {
-            tracing::warn!(%error, "could not acknowledge memory update notice");
+            tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
         }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
@@ -432,11 +432,14 @@ impl Actor {
         self.unheard.clear();
         self.files.summary = None;
         self.files.cancel();
+        self.agent_text.clear();
+        self.refusal_mentions_limit = false;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
-    /// ([`Self::left_running`]). Whether the thread's task goes on with that in this session ([`Held::Background`]).
-    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<Left>) -> bool {
+    /// ([`Self::left_running`]). Whether the thread's task goes on in this session: with that, or asked for its report
+    /// ([`Held::Background`]).
+    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<&Left>) -> bool {
         if self.turn.is_none() {
             return false;
         }
@@ -580,16 +583,17 @@ impl Actor {
                 Outcome::Failed(Failure::Agent, format!("its agent failed: {error}"))
             } else if stop_reason != "end_turn" {
                 Outcome::Failed(Failure::EndedEarly, format!("it ended early ({stop_reason})"))
+            } else if left.is_some() {
+                Outcome::Waiting { text: final_text.clone() }
             } else {
-                match left {
-                    Some(Left::Reported) => Outcome::Waiting { text: final_text.clone() },
-                    Some(Left::Detached(running)) => Outcome::LeftRunning { running, text: final_text.clone() },
-                    None => Outcome::Done(final_text.clone()),
-                }
+                Outcome::Done(final_text.clone())
             }
         });
         // Its task goes on with what it left running: nothing is done yet.
         let waits = goes_on == Some(Held::Background);
+        if waits && let Some(Left::Detached(running)) = left {
+            self.note_left_detached(running.clone());
+        }
         self.turn = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
@@ -624,8 +628,12 @@ impl Actor {
             }
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
+        // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
+        let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() {
+            r.status = if waits_alone {
+                BotStatus::Working
+            } else if needs.is_some() {
                 BotStatus::NeedsYou
             } else if failed {
                 BotStatus::Failed
@@ -713,7 +721,18 @@ impl Actor {
         let ms = now_ms() - started;
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
-        let end = TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders };
+        let refusal_mentions_limit = self.refusal_mentions_limit;
+        let end = TurnEnd {
+            outcome,
+            stop_reason,
+            failure,
+            source,
+            work,
+            ms,
+            context_bytes,
+            reminders,
+            refusal_mentions_limit,
+        };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
 

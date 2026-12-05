@@ -6,14 +6,14 @@ Codync keeps agents and their working files on a computer. Clients address that 
 
 ```mermaid
 flowchart LR
-    Phone[iPhone] -->|Encrypted WebSocket| Cloud[cloud/ Worker + ComputerRelay DO]
+    Phone[iPhone] -->|Encrypted WebSocket| Cloud[cloud/ Cloudflare Worker + ComputerRelay DO]
     Phone -->|Encrypted direct channel| Host[codync-host]
     Cloud <-->|Encrypted frames| Host
     Local[Desktop app / TUI] -->|Loopback HTTP + SSE| Host
     SSH[Desktop SSH tunnel] -->|Forwarded loopback HTTP + SSE| Host
     Host -->|ACP over stdio| Agents[Coding agents]
     Host --> DB[(Local SQLite)]
-    Host -->|Sealed alert| Push[relay/ APNs Worker]
+    Host -->|Sealed alert| Push[relay/ APNs Cloudflare Worker]
     Push --> APNs[Apple Push Notification service]
     APNs --> Phone
 ```
@@ -34,7 +34,7 @@ The phone tries direct candidates first, with a 1.5-second connection race, then
 | Phone remote-device signing and push keys | Keychain, partitioned by account context |
 | Desktop account token and cloud device key | App data, encrypted with Electron `safeStorage` |
 | Client mirror, widget snapshots, selected computer | Per-account cache/App Group storage |
-| APNs signing key and ticket encryption key | `relay/` Worker secrets |
+| APNs signing key and ticket encryption key | `relay/` Cloudflare Worker secrets |
 
 Cloud account metadata includes names, public keys, ownership and access state. Chat/channel contents and notification title/body are encrypted. Routing IDs, timing and sizes remain visible to the relevant service; “end-to-end encrypted” does not mean all metadata is hidden.
 

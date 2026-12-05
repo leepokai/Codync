@@ -253,3 +253,9 @@
   opacity: 1;
   pointer-events: auto;
 }
+
+/* What runs outside the bot's seats (WorkRows.tsx): the card's outline dashed, the one bordered card with no fill
+   that says "not counted" by its line alone. */
+.outlined-card.dashed {
+  border-style: dashed;
+}

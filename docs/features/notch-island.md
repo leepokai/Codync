@@ -28,7 +28,7 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and �
 | Compact | A bot works or needs you | The notch widened: the bot in focus with its badge on the left, the others (or an orb) on the right |
 | Overview | Pointer rest or a click, bots working | The bot in focus with its last three tool calls (newest brightest) and the other bots as pills; each opens its conversation |
 | Nothing running | Opened with no bot working | "Nothing running right now." and Message a bot |
-| Approval | A permission card is pending | The command and the card's options, deny left and Allow once right (⌥N / ⌥Y from any app while it shows) |
+| Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows) |
 | Choice | A choice card (`request_decision`) is pending | The bot as needing you, with no options: choice cards are answered in the chat window |
 | Finished | A bot stops working | "*Bot* is done" with its last message, Open conversation / OK, for 5.2 s |
 | Failed | A bot stops on an error | "*Bot* stopped." with the error in red, until OK |
@@ -69,7 +69,10 @@ slide to their new places.
   sends bots and pending permission cards when they change; the island window renders them
   (`views/island/`, state in `IslandModel`, pure rules in `shared/island.ts`). Buttons travel back
   as `WindowCommand`s (`openBot`, `respondPermission`, `sendMessage`) to the chat window, which
-  calls the host. The island has no host connection of its own. It takes the keyboard when
+  calls the host. The island has no host connection of its own: its analytics events go
+  through `window.codync.island.track` to the main process, which sends them on with the host
+  `track` method (`island_composition_reset`, see
+  [analytics events](../reference/analytics-events.md)). It takes the keyboard when
   the message field opens (`setFocusable`) and gives it back once the island has folded
   (giving it back takes the window off screen for a moment on macOS); ⌥Y / ⌥N are global
   shortcuts only while an approval shows.

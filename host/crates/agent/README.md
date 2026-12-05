@@ -104,6 +104,8 @@ cargo add codync-agent --features usage
 - **`usage`** (the `usage` feature) reads each agent's plan limits the way the agent itself reports them (below);
   **`codex_app`** is Codex's own API (`codex app-server`), which it reads Codex's through, and which files a session in
   a section of Codex's own apps.
+- **`opencode`** (the `usage` feature) finds OpenCode's data folder, and has an OpenCode 2 database import the
+  `auth.json` logins an OpenCode 1.x beside it added after that database was made.
 
 ## Use
 

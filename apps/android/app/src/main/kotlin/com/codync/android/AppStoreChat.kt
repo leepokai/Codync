@@ -384,7 +384,7 @@ internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): 
 /** Can't reach a computer with no relay: text waits on this phone until it can (iOS `BotStore.holdsOnPhone`). */
 internal fun holdsOnPhone(cloud: String?, link: LinkState): Boolean = cloud == null && when (link) {
     LinkState.Connecting -> true
-    is LinkState.Failed -> link.status !in listOf(403, 426)
+    is LinkState.Failed -> !link.isTerminal
     else -> false
 }
 

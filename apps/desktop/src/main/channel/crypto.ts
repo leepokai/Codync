@@ -25,9 +25,9 @@ export const rawPublic = (key: KeyObject) => unb64url((createPublicKey(key).expo
 
 export const computerIdRaw = (hostSignPub: Uint8Array) => createHash('sha256').update(hostSignPub).digest().subarray(0, 16)
 
-/** X-Wing sizes (§6.2): a public key and a ciphertext. */
-export const XWING_PUBLIC = 1216
-export const XWING_CIPHERTEXT = 1120
+/** X-Wing sizes (§6.2): a public key and a ciphertext, as the library defines them. */
+export const XWING_PUBLIC = xwing.lengths.publicKey!
+export const XWING_CIPHERTEXT = xwing.lengths.cipherText!
 
 /** The device's account key: an Ed25519 private key and its raw public key. */
 export interface DeviceKey {

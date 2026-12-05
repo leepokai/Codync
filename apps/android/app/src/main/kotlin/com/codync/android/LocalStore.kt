@@ -43,9 +43,7 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
     private fun openSeeds(): ByteArray? = synchronized(identityLock) {
         val file = AtomicFile(File(directory, "identity"))
         val sealed = try { file.readFully() } catch (_: FileNotFoundException) { return null }
-        require(sealed.size == 12 + IdentityRecord.SIZE + 16 || sealed.size == 12 + IdentityRecord.CLASSICAL_SIZE + 16) {
-            "Device identity is damaged. Start over to pair again."
-        }
+        require(IdentityRecord.isSealedSize(sealed.size)) { IdentityRecord.DAMAGED }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, sealed.copyOf(12)))
         cipher.updateAAD(scopeId.toByteArray())

@@ -152,13 +152,13 @@ const _: () = assert!((SEALED_MAX + crypto::PUSH_OVERHEAD).div_ceil(3) * 4 + 800
 
 /// What [`fit`] had to leave out of an alert (`push_trimmed.cut`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Trim {
+pub enum Trim {
     Faces,
     Body,
 }
 
 impl Trim {
-    const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Faces => "faces",
             Self::Body => "body",
@@ -169,42 +169,47 @@ impl Trim {
 /// `secret` as the JSON to seal, within [`SEALED_MAX`]: first without the faces (the phone draws them from its
 /// own roster copy), then with the body cut shorter.
 fn fit(mut secret: Value) -> (String, Option<Trim>) {
-    let mut text = secret.to_string();
+    let text = secret.to_string();
     if text.len() <= SEALED_MAX {
         return (text, None);
     }
     if let Some(o) = secret.as_object_mut() {
         o.remove("faces");
     }
-    text = secret.to_string();
+    let text = secret.to_string();
     if text.len() <= SEALED_MAX {
         return (text, Some(Trim::Faces));
     }
+    trim_body(&mut secret);
+    (secret.to_string(), Some(Trim::Body))
+}
+
+/// Cuts `secret`'s body to its longest prefix (plus an ellipsis) whose JSON fits [`SEALED_MAX`]; when not even
+/// the ellipsis fits, shortens the subtitle too.
+fn trim_body(secret: &mut Value) {
     let body = secret["body"].as_str().unwrap_or_default().trim_end_matches('…').to_owned();
-    let boundaries: Vec<usize> = body.char_indices().map(|(i, _)| i).collect();
-    // Largest prefix of `body` (plus ellipsis) whose JSON encoding still fits `SEALED_MAX`.
-    let (mut lo, mut hi) = (0usize, boundaries.len());
+    // The first `n` characters plus an ellipsis.
+    let cut = |n: usize| -> Value {
+        if body.is_empty() {
+            return "".into();
+        }
+        let end = body.char_indices().nth(n).map_or(body.len(), |(i, _)| i);
+        format!("{}…", &body[..end]).into()
+    };
+    let (mut lo, mut hi) = (0usize, body.chars().count());
     while lo < hi {
         let mid = lo + (hi - lo).div_ceil(2);
-        let cut = boundaries.get(mid).copied().unwrap_or(body.len());
-        secret["body"] = format!("{}…", &body[..cut]).into();
+        secret["body"] = cut(mid);
         if secret.to_string().len() <= SEALED_MAX {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    if lo == 0 {
-        secret["body"] = if body.is_empty() { "" } else { "…" }.into();
-        if secret.to_string().len() > SEALED_MAX {
-            secret["subtitle"] =
-                codync_agent::acp::truncate(secret["subtitle"].as_str().unwrap_or_default(), 40).into();
-        }
-    } else {
-        let cut = boundaries.get(lo).copied().unwrap_or(body.len());
-        secret["body"] = format!("{}…", &body[..cut]).into();
+    secret["body"] = cut(lo);
+    if secret.to_string().len() > SEALED_MAX {
+        secret["subtitle"] = codync_agent::acp::truncate(secret["subtitle"].as_str().unwrap_or_default(), 40).into();
     }
-    (secret.to_string(), Some(Trim::Body))
 }
 
 /// What an alert seals for the phone: its text, the faces to draw and the unread total for the app icon.
@@ -305,7 +310,7 @@ pub fn notify(
     };
     let (secret, trimmed) = fit(sealed_alert(hub, bot, from, title, subtitle, body));
     if let Some(cut) = trimmed {
-        crate::analytics::push_trimmed(hub, cut.as_str());
+        crate::analytics::push_trimmed(hub, cut);
     }
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();

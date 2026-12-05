@@ -12,8 +12,12 @@ use std::path::{Path, PathBuf};
 
 const FILE: &str = "identity.json";
 /// `identity.json`'s version: 2 holds an X-Wing box seed. A version 1 file (an X25519 box
-/// key) is upgraded in place with a new box key; its signing key, so the computer id, stays.
+/// key) gets a new box key; its signing key, so the computer id, stays.
 const VERSION: u32 = 2;
+/// The upgraded version 2 file while `identity.json` still holds version 1. An updater that
+/// rolls back restarts the previous host, which only reads version 1, so the upgrade replaces
+/// `identity.json` only once this host has outlived that check ([`Identity::commit_upgrade`]).
+const UPGRADE: &str = "identity.next.json";
 
 pub struct Identity {
     pub sign: SigningKey,
@@ -42,26 +46,45 @@ impl Identity {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("reading {}", p.display())),
         };
-        let parse = || -> Result<(Self, bool)> {
-            let f: File = serde_json::from_str(&text)?;
+        let parse = |text: &str| -> Result<(u32, Self)> {
+            let f: File = serde_json::from_str(text)?;
             let sign = SigningKey::from_bytes(&crypto::unb64_n(&f.sign)?);
-            match f.v {
-                VERSION => Ok((Self { sign, box_secret: KemSecret::from_seed(crypto::unb64_n(&f.box_key)?) }, false)),
-                1 => Ok((Self { sign, box_secret: KemSecret::generate() }, true)),
+            let box_secret = match f.v {
+                VERSION => KemSecret::from_seed(crypto::unb64_n(&f.box_key)?),
+                1 => KemSecret::generate(),
                 v => bail!("unsupported version {v}"),
-            }
+            };
+            Ok((f.v, Self { sign, box_secret }))
         };
-        let (id, upgraded) = parse().with_context(|| {
+        let (v, id) = parse(&text).with_context(|| {
             format!(
                 "{} is damaged; restore it, or delete it to become a new computer (every phone pairs again)",
                 p.display()
             )
         })?;
-        if upgraded {
-            id.save(dir)?;
-            tracing::info!(computer_id = id.computer_id(), "gave this computer a post-quantum box key");
+        if v == VERSION {
+            return Ok(Some(id));
         }
+        // Version 1: the upgrade made on an earlier start, if it is this computer's.
+        let next = dir.join(UPGRADE);
+        if let Ok(text) = std::fs::read_to_string(&next)
+            && let Ok((VERSION, upgraded)) = parse(&text)
+            && upgraded.sign_pub() == id.sign_pub()
+        {
+            return Ok(Some(upgraded));
+        }
+        id.save(&next)?;
+        tracing::info!(computer_id = id.computer_id(), "gave this computer a post-quantum box key");
         Ok(Some(id))
+    }
+
+    /// Makes a pending version 2 upgrade `identity.json`. Called once this host has run past
+    /// an updater's health check, so a rollback before then restarts a host that can read it.
+    pub fn commit_upgrade(dir: &Path) -> Result<()> {
+        match std::fs::rename(dir.join(UPGRADE), path(dir)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r.with_context(|| format!("writing {}", path(dir).display())),
+        }
     }
 
     pub fn load_or_create(dir: &Path) -> Result<Self> {
@@ -69,18 +92,17 @@ impl Identity {
             return Ok(id);
         }
         let id = Self { sign: SigningKey::from_bytes(&crypto::random()), box_secret: KemSecret::generate() };
-        id.save(dir)?;
+        id.save(&path(dir))?;
         tracing::info!(computer_id = id.computer_id(), "created this computer's identity");
         Ok(id)
     }
 
-    /// Writes `identity.json` (tmp + rename, so a crash never leaves half a file).
-    fn save(&self, dir: &Path) -> Result<()> {
+    /// Writes a version 2 file at `p` (tmp + rename, so a crash never leaves half a file).
+    fn save(&self, p: &Path) -> Result<()> {
         let file = File { v: VERSION, sign: b64(self.sign.as_bytes()), box_key: b64(self.box_secret.seed()) };
-        let p = path(dir);
-        let tmp = dir.join(format!("{FILE}.tmp"));
+        let tmp = p.with_extension("json.tmp");
         write_private(&tmp, serde_json::to_string(&file)?.as_bytes())?;
-        std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))
+        std::fs::rename(&tmp, p).with_context(|| format!("writing {}", p.display()))
     }
 
     pub fn sign_pub(&self) -> [u8; 32] {
@@ -185,7 +207,16 @@ mod tests {
         assert_ne!(a.box_secret.seed(), &[2u8; 32], "the classical box key is never reused");
         let b = Identity::load(&dir).unwrap().unwrap();
         assert_eq!((a.computer_id(), a.box_pub()), (b.computer_id(), b.box_pub()), "upgraded once, then stable");
+        assert!(
+            std::fs::read_to_string(dir.join(FILE)).unwrap().starts_with("{\"v\":1,"),
+            "a rolled-back update restarts a host that reads version 1"
+        );
+        Identity::commit_upgrade(&dir).unwrap();
         assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().starts_with("{\"v\":2,"));
+        assert!(!dir.join(UPGRADE).exists());
+        let c = Identity::load(&dir).unwrap().unwrap();
+        assert_eq!(a.box_pub(), c.box_pub());
+        Identity::commit_upgrade(&dir).unwrap();
     }
 
     #[test]

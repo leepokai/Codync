@@ -63,6 +63,11 @@ sealed interface LinkState {
 
 open class HostError(val status: Int, override val message: String) : IOException(message)
 
+/** Statuses a retry doesn't change on its own: access was taken away (403), or one side must update (426). */
+private val terminalStatuses = setOf(403, 426)
+val HostError.isTerminal: Boolean get() = status in terminalStatuses
+val LinkState.Failed.isTerminal: Boolean get() = status in terminalStatuses
+
 /** The computer refused this app's channel version ([VersionRefusal]): retried with backoff while showing the update notice, never with another handshake version. */
 class VersionRefused(val refusal: VersionRefusal) : HostError(426,
     if (refusal.hostVersion == null) "Update Codync on that computer." else "Update Codync to keep using it.")

@@ -184,9 +184,9 @@ pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::Ha
 }
 
 /// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
-pub fn push_trimmed(hub: &Hub, cut: &str) {
+pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
     let mut p = Map::new();
-    p.insert("cut".into(), cut.into());
+    p.insert("cut".into(), cut.as_str().into());
     capture(hub, Event::PushTrimmed, p);
 }
 

@@ -8,6 +8,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.Pairing
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.isTerminal
 import java.io.IOException
 
 // What the roster header, Computer management and the chat header say about the computer's link
@@ -43,7 +44,7 @@ internal val AppState.isWaking: Boolean get() = connection.waking
  * cloud computer, is waited out; a computer that's offline or turning this app away isn't. */
 internal fun cantWait(link: LinkState?): IOException? = when {
     link is LinkState.ComputerOffline && !link.waking -> IOException("The computer is offline.")
-    link is LinkState.Failed && link.status in listOf(403, 426) -> link.error
+    link is LinkState.Failed && link.isTerminal -> link.error
     else -> null
 }
 

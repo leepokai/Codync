@@ -13,12 +13,16 @@ internal object IdentityRecord {
     private const val SEED = 32
     const val SIZE = 1 + 2 * SEED
     const val CLASSICAL_SIZE = 2 * SEED
+    const val DAMAGED = "Device identity is damaged. Start over to pair again."
+
+    /** Whether [sealed] (AES-GCM: a 12-byte nonce, the record, a 16-byte tag) can hold a record, current or classical. */
+    fun isSealedSize(sealed: Int): Boolean = sealed - 12 - 16 in setOf(SIZE, CLASSICAL_SIZE)
 
     fun fresh(): ByteArray = byteArrayOf(VERSION) + randomSeed() + randomSeed()
 
     /** The record a classical one becomes: its signing seed, a new push seed. */
     fun upgraded(classical: ByteArray): ByteArray {
-        require(classical.size == CLASSICAL_SIZE) { "Device identity is damaged. Start over to pair again." }
+        require(classical.size == CLASSICAL_SIZE) { DAMAGED }
         return byteArrayOf(VERSION) + classical.copyOf(SEED) + randomSeed()
     }
 
@@ -26,7 +30,7 @@ internal object IdentityRecord {
     fun push(record: ByteArray): ByteArray = checked(record).copyOfRange(1 + SEED, SIZE)
 
     private fun checked(record: ByteArray): ByteArray {
-        require(record.size == SIZE && record[0] == VERSION) { "Device identity is damaged. Start over to pair again." }
+        require(record.size == SIZE && record[0] == VERSION) { DAMAGED }
         return record
     }
 

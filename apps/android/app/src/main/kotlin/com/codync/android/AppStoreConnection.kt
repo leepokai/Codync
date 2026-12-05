@@ -132,7 +132,7 @@ fun AppStore.connect() {
                     reportedRefusal = error.refusal
                     Analytics.capture(AnalyticsEvent.ChannelVersionRefused.of(error.refusal))
                 }
-                if (error is SecurityException || (error is HostError && error !is VersionRefused && error.status in listOf(403, 426))) return@launch
+                if (error is SecurityException || (error is HostError && error !is VersionRefused && error.isTerminal)) return@launch
             } finally {
                 connected?.close()
                 if (channel === connected) channel = null
@@ -275,7 +275,7 @@ internal fun canAddToAccount(signedIn: Boolean, state: AppState): Boolean =
 
 private fun AppStore.showConnection(link: LinkState) {
     mutableState.update { it.copy(actualConnection = link) }
-    val immediate = link is LinkState.Ready || link is LinkState.Failed && link.status in listOf(403, 426)
+    val immediate = link is LinkState.Ready || link is LinkState.Failed && link.isTerminal
     if (immediate) {
         graceJob?.cancel()
         mutableState.update { it.copy(connection = link) }

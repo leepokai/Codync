@@ -604,6 +604,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
     let agent_checks = background::start(&hub);
+    tokio::spawn(commit_identity_upgrade());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
     // Peer addresses: some settings may only be changed from this computer.
     let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -622,6 +623,16 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
+}
+
+/// Makes a pending `identity.json` upgrade final once this host has run past the updater's
+/// 30-second health check: a rollback before then restarts an older host, which reads only v1.
+async fn commit_identity_upgrade() {
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let committed = tokio::task::spawn_blocking(|| identity::Identity::commit_upgrade(&service::data_dir())).await;
+    if let Err(e) = committed.map_err(anyhow::Error::from).and_then(|r| r) {
+        tracing::warn!(error = format!("{e:#}"), "couldn't finish upgrading identity.json");
+    }
 }
 
 /// Resolves on Ctrl-C or SIGTERM.

@@ -212,9 +212,8 @@ extension ChannelTransport {
                     }
                 }
             } catch let closed as SocketClosed where closed.code == 4400 {
-                // Bare 4400 during handshake: a pre-2.58.1 host closed without sending a versioned reject.
                 socket.close(code: 1000)
-                return .rejected(.stop(.refused(.refused(app: AppVersion.current, hostVersion: nil, minApp: nil))))
+                return .rejected(Self.versionRefused())
             } catch {
                 socket.close(code: 1000)
                 return .none
@@ -222,6 +221,12 @@ extension ChannelTransport {
         } onCancel: {
             socket.close(code: 1000)
         }
+    }
+
+    /// The handshake's version was refused. Without `hostVersion` and `minApp` (a bare close 4400, no `reject` to
+    /// say why) it is a host from before the handshake this app speaks.
+    static func versionRefused(hostVersion: String? = nil, minApp: String? = nil) -> Outcome {
+        .stop(.refused(.refused(app: AppVersion.current, hostVersion: hostVersion, minApp: minApp)))
     }
 
     /// What a `reject` means, or nil when a plain retry may succeed (rate limits, clock skew).
@@ -236,7 +241,7 @@ extension ChannelTransport {
             return .wait(.failed(message ?? "Your computer couldn't confirm this device's access. Retrying."))
         case "unsupportedVersion":
             // Unsigned: it only picks which update notice shows; the same hello is never retried as another version.
-            return .stop(.refused(.refused(app: AppVersion.current, hostVersion: wire.version, minApp: wire.minApp)))
+            return versionRefused(hostVersion: wire.version, minApp: wire.minApp)
         case "pairingClosed":
             return .stop(.failed(message ?? "This pairing code expired. Show a new one on the computer."))
         default:
@@ -294,8 +299,7 @@ extension ChannelTransport {
         case 4410:
             .stop(.failed("This pairing code expired. Show a new one on the computer."))
         case 4400:
-            // Refused without a `reject` to say why: a host from before the handshake it can't read.
-            .stop(.refused(.refused(app: AppVersion.current, hostVersion: nil, minApp: nil)))
+            Self.versionRefused()
         case 4100:
             // Paired: pairing mode is done; otherwise reconnect normally.
             pairingCode == nil ? .again : .stop(.failed("Paired."))

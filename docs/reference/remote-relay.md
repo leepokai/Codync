@@ -78,7 +78,7 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
   ```json
   {"v":2,"sign":"<b64url 32-byte seed>","box":"<b64url 32-byte X-Wing seed>"}
   ```
-- `v:1` 的檔案（X25519 `box`）在 2.58.1 第一次啟動時就地升級：保留 `sign`（`computerId` 不變、不用重新配對），產生**新的** X-Wing `box`（舊的 X25519 私鑰不沿用，它的公鑰曾經公開）。手機在下一次連線的 inner `hello` 取得新的 `boxKey`。
+- `v:1` 的檔案（X25519 `box`）在 2.58.1 第一次啟動時升級：保留 `sign`（`computerId` 不變、不用重新配對），產生**新的** X-Wing `box`（舊的 X25519 私鑰不沿用，它的公鑰曾經公開）。升級後的 `v:2` 檔先寫成 `identity.next.json`，host 跑過兩分鐘（超過 updater 30 秒的健康檢查）才 rename 成 `identity.json`；在那之前 updater rollback 重啟的舊 host 仍讀得到 `v:1`，下次啟動沿用同一把 `identity.next.json`。手機在下一次連線的 inner `hello` 取得新的 `boxKey`。
 - 自訂圖示上傳到雲端前的加密金鑰是 `SHA-256("codync/custom-icons/v1" ‖ box seed)`（`host/src/icons/storage.rs`）。
 - 寫入：先寫 `identity.json.tmp`（0600）再 rename。讀取失敗（格式錯）→ 啟動失敗並說明，不自動覆蓋。
 - `computerId` 由 `sign` 公鑰推導（§1）。

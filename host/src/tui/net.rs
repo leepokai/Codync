@@ -28,6 +28,9 @@ const SLOW: [&str; 7] = [
 ];
 
 pub const NOT_INSTALLED: &str = "The Codync host isn't set up on this computer yet.";
+/// A host answers on the port but refuses this user's token file: it is another user's or another install's,
+/// so installing again here can't help (the new service can't take the port).
+pub const TOKEN_REFUSED: &str = "The Codync host on this port isn't yours: it refuses your token (~/.codync/token), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.";
 
 /// How long a command keeps trying while the host can't be reached (it is restarting, say).
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -85,7 +88,11 @@ impl Client {
                 Err(_) => return Err(format!("Can't reach codync-host at {}. Is it running?", self.base)),
             }
         };
-        let ok = res.status().is_success();
+        let status = res.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
+            return Err(TOKEN_REFUSED.to_owned());
+        }
+        let ok = status.is_success();
         let v: Value = res.json().await.unwrap_or(Value::Null);
         if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
     }

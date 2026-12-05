@@ -94,6 +94,17 @@ fn wait_for_host_exit() -> Result<()> {
     }
 }
 
+/// Once this host's own service has stopped, `port` must be free: another program on it (another
+/// user's Codync host, say) leaves the new service failing to start while `install` said it was started.
+fn ensure_port_free(port: u16) -> Result<()> {
+    let addr = bind::load()?;
+    std::net::TcpListener::bind((addr, port)).map(drop).map_err(|e| {
+        anyhow::anyhow!(
+            "port {port} is taken by another program ({e}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
+        )
+    })
+}
+
 pub const DEFAULT_PORT: u16 = crate::environment::Environment::current().port();
 /// Marker between our command and a wrapped user status line.
 const STATUSLINE_MARK: &str = " statusline --";

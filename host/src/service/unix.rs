@@ -1,6 +1,6 @@
 //! The background service on macOS (a launchd agent) and Linux (a systemd user unit).
 
-use super::{create_parent, current_exe, data_dir, home, wait_for_host_exit};
+use super::{create_parent, current_exe, data_dir, ensure_port_free, home, wait_for_host_exit};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -147,6 +147,7 @@ pub fn install(port: u16) -> Result<()> {
         let _ =
             Command::new("launchctl").args(["bootout", &format!("gui/{uid}/{LABEL}")]).stderr(Stdio::null()).status();
         wait_for_host_exit()?;
+        ensure_port_free(port)?;
         std::fs::write(&file, plist).with_context(|| format!("writing {}", file.display()))?;
         run("launchctl", &["bootstrap", &format!("gui/{uid}"), &file.to_string_lossy()])?;
     } else {
@@ -162,6 +163,7 @@ pub fn install(port: u16) -> Result<()> {
         run("systemctl", &["--user", "daemon-reload"])?;
         run("systemctl", &["--user", "stop", UNIT])?;
         wait_for_host_exit()?;
+        ensure_port_free(port)?;
         run("systemctl", &["--user", "enable", "--now", UNIT])?;
         println!("Tip: `loginctl enable-linger $USER` keeps the host running while you're logged out.");
     }

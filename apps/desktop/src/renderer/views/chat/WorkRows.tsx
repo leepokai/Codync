@@ -46,23 +46,24 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       if (counted) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
       open()
     }
-    // One that needs the user opens its thread, which shows the card it waits on (a usage limit's resend has none in
-    // the chat); one without a thread, the chat at its card.
-    const openAsk = task.thread
+    // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
+    // limit's resend has none in the chat); one that needs the user without a thread, the chat at its card.
+    const needsYou = task.status === 'needsYou'
+    const open = task.thread
       ? () => {
-          analytics.track({ event: 'needs_you_opened', target: 'thread' })
+          if (needsYou) analytics.track({ event: 'needs_you_opened', target: 'thread' })
           openThread(task.id)
         }
-      : () => openCard(task.id)
-    return task.status === 'needsYou' ? (
-      <WorkRow key={task.id} task={task} line={asks.get(task.id) || taskLine(task, tr)} open={opened(openAsk)} onHover={stop(task)} />
-    ) : (
+      : needsYou
+        ? () => openCard(task.id)
+        : undefined
+    return (
       <WorkRow
         key={task.id}
         task={task}
-        line={taskLine(task, tr)}
-        open={task.thread ? opened(() => openThread(task.id)) : undefined}
-        time={task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
+        line={(needsYou && asks.get(task.id)) || taskLine(task, tr)}
+        open={open && opened(open)}
+        time={!needsYou && task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
         onHover={stop(task)}
       />
     )

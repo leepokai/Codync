@@ -82,13 +82,16 @@ struct WorkTimeline<Between: View>: View {
     }
 
     private func opener(_ task: WorkTask) -> (() -> Void)? {
-        // One that needs the user opens its thread, which shows the card it waits on (a usage limit's resend has none
-        // in the chat); one without a thread, the chat at its card.
-        if task.status == .needsYou, task.thread != nil {
-            return { Analytics.shared.capture(.needsYouOpened(.thread)); openThread(task) }
+        // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
+        // limit's resend has none in the chat); one that needs the user without a thread, the chat at its card.
+        if task.thread != nil {
+            return {
+                if task.status == .needsYou { Analytics.shared.capture(.needsYouOpened(.thread)) }
+                openThread(task)
+            }
         }
         if task.status == .needsYou, let openCard { return { openCard(task) } }
-        return task.thread == nil ? nil : { openThread(task) }
+        return nil
     }
 
     /// The group's chat, where the reply thread's words and cards are: the details close and the chat opens as the

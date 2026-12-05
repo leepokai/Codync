@@ -1,5 +1,5 @@
 import type { Bot } from '../../shared/models.ts'
-import { canCutIn, canRename, canRetry, isLive, waitsForUsage, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
+import { canCutIn, asksInChat, canRename, canRetry, isLive, waitsForUsage, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
 import type { MenuItem } from '../components/Menu'
 
 /** What a thread's menu does: the page and the bot's box do the work, the menu only offers it. */
@@ -47,7 +47,7 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
     ...(act.rename && canRename(task) ? [{ title: 'Rename', icon: 'pencil', action: act.rename }] : []),
     ...(task.pr ? [{ title: 'Open pull request', icon: 'arrow.triangle.pull', action: () => act.openLink(task.pr!.url) }] : []),
     // The box of threads without a bot has no chat of its own.
-    ...(bot.plain ? [] : [{ title: task.status === 'needsYou' ? 'Answer in chat' : 'Open chat', icon: 'bubble.left', action: act.openChat }]),
+    ...(bot.plain ? [] : [{ title: asksInChat(task) ? 'Answer in chat' : 'Open chat', icon: 'bubble.left', action: act.openChat }]),
     ...(canStart ? [{ title: 'New thread', icon: 'square.and.pencil', action: act.startAnother }] : []),
   ]
   const inBox: MenuItem[] = [

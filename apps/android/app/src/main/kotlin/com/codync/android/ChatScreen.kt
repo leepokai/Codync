@@ -126,13 +126,7 @@ import kotlinx.coroutines.delay
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
-    LaunchedEffect(askedCard?.id) {
-        if (askedCard != null && store.takeCardRequest(bot.id)) {
-            Analytics.capture(AnalyticsEvent.NeedsYouOpened(NeedsYouTarget.Card))
-            details = null
-            reveal(askedCard.id)
-        }
-    }
+    LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
     val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot)), it.query) }.orEmpty()
     // A card or quote brought into view since find's last step is what the chat shows, without find's match.

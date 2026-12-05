@@ -151,7 +151,8 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
                 Err(error) => {
                     if restarts.exited(Duration::ZERO) {
                         tracing::warn!(
-                            %error, program = %program.display(),
+                            error = format!("{error:#}"),
+                            program = %program.display(),
                             "can't start codync-screen; retrying less often, up to every 2 minutes"
                         );
                     }
@@ -304,7 +305,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
             let sample = match serde_json::from_value(msg["params"].clone()) {
                 Ok(sample) => sample,
                 Err(error) => {
-                    tracing::warn!(session, %error, "bad stats from the screen helper");
+                    tracing::warn!(session, error = format!("{error:#}"), "bad stats from the screen helper");
                     return false;
                 }
             };

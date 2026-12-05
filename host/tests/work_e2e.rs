@@ -3383,3 +3383,74 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
     let unknown = host.refused("rewind", json!({"botId": bot, "entryId": "nowhere"})).await;
     assert!(unknown.contains("isn't in this chat"), "{unknown}");
 }
+
+/// The first line a plan thread is opened with, which names it.
+const PLAN_TOPIC: &str = "Login PLAN:write PLAN:ls PLAN:rm PLAN:memory PLAN:add PLAN:save PLAN:propose";
+
+#[tokio::test]
+async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_users_yes() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    let started = host.call("startThread", json!({"botId": bot, "text": PLAN_TOPIC, "plan": true})).await;
+
+    // Every request is the host's to answer, with no card: writes and commands off the list refused, reads let through.
+    let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
+    let said = done["result"].as_str().unwrap();
+    assert!(said.contains("write reject") && said.contains("ls allow") && said.contains("rm reject"), "{said}");
+    assert!(said.contains("Refused: edit_memory isn't available"), "memory is read only: {said}");
+    assert!(said.contains("add_task isn't available in a plan thread"), "{said}");
+    assert!(said.contains("Saved: {\"version\":1}") && said.contains("Proposed: "), "{said}");
+    assert!(!host.workspace(&bot).join("made.txt").exists());
+    assert_eq!((&done["kind"], &done["planDoc"]["version"]), (&json!("plan"), &json!(1)));
+    // The test agent is none Codync checked, so it plans on a throwaway copy, while its row names the user's folder.
+    assert_eq!(done["hold"], "copy");
+    assert_eq!(done["seat"], false, "a plan takes no seat");
+    let start_card = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["status"] == "needsYou").await;
+    assert_eq!(start_card["startCard"], true);
+
+    let plan = host.call("readPlan", json!({"botId": bot, "taskId": started["taskId"]})).await;
+    assert_eq!((&plan["title"], &plan["version"]), (&json!("Fix the login"), &json!(1)));
+    assert_eq!(plan["text"], "# Fix the login\n\n1. Read the form");
+
+    // Its card is in the plan thread, never the chat; only the user's yes starts the bot's work from the plan.
+    let entries = transcript(&host, &bot, &done).await;
+    let card = entries.iter().find(|e| e["data"]["planStart"].is_object()).expect("the start card is in the thread");
+    assert!(entries.iter().any(|e| e["data"]["planDoc"]["version"] == 1), "a row says the plan was saved");
+    assert!(history(&host, &bot).await.iter().all(|e| e["data"]["planStart"].is_null()));
+    assert!(!work(&host, &bot).await.iter().any(|r| r["fromPlan"].is_object()), "the agent can't start work");
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "Start working"})).await;
+    let working = wait_for_row(&host, &bot, "Fix the login", |r| r["fromPlan"].is_object()).await;
+    assert_eq!(working["fromPlan"], json!({"task": started["taskId"], "version": 1}));
+    assert_eq!(working["origin"], "bot", "the bot's work, which reports in its chat");
+    wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["started"] == json!([working["id"]])).await;
+    wait("the chat to be told", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["data"]["planThread"]["id"] == started["taskId"])
+    })
+    .await;
+    result(&host, &bot, "Fix the login", "Report Fix the login").await;
+}
+
+#[tokio::test]
+async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("startThread", json!({"botId": bot, "text": "Not a plan PLAN:save"})).await;
+    let done = result(&host, &bot, "Not a plan PLAN:save", "Plan:").await;
+    assert!(done["result"].as_str().unwrap().contains("save_plan works only in a plan thread"), "{done}");
+
+    // `/plan <topic>` in the chat opens one, never a turn of the bot's own, with a notice that opens it.
+    host.call("send", json!({"botId": bot, "text": "/plan Tidy the docs PLAN:save", "clientNonce": "p1"})).await;
+    let notice = wait("the plan's notice", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["data"]["planThread"].is_object())
+    })
+    .await;
+    assert_eq!(notice["data"]["text"], "Planning · Tidy the docs PLAN:save");
+    let opened = result(&host, &bot, "Tidy the docs PLAN:save", "Plan: Saved").await;
+    assert_eq!(opened["kind"], "plan");
+    assert_eq!(opened["seat"], false, "a plan takes no seat: the apps list it under Outside the limit");
+    let entries = transcript(&host, &bot, &opened).await;
+    assert!(
+        entries[0]["data"]["planContext"].as_str().is_some_and(|c| c.contains("/plan Tidy the docs")),
+        "{entries:?}"
+    );
+}

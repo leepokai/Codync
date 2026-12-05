@@ -735,8 +735,10 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await section.getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
     await expect(start).toContainText(`New thread with ${name}`)
-    // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
-    await expect(start.locator('.thread-option')).toHaveCount(3)
+    // What it runs on starts as the bot's own, each a chip in the box's row (and Plan first, off); how it is approved is
+    // in the model's panel.
+    await expect(start.locator('.thread-option')).toHaveCount(4)
+    await expect(start.getByRole('button', { name: 'Plan first' })).toHaveAttribute('aria-pressed', 'false')
     await start.locator('.thread-option[title="Model"]').click()
     // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')

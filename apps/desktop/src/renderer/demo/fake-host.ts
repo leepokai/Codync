@@ -19,6 +19,8 @@ export class FakeHost {
   private entries: Entry[] = []
   /** The threads' transcripts, each entry under its thread's id. */
   private threadEntries: Entry[] = []
+  /** The seeded plan threads' plans, by task id. */
+  private plans = new Map<string, { title: string; text: string; savedAt: number }>()
   private listeners = new Set<(line: string) => void>()
   private turns = new Map<string, number>()
   private nextReply = new Map<string, number>()
@@ -55,11 +57,13 @@ export class FakeHost {
       const [task] = normalizeWork([{
         id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
         result: t.result ?? '', talk: t.origin === 'user', source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
+        ...(t.plan ? { kind: 'plan', hold: 'mode', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 } } : {}),
       }])
       if (task) bot.work = [...bot.work, task]
+      if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
       t.said.forEach((line, at) => {
         const time = startedAt + at * 60_000
-        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
+        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
       })
     }
   }
@@ -208,7 +212,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
@@ -371,6 +375,11 @@ export class FakeHost {
         return { enabled: this.autoResend }
       case 'threadEntries':
         return { entries: this.threadEntries.filter((e) => e.botId === str('threadId')) }
+      case 'readPlan': {
+        const plan = this.plans.get(str('taskId'))
+        if (!plan) throw fail('no plan saved yet')
+        return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
+      }
       case 'olderThreads':
         return { threads: [], more: false }
       case 'track':

@@ -40,6 +40,10 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
+    // A plan thread: no writing tools, every command asked about (`chat::work::plan`).
+    if cfg.plan {
+        codync_agent::readonly::claude_settings(&mut settings);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
 
@@ -47,6 +51,9 @@ fn claude_options(cfg: &BotConfig) -> Value {
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
     let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    if cfg.plan {
+        codync_agent::readonly::codex_config(&mut config);
+    }
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }

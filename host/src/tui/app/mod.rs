@@ -64,8 +64,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, MAX_THREADS, Origin, ReplyThread, Sections, Source, Threads, WorkStatus, WorkTask,
-    can_cut_in, counts, is_shared, threads_at_once, word,
+    Background, BotWork, Folder, MAX_THREADS, Origin, PlanDoc, ReplyThread, Sections, Source, Threads, WorkStatus,
+    WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -235,6 +235,8 @@ pub struct App {
     pub unlimited_threads: bool,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
+    pub plan_threads: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
@@ -326,6 +328,7 @@ impl App {
             worktree_fill: false,
             unlimited_threads: false,
             rename_threads: false,
+            plan_threads: false,
             keeps_work: false,
             seen: analytics::Seen::default(),
         }

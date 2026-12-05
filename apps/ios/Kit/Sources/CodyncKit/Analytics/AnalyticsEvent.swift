@@ -99,6 +99,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case quoteOpened(found: Bool)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
     case outsideThreadOpened(OutsideThread)
+    /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
+    case planViewed(version: Int)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -348,6 +350,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .outsideThreadOpened: "outside_thread_opened"
+        case .planViewed: "plan_viewed"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -370,6 +373,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationFindSearched(found), let .quoteOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
+        case let .planViewed(version): return ["version": .int(version)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
             var p: [String: Analytics.Value] = ["action": .string(action.rawValue), "from": .string(from.rawValue)]

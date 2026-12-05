@@ -45,8 +45,14 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     }
 }
 
-/// The chat's recent messages, oldest first: what the side agent is shown.
-fn snapshot(store: &Store, bot_id: &str, limit: i64) -> Result<String> {
+/// The chat's last [`SNAPSHOT_LINES`] messages, oldest first: what the side agent and a plan thread opened from the
+/// chat (`chat::work::plan`) are shown.
+pub fn snapshot(store: &Store, bot_id: &str) -> Result<String> {
+    snapshot_of(store, bot_id, SNAPSHOT_LINES)
+}
+
+/// The chat's recent messages, oldest first.
+fn snapshot_of(store: &Store, bot_id: &str, limit: i64) -> Result<String> {
     let name = store.bot(bot_id)?.map_or_else(|| "Bot".to_owned(), |r| r.config.name);
     let user = EntryKind::User.as_str();
     let lines: Vec<String> = store
@@ -77,7 +83,7 @@ fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
 
 /// Asks the throwaway agent `question` about the chat's snapshot and returns its answer.
 async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) -> Result<String> {
-    let snapshot = snapshot(&hub.store, &cfg.id, SNAPSHOT_LINES)?;
+    let snapshot = snapshot(&hub.store, &cfg.id)?;
     let tools = crate::chat::oneshot::Tools::Off;
     crate::chat::oneshot::one_shot_with(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), tools).await
 }

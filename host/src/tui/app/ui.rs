@@ -464,6 +464,8 @@ pub enum Overlay {
     BotChat(BotChatSheet),
     /// The transcript of the thread working a task, read-only.
     Thread(ThreadSheet),
+    /// A plan thread's plan, over its thread.
+    Plan(super::super::manage::PlanSheet),
     /// Which working task gives way to the one that cuts in.
     CutIn(CutIn),
     /// Every bot's work on one page.

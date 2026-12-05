@@ -166,7 +166,10 @@ pub(in crate::tui) fn work_row(
     bot: &str,
     row: &DetailRow<'_>,
 ) {
-    let (DetailRow::Thread(task) | DetailRow::Waiting(_, task) | DetailRow::Recent(task)) = row else { return };
+    let (DetailRow::Plan(task) | DetailRow::Thread(task) | DetailRow::Waiting(_, task) | DetailRow::Recent(task)) = row
+    else {
+        return;
+    };
     let t = theme();
     let (glyph, glyph_style, line, line_style) = mark_and_line(app, bot, row, task);
     // A place in line past the ninth is two cells wide.
@@ -179,6 +182,11 @@ pub(in crate::tui) fn work_row(
     if let Some(pr) = &task.pr {
         let gap = u16::from(right < inner.right());
         right = rput(buf, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
+    }
+    // A plan's latest saved version, before the time.
+    if let Some(doc) = &task.plan_doc {
+        let gap = u16::from(right < inner.right());
+        right = rput(buf, right - gap, y, &format!("v{}", doc.version), t.secondary.patch(base));
     }
     let end = right.saturating_sub(1);
     let title = if selected { t.bold } else { t.text };

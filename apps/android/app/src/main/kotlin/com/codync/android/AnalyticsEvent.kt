@@ -239,6 +239,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }
+    /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
+    data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
+        override val properties get() = mapOf("version" to JsonPrimitive(version))
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))

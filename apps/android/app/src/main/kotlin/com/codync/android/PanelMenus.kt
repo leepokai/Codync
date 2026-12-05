@@ -4,6 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import com.codync.android.design.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,17 +19,30 @@ import com.codync.android.core.AgentModels
 
 /**
  * A model panel's bottom row (iOS `PanelMenus`, the desktop's footer): when the chat is summarized in the middle
- * ([CompactionPicker]) and the permissions at the right end ([ModeMenu], where [setMode] is given). Only the
- * permissions' label gives way on a narrow screen.
+ * ([CompactionPicker]) and the permissions at the right end ([ModeMenu], where [setMode] is given; a plan thread's
+ * Read only, which is no choice: [readOnly]). Only the permissions' label gives way on a narrow screen.
  */
-@Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?) {
-    if (compaction == null && setMode == null) return
+@Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
+    readOnly: Boolean = false) {
+    if (compaction == null && setMode == null && !readOnly) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         if (compaction != null) {
             CompactionPicker(compaction)
             Spacer(Modifier.weight(1f))
         }
-        if (setMode != null) ModeMenu(mode, catalog, setMode)
+        if (readOnly) ReadOnlyPermissions()
+        else if (setMode != null) ModeMenu(mode, catalog, setMode)
+    }
+}
+
+/** A plan thread's permissions, where the mode menu stands: Read only, held by Codync, never a choice. */
+@Composable private fun ReadOnlyPermissions() {
+    val label = tr("Permissions")
+    val value = tr("Read only")
+    Row(Modifier.testTag("thread-permissions-read-only").heightIn(min = 32.dp).padding(horizontal = 8.dp).clearAndSetSemantics { contentDescription = "$label: $value" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Symbol("lock.fill", size = 13.dp, tint = Palette.secondary)
+        Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }
 }

@@ -144,6 +144,10 @@ pub struct BotConfig {
     /// messages are refused with a notice, queued routine runs are cancelled, and no turn of its starts.
     #[serde(default)]
     pub paused: bool,
+    /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
+    /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -315,6 +319,12 @@ impl BotConfig {
     /// A group reply thread (`chat::group::thread`): its bot answering one group, outside the box.
     pub fn is_room(&self) -> bool {
         self.is_thread() && is_room_id(&self.id)
+    }
+
+    /// A thread whose cards go to its bot's chat, where only a press answers them: every thread but a plan thread,
+    /// which is a conversation with the user of its own (its cards stay in it and take typed answers, as a chat's).
+    pub fn cards_in_chat(&self) -> bool {
+        self.is_thread() && !self.plan
     }
 
     /// A thread of the bot's box, on a task: a thread that isn't a group reply thread.

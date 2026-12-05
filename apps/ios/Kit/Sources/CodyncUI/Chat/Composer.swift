@@ -64,6 +64,11 @@ struct Composer: View {
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
 
+    /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
+    private var opensPlans: Bool {
+        thread == nil && start == nil && artifact == nil && bot?.isGroup == false && model.startsPlans
+    }
+
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
         guard start == nil, let bot else { return false }
@@ -113,7 +118,7 @@ struct Composer: View {
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version)
+                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans)
     }
 
     var body: some View {
@@ -344,7 +349,8 @@ struct Composer: View {
         .padding(.top, 6)
     }
 
-    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too.
+    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
+    /// computer that has plan threads, then Plan, which fills in `/plan `.
     @ViewBuilder private var addButton: some View {
             DropdownMenu {
                 var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
@@ -352,6 +358,13 @@ struct Composer: View {
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
                     items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
                         attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+                    })
+                }
+                if opensPlans {
+                    // What was typed already becomes the topic.
+                    items.append(MenuItem("Plan", icon: SlashCommands.plan.icon) {
+                        if !draft.hasPrefix("/plan ") { draft = "/plan " + draft }
+                        focused = true
                     })
                 }
                 return items
@@ -447,6 +460,8 @@ struct Composer: View {
         case .newSession:
             model.newSession(bot.id, via: .command)
             draft = ""
+        case .plan:
+            fill("plan")
         case .skill(let id), .agent(let id, _, _):
             fill(id)
         }
@@ -470,7 +485,8 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version,
+                                                                                                   plans: model.startsPlans) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

@@ -136,9 +136,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
 
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
   const hostVersion = store.hostVersion?.version
-  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion)
+  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
   const skills = chipSkills(allCommands, hostVersion)
-  // Fast mode, a side question and a new session are the bot's own, run from its chat: a thread offers skills and its agent's commands.
+  // Fast mode, a side question, a new session and a plan are the bot's own, run from its chat: a thread offers skills and its agent's commands.
   const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
 
   const run = (command: SlashCommand) => {
@@ -155,7 +155,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         setDraft('')
         break
       case 'side':
-        setDraft('/side ')
+      case 'plan':
+        setDraft(`/${command.name} `)
         break
       case 'new':
         store.newSession(bot.id, 'command')
@@ -173,7 +174,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, members, hostVersion)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, members, hostVersion, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)

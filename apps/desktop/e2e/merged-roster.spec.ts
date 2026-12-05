@@ -17,8 +17,9 @@ async function select(page: Page, label: string) {
   await expect(row).toHaveAttribute('aria-current', 'true')
 }
 
-/** Drags row `held` onto row `target` with the pointer, as a person would. */
+/** Drags row `held` onto row `target` with the pointer, as a person would, once the list holds still (as `select`). */
 async function drag(page: Page, held: string, target: string) {
+  await animationsDone(page.locator('[data-roster-row]'))
   const from = (await page.locator(`[data-roster-row][title="${held}"]`).boundingBox())!
   const to = (await page.locator(`[data-roster-row][title="${target}"]`).boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)

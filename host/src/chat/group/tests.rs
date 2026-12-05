@@ -563,13 +563,12 @@ async fn a_member_starts_its_own_task_from_the_room_and_the_room_hears_how_it_we
     let store = Store::open(&dir.join("test.db")).unwrap();
     let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
     let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
-    let member = bot("a", "Alice");
+    // The member's task works in its own folder: one that exists on every system (`/tmp` is no full path on Windows).
+    let member = BotConfig { cwd: dir.to_string_lossy().into_owned(), ..bot("a", "Alice") };
     hub.store.save_bot(&member).unwrap();
-    // A folder that exists on every system (`/tmp` is no full path on Windows).
-    let group: BotConfig = serde_json::from_value(
-        json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": dir.to_string_lossy()}),
-    )
-    .unwrap();
+    let group: BotConfig =
+        serde_json::from_value(json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": "/tmp"}))
+            .unwrap();
     hub.store.save_bot(&group).unwrap();
     let id = thread::id("g", "a");
     hub.store.save_bot(&crate::chat::work::as_thread(&member, member.clone(), id.clone(), 0)).unwrap();

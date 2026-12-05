@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Spinner } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
-import { keptPlace, placesOf, contentTopOf, rowsCanScroll, settledPlace, shiftTo, type Place } from '../../lib/scroll-anchor'
+import { keptPlace, placesOf, contentTopOf, placeAfterReveal, readingCorrection, rowsCanScroll, settledPlace, shiftTo, type Place } from '../../lib/scroll-anchor'
 import { entryFrom, pagePlan, pinnedWindowStart, revealWindowStart, windowAnchors, type WindowStart } from '../../lib/shown-window'
 import { isMine, rowIn, useRowArrivals } from './arrivals'
 import { rowIdentity, type ChatItem } from './chat-items'
@@ -144,12 +144,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
    * has a zero shift; one above it is corrected without discarding a scroll the reader just made.
    */
   const compensateReading = (el: HTMLElement) => {
-    const movedSince = el.scrollTop - readingScrollTop.current
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
     for (const was of readingRows.current) {
       const row = rowAmong(el, was.ids)
       if (!row) continue
       const now = Math.round(row.getBoundingClientRect().top - el.getBoundingClientRect().top)
-      const moved = now - (was.offset - movedSince)
+      const moved = readingCorrection(readingScrollTop.current, el.scrollTop, maxScroll, was.offset, now)
       if (Math.abs(moved) >= 1) {
         const before = el.scrollTop
         el.scrollTop += moved
@@ -176,7 +176,11 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const list = fresh()
     pageRequest.current += 1
     // The reveal moves the view itself below; the pixel hold from before would pull it back to the old place.
+    // An in-flight "load earlier" armed a place too, and the layout after this scroll would spend it and undo
+    // the reveal. Dropped here, while that fetch is still in flight, not when the fetch comes back.
     readingRows.current = []
+    keepPlace.current = placeAfterReveal(keepPlace.current)
+    placePending.current = false
     showWindow(revealWindowStart(list, revealed.entryId, firstShownRef.current, PAGE, followingRef.current), list)
     setRevealing({ entryId: revealed.entryId })
   }, [revealed])

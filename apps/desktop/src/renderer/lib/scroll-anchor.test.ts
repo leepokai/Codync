@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { contentTopOf, keptPlace, placeOf, rowsCanScroll, settledPlace, shiftTo } from './scroll-anchor.ts'
+import { contentTopOf, keptPlace, placeAfterReveal, placeOf, readerScrollDelta, readingCorrection, rowsCanScroll, settledPlace, shiftTo } from './scroll-anchor.ts'
 
 /**
  * Rows 60 px tall: the first starts `viewTop` px below the view's top edge (negative: above it) and `scrolled` px
@@ -78,4 +79,56 @@ test('rows that cannot scroll are not asked for earlier ones', () => {
   assert.equal(rowsCanScroll(400, 600), false)
   assert.equal(rowsCanScroll(600, 600), false)
   assert.equal(rowsCanScroll(900, 600), true)
+})
+
+test('a browser clamp is not the reader scrolling, so a collapse near the bottom is paid once', () => {
+  // Saved scrollTop 990 against a maximum of 1000, reading row 40 px below the top (content position 1030).
+  // 200 px above that row collapses: content position 830, new maximum 800, and the browser clamps 990 to 800.
+  // The row is now 30 px below the top. Counting the clamp as a scroll subtracts the 200 px again and lands
+  // on 600. The clamp is not a scroll, so the correction is the remaining 10 px and the view lands on 790.
+  assert.equal(readerScrollDelta(990, 800, 800), 0)
+  assert.equal(readingCorrection(990, 800, 800, 40, 30), -10)
+  assert.equal(800 + readingCorrection(990, 800, 800, 40, 30), 790)
+})
+
+test('the reader scrolling, with nothing above them changing, is left where they scrolled', () => {
+  // 400 to 350 by hand, maximum 1000, content unchanged. The row sits 50 px lower on screen because of that
+  // scroll. Correcting it would undo the reader.
+  assert.equal(readerScrollDelta(400, 350, 1000), -50)
+  assert.equal(readingCorrection(400, 350, 1000, 100, 150), 0)
+})
+
+test('a collapse above a reader who is not against the maximum moves the view by that collapse', () => {
+  // scrollTop stays 400, and 400 is still legal under a maximum of 800. The row's offset falls by the 200 px
+  // that left from above it. The view follows by 200, to 200.
+  assert.equal(readerScrollDelta(400, 400, 800), 0)
+  assert.equal(readingCorrection(400, 400, 800, 100, -100), -200)
+  assert.equal(400 + readingCorrection(400, 400, 800, 100, -100), 200)
+})
+
+test('a reader who has scrolled inside the new maximum keeps that whole scroll', () => {
+  // 990 to 700, new maximum 800, 200 px collapsed above. 700 is inside the range, so none of 990 to 700 was a
+  // clamp. Content position 1030 became 830, and the offset at scrollTop 700 is 130 rather than 40. Only the
+  // collapse is paid, and the view lands on 500.
+  assert.equal(readerScrollDelta(990, 700, 800), -290)
+  assert.equal(readingCorrection(990, 700, 800, 40, 130), -200)
+  assert.equal(700 + readingCorrection(990, 700, 800, 40, 130), 500)
+})
+
+test('a reader already parked at the maximum, with nothing moving, is left there', () => {
+  assert.equal(readerScrollDelta(800, 800, 800), 0)
+  assert.equal(readingCorrection(800, 800, 800, 40, 40), 0)
+})
+
+test('a reveal drops the place an in-flight load-earlier armed', () => {
+  // The next layout reads this null, so it cannot shift the view back to where showEarlier was holding it.
+  const armed = { id: 'r2', top: 400 }
+  assert.equal(placeAfterReveal(armed), null)
+  assert.equal(placeAfterReveal(null), null)
+  // The policy function returning null does not, by itself, clear the ref. The reveal effect has to assign it
+  // before showEarlier, or a layout during that fetch spends the old place and undoes the reveal.
+  const src = readFileSync(new URL('../views/chat/ChatLog.tsx', import.meta.url), 'utf8')
+  const reveal = src.slice(src.indexOf('const [revealing'), src.indexOf('const showEarlier'))
+  assert.match(reveal, /keepPlace\.current = placeAfterReveal\(keepPlace\.current\)/)
+  assert.match(reveal, /placePending\.current = false/)
 })

@@ -80,6 +80,40 @@ export function rowsCanScroll(scrollHeight: number, clientHeight: number) {
 }
 
 /**
+ * How far the reader scrolled since the offsets were saved, once a browser clamp is taken out.
+ *
+ * Rows collapsing above a reader near the bottom lower the maximum first, and the browser pulls
+ * `scrollTop` down to that maximum before this runs. That pull is not a scroll. Counting it as one
+ * makes the row correction subtract the collapsed height a second time: scrollTop 990 clamped to a
+ * new maximum of 800, then corrected again, lands on 600 instead of 790. A position strictly inside
+ * the range was never held there, so the whole move is the reader's: a scroll that happened before
+ * the collapse cannot be told apart from a nudge after the clamp, and keeping the reader's scroll wins.
+ */
+export function readerScrollDelta(savedScrollTop: number, scrollTop: number, maxScroll: number) {
+  if (savedScrollTop > maxScroll && scrollTop >= maxScroll) return 0
+  return scrollTop - savedScrollTop
+}
+
+/**
+ * How far the view has to move so the row in front of the reader sits where it did. `savedOffset` and
+ * `offset` are that row's distance below the view's top edge, then and now. The reader's own scroll
+ * since the save is already in those two offsets; only a list change above the row remains.
+ */
+export function readingCorrection(savedScrollTop: number, scrollTop: number, maxScroll: number, savedOffset: number, offset: number) {
+  const movedSince = readerScrollDelta(savedScrollTop, scrollTop, maxScroll)
+  return offset - (savedOffset - movedSince)
+}
+
+/**
+ * A reveal owns the view. The place an in-flight "load earlier" armed must not survive it, or the
+ * layout that follows the reveal shifts the view back off the entry it just brought into view.
+ */
+export function placeAfterReveal(place: Place | null): Place | null {
+  if (place !== null) return null
+  return place
+}
+
+/**
  * Every shown row's place: its id, its start in the content (the view's own scroll added back), and how far below the
  * view's top edge that start is. One read of the DOM per row, in one pass.
  */

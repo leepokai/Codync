@@ -177,9 +177,12 @@ async fn a_fallback_that_needs_a_sign_in_waits_for_the_agent_above_it_not_for_th
     std::fs::write(folder.join("standin.signedout"), "").unwrap();
 
     host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
-    let line = wait_for(&host, &bot, "the switch line", |e| e["data"]["agentSwitch"].is_object()).await;
-    assert_eq!(line["data"]["agentSwitch"]["reason"], "overloaded", "{line}");
     let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    assert!(waiting["data"]["text"].as_str().unwrap().contains("Custom command is overloaded"), "{waiting}");
+    assert!(
+        entries(&host, &bot).await.iter().all(|entry| entry["data"]["agentSwitch"].is_null()),
+        "no agent answered, so there is no completed handoff"
+    );
     let card = wait_for(&host, &bot, "the sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
     assert_eq!(card["data"]["connectionRequest"]["entryIds"], json!([]), "the card holds nothing: {card}");
     assert!(waiting["data"]["resend"]["at"].as_i64().is_some(), "{waiting}");
@@ -324,7 +327,11 @@ async fn a_pick_in_the_chats_box_is_the_bots_own_and_brings_it_back_from_a_fallb
     let saved = host.call("setChatModel", pick).await["bot"].clone();
     assert_eq!((saved["backend"].as_str(), saved["model"].as_str()), (Some("custom"), Some("bigger")), "{saved}");
     assert_eq!(saved["fallbacks"].as_array().map(Vec::len), Some(1), "its fallbacks stay: {saved}");
-    wait_for(&host, &bot, "the back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    let selected = wait_for(&host, &bot, "the next-message selection", |entry| {
+        entry["data"]["text"] == "Custom command is selected for the next message."
+    })
+    .await;
+    assert!(selected["data"]["agentSwitch"].is_null(), "selection is not a completed handoff: {selected}");
     host.reply(&bot, "Thanks").await;
     assert!(prompts(&host, &bot, "primary").last().unwrap().contains("Thanks"));
     let models = requests(&host, &bot, "primary", "session/set_model");

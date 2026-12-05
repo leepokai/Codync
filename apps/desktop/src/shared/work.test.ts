@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeReplyThreads, planLine, replyLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -539,6 +539,18 @@ test('a thread an outside app started names it, and an older host says nothing',
   assert.equal(mine?.startedBy, 'Laptop agent')
   assert.equal(startedByLine(mine!, (t) => t), 'Started by Laptop agent (MCP)')
   assert.equal(startedByLine(other!, (t) => t), null)
+})
+
+test('a task a bot started in a group chat names the group, and one without a readable group says nothing', () => {
+  const [fromGroup, plain, broken] = normalizeWork([
+    { id: 'a', status: 'working', group: { id: 'g1', name: 'Launch crew' } },
+    { id: 'b', status: 'done' },
+    { id: 'c', status: 'done', group: { name: 'No id' } },
+  ])
+  assert.deepEqual(fromGroup?.group, { id: 'g1', name: 'Launch crew' })
+  assert.equal(groupLine(fromGroup!, (t) => (t === 'From group {name}' ? '來自群組 {name}' : t)), '來自群組 Launch crew')
+  assert.equal(groupLine(plain!, (t) => t), null)
+  assert.equal(broken?.group, undefined)
 })
 
 test("a thread's context reads as sent, one without a window or unreadable is left out, and says its tokens", () => {

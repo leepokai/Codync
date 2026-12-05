@@ -21,7 +21,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             let push_key = b["pushKey"].as_str();
             if let Some(k) = push_key {
-                crypto::unb64_n::<32>(k).context("`pushKey` must be a 32-byte X25519 key")?;
+                crypto::check_kem_public(&crypto::unb64(k)?).context("`pushKey` must be an X-Wing key")?;
             }
             let name = b["name"].as_str().unwrap_or("iPhone");
             hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name)?;
@@ -168,7 +168,6 @@ async fn pairing(hub: &Arc<Hub>, short_code: bool) -> Result<Value> {
         name: &crate::remote::managed::computer_name(&hub.store),
         computer_id: &hub.identity.computer_id(),
         sign_key: &hub.identity.sign_pub_b64(),
-        box_key: &hub.identity.box_pub_b64(),
         code: &issued.code,
         urls: &urls,
         cloud: cloud.as_deref(),

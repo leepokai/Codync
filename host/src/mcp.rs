@@ -258,6 +258,12 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
         }
+        // A group reply thread's add_task hands the room's conclusion to the member's own work.
+        if chat == ChatOf::Room {
+            for tool in list.iter_mut().filter(|tool| tool["name"] == crate::chat::work::ADD) {
+                *tool = crate::chat::work::room_add_tool();
+            }
+        }
     }
     tools
 }
@@ -371,10 +377,6 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
             ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
-        }
-        // `ask_thread` waits for the thread's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
-            ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
         }
         // `ask_chat` waits for the bot's answer.
         Server::Chat if params["name"] == crate::chat::work::ask_chat::TOOL => {
@@ -570,6 +572,15 @@ pub(crate) mod tests {
         assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
         // A group reply thread reacts in its room, and has no task to ask its bot about.
         assert!(room.iter().any(|n| n == "react") && !room.iter().any(|n| n == "ask_chat" || n == "send_message"));
+        // It hands the room's conclusion to its member's own work, with add_task alone of the box's tools.
+        assert!(room.iter().any(|n| n == "add_task"), "{room:?}");
+        for gone in ["steer_task", "tell_thread", "recall_task", "work_status", "message_bot", "follow_up"] {
+            assert!(!room.iter().any(|n| n == gone), "{gone} offered to a room: {room:?}");
+        }
+        let room_add = chat_tools(ChatOf::Room);
+        let room_add = room_add.as_array().into_iter().flatten().find(|t| t["name"] == "add_task").expect("add_task");
+        assert!(room_add["description"].as_str().is_some_and(|d| d.contains("group chat")), "{room_add}");
+        assert!(room_add["inputSchema"]["properties"]["after"].is_null(), "a room sees no box to follow");
         assert_eq!(ChatOf::of("thread-room-g.b"), ChatOf::Room);
     }
 

@@ -895,6 +895,28 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
     });
 }
 
+/// A same-computer send is not a hop lift. Hop review on, and even an already approved outbound
+/// permit, still leaves the local chain on its real hop count.
+#[test]
+fn a_local_send_past_eight_hops_is_not_a_hop_lift() {
+    let lead: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "lead": true})).unwrap();
+    analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.set_hop_review(true).unwrap();
+        hub.team.start_turn("b", Turn::Chat(8));
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "the local hop is the real next count");
+        assert!(!hub.team.any_review_open(), "a local send opens no hop review");
+        assert_eq!(hub.team.chain_hops("b"), Some(8));
+        let refusal = hub.team.open_review("b", 8, "other", "the request").unwrap();
+        assert_eq!(hub.team.approve(refusal).unwrap(), 8);
+        assert!(!hub.team.any_review_open(), "approval closes the review");
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "a stored permit does not stamp hop 1");
+        assert_eq!(hub.team.chain_hops("b"), Some(8), "the sender's count is not reset");
+        assert_eq!(hub.team.take_permit("b"), Some(refusal), "a local send does not spend the outbound permit");
+    });
+}
+
 /// The brake is off unless the user turns it on: past 90% (or any percent), a chain of bots that have it off goes on.
 #[test]
 fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
@@ -928,10 +950,19 @@ fn a_reports_turn_brakes_its_messages() {
 /// A refusal for a full queue reports `bot_message_queue_full` with the queue and the agent, and says when to send more.
 #[test]
 fn a_full_sender_queue_reports_bot_message_queue_full() {
-    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let limits = json!({"waitingRequests": {"on": true, "at": 16}});
+    let source: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode", "limits": limits})).unwrap();
     let sent = analytics::tests::queued(|hub| {
         hub.team.start_turn("b", Turn::Chat(0));
-        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+        let open = BotConfig { limits: crate::store::Limits::default(), ..source.clone() };
+        for _ in 0..32 {
+            reserve(hub, &open, "b", None).expect("off by default: no limit");
+        }
+        for _ in 0..32 {
+            hub.team.release_message("b");
+        }
+        for _ in 0..16 {
             reserve(hub, &source, "b", None).unwrap();
         }
         let refusal = reserve(hub, &source, "b", None).unwrap_err().to_string();
@@ -940,6 +971,7 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     let full: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_queue_full").collect();
     assert_eq!(full.len(), 1, "{sent:?}");
     assert_eq!(full[0]["properties"]["queue"], "sender");
+    assert_eq!(full[0]["properties"]["limit"], 16);
     assert_eq!(full[0]["properties"]["agent"], "opencode");
 }
 

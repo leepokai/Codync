@@ -24,6 +24,9 @@ public enum LinkState: Sendable, Equatable {
     case hostOffline(lastSeen: Date?, waking: Bool = false)
     /// Revoked, or the computer's identity changed: retrying won't help.
     case unauthorized(String)
+    /// The computer refused this app's handshake: one side must update first (an unsigned `reject`, so it only
+    /// picks which update notice shows).
+    case refused(VersionMismatch)
     /// Can't reach the computer at all (neither directly nor through the relay), or it can't confirm
     /// this device's access for now.
     case failed(String)
@@ -46,6 +49,7 @@ public extension HostTransport {
             switch state {
             case .ready: return
             case let .unauthorized(message): throw HostError.unauthorized(message)
+            case let .refused(mismatch): throw HostError.versionRefused(mismatch)
             case .connecting, .hostOffline, .failed: continue
             }
         }
@@ -75,7 +79,10 @@ public enum HostError: LocalizedError, Sendable, Equatable {
     /// The relay is still waking it (a cloud computer asleep) when an action gave up waiting.
     case computerWaking
     case unauthorized(String)
+    /// The relay's emergency floor turned this app away (`AppFloor`).
     case upgradeRequired
+    /// The computer refused this app's handshake version: `mismatch` says which side must update.
+    case versionRefused(VersionMismatch)
 
     public var errorDescription: String? {
         switch self {
@@ -86,7 +93,8 @@ public enum HostError: LocalizedError, Sendable, Equatable {
         case .computerOffline: "Your computer is offline."
         case .computerWaking: "Still waking the computer: try again in a moment."
         case let .unauthorized(message): message
-        case .upgradeRequired: "Update Codync to connect to this computer."
+        case .upgradeRequired, .versionRefused(.updateApp), .versionRefused(.appFloor): "Update Codync to connect to this computer."
+        case .versionRefused(.updateHost): "Update Codync on that computer."
         }
     }
 

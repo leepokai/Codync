@@ -56,7 +56,7 @@ impl App {
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
-                GroupField::Bots => None,
+                GroupField::Bots | GroupField::Limit(_) => None,
             },
             Overlay::Form(f) => match f.current() {
                 Field::Name => Some(&mut f.name),
@@ -210,7 +210,7 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('C') => self.open_connection(),
             KeyCode::Char('F') => self.retry_or_continue(),
-            KeyCode::Char('I') if self.error.is_some() && self.bots.is_empty() => self.install_host(),
+            KeyCode::Char('I') if self.offers_install() => self.install_host(),
             KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => self.overlays.push(Overlay::LeadAgent(0)),
             KeyCode::Char('?') => self.overlays.push(Overlay::Help(Editor::default())),
             KeyCode::Char('/') if !roster_page => self.open_find(),

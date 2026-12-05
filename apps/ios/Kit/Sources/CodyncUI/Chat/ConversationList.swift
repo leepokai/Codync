@@ -294,16 +294,6 @@ private struct ConversationCollection: UIViewRepresentable {
             settle()
         }
 
-        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-            view.cancelScrollingToEnd()
-            setFollowing(false)
-            return true
-        }
-
-        func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
-            parent?.nearTop?()
-        }
-
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
             settle()
         }

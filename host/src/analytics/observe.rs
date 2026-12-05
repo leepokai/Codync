@@ -31,7 +31,8 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
+    ("setSessionWakes", "session_wakes"),
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
     ("setHostAutomaticUpdates", "automatic_updates"),
@@ -60,9 +61,16 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
         p.insert(key.into(), value.into());
         event
     } else if let Some(&(_, setting)) = SETTINGS.iter().find(|s| s.0 == method) {
-        let on = if method == "setApproval" { b["approval"] == "auto" } else { b["enabled"] == true };
+        let on = match method {
+            "setApproval" => b["approval"] == "auto",
+            "setSessionWakes" => b["on"] == true,
+            _ => b["enabled"] == true,
+        };
         p.insert("setting".into(), setting.into());
         p.insert("on".into(), on.into());
+        if let Some(at) = b["at"].as_u64().filter(|_| method == "setSessionWakes") {
+            p.insert("at".into(), at.into());
+        }
         Event::SettingChanged
     } else if let Some(steer) = Steer::of_method(method) {
         p.insert("how".into(), serde_json::json!(steer));
@@ -378,6 +386,17 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                 for (key, was) in percents {
                     if let Some(at) = b[key].as_u64().filter(|at| *at != u64::from(was)) {
                         p.insert(key.into(), at.into());
+                    }
+                }
+                // A limit turned on or off (`<key>`), or its number moved (`<key>At`) (Limits).
+                for (key, sent) in b["limits"].as_object().into_iter().flatten() {
+                    let Some(limit) = crate::store::LimitKey::from_wire(key) else { continue };
+                    let was = c.limits.get(limit);
+                    if let Some(on) = sent["on"].as_bool().filter(|on| *on != was.on) {
+                        p.insert(key.clone(), on.into());
+                    }
+                    if let Some(at) = sent["at"].as_u64().filter(|at| *at != u64::from(was.at)) {
+                        p.insert(format!("{key}At"), at.into());
                     }
                 }
                 p.insert("fields".into(), fields.into());

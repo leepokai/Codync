@@ -26,6 +26,8 @@ if (typeof CLEANUP !== 'undefined') {
     name: `Header check ${id}`, backend: 'claude', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
     notify: false,
   }).bot
+  // The ring shows only an agent whose usage is shown: another flow or spec may have hidden Claude's.
+  api('setUsageShown', { id: 'claude', shown: true })
   // Claude Code's status line: what its plan has used, for an hour more (the ring's reading).
   const resets_at = Math.floor(Date.now() / 1000) + 3600
   const usage = http.post(`http://127.0.0.1:${HOST_PORT}/ingest/statusline`, {

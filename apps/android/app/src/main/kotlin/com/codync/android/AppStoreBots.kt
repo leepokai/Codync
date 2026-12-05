@@ -175,13 +175,8 @@ suspend fun AppStore.devServerLogs(botId: String, id: String): String =
 /** A host call for the screens that keep their own state (memory): waits for the connection first. */
 internal suspend fun AppStore.hostCall(method: String, body: JsonObject, timeoutMillis: Long = 240_000): JsonElement = callHost(method, body, timeoutMillis)
 
-/** Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0. The call in the names either host takes ([hostCallFor]). */
-internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement {
-    val active = ready()
-    // Read once the link is ready: a reconnect waited out above may have reached an updated host.
-    val (named, sent) = hostCallFor(state.value.hello?.text("version"), method, body)
-    return active.call(named, sent, timeoutMillis)
-}
+internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement =
+    ready().call(method, body, timeoutMillis)
 internal suspend fun AppStore.hostFiles(): HostFiles = HostFiles(ready())
 
 fun AppStore.loadRoutines(botId: String) = action("routines:$botId") { receiveRoutines(botId) }
@@ -307,7 +302,7 @@ internal fun AppStore.reorder(ids: List<String>) {
 /** Whether a bot with a new message moves to the top of this computer's roster (iOS `autoOrder`); missing from older hosts. */
 internal fun autoOrder(hello: JsonObject?): Boolean? = hello?.get("autoOrder")?.jsonPrimitive?.booleanOrNull
 
-/** Whether another bot may review a chain stopped at the hop limit (iOS `hopReview`); missing from older hosts. */
+/** Whether another bot may review an outbound chain stopped at 8 network hops (iOS `hopReview`); missing from older hosts. */
 internal fun hopReview(hello: JsonObject?): Boolean? = hello?.get("hopReview")?.jsonPrimitive?.booleanOrNull
 
 /** The user's name for this computer, empty for its hostname (iOS `setComputerName`); its `name` event shows it. */
@@ -333,7 +328,7 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
 
-/** Turns hop-limit review on or off, shown at once and put back if the computer refuses. */
+/** Turns hop review on or off, shown at once and put back if the computer refuses. */
 internal fun AppStore.setHopReview(on: Boolean) {
     showHopReview(on)
     command("setHopReview", buildJsonObject { put("enabled", on) }, "hopReview", onFailure = { showHopReview(!on) })

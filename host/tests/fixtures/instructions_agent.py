@@ -53,7 +53,7 @@ for line in sys.stdin:
             capabilities["_meta"] = {"claudeCode": {}}
         result = {"protocolVersion": 1, "agentCapabilities": capabilities}
         if mode == "codex":
-            result["agentInfo"] = {"name": "@agentclientprotocol/codex-acp", "version": "0"}
+            result["agentInfo"] = {"name": "codync-codex", "version": "0"}
     elif method == "session/new":
         sessions += 1
         result = {"sessionId": f"s{sessions}"}

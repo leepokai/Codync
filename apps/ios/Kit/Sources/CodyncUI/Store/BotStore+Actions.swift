@@ -418,7 +418,7 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
-    /// Whether another bot may review a chain stopped at the hop limit. False before hello.
+    /// Whether another bot may review an outbound chain stopped at 8 network hops. False before hello.
     public var hopReview: Bool { hello?.hopReview ?? false }
 
     public func setHopReview(_ on: Bool) {
@@ -669,6 +669,13 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Sets the computer's limit on a session's wakes by push at once; put back when the host refuses it.
+    public func setSessionWakes(_ limit: Limit) async {
+        let before = network?.sessionWakes
+        network?.sessionWakes = limit
+        await attempt(undo: { self.network?.sessionWakes = before }) { try await $0.setSessionWakes(limit) }
     }
 
     /// Renames one of the account's cloud assistants; the network is read again.

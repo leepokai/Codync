@@ -126,6 +126,11 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    /// A member's line in a group about a task it started there was opened (desktop click).
+    GroupTaskOpened {
+        /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
+        found: bool,
+    },
     /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
     OutsideThreadOpened {
         kind: OutsideThread,
@@ -248,6 +253,10 @@ pub enum Reported {
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
         grouped: bool,
+    },
+    /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
+    ChannelVersionRefused {
+        needs: VersionNeeds,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -734,6 +743,16 @@ pub enum OutsideThread {
     Other,
 }
 
+/// Which side has to update after a refused handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionNeeds {
+    Host,
+    App,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -903,6 +922,7 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,
@@ -962,6 +982,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (
+                json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
+                Event::ChannelVersionRefused,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),

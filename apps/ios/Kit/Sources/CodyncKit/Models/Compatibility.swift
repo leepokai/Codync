@@ -6,20 +6,30 @@ import Foundation
 public enum VersionMismatch: Equatable, Sendable {
     /// This app is older than the host's `minApp`.
     case updateApp(minimum: String)
-    /// The host is older than `minHost`.
-    case updateHost(version: String, minimum: String)
+    /// The host is older than `minHost`; `version` is nil when it refused this app's handshake without naming one.
+    case updateHost(version: String?, minimum: String)
     /// The Codync cloud's emergency floor turned this app version away (`AppFloor`); `reason` says why.
     case appFloor(reason: String)
 
     /// The oldest host this app works with. Raise it only when the app starts depending on
     /// something older hosts don't have (an optional feature hides its control instead).
-    public static let minHost = "2.26.0"
+    /// 2.58.1: the channel is X-Wing only (docs/reference/remote-relay.md).
+    public static let minHost = "2.58.1"
 
     /// Checks this app (`app`) against a host's version and `minApp` (nil from hosts that predate it).
     public static func check(app: String, minHost: String = minHost, hostVersion: String, minApp: String?) -> VersionMismatch? {
         if let minApp, AppVersion.isBelow(app, minApp) { return .updateApp(minimum: minApp) }
         if AppVersion.isBelow(hostVersion, minHost) { return .updateHost(version: hostVersion, minimum: minHost) }
         return nil
+    }
+
+    /// A host refused this app's handshake (`reject unsupportedVersion` or close 4400). One since 2.58.1 names its
+    /// `version` and `minApp`, and is newer than this app understands: this app updates, to `minApp` when it's
+    /// below that, else to the host's version. An older one names neither, and is too old for this app.
+    public static func refused(app: String, minHost: String = minHost, hostVersion: String?, minApp: String?) -> VersionMismatch {
+        guard let hostVersion else { return .updateHost(version: nil, minimum: minHost) }
+        if let minApp, AppVersion.isBelow(app, minApp) { return .updateApp(minimum: minApp) }
+        return .updateApp(minimum: hostVersion)
     }
 }
 

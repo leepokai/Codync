@@ -137,12 +137,19 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   keeps who wrote it, when, and the message it was learned from (`memory_facts`).
 - **Dreaming** (`chat/memory/dream.rs`). After five idle minutes or eight user messages (sooner on a new session or
   compaction, and once a day for the time review, which rewrites a dated line whose date has passed, once), it
-  reads the bot's chat since its bookmark on the bot's own harness (Claude: Haiku, no tools) and proposes lines to
+  reads the bot's chat since its bookmark on the bot's own harness (Claude: Haiku, no tools, none of the user's
+  settings but the `env` of the login's `settings.json`, where a gateway's address and token may be; behind a
+  gateway (`ANTHROPIC_BASE_URL` in that env or the launch env, not Codync's own keeper), which may serve no Haiku,
+  the bot's model or the one those settings name, `chat::oneshot`, #772) and proposes lines to
   add to and take out of `MEMORY.md` and lines to append to notes. Each change must quote what the user typed:
   pasted text (the apps send `pasted`), fenced code, quoted lines and forwarded messages don't count, nor do bare
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
+  **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
+  cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
+  carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
+  (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`.
   **Tidying:** when a `MEMORY.md` the bot sees is nine-tenths full (`codync_mem::dream::full`), a run moves its
   detail word for word into the notes of their topics (`moveOut`), a topic's lines together, the user's lines too,
   and leaves one line per topic that sums it up and points to its note, the way `CLAUDE.md` points into `docs/`
@@ -181,7 +188,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   who wrote them (the `memory` method keeps the shape of the earlier entries: one per fact, `state` active), then
   its notes (the terminal: a Notes section) with description, size and date, marked past a cap; a note opens to
   read. The dream log shows added lines green and taken-out ones red, beside an info button (the terminal: a short
-  paragraph above it) saying what dreaming does. The switches stay: "Use what your bots share" and the harness's
+  paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing, "Dreaming failed"
+  with when, how many runs in a row and the error. The switches stay: "Use what your bots share" and the harness's
   own memory. They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev` moves. The
   apps' edit methods of 2.18 to 2.20 are gone, so the host's `minApp` is 2.21.0
   ([floor history](../reference/compatibility.md#floor-history)).
@@ -261,7 +269,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   takes it into the running turn of the user's own chat, and the message joins that turn (its `turn`, its reply,
   memory, a fallback's retry). An agent that then ends that turn `cancelled` on its own, before writing anything
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
-  (`requeue_unheard`, [Codex's row](../upstream-agents/codex-acp.md)). The turn's end waits for the agent's answer,
+  (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
   at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
   with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
   never goes out, its files are deleted and the chat hides it (`removed`).

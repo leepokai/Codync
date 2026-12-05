@@ -1,5 +1,5 @@
-//! The palette's "Let another bot review a stopped chain.": whether another bot may review a chain
-//! stopped at the hop limit (`setHopReview`, kept by the host for every app). Off until turned on.
+//! The palette's "Let another bot review a stopped chain.": whether another bot may review an
+//! outbound chain stopped at 8 network hops (`setHopReview`, kept by the host for every app). Off until turned on.
 
 use serde_json::{Value, json};
 

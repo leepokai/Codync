@@ -117,15 +117,21 @@ internal data object NewThreadRoute : ThreadsRoute
     val plain = plainComputer(shown)
     // A thread that starts once its page was left opens nowhere.
     val current by rememberUpdatedState(open)
-    NavStack(listOfNotNull<Any>(ThreadsPage, open), key = {
+    // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
+    var linked by remember(open) { mutableStateOf(emptyList<ThreadRef>()) }
+    val back = { if (linked.isEmpty()) openThread(null) else linked = linked.dropLast(1) }
+    NavStack(listOfNotNull<Any>(ThreadsPage, open) + linked, key = {
         when (it) {
             is ThreadRef -> "${it.computerId}/${it.botId}/${it.taskId}"
             NewThreadRoute -> "new"
             else -> "threads"
         }
-    }, pop = { openThread(null) }) { page ->
+    }, pop = back) { page ->
         when (page) {
-            is ThreadRef -> ThreadPage(page, roster, accounts, openThread) { openThread(null) }
+            is ThreadRef -> ThreadPage(page, roster, accounts, openLinked = { bot, task ->
+                val stack = listOfNotNull(open as? ThreadRef) + linked
+                linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
+            }, back = back)
             NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
             else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
         }
@@ -135,7 +141,7 @@ internal data object NewThreadRoute : ThreadsRoute
 private data object ThreadsPage
 
 /** A thread chat pushed over the list, with its bot's details over it on demand (the desktop's panel). */
-@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, go: (ThreadsRoute) -> Unit, back: () -> Unit) {
+@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, openLinked: (Bot, String) -> Unit, back: () -> Unit) {
     val of = roster.firstOrNull { it.state.computer.id == ref.computerId && it.bot.id == ref.botId }
     val store = accounts.store(ref.computerId)
     // Its computer or bot gone meanwhile: nothing to show.
@@ -148,7 +154,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { go(ref.copy(taskId = it)) }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }

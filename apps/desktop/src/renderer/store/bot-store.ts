@@ -401,7 +401,7 @@ export class BotStore extends BotSync {
     }
   }
 
-  /** Whether another bot may review a chain stopped at the hop limit; undefined before hello or on older hosts. */
+  /** Whether another bot may review an outbound chain stopped at 8 network hops; undefined before hello or on older hosts. */
   get hopReview() {
     return this.hello?.hopReview
   }

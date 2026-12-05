@@ -71,11 +71,18 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "second"
     timeout: 20000
-- assertVisible: "New session"
+# The answer repeats the whole profile, which can push the divider screens above: on Android that takes dozens of
+# swipes, so each one doesn't wait for the chat to settle.
+- scrollUntilVisible:
+    element: "New session"
+    direction: UP
+    timeout: 180000
+    waitToSettleTimeoutMs: 300
 - scrollUntilVisible:
     element: "hello"
     direction: UP
     timeout: 60000
+    waitToSettleTimeoutMs: 300
 # Typed: `/ne` lists New session; a tap runs it with no confirm and sends no message.
 - tapOn: "Ask .*"
 - inputText: "/ne"

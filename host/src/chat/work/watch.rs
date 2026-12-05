@@ -1,6 +1,7 @@
 //! The watchdog's look at working tasks ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
 //! code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing or has shown nothing
-//! new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once an hour; a card of its
+//! new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once a look, or as seldom as
+//! the bot's `limits.watchdogWakes` says when the user turned that on; a card of its
 //! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
 //! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
 //! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
@@ -33,8 +34,6 @@ const MINUTE: i64 = 60_000;
 const QUIET: i64 = 60 * MINUTE;
 /// A card that has waited on the user this long reminds them, once.
 const CARD: i64 = 120 * MINUTE;
-/// A bot is woken for one thread at most this often.
-const COOLDOWN: i64 = 60 * MINUTE;
 /// A thread's newest entries a look reads.
 const RECENT: i64 = 50;
 /// How much of a tool call's title the bot is told.
@@ -78,7 +77,7 @@ impl Signal {
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 enum Skip {
-    /// The bot was woken for this thread less than [`COOLDOWN`] ago.
+    /// The bot was woken for this thread more recently than its watchdog limit allows (`limits.watchdogWakes`).
     Cooldown,
     /// The chat's own agent rests (`agent::fallback::rest`).
     Rests,
@@ -345,14 +344,18 @@ fn wake(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: &Signal, 
     Some(Action::Woke)
 }
 
-/// Why `cfg` isn't woken for `thread` at `now`, if it isn't: it was within the hour, the chat's own agent rests,
-/// or that agent is near its usage limit.
+/// Why `cfg` isn't woken for `thread` at `now`, if it isn't: it was within the minutes its watchdog limit sets (when
+/// on), the chat's own agent rests, or that agent is past its background brake.
 fn held(hub: &Hub, cfg: &BotConfig, thread: &str, now: i64) -> Option<Skip> {
-    if hub.work.watch.locked().woke.get(thread).is_some_and(|at| now - at < COOLDOWN) {
+    let apart = cfg.limits.cap(crate::store::LimitKey::WatchdogWakes).map(|minutes| i64::from(minutes) * MINUTE);
+    let woke = hub.work.watch.locked().woke.get(thread).copied();
+    if let (Some(apart), Some(at)) = (apart, woke)
+        && now - at < apart
+    {
         Some(Skip::Cooldown)
     } else if fallback::rest::get(&hub.store, &fallback::login::of(cfg), now).is_some() {
         Some(Skip::Rests)
-    } else if crate::usage::near_limit(hub, cfg) {
+    } else if crate::usage::background_waits(hub, cfg) {
         Some(Skip::NearLimit)
     } else {
         None
@@ -600,12 +603,14 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_wakes_its_bot_at_most_once_an_hour_and_each_hold_counts_once() {
+    fn a_thread_wakes_its_bot_as_seldom_as_its_limit_says_and_each_hold_counts_once() {
         let hub = looping(None);
-        let cfg = bot("b1", "Mika", "/tmp");
+        let mut cfg = bot("b1", "Mika", "/tmp");
         let now = now_ms();
         assert_eq!(held(&hub, &cfg, "thread-1", now), None);
         hub.work.watch.locked().woke.insert("thread-1".into(), now - 59 * MINUTE);
+        assert_eq!(held(&hub, &cfg, "thread-1", now), None, "off by default: every look may wake it");
+        cfg.limits.set(crate::store::LimitKey::WatchdogWakes, crate::store::Limit { on: true, at: 60 });
         assert_eq!(held(&hub, &cfg, "thread-1", now), Some(Skip::Cooldown));
         let task = tasks::load(&hub.store, "b1").remove(0);
         let signal = Signal::Looping("Read build.log".into());

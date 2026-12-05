@@ -209,9 +209,12 @@ A single display-linked motion owns the collection view offset during a requeste
 jump. Reserve that ownership before updating following, snapshots or keyboard
 insets; those updates must not pin the list while the animation runs. Retarget
 the current motion as self-sizing rows change the end, without offscreen sizing
-jumps or starting overlapping insertion animations. Dragging and scroll-to-top
-cancel the jump. Reduce Motion pins directly, and passive following still holds
-the newest message at the bottom. Original scroll-edge blur remains unchanged.
+jumps or starting overlapping insertion animations. Dragging cancels the jump.
+Reduce Motion pins directly, and passive following still holds the newest message
+at the bottom. Original scroll-edge blur remains unchanged. A conversation list
+(a bot's or group's chat, a thread) turns off the system's status-bar
+scroll-to-top (`scrollsToTop`), so a tap at the top never jumps to the oldest
+message; other lists (Bots) keep it.
 
 This repair targets UIKit's estimated row sizing and collection layout. Desktop
 uses DOM scroll geometry and the browser's smooth scrolling rather than the iOS

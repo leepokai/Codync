@@ -8,10 +8,14 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "Channel")
 extension ChannelTransport {
     struct Wire: Decodable {
         var t: String
-        var ek: String?
+        /// `welcome`: the host's X-Wing encapsulation to this connection's key.
+        var ct: String?
         var sig: String?
         var code: String?
         var message: String?
+        /// `reject unsupportedVersion` from a host since 2.58.1: its version and `minApp`.
+        var version: String?
+        var minApp: String?
         var c: UInt64?
         var d: String?
         var online: Bool?
@@ -21,6 +25,13 @@ extension ChannelTransport {
         var nonce: String?
         var state: String?
         var items: [QueuedItem]?
+
+        /// Decoded `welcome` payload: an X-Wing ciphertext of exact length and the host's signature.
+        var welcome: (ct: Data, sig: Data)? {
+            guard let ct = ct.flatMap(Data.init(base64URL:)), ct.count == RelayCrypto.kemCiphertextCount,
+                  let sig = sig.flatMap(Data.init(base64URL:)) else { return nil }
+            return (ct, sig)
+        }
     }
 
     static func decodeWire(_ text: String) throws -> Wire {
@@ -28,7 +39,7 @@ extension ChannelTransport {
     }
 
     static func helloMessage(_ hs: RelayCrypto.Handshake, identity: DeviceIdentity, pair: Bool) throws -> String {
-        struct Hello: Encodable { var t = "hello"; var v = 1; var dk: String; var ek: String; var n: String; var sig: String; var pair: Bool? }
+        struct Hello: Encodable { var t = "hello"; var v = 2; var dk: String; var ek: String; var n: String; var sig: String; var pair: Bool? }
         let hello = Hello(dk: identity.publicKey, ek: hs.ekD.base64URL, n: hs.n.base64URL,
                           sig: try identity.sign(hs.signInput).base64URL, pair: pair ? true : nil)
         return String(decoding: try JSONEncoder().encode(hello), as: UTF8.self)
@@ -53,18 +64,16 @@ extension ChannelTransport {
             link?.opener = nil
             setState(.hostOffline(lastSeen: lastSeen, waking: wire.waking != nil))
         case "welcome":
-            guard let hs = link?.handshake, let route = link?.route,
-                  let ek = wire.ek.flatMap(Data.init(base64URL:)), let sig = wire.sig.flatMap(Data.init(base64URL:)) else {
+            guard let hs = link?.handshake, let route = link?.route, let (ct, sig) = wire.welcome else {
                 return .retry(HostError.unreachable.localizedDescription)
             }
             link?.handshake = nil
             do {
-                install(try hs.finish(ekH: ek, sig: sig), route: route)
+                install(try hs.finish(ct: ct, sig: sig), route: route)
             } catch {
                 return .stop(.unauthorized(Self.identityChanged))
             }
         case "reject":
-            if wire.code == "unsupportedVersion" { return upgrade() }
             return Self.rejection(wire) ?? .retry(wire.message ?? HostError.unreachable.localizedDescription)
         case "f":
             guard var opener = link?.opener, let c = wire.c, let d = wire.d.flatMap(Data.init(base64URL:)) else {
@@ -216,7 +225,7 @@ extension ChannelTransport {
         }
         var c = computer
         if !hello.name.isEmpty { c.name = hello.name }
-        if let bk = hello.boxKey, Data(base64URL: bk)?.count == 32 { c.boxKey = bk }
+        if let bk = hello.boxKey, Data(base64URL: bk)?.count == RelayCrypto.kemPublicCount { c.boxKey = bk }
         if let urls = hello.urls { c.urls = Pairing.directURLs(urls) }
         c.cloud = hello.cloud.flatMap(URL.init(string:)).flatMap { Pairing.isCloudURL($0) ? $0 : nil }
         if let device = hello.device { c.device = device }

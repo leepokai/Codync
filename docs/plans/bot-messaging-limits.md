@@ -3,6 +3,12 @@
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
 
+**Built since (2026-12-05):** every limit below that bounds the user's own work is now a switch with a number in the
+sender's (or the group's) Limits section, off by default ([usage brakes](../features/usage-limits.md#usage-brakes)):
+requests per sender (`limits.waitingRequests`, 16 when on), the box (`waitingTasks`, 20), routine runs
+(`routineQueue`, 16; a hidden 1000 always holds for public webhooks). The host-wide 64 is gone: only this computer's
+bots fill it. The numbers in this page are the defaults the user turns on; the rows below record what was decided.
+
 A user runs a "lead" bot that hands work to other bots on the same computer with `message_bot`. Each request held
 one of the lead's 16 slots until its recipient finished the whole job. Long jobs pinned those slots, and the lead was
 refused while nothing was actually waiting. The user asked for a higher limit, and the owner asked for a full design:
@@ -13,7 +19,7 @@ Sources of truth this builds on. Read them first; this page says only what chang
 [bot collaboration](../features/bot-collaboration.md) (§ How a message runs, § Limits),
 [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
 [work: tasks and threads](../features/work.md) (seats, [the usage guard](../features/work.md#the-usage-guard)),
-[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`MAX_QUEUED`),
+[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`routines::queue_cap`),
 [codync-network](../features/codync-network.md) (per-pair rate limits), [thread lifecycle and
 mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), [event box](event-box.md),
 [analytics](../features/analytics.md), [analytics events](../reference/analytics-events.md), and the user manual's
@@ -23,15 +29,15 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 
 | Limit | Value | Where | Counts |
 | --- | --- | --- | --- |
-| Requests per sender | 16 | `requests::MAX_PENDING_MESSAGES_PER_SENDER` | local requests, queued **and running** (before stage 1) |
-| Requests host-wide | 64 | `team::MAX_PENDING_MESSAGES` | the same, all senders |
+| Requests per sender | 16 when on (off by default) | `limits.waitingRequests`, `requests::reserve_message_in` | local requests waiting to start |
+| Requests host-wide | none (64 until 2026-12-05) | | |
 | Handoffs in a chain | no limit (counted) | `requests::Turn::Chat(hops)`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
 | To another computer | slot during sending only | `remote::message` | the other computer enforces 8 hops, a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
 | To a coding agent's session | slot released at once | `remote::to_local_session` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
 | Recipient's work | `maxThreads` (1–6, default 3, or unlimited) seats; one turn at a time for a bot that answers in its chat | `dispatch::seats_left` | requests wait in the box for a seat, like any task |
-| Box | 20 waiting tasks | `work::MAX_WAITING` | `add_task` only; requests and routine runs are always added |
-| Routine runs | 16 queued per routine | `routines::MAX_QUEUED` | a running run doesn't count |
+| Box | 20 waiting tasks when on (off by default) | `limits.waitingTasks`, `work::tools::place_task` | `add_task` only; requests and routine runs are always added |
+| Routine runs | 16 queued per routine when on (off by default); 1000 always | `limits.routineQueue`, `routines::queue_cap`, `HARD_QUEUED` | a running run doesn't count |
 
 **How hops actually count.** A bot that answers a request can't message anyone (`Turn::Request`). A chain goes on only
 from the sender's **reply turn**, which starts at the highest hop count of the replies it takes
@@ -89,13 +95,11 @@ holding a slot. That case is rare, and it is still bounded by the recipient's se
 
 ### 2. Refusals say what is full and what to do
 
-The refusal is typed (`requests::Full::{Sender, Host}`) instead of a string. The lead reads:
+The refusal is typed (`requests::Full(limit)`) instead of a string. It is the sender's **Limit waiting requests**
+(`limits.waitingRequests`), and only while that switch is on. There is no host-wide cap. The lead reads how many
+already wait and that the number is its limit in the bot's settings. With the switch off, nothing refuses for a count.
 
-- sender: "16 of your requests already wait for their recipients to start them: send more once some start (each
-  one's reply comes back to you as a turn)"
-- host: "64 bot requests already wait to start on this computer: try again once some start"
-
-`message_bot`'s description states the rule up front: at most 16 of your requests wait to start at a time, and one
+`message_bot`'s description states the rule up front: if the user set that limit, a request past it is refused, and one
 that runs no longer counts. A request that is admitted is always **queued** (`status: "queued"`), whether its
 recipient starts it now or later. The exchange notice shows *Waiting for a reply…* until it starts, then *Running in
 X's chat…*. "Queued" and "refused" are the only two answers. A refused request leaves nothing behind, so no notice is
@@ -114,14 +118,14 @@ question, and leads that work overnight (each report leading to the next task) s
   `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
   recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
   later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that
-  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Usage limits
+  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Limits
   section, as every brake is ([usage brakes](../features/usage-limits.md#usage-brakes)). The user's own turn (hop 0)
   always goes.
 - **Continue** keeps its notice and button (`continueChain`), with new words ("This work paused because its agent
   is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past the
   percent the round after pauses again.
 - **Known ceiling**: an agent whose plan Codync doesn't read (a custom agent, a stale reading) never brakes, so a
-  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the 16 / 64 waiting requests. No loop
+  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the bot's **Limit waiting requests to bots** when the user turns it on (the host-wide 64 is gone). No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
 - **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
@@ -138,7 +142,7 @@ Android, desktop and the terminal UI together ([cross-platform rule](../../CLAUD
 
 ### 5. Usage, not counters, is the heavy user's real risk
 
-Codync already reads each agent's plan windows (`usage::near_limit`, 75% headroom, per login and model) and has a
+Codync already reads each agent's plan windows (`usage::above`, per login and model) and has a
 per-bot **Slow down near usage limit** guard that holds box work to one thread. Requests in a box are tasks, so a
 recipient with the guard on already slows down. What was missing is the **sender's** view: a lead keeps dispatching
 while the accounts of the bots it asks run dry. The usage brake (decision 3) now pauses that past 90%; stage 3 still proposes a

@@ -266,14 +266,15 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // A task's report is news the user still wants.
-                Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
+                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
+                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
+                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
                     }
                 }
                 _ => {}
@@ -424,9 +425,8 @@ impl Actor {
                     let access = replies.first().map_or(Access::Allow, crate::chat::team::BotReply::access);
                     self.hub.ceilings.set(&self.cfg.id, access);
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
-                    // A pending approval waits for its own hop-limit wake: a reply must not spend that grant.
-                    // A wake that already failed to start is remembered as a carry; start_turn spends it and
-                    // makes this reply begin at 0. If the start fails, the carry stands for the next reply.
+                    // A reply keeps the hops it arrived with. It does not spend an outbound hop-review permit
+                    // and it does not restart this chain at hop 0.
                     let prompt = crate::chat::team::reply_prompt(&replies, access);
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     let started = result.is_ok();

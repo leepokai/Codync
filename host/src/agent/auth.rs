@@ -43,6 +43,7 @@ pub use model_cache::{
     signed_in as model_list_signed_in, warm as warm_models,
 };
 pub use models::{InFlight, custom_models, models};
+pub(crate) use proxied::through_keeper;
 
 /// What the last check found for one backend.
 #[derive(Clone, Debug, Default, Serialize)]

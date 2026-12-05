@@ -186,7 +186,8 @@ import kotlinx.coroutines.delay
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { details = DetailsRequest(thread = it) },
-            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) }) { peer = it }
+            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
+            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) }) { peer = it }
     }
     CodyncDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
@@ -301,7 +302,18 @@ private fun AppState.chatItems(bot: Bot) =
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
-    openPeer: (String) -> Unit) {
+    openMemberThread: (String, String) -> Unit, openPeer: (String) -> Unit) {
+    // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
+    // member's chat once the task left its work.
+    fun openGroupTask(state: AppState, link: GroupTask) {
+        val member = state.bots.firstOrNull { it.id == link.bot }?.let(state::withOlder)
+        val target = link.target(member?.work) ?: return
+        Analytics.capture(AnalyticsEvent.GroupTaskOpened(target == GroupTaskTarget.Thread))
+        when (target) {
+            GroupTaskTarget.Thread -> openMemberThread(link.bot, link.task)
+            GroupTaskTarget.Chat -> store.openBot(link.bot)
+        }
+    }
     val entries = state.chatEntries(bot)
     val items = state.chatItems(bot)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
@@ -361,7 +373,7 @@ private fun AppState.chatItems(bot: Bot) =
                             // `quote_opened` shows `found: false` often.
                             Analytics.capture(AnalyticsEvent.QuoteOpened(items.any { (it as? ChatItem.Message)?.entry?.id == id }))
                             openQuote(id)
-                        })
+                        }, openGroupTask = { link -> openGroupTask(state, link) })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
                 is ChatItem.Exchanges -> BotMessageRow(item.group, state) { openPeer(item.group.peerId) }

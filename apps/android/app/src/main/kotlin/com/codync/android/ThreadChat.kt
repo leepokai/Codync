@@ -353,6 +353,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                     WorkElapsed(task)
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
+                groupLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
             PlanLines(task.kind == TaskKind.Plan, task.hold, planLinks(task, bot.work), openThread)

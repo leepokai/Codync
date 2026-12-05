@@ -74,6 +74,8 @@ public final class BotStore {
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?
+    /// The computer refused this app's handshake (`LinkState.refused`): which side must update. Cleared once it connects.
+    public internal(set) var refusal: VersionMismatch?
     /// An update this phone asked of the computer; cleared when its version changes.
     public internal(set) var hostUpdate: HostUpdate?
     /// Who runs it when it's a Codync Cloud computer, as the account lists it; nil for the user's own.
@@ -232,7 +234,7 @@ public final class BotStore {
     /// Offline, but sends can wait in the relay mailbox until the computer is back.
     public var canQueue: Bool {
         // Only the warning is delayed; relay delivery can queue during that grace.
-        if case .computerOffline = heldDrop ?? connection { computer.boxKey != nil && transport is any RemoteTransport } else { false }
+        if case .computerOffline = heldDrop ?? connection { computer.mailboxKey != nil && transport is any RemoteTransport } else { false }
     }
 
     /// Can't reach a computer with no relay: text waits on this phone until it can (`sendHeld`).
@@ -255,6 +257,7 @@ public final class BotStore {
     /// a version can't be read: an unknown is never a reason to lock someone out.
     public var mismatch: VersionMismatch? {
         if let reason = AppFloor.shared.reason { return .appFloor(reason: reason) }
+        if let refusal { return refusal }
         guard let hostVersion else { return nil }
         if let found = VersionMismatch.check(app: appVersion, hostVersion: hostVersion.version, minApp: hostVersion.minApp) {
             return found
@@ -286,7 +289,7 @@ public final class BotStore {
 
     /// Can't be reached, and not because it's updating or asleep (or waking): messaging a sleeping cloud computer
     /// wakes it (Android `AppState.unreachable`).
-    public var isUnreachable: Bool { isOffline && !isUpdating && !isAsleep }
+    public var isUnreachable: Bool { isOffline && !isUpdating && !isAsleep && refusal == nil }
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {

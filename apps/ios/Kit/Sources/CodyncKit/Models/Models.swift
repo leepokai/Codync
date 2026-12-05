@@ -46,8 +46,6 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         data = try c.decode(EntryData.self, forKey: .data)
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
         updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        if let old = try? c.decode(OldHostWire.EntryRefs.self, forKey: .data) { data.adopt(old) }
     }
 
     /// Chat-visible (Grok Bot model): user messages, final replies, approval cards, notices. Of memory and context,
@@ -388,7 +386,7 @@ public struct Hello: Codable, Sendable {
     public var canJoinAccount: Bool?
     /// A bot with a new message moves to the top of the roster (missing from older hosts).
     public var autoOrder: Bool?
-    /// Another bot may review a chain stopped at the hop limit (missing from older hosts). Off when false.
+    /// Another bot may review an outbound chain stopped at 8 network hops (missing from older hosts). Off when false.
     public var hopReview: Bool?
     /// The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Missing from
     /// older hosts, which hide nothing.
@@ -466,6 +464,8 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     public var description = ""
     public var members: [String]
     public var pinned: Bool?
+    /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
+    public var limits: [String: Limit]?
 
     public init(name: String, description: String = "", members: [String]) {
         self.name = name
@@ -479,6 +479,7 @@ public struct GroupDraft: Codable, Hashable, Sendable {
         description = group.description
         members = group.members
         pinned = group.pinned
+        limits = group.limits
     }
 }
 
@@ -531,6 +532,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var slowNearLimitPercent: Int?
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
+    public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -584,6 +587,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         slowNearLimitPercent = bot.slowNearLimitPercent
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
+        limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -651,6 +655,12 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
+        // Limit by limit: one changed on another device survives a save here that changed a different one.
+        if let fresh = fresh.limits {
+            var merged = draft.limits ?? [:]
+            for (key, value) in fresh where self.limits?[key] == base.limits?[key] { merged[key] = value }
+            draft.limits = merged
+        }
         return draft
     }
 }

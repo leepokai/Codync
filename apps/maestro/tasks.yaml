@@ -80,7 +80,13 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-- assertVisible: "Details"
+# The thread's details are in its header's ⋯ menu (thread-header.yaml walks the rest of that menu).
+- tapOn:
+    id: "thread-more"
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 10000
+- runFlow: subflows/close-menu.yaml
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
@@ -159,10 +165,11 @@ onFlowComplete:
     notVisible: "also the docs"
     timeout: 10000
 # Back returns to Details, and on iPhone so does a swipe to the right anywhere on the thread.
-# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above.
+# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above
+# the composer (the unfolded brief can scroll "What it was told" out of sight).
 - tapOn:
     text: "Back"
-    above: "What it was told"
+    above: "Message this thread"
 - extendedWaitUntil:
     visible: "Threads"
     timeout: 10000
@@ -285,6 +292,7 @@ onFlowComplete:
     element: "Details"
     direction: UP
     timeout: 60000
+    waitToSettleTimeoutMs: 300
 - tapOn: "Details"
 - extendedWaitUntil:
     visible: "1 / 2"

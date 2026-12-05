@@ -6,8 +6,10 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.0
+## 2.58.1
 ### zh-Hant
+- 群組裡的 bot 現在可以直接開工：群組討論出結論後，成員 bot 會把它變成自己的工作，在群組貼出「已開始：…」（點一下打開那個 thread），做完再貼一行結果。這項工作也會出現在 bot 自己的聊天裡，標示「從群組開始」，bot 知道是從哪個群組、要做什麼，完整報告也回到那裡。
+- 手機和電腦之間的端對端加密（連線、離線時排隊的訊息、通知內容）改用後量子的 X-Wing 金鑰交換：現在錄下的流量，日後也無法被量子電腦解開。電腦需要 Codync 2.58.1 以上，較舊的電腦會顯示「更新電腦上的 Codync」；已配對的電腦不必重新配對。
 - 新的「計劃 thread」：在 bot 的聊天打 /plan 加主題（或從 + 選單選「計劃」、在新 thread 頁開「先計劃」），bot 會在另一個 thread 裡跟你一起把計劃想清楚：它只讀不改你的檔案，計劃存在 Codync 裡，thread 頂端的按鈕可以看每個版本。計劃好了它會問你要不要開始，只有你按「開始工作」才會開一個照計劃做事的 thread；在計劃 thread 打 /start 也可以直接開始。
 - 在聊天裡只送出 /new 就會開始新的 session（不載入之前的對話），和 bot 選單的「新會話」相同、不用再確認。聊天裡會出現一條「新會話」分隔線：上面的訊息都還在，但 agent 不會再讀到。
 - 進行中的 thread 會說明它在等什麼：「在背景執行」（等 build、CI）、「需要你」、「等待對話回覆」、「等待重新傳送」或「正在寫報告」。在背景跑的工作再久也不會被當成卡住或閒置停掉；thread 沒事做又還沒交報告時，Codync 會立刻請它交報告，15 分鐘內沒交就標為失敗。
@@ -17,10 +19,15 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 核准卡片的每個選項現在一律顯示 agent 自己的文字（例如「Always allow `create_issue`」），因為只有它說得出真正的範圍；回答後收合的那一行也顯示你選的那個選項。agent 沒給文字時才用「允許一次」、「始終允許」等通用說法。
 - 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 - 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
-- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「用量上限」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
+- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「限制」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
 - Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
-- Bot 設定新增「用量上限」區塊，收進兩個接近用量上限時的剎車：「接近用量上限時放慢」（一次只跑一個 thread）和「接近用量上限時暫停 bot 之間的工作」。兩者預設都關閉，打開後可用「起始於」調整觸發的用量比例（50% 到 95%）。
+- Bot 設定新增「限制」區塊，收進 Codync 所有自動的剎車，每一個都是開關、預設關閉，打開後可調數值：「接近用量上限」一組（放慢、暫停 bot 之間的工作、暫停背景工作，比例 50% 到 95%），「不經過你的工作」一組（等待中的請求、任務、跟進、例行任務執行、它建立的 bot 與例行任務、看門狗喚醒間隔）。群組設定也有「限制」（輪數、回覆數），「網路」有「限制工作階段喚醒」。
+- 遠端螢幕和語音通話的 WebRTC 連線改用後量子加密（DTLS 1.3 + X25519MLKEM768），今天被錄下的畫面和通話內容，未來的量子電腦也解不開。
+- 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
+- 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 ### en-US
+- Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
+- End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
 - New plan threads: type /plan and a topic in a bot's chat (or pick Plan from the + menu, or turn on Plan first on the new-thread page), and the bot plans the work with you in a thread of its own. It only reads, never changes your files, and keeps the plan in Codync: the button at the top of the thread shows every version. When the plan is ready it asks whether to start, and only your Start working opens a thread that carries it out; /start in the plan thread starts it too.
 - Send /new alone in a chat to start a new session without the earlier conversation, the same as New session in the bot's menu but with no confirm. The chat shows a New session divider: the messages above it stay, but the agent no longer reads them.
 - A working thread now says what it is waiting on: In the background (a build or CI), Needs you, Waiting for the chat's answer, Waiting to resend, or Writing its report. Work running in the background is never taken for stuck or idle, however long it runs; a thread with nothing left to do and no report yet is asked for it right away, and fails if none comes within 15 minutes.
@@ -30,10 +37,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Each answer on an approval card now reads as the agent words it (such as Always allow `create_issue`), since only its words say what it covers, and an answered card shows the answer you picked. Codync's own words (Allow once, Always allow…) show only when the agent gives none.
 - Network, which lets bots on your different computers message each other, is out of beta.
 - A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
-- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Usage limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
+- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
 - A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
+- Bot settings have a new Limits section holding every brake Codync used to apply on its own, each a switch that is off by default, with its number adjustable once on: Near usage limit (slow down, pause bot-to-bot work, hold background work; 50% to 95%) and Work without you (waiting requests, tasks and follow-ups, follow-ups in a row, queued routine runs, bots and routines it creates, watchdog wake-ups). A group's settings have Limits too (rounds, replies), and Network has Limit session wake-ups.
+- Remote screen and voice call WebRTC connections now use post-quantum encryption (DTLS 1.3 with X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
+- Tapping the top of the screen in a chat (the status bar, or near the chat's title) no longer jumps back to the oldest message: the chat stays where you are.
 
-- Bot settings have a new Usage limits section with the two brakes near the usage limit: Slow down near usage limit (one thread at a time) and Pause bot-to-bot work near usage limit. Both are off by default; turned on, Starts at sets the usage percent they act at (50% to 95%).
+- When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
 ## 2.57.2
 ### zh-Hant
 - 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。

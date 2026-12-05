@@ -329,8 +329,27 @@ pub(super) async fn message(
             hub.team.spend_permit_unsent(turn);
             bail!(why);
         }
-        // Review off spends no permit. The place is taken with it, so a full queue keeps the approval.
-        if hub.team.claim_approved_send(&source.id, turn, hub.hop_review_enabled())?.is_some() {
+        // Review off spends no permit. The place is taken with it, so a full waitingRequests
+        // limit keeps the approval. That Limits switch is the queue brake. Hop review is not it.
+        let approved = hub
+            .team
+            .claim_approved_send(
+                &source.id,
+                turn,
+                hub.hop_review_enabled(),
+                source.limits.count(crate::store::LimitKey::WaitingRequests),
+            )
+            .inspect_err(|error| {
+                if let Some(full) = error.downcast_ref::<super::requests::Full>() {
+                    let properties = serde_json::Map::from_iter([
+                        ("queue".into(), json!("sender")),
+                        ("limit".into(), json!(full.0)),
+                        ("agent".into(), json!(source.backend)),
+                    ]);
+                    crate::analytics::capture(hub, crate::analytics::Event::BotMessageQueueFull, properties);
+                }
+            })?;
+        if approved.is_some() {
             let properties =
                 serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
             crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);

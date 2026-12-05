@@ -47,8 +47,8 @@ pub fn turn_off(id: &str, env: &mut Vec<(String, String)>, commands: &mut [Strin
     }
 }
 
-/// Turns Claude Code's own memory and its auto-dream off in its session `settings` (claude-agent-acp's
-/// `_meta.claudeCode.options.settings`). Kept on, Claude Code sets both itself.
+/// Turns Claude Code's own memory and its auto-dream off in its session `settings` (the session's
+/// `_meta.claudeCode.options.settings`, which Codync's adapter passes as `--settings`). Kept on, Claude Code sets both itself.
 pub fn claude_settings_off(settings: &mut Value) {
     settings["autoMemoryEnabled"] = false.into();
     settings["autoDreamEnabled"] = false.into();

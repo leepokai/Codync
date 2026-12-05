@@ -9,7 +9,7 @@ use anyhow::Result;
 
 /// The `kv` key of the automatic order switch: "1" when on.
 const AUTO_ORDER: &str = "autoOrderBots";
-/// The `kv` key of hop-limit review: "1" when on. Anything else, including a missing key, is off.
+/// The `kv` key of hop review: "1" when on. Anything else, including a missing key, is off.
 const HOP_REVIEW: &str = "hopReview";
 
 impl Hub {
@@ -42,7 +42,7 @@ impl Hub {
         self.set_switch(AUTO_ORDER, "autoOrder", on)
     }
 
-    /// Whether another bot may review a chain stopped at the hop limit. Off unless the key is exactly "1".
+    /// Whether another bot may review an outbound chain stopped at 8 network hops. Off unless the key is exactly "1".
     pub fn hop_review_enabled(&self) -> bool {
         self.store.kv_get(HOP_REVIEW).as_deref() == Some("1")
     }
@@ -63,7 +63,7 @@ impl Hub {
                     continue;
                 }
                 if let Err(error) = self.send_cmd(&id, Cmd::RefreshTools) {
-                    tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't refresh hop-limit tools");
+                    tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't refresh hop-review tools");
                 }
             }
         }

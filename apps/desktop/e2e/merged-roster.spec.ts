@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { standIn } from './app-model.ts'
-import { animationsDone, api, attach, openPage, steerBot, withPrefs } from './sandbox.ts'
+import { animationsDone, api, attach, dragRow, openPage, steerBot, withPrefs } from './sandbox.ts'
 
 /** The roster rows' titles ("<bot> · <computer>"), top to bottom. */
 const rows = (page: Page) => page.locator('[data-roster-row]').evaluateAll((all) => all.map((row) => row.getAttribute('title') ?? ''))
@@ -15,16 +15,6 @@ async function select(page: Page, label: string) {
   await animationsDone(page.locator('[data-roster-row]'))
   await row.click()
   await expect(row).toHaveAttribute('aria-current', 'true')
-}
-
-/** Drags row `held` onto row `target` with the pointer, as a person would. */
-async function drag(page: Page, held: string, target: string) {
-  const from = (await page.locator(`[data-roster-row][title="${held}"]`).boundingBox())!
-  const to = (await page.locator(`[data-roster-row][title="${target}"]`).boundingBox())!
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
-  await page.mouse.up()
 }
 
 test('with Group by computer off, a bot drags between another computer\'s bots and stays there', async () => {
@@ -50,7 +40,7 @@ test('with Group by computer off, a bot drags between another computer\'s bots a
     const order = async () => (await rows(page)).filter((label) => merged.includes(label))
     await expect.poll(order).toEqual(merged)
 
-    await drag(page, otherSecond, localSecond)
+    await dragRow(page, otherSecond, localSecond)
     merged.splice(2, 2, otherSecond, localSecond)
     await expect.poll(order).toEqual(merged)
 

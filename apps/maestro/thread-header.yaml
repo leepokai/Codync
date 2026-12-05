@@ -7,6 +7,8 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-header \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+# maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
+# would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-header

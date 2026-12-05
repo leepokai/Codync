@@ -3,6 +3,7 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
+import { normalizeLimits, type Limit } from './limits.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -123,6 +124,9 @@ export interface Bot {
    * Continue. Null from a host before the setting. */
   pauseNearLimit: boolean | null
   pauseNearLimitPercent: number | null
+  /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
+   * before them. */
+  limits: Record<string, Limit> | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -224,6 +228,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
+    limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -618,6 +623,9 @@ export interface EntryData {
   planStart?: { version: number; parts?: unknown[] }
   /** notice in a plan thread: the working threads it started (`Working · … started`). */
   planWork?: string[]
+  /** agent in a group: a member's message about a task it started there, read through `groupTaskOf` (`group-task.ts`);
+   * `text` keeps an English fallback. */
+  groupTask?: unknown
 }
 
 export interface Entry {
@@ -856,7 +864,7 @@ export interface Hello {
   analytics?: boolean
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
-  /** Another bot may review a chain stopped at the hop limit (`setHopReview`). Absent from older hosts. Off when false. */
+  /** Another bot may review an outbound chain stopped at 8 network hops (`setHopReview`). Absent from older hosts. Off when false. */
   hopReview?: boolean
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
    * older hosts, which hide nothing. */
@@ -1074,6 +1082,9 @@ export interface BotDraft {
   slowNearLimitPercent?: number
   pauseNearLimit?: boolean
   pauseNearLimitPercent?: number
+  /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
+   * limit stays. */
+  limits?: Record<string, Limit>
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -1129,4 +1140,6 @@ export interface GroupDraft {
   description: string
   members: string[]
   pinned?: boolean
+  /** Only the limits changed here (`Bot.limits`). */
+  limits?: Record<string, Limit>
 }

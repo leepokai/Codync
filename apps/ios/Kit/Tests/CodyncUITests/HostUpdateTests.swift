@@ -93,13 +93,13 @@ import Testing
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let fake = FakeRemote(.ready(.relay))
-    await fake.setHello(helloJSON(version: "2.28.0", canUpdate: true, latestVersion: "2.30.0"))
+    await fake.setHello(helloJSON(version: "2.58.1", canUpdate: true, latestVersion: "2.60.0"))
     let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
     defer { store.retire() }
     store.setActive(true)
     #expect(await until { store.hello != nil })
     #expect(store.hostVersionLine()
-        == HostVersionLine(version: "2.28.0", detail: ["Version 2.30.0 is available."], accessory: .button("Update")))
+        == HostVersionLine(version: "2.58.1", detail: ["Version 2.60.0 is available."], accessory: .button("Update")))
     // Asked, the row shows it under way until the wait is over, then offers it again.
     store.requestHostUpdate()
     #expect(store.hostVersionLine()?.accessory == .updating)
@@ -113,6 +113,9 @@ import Testing
     let mismatch = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let host = UpdateNeededText.detail(mismatch, host: "Mac", os: nil, instructions: false)
     #expect(host == "Codync on Mac is 2.20.0; that computer needs Codync 2.26.0 or newer.")
+    // A computer that refused the handshake without naming its version.
+    let unnamed = UpdateNeededText.detail(.updateHost(version: nil, minimum: "2.58.1"), host: "Mac", os: nil, instructions: false)
+    #expect(unnamed == "Mac needs Codync 2.58.1 or newer.")
     let cloud = UpdateNeededText.detail(mismatch, host: "Cloud", os: nil, cloud: true)
     #expect(cloud == "Your cloud computer is updating to Codync 2.26.0 or newer; this app reconnects when it is done.")
     let translated = UpdateNeededText.detail(mismatch, host: "Mac", os: "linux", translate: {

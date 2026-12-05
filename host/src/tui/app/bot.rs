@@ -1,7 +1,7 @@
 //! A bot as the host sends it (`Bot::parse`), and the models its agent offers.
 
 use crate::hub::Dot;
-use crate::store::Badge;
+use crate::store::{Badge, Limit, LimitKey, Scale};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -142,6 +142,8 @@ pub struct Bot {
     pub slow_near_limit: Option<Brake>,
     /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
     pub pause_near_limit: Option<Brake>,
+    /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
+    pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
     pub git_repo: bool,
     /// The host can run git; true from a host that doesn't say.
@@ -387,6 +389,7 @@ impl Bot {
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
+            limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
             projects: strs(&v["projects"]),
@@ -498,6 +501,30 @@ impl Brake {
         let (range, step) = (crate::store::BRAKE_PERCENTS, crate::store::BRAKE_STEP);
         let step = |p: u8| if d < 0 { p.saturating_sub(step) } else { p.saturating_add(step) };
         Self { percent: self.percent.map(|p| step(p).clamp(*range.start(), *range.end())), ..self }
+    }
+}
+
+/// A bot's `limits`: each one the host sends that this TUI knows.
+fn parse_limits(v: &Value) -> BTreeMap<LimitKey, Limit> {
+    let known = |(key, limit): (&String, &Value)| {
+        Some((LimitKey::from_wire(key)?, serde_json::from_value(limit.clone()).ok()?))
+    };
+    v.as_object().into_iter().flatten().filter_map(known).collect()
+}
+
+/// `limit` a step of `scale` up or down, within it.
+#[must_use]
+fn stepped(scale: Scale, limit: Limit, d: isize) -> Limit {
+    let at = if d < 0 { limit.at.saturating_sub(scale.step) } else { limit.at.saturating_add(scale.step) };
+    Limit { at: at.clamp(scale.min, scale.max), ..limit }
+}
+
+/// A key on a limit's row: `toggle` turns it on or off, otherwise `d` steps its number while it's on.
+pub fn pressed(scale: Scale, limit: Limit, toggle: bool, d: isize) -> Limit {
+    match (toggle, limit.on) {
+        (true, _) => Limit { on: !limit.on, ..limit },
+        (false, true) => stepped(scale, limit, d),
+        (false, false) => limit,
     }
 }
 

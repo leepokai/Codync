@@ -4,11 +4,11 @@
 use serde_json::Value;
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, s, theme, u};
-use crate::tui::app::can_cut_in;
+
 use crate::tui::l10n::{fill, tr};
-use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Page, WorkAct};
+use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Outline, Page, WorkAct};
 use crate::tui::md::truncate;
-use crate::tui::view::{when_future, work_row};
+use crate::tui::view::{reply_row, when_future, work_row};
 
 /// What the page draws, top to bottom, and the rows it takes.
 enum Part<'a> {
@@ -53,13 +53,13 @@ fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>
 }
 
 /// The keys of the picked row, for the page's last line.
-fn keys(picked: Option<&DetailRow<'_>>, full: bool) -> String {
+fn keys(picked: Option<&DetailRow<'_>>, offers: Offers) -> String {
     match picked {
         Some(DetailRow::FollowUp(_)) => "x cancel follow-up · esc".into(),
         Some(DetailRow::Routine(_)) => {
             "n new · ↵ edit · space on/off · r run now · w copy webhook · W new key · x delete · esc".into()
         }
-        Some(row) => WorkAct::keys(row, full).into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · "),
+        Some(row) => WorkAct::keys(row, offers).into_iter().chain(["esc".into()]).collect::<Vec<_>>().join(" · "),
         None => "n new · esc".into(),
     }
 }
@@ -70,8 +70,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
     let title = name_of(app, &l.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Details);
-    let (work, max_threads) = app.box_of(&l.bot);
-    let sections = l.sections(work, max_threads);
+    let sections = l.sections(app.box_of(&l.bot));
     let parts = parts(l, &sections);
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
     let room = usize::from(inner.height.saturating_sub(2));
@@ -94,7 +93,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             Part::Gap => {}
             Part::Heading(section) => {
                 let x = put(buf, inner.x, at, inner.width, &tr(section.title), t.bold.patch(t.panel));
-                put(buf, x + 2, at, inner.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
+                let x = put(buf, x + 2, at, inner.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
+                // What runs outside the bot's seats: a dashed rule to the edge, as the apps dash its card.
+                if section.outline == Outline::Dashed && inner.right() > x + 1 {
+                    let room = inner.right() - x - 1;
+                    put(buf, x + 1, at, room, &"┄".repeat(usize::from(room)), t.dim.patch(t.panel));
+                }
             }
             Part::Free => {
                 put(buf, inner.x, at, inner.width, &format!("· {}", tr("Free")), t.dim.patch(t.panel));
@@ -104,6 +108,11 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
             Part::Row(i, DetailRow::FollowUp(follow_up)) => follow_up_row(buf, inner, at, *i == l.cursor, follow_up),
             Part::Row(i, DetailRow::Routine(it)) => routine_row(buf, inner, at, *i == l.cursor, it, &l.runs),
+            Part::Row(i, DetailRow::Reply(reply)) => {
+                let selected = *i == l.cursor;
+                let base = row(buf, inner, at, selected);
+                reply_row(buf, inner, at, (selected, base), app, reply);
+            }
             Part::Row(i, item) => {
                 let selected = *i == l.cursor;
                 let base = row(buf, inner, at, selected);
@@ -115,7 +124,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
         Part::Row(at, row) if *at == l.cursor => Some(*row),
         _ => None,
     });
-    footer(buf, inner, None, &keys(picked, can_cut_in(work, max_threads)));
+    footer(buf, inner, None, &keys(picked, Offers::of(app.bots.get(&l.bot))));
 }
 
 /// A follow-up the bot set for itself: a clock where a routine has its on/off dot, and when it happens.
@@ -176,7 +185,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::tui::app::{Msg, screen, test_app};
+    use crate::tui::app::{Msg, Threads, screen, test_app};
 
     fn page(app: &App, list: &DetailsPage) -> Vec<String> {
         let area = Rect::new(0, 0, 100, 36);
@@ -226,7 +235,7 @@ mod tests {
         let at = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap_or_else(|| panic!("{text}"));
         let threads = at("Threads  2 / 3");
         assert_eq!(at("◆ Fix login · Needs you"), threads + 1, "what needs you first");
-        assert_eq!(at("● Write docs · Reading files"), threads + 2);
+        assert_eq!(at("⠋ Write docs · Reading files"), threads + 2);
         assert_eq!(at("· Free"), threads + 3, "one faint row for the place not in use");
         let waiting = at("Event box  3");
         assert_eq!(waiting, threads + 5);
@@ -249,7 +258,7 @@ mod tests {
         list.cursor = 6;
         assert!(page(&app, &list).iter().any(|line| line.contains("D Drop · A Try again · esc")));
         let mut full = app.bots["b"].clone();
-        full.max_threads = Some(2);
+        full.max_threads = Some(Threads::AtMost(2));
         app.bots.insert("b".into(), full);
         list.cursor = 2;
         let lines = page(&app, &list);

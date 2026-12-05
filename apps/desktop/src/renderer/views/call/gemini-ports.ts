@@ -59,6 +59,7 @@ class WebAudioOutput implements CallOutput {
       s.onended = null
       try {
         s.stop()
+      // eslint-disable-next-line no-restricted-syntax -- stop() throws for a source that never started
       } catch {}
     }
     this.sources.clear()

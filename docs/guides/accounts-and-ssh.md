@@ -156,9 +156,9 @@ Clerk user ID on both devices.
 
 On 2026-09-30, the production dashboard confirmed a successful Apple registration
 with a private relay address. The subsequent native `/v1/devices` and
-`/v1/computers` requests failed with 401 because the Worker's `CLERK_SECRET_KEY`
+`/v1/computers` requests failed with 401 because the Cloudflare Worker's `CLERK_SECRET_KEY`
 contained the dashboard's abbreviated value. The complete key was verified
-against production JWKS and stored in the Worker. Relaunching the Release build
+against production JWKS and stored in the Cloudflare Worker. Relaunching the Release build
 on the physical iPhone restored the Apple session, and both endpoints returned
 200 without warnings. The cloud API regression tests
 cover native device registration and computer listing with both an absent email

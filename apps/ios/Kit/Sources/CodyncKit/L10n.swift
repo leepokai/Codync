@@ -118,7 +118,7 @@ public enum L10n {
     private static let catalogs = Dictionary(uniqueKeysWithValues: [AppLanguage.ja, .ko, .fr, .de, .es, .ptBR, .ru, .it].map { ($0, load($0.catalogName)) })
 
     /// A missing or malformed table is logged and left empty, so the interface stays in English.
-    private static func load(_ name: String) -> [String: String] {
+    static func load(_ name: String) -> [String: String] {
         guard let url = Bundle.module.url(forResource: name, withExtension: "json") else {
             log.error("\(name, privacy: .public) phrases are missing from the app bundle")
             return [:]

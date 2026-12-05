@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type PointerEvent } from 'react'
-import type { ModelOption } from './agent-models'
+import type { ModelOption } from '@shared/agent-models'
 
 /** Where the first and last steps' centers sit from the track's ends (half a step in from its padding). */
 const INSET = 13
@@ -17,7 +17,8 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
     const ratio = Math.min(1, Math.max(0, (e.clientX - box.left - INSET) / (box.width - 2 * INSET)))
     const index = Math.round(ratio * (steps.length - 1))
     const step = steps[index]
-    if (!step || index === at) return
+    // Each step once per drag, the one shown too: the picker skips what is already saved.
+    if (!step || index === dragged) return
     setDragged(index)
     onPick(step.id)
   }

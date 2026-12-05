@@ -77,6 +77,11 @@ class AppStore internal constructor(
     internal var rewoundFor: String? = null
     /** The open chat and the few opened last load deeply; the rest keep a short preview. Not saved. */
     internal val residents = ResidentBots()
+    /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
+    internal val threadViews = ThreadViews()
+    /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
+     *  thread's bot changes again (`withSeenThreads`). */
+    internal val seenThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Rows each resident chat loads, grown while its reader pages back through history already on the phone. */
     internal val windows = ConcurrentHashMap<String, Int>()
     /** The oldest row each chat's last snapshot held, counted before queued removals hide any. */
@@ -133,7 +138,7 @@ class AppStore internal constructor(
         connectionJob = null; graceJob = null
         actions.clear(); sends.clear(); downloadLocks.clear()
         // A cancelled section move never heard back: it would lie over the next mirror for good.
-        pendingSectionMoves.clear(); mirrorBots = emptyList()
+        pendingSectionMoves.clear(); mirrorBots = emptyList(); seenThreads.clear()
         pendingRemovals.clear()
         pluginsRefreshAgain = false
         rewoundFor = null
@@ -195,7 +200,11 @@ class AppStore internal constructor(
         // Like iOS, a screen state this app can't read is a host without remote screen.
         val screen = snapshot.screen?.let { runCatching { ScreenState.decode(it) }.getOrNull() }
         mirrorBots = snapshot.bots
-        mutableState.update { current -> current.copy(bots = withMoves(snapshot.bots, pendingSectionMoves), entries = withRemovals(snapshot.entries, pendingRemovals),
+        mutableState.update { current -> current.copy(bots = withSeenThreads(withMoves(snapshot.bots, pendingSectionMoves), seenThreads), entries = withRemovals(snapshot.entries, pendingRemovals),
+            // An ended thread that leaves its bot's work stays among the older threads listed.
+            olderThreads = current.olderThreads?.let { older ->
+                snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
+            },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
             historyEnd = if (stranded) current.historyEnd - open!! else current.historyEnd,
             selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
@@ -220,7 +229,7 @@ class AppStore internal constructor(
             cantWait(link)?.let { throw it }
             delay(100)
         }
-        @Suppress("UNREACHABLE_CODE") error("Unreachable")
+        @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
     } ?: throw waitedTooLong(channel?.state?.value)
 
     /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +36,8 @@ import com.codync.android.design.*
  * analytics, Start over; iOS `SettingsView`). Each computer's own settings (voice chat, push, connection,
  * hidden bots) are in Computer management (`ComputersView`).
  */
-@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, bottomInset: Dp, status: () -> Unit) {
+@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, bottomInset: Dp, status: () -> Unit,
+    usage: () -> Unit) {
     val uri = LocalUriHandler.current
     var confirmStartOver by remember { mutableStateOf(false) }
     var aboutAnalytics by remember { mutableStateOf(false) }
@@ -43,6 +45,11 @@ import com.codync.android.design.*
         Text(tr("Settings"), Modifier.semantics { heading() }, style = Type.largeTitle.bold, color = Palette.text)
         CardSection {
             row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton(action = status)) }
+        }
+        computers.firstOrNull { it.computer.id == state.currentComputerId }?.let { current ->
+            CardSection {
+                row { Box(Modifier.testTag("settings-usage").plainButton(action = usage)) { UsageSummary(current) } }
+            }
         }
         AppearanceSettings()
         val appLanguage = LocalAppLanguage.current

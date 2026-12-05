@@ -1,0 +1,80 @@
+# Show bot threads' status (docs/design/notification-dots.md#show-bot-threads-status): off by default, a thread a bot
+# started (here a routine's run that failed) is listed with no mark, and its folded group's heading takes none from it;
+# switched on from another device, the phone shows the coral mark on the folded heading at once; switched off on the
+# phone, the computer keeps it for every device. Needs a phone signed in and paired with a `--cdp` sandbox whose PATH
+# has the stand-in Devin (docs/guides/test-stack.md):
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-thread-status \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+# The list is grouped by folder (the default), which puts a routine's runs under the routine's name.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-thread-status
+onFlowComplete:
+  - runScript:
+      file: bot-thread-status.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: bot-thread-status.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+# Off: the run's row has no mark at all.
+- tapOn: "Search"
+- inputText: "${output.title}"
+- extendedWaitUntil:
+    visible: ".*${output.title}.*"
+    timeout: 20000
+- assertVisible:
+    id: "thread-row"
+    text: ".*${output.title}.*"
+- tapOn: "(Close|Cancel)"
+# Folded, its group's heading takes nothing from it.
+- scrollUntilVisible:
+    element: "${output.title}"
+    timeout: 20000
+- tapOn: "${output.title}"
+- assertVisible:
+    id: "heading"
+    text: ".*${output.title}.*"
+- takeScreenshot: bot-thread-status-off
+# On, from another device: the folded heading shows the run's coral mark.
+- runScript:
+    file: bot-thread-status.js
+    env:
+      ENABLED: "true"
+- extendedWaitUntil:
+    visible:
+      id: "heading-mark-failed"
+      text: ".*${output.title}.*"
+    timeout: 20000
+- takeScreenshot: bot-thread-status-on
+# Off again from the phone's filter menu: the computer keeps it, and the heading takes nothing again.
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Show bot threads' status.*"
+- runFlow: subflows/close-menu.yaml
+- runScript:
+    file: bot-thread-status.js
+    env:
+      EXPECT: "false"
+- extendedWaitUntil:
+    visible:
+      id: "heading"
+      text: ".*${output.title}.*"
+    timeout: 20000
+# Unfolded again, so the phone's list stays as it was.
+- tapOn: "${output.title}"

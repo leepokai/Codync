@@ -127,8 +127,8 @@ class AccountScreenTest {
         assertEquals(1, extensions)
         compose.onNodeWithText("Voice chat").assertIsDisplayed()
         if (BuildConfig.PUSH_CONFIGURED) compose.onNode(hasText("Push notifications") and isToggleable()).assertIsDisplayed()
-        compose.onNodeWithText("Hidden scout").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Unhide").assertIsDisplayed()
+        // Hidden bots are in the Bots list's Hidden section, not here.
+        compose.onNodeWithText("Hidden scout").assertDoesNotExist()
         compose.onNodeWithText("Pair a computer").performScrollTo().performClick()
         assertEquals(1, paired)
         compose.onNodeWithText("Start over").assertDoesNotExist()
@@ -146,7 +146,7 @@ class AccountScreenTest {
 
     @Test fun theSettingsTabHoldsOnlyThisPhonesSettingsAndKeepsResetBehindAConfirmation() {
         val state = fixture().copy(computers = listOf(computer))
-        compose.setContent { Hosted { SettingsView(state, emptyList(), viewModel(), 0.dp) {} } }
+        compose.setContent { Hosted { SettingsView(state, emptyList(), viewModel(), 0.dp, {}) {} } }
         compose.onNodeWithText("Settings").assertIsDisplayed()
         listOf("Pair a computer", "Hidden scout", "Push notifications", "Voice chat").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
         if (!BuildConfig.PUSH_CONFIGURED) compose.onNodeWithText("Push isn't set up in this build. Bots and chats still update while Codync is open.").performScrollTo().assertIsDisplayed()

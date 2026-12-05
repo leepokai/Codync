@@ -122,9 +122,9 @@ pub fn save(store: &Store, slot: &str, changes: &[(String, Option<String>)]) -> 
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::super::{env_slot, env_without, saved_env};
     use super::*;
     use std::collections::BTreeMap;

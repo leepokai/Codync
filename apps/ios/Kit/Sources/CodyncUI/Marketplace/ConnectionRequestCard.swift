@@ -60,7 +60,7 @@ struct ConnectionRequestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .textFieldStyle(.plain)
         .codyncSheet(item: $item) { item in
-            InstallConnectorSheet(item: item, requestId: entry.id) { self.item = nil }
+            ConnectorDetailSheet(item: item, from: .chat, requestId: entry.id) { self.item = nil }
         }
         .codyncSheet(item: $app) { app in
             ComposioConnectSheet(app: app, requestId: entry.id) { self.app = nil }

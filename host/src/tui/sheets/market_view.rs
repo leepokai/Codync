@@ -1,6 +1,7 @@
 //! The Extensions sheet: three tabs, a search field, and the open tab's list.
 
 use super::{App, Buffer, Rect, centered, footer, frame_box, put, row, rput, s, theme, truncate, u, window};
+use crate::tui::app::setups::{setup_live, setup_status};
 use crate::tui::l10n::tr;
 use crate::tui::manage::{Market, Row, TABS, Tab};
 use crate::tui::view::field_line;
@@ -47,7 +48,11 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 String::new(),
             ),
             Row::Agent(b) => {
+                let install = app.setup_of(s(b, "id"), "install");
+                // A failed run says so until the agent is there after all; a finished one says nothing more.
+                let setup = setup_status(install).filter(|_| setup_live(install) || b["installed"] != true);
                 let status = match (b["installed"] == true, b["signedIn"].as_bool()) {
+                    _ if let Some(status) = setup => status,
                     (false, _) if b["curated"] == true => "not installed",
                     _ if b["node"] == "missing" => "needs Node.js",
                     (_, Some(true)) => "signed in",
@@ -56,7 +61,15 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                     (false, _) => "sets up on first use",
                 };
                 let status = tr(status);
-                let mark = if b["signedIn"] == true || b["installed"] == true { "✓" } else { "↓" };
+                let mark = if install.is_some_and(|i| i["state"] == "needsInput") {
+                    "!"
+                } else if setup_live(install) {
+                    "…"
+                } else if b["signedIn"] == true || b["installed"] == true {
+                    "✓"
+                } else {
+                    "↓"
+                };
                 (mark, s(b, "name").into(), s(b, "description").into(), status.into_owned())
             }
             Row::Installed(c) => {

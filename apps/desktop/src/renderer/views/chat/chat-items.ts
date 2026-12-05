@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import type { Entry } from '@shared/models'
 import { entryIdsOf } from '../../lib/shown-window.ts'
 import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange.ts'
@@ -50,22 +49,6 @@ export function buildChat(entries: Entry[]): ChatItem[] {
 }
 
 /**
- * Rows that arrived after the list first showed, while it follows the newest: they pop in
- * (`.row-in`, Grok Bot's). Earlier pages and rows that came in while reading history don't.
- */
-export function useArrivals(ids: string[], following: boolean): Set<string> {
-  const seen = useRef<Set<string> | null>(null)
-  const fresh = useRef(new Set<string>())
-  if (seen.current === null) seen.current = new Set(ids)
-  for (const id of ids) {
-    if (seen.current.has(id)) continue
-    seen.current.add(id)
-    if (following) fresh.current.add(id)
-  }
-  return fresh.current
-}
-
-/**
  * A row's identity attributes. `data-entry-id` is what a quote's click looks for; `data-entry-ids` carries every host
  * entry the row shows, so a place or reveal filed under an entry that later merges into a group still finds that row.
  */
@@ -75,11 +58,6 @@ export function rowIdentity(item: ChatItem): Record<string, string | undefined> 
     'data-entry-id': item.kind === 'separator' ? undefined : item.entry.id,
     'data-entry-ids': ids.length > 0 ? ids.join(' ') : undefined,
   }
-}
-
-/** A new row pops in from its bubble's side. */
-export function rowIn(item: ChatItem): string {
-  return item.kind === 'entry' && item.entry.kind === 'user' ? 'row-in mine' : 'row-in'
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })

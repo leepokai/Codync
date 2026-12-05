@@ -1,9 +1,12 @@
-//! The watchdog's look at a bot's own working tasks ([watchdog](../../../../docs/features/work.md#watchdog)): every
-//! five minutes, code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing or has
-//! shown nothing new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once an
-//! hour; a card of its that has waited on the user for two hours reminds them, once. A routine's run and another
-//! bot's request aren't watched: their result has an owner other than the bot's chat.
+//! The watchdog's look at working tasks ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
+//! code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing or has shown nothing
+//! new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once an hour; a card of its
+//! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
+//! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
+//! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
+//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug.
 
+use super::phase::{self, Phase};
 use super::tasks::{self, Task};
 use super::{Status, prompts};
 use crate::LockExt;
@@ -119,6 +122,8 @@ pub(super) struct Memory {
     skipped: HashMap<String, Skip>,
     /// The cards the user was reminded of.
     reminded: HashSet<String>,
+    /// Threads found in no phase at the last look: found so again, they are reported (`thread_phase_invalid`) once.
+    phaseless: HashMap<String, bool>,
 }
 
 /// One of a bot's tasks that looks stuck, for a turn in its chat (`Cmd::Watchdog`).
@@ -171,17 +176,20 @@ pub(super) fn start(hub: &Arc<Hub>) {
 }
 
 /// One look at every bot's working tasks; `awake`: since when the computer has been awake.
-fn look(hub: &Hub, awake: i64) {
+fn look(hub: &Arc<Hub>, awake: i64) {
     let now = now_ms();
     let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
             continue;
         };
-        let watched =
-            tasks::load(&hub.store, &bot).into_iter().filter(|i| i.status == Status::Working && i.source.is_bot());
-        for task in watched {
+        for task in tasks::load(&hub.store, &bot).into_iter().filter(|i| i.status == Status::Working) {
             let Some(thread) = task.thread.clone() else { continue };
+            threads.insert(thread.clone());
+            let phase = phase::of(hub, &task);
+            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.source.is_bot() {
+                continue;
+            }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
                 tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's cards");
                 Vec::new()
@@ -194,36 +202,74 @@ fn look(hub: &Hub, awake: i64) {
             if let Some((card, asks)) = overdue_card(&open, now) {
                 remind(hub, &cfg, card, &asks);
             } else {
-                act(hub, &cfg, &task, &thread, see(hub, &task, &thread, awake, now), now);
+                act(hub, &cfg, &task, &thread, see(hub, &thread, phase, awake, now), now);
             }
-            threads.insert(thread);
         }
     }
     // What is no longer watched is forgotten.
     let mut memory = hub.work.watch.locked();
     memory.woke.retain(|thread, _| threads.contains(thread));
     memory.skipped.retain(|thread, _| threads.contains(thread));
+    memory.phaseless.retain(|thread, _| threads.contains(thread));
     memory.reminded.retain(|card| cards.contains(card));
 }
 
-/// What looks wrong with `task`'s `thread` now, if anything.
-fn see(hub: &Hub, task: &Task, thread: &str, awake: i64, now: i64) -> Option<Signal> {
+/// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`); no
+/// phase at all, found twice in a row (a message between turns is one), is reported once as a bug. Whether to look at
+/// the thread further.
+fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Option<Phase>, now: i64) -> bool {
+    let mut memory = hub.work.watch.locked();
+    if phase.is_some() {
+        memory.phaseless.remove(thread);
+    }
+    match phase {
+        Some(Phase::Settling) => {
+            if task.settling.is_some_and(|s| s.overdue(phase::busy(hub, thread), now)) {
+                drop(memory);
+                super::overdue(hub, bot, thread);
+                return false;
+            }
+            true
+        }
+        None => {
+            match memory.phaseless.get(thread).copied() {
+                None => {
+                    memory.phaseless.insert(thread.to_owned(), false);
+                }
+                Some(false) => {
+                    memory.phaseless.insert(thread.to_owned(), true);
+                    drop(memory);
+                    tracing::warn!(thread, task = task.id, "a working task's thread is in no phase");
+                    phase::invalid(hub, thread, "watchdog");
+                }
+                Some(true) => {}
+            }
+            false
+        }
+        Some(_) => true,
+    }
+}
+
+/// What looks wrong with `thread` now, in `phase`, if anything: only a running turn is looked at, the one writing its
+/// report included.
+fn see(hub: &Hub, thread: &str, phase: Option<Phase>, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let turn = rt.started_at.filter(|_| matches!(rt.status, BotStatus::Working | BotStatus::NeedsInput));
+    let running = matches!(phase, Some(Phase::Turn | Phase::Settling)) && rt.status == BotStatus::Working;
+    let turn = rt.started_at.filter(|_| running);
     let entries = hub
         .store
         .history(thread, i64::MAX, RECENT)
         .inspect_err(|error| tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's steps"))
         .ok()?;
-    signal(&entries, turn, tasks::asks_user(hub, task), awake, now)
+    signal(&entries, turn, awake, now)
 }
 
 /// What looks wrong with a working thread at `now`, if anything. `entries`: its newest transcript entries, oldest
-/// first; `turn`: when its running turn began (none while no turn runs); `waits`: it waits on the user (a card, a
-/// sign-in); `awake`: since when the computer has been awake.
-fn signal(entries: &[Entry], turn: Option<i64>, waits: bool, awake: i64, now: i64) -> Option<Signal> {
-    // Waiting on the user is no sign of anything, and a thread between turns has nothing running to look at.
-    let start = turn.filter(|_| !waits)?;
+/// first; `turn`: when its running turn began (none while no turn runs, or while it waits on someone); `awake`: since
+/// when the computer has been awake.
+fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<Signal> {
+    // A thread between turns has nothing running to look at.
+    let start = turn?;
     let steps: Vec<&Entry> = entries.iter().filter(|e| e.created_at >= start).collect();
     let calls: Vec<&Entry> = steps.iter().copied().filter(|e| e.kind == EntryKind::Tool.as_str()).collect();
     let last = |n: usize| calls.get(calls.len().saturating_sub(n)..).filter(|last| last.len() == n);
@@ -350,7 +396,7 @@ mod tests {
     }
 
     fn look_at(entries: &[Entry]) -> Option<Signal> {
-        signal(entries, Some(START), false, START, NOW)
+        signal(entries, Some(START), START, NOW)
     }
 
     #[test]
@@ -370,7 +416,7 @@ mod tests {
         assert_eq!(look_at(&calls(&[("Tool", "completed"); LOOP])), None, "no title of its own");
         // The same calls in the turn before this one don't count.
         let before = calls(&same);
-        assert_eq!(signal(&before, Some(NOW), false, START, NOW), None);
+        assert_eq!(signal(&before, Some(NOW), START, NOW), None);
     }
 
     #[test]
@@ -401,10 +447,9 @@ mod tests {
         let building = vec![Entry { created_at: NOW - 2 * HOUR, updated_at: NOW - 2 * HOUR, ..building[0].clone() }];
         assert_eq!(look_at(&building), None);
         // A thread waiting on the user, or between turns, has nothing to say.
-        assert_eq!(signal(&silent, Some(START), true, START, NOW), None);
-        assert_eq!(signal(&silent, None, false, START, NOW), None);
+        assert_eq!(signal(&silent, None, START, NOW), None);
         // The computer woke 10 minutes ago: the hour counts from there.
-        assert_eq!(signal(&silent, Some(START), false, NOW - 10 * MINUTE, NOW), None);
+        assert_eq!(signal(&silent, Some(START), NOW - 10 * MINUTE, NOW), None);
         // A turn that never showed a step is timed from its start.
         assert_eq!(look_at(&[]), Some(Signal::Quiet(180)));
     }
@@ -460,11 +505,7 @@ mod tests {
 
     #[test]
     fn only_the_bots_own_work_is_watched() {
-        // The chat's agent rests, so a flag is held back and remembered: what was looked at shows.
-        let rests = |hub: &Hub| {
-            let login = fallback::login::of(&bot("b1", "Mika", "/tmp"));
-            fallback::rest::record(&hub.store, &login, fallback::Reason::UsageLimit, now_ms(), None);
-        };
+        // What was looked at shows.
         let own = looping(None);
         rests(&own);
         look(&own, 0);
@@ -474,6 +515,67 @@ mod tests {
         rests(&routine);
         look(&routine, 0);
         assert!(routine.work.watch.locked().skipped.is_empty(), "a routine's run has its owner");
+    }
+
+    /// The chat's agent rests, so a flag on `hub`'s `thread-1` would be held back and remembered.
+    fn rests(hub: &Hub) {
+        let login = fallback::login::of(&bot("b1", "Mika", "/tmp"));
+        fallback::rest::record(&hub.store, &login, fallback::Reason::UsageLimit, now_ms(), None);
+    }
+
+    #[test]
+    fn a_report_overdue_fails_any_task_but_not_while_its_turn_runs() {
+        let hub = looping(Some(json!({"kind": "routine", "id": "r", "run": "u"})));
+        // The bot's own turn runs, so the dispatcher starts nothing here.
+        hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
+        let late = phase::Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: phase::SettleWhy::NoText };
+        tasks::change(&hub, "b1", |tasks| {
+            tasks[0].settling = Some(late);
+            Ok(())
+        })
+        .expect("saved");
+        let task = || tasks::load(&hub.store, "b1").remove(0);
+        look(&hub, 0);
+        assert_eq!(task().status, Status::Working, "its turn is writing the report");
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
+        look(&hub, 0);
+        assert_eq!(task().status, Status::Working, "it waits on the user");
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
+        look(&hub, 0);
+        assert_eq!((task().status, task().failure), (Status::Failed, Some(crate::chat::work::Failure::NoReport)));
+    }
+
+    #[test]
+    fn a_thread_whose_work_runs_in_the_background_is_never_flagged() {
+        let hub = looping(None);
+        rests(&hub);
+        let build = crate::hub::BackgroundTask {
+            id: "b".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "cargo build".into(),
+            activity: None,
+            started_at: 0,
+        };
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = BotStatus::Idle;
+            rt.background.push(build);
+        });
+        look(&hub, 0);
+        let memory = hub.work.watch.locked();
+        assert!(memory.woke.is_empty() && memory.skipped.is_empty() && memory.phaseless.is_empty());
+    }
+
+    #[test]
+    fn a_thread_in_no_phase_is_reported_once_on_the_second_look() {
+        let hub = looping(None);
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
+        let reported = || hub.work.watch.locked().phaseless.get("thread-1").copied();
+        look(&hub, 0);
+        assert_eq!(reported(), Some(false), "a message between turns is one look");
+        look(&hub, 0);
+        assert_eq!(reported(), Some(true));
+        look(&hub, 0);
+        assert_eq!(reported(), Some(true), "once");
     }
 
     #[test]
@@ -488,7 +590,7 @@ mod tests {
         let waiting = card("thread-1", "pending");
         card("thread-2", "pending");
         card("thread-1", "allowed");
-        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsInput);
+        hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         look(&hub, 0);
         let reminded = || hub.work.watch.locked().reminded.clone();
         assert_eq!(reminded(), HashSet::from([waiting.clone()]), "its own card, still waiting");
@@ -530,9 +632,9 @@ mod tests {
         assert_eq!(
             prompt,
             "[Codync watchdog] Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: tell_task it what to change, steer_task it (stop, or replace \
-             it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on your work, \
-             not the user speaking: if you act, tell the user in a sentence what you did."
+             (work_status, recall_task) and do one thing: tell_thread its thread what to change, steer_task it (stop, \
+             or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
+             your work, not the user speaking: if you act, tell the user in a sentence what you did."
         );
         let elsewhere = Stuck { thread: "thread-2".into(), ..stuck };
         assert!(elsewhere.turn(&hub.store, "b1").is_none(), "set aside, or another thread has it now");

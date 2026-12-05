@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::app::{App, BotWork, Confirm, ConfirmAct, Editor, Overlay};
 use super::when::{complete_zone, parse_when, when_text};
 use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, ctrl, newline, s};
 use crate::routines::local_zone;
@@ -17,7 +17,8 @@ impl App {
         };
         let bot = b.id.clone();
         self.sheet("routines", json!({"botId": bot}), Reply::Routines(bot.clone()));
-        self.overlays.push(Overlay::Details(DetailsPage { bot, ..Default::default() }));
+        let older = Box::new(self.first_older(&bot));
+        self.overlays.push(Overlay::Details(DetailsPage { bot, older, ..Default::default() }));
     }
 
     /// Loads `bot`'s routines sheet again, if it is open: its runs and follow-ups change with no key pressed.
@@ -38,10 +39,11 @@ impl App {
             Err(l) => l,
         };
         let bot = l.bot.clone();
-        let (work, max_threads) = self.box_of(&bot);
-        let work = work.to_vec();
-        let n = l.rows(&work, max_threads).len();
-        match (k.code, l.picked(&work, max_threads)) {
+        // Its own copy: the keys below change the app.
+        let of = self.bots.get(&bot).cloned();
+        let work = BotWork::of(of.as_ref());
+        let n = l.rows(work).len();
+        match (k.code, l.picked(work)) {
             (KeyCode::Esc | KeyCode::Char('q' | 'R'), _) => return None,
             // The row stays until the host answers: a cancel that failed leaves a follow-up that still happens.
             (KeyCode::Char('x'), Some(DetailRow::FollowUp(f))) => {
@@ -51,7 +53,10 @@ impl App {
             (KeyCode::Enter | KeyCode::Char('e' | ' ' | 'r' | 'w' | 'W'), Some(DetailRow::FollowUp(_))) => {
                 self.flash("A follow-up is the bot's own: x cancels it");
             }
-            (KeyCode::Down | KeyCode::Char('j'), _) => l.cursor = (l.cursor + 1).min(n.saturating_sub(1)),
+            (KeyCode::Down | KeyCode::Char('j'), _) => {
+                l.cursor = (l.cursor + 1).min(n.saturating_sub(1));
+                self.more_older(&mut l, n);
+            }
             (KeyCode::Up | KeyCode::Char('k'), _) => l.cursor = l.cursor.saturating_sub(1),
             (KeyCode::Char('n'), _) => {
                 self.overlays.push(Overlay::Details(l));

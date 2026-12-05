@@ -2,10 +2,6 @@
 //! `artifact` events, a routine's artifact and its card, a group's and another bot's with none, the chat's Library, and
 //! what deleting the bot removes.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use base64::Engine as _;
 use common::host::Host;
 use serde_json::{Value, json};
@@ -13,20 +9,21 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// A bot on the artifact fixture, working in `<home>/workspace`: that folder and the bot's id.
+/// A bot on the artifact fixture, working in its own folder: that folder and the bot's id.
 async fn artifact_bot(host: &Host) -> (PathBuf, String) {
-    let cwd = host.home.join("workspace");
-    std::fs::create_dir_all(&cwd).unwrap();
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/artifact_agent.py");
-    let created = host.call("createBot", json!({"name":"Artifacts", "backend":"custom", "cwd":cwd, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
-    (cwd, created["bot"]["id"].as_str().unwrap().to_owned())
+    let created = host.call("createBot", json!({"name":"Artifacts", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    (common::folder(&host.home, "Artifacts"), created["bot"]["id"].as_str().expect("id is a string").to_owned())
 }
 
 /// The bot's chat cards once `turns` turns have ended with `Done.` and it holds `cards` artifact cards.
 async fn cards(host: &Host, bot: &str, cards: usize, turns: usize) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let entries = host.call("history", json!({"botId": bot})).await["entries"].as_array().unwrap().clone();
+            let entries = host.call("history", json!({"botId": bot})).await["entries"]
+                .as_array()
+                .expect("entries is a list")
+                .clone();
             let artifacts: Vec<Value> = entries.iter().filter(|e| e["data"]["artifact"].is_object()).cloned().collect();
             let done = entries.iter().filter(|e| e["data"]["text"] == "Done." && e["data"]["final"] == true).count();
             if artifacts.len() == cards && done == turns {
@@ -36,18 +33,21 @@ async fn cards(host: &Host, bot: &str, cards: usize, turns: usize) -> Vec<Value>
         }
     })
     .await;
-    waited.unwrap()
+    waited.expect("eventually returned only once it was found")
 }
 
 async fn html(host: &Host, bot: &str, artifact: &str) -> String {
     let read = host.call("readArtifact", json!({"botId": bot, "artifactId": artifact, "offset": 0})).await;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(read["data"].as_str().unwrap()).unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(read["data"].as_str().expect("data is a string"))
+        .expect("readArtifact answers base64");
     assert_eq!(read["size"], bytes.len());
-    String::from_utf8(bytes).unwrap()
+    String::from_utf8(bytes).expect("the output is UTF-8")
 }
 
 fn results(cwd: &Path) -> Vec<Value> {
-    serde_json::from_str(&std::fs::read_to_string(cwd.join("artifact-results.json")).unwrap()).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(cwd.join("artifact-results.json")).expect("read the file"))
+        .expect("valid JSON")
 }
 
 /// The titles of the live `artifact` events, up to one titled `last`.
@@ -56,7 +56,7 @@ async fn artifact_titles(events: &mut UnboundedReceiver<Value>, last: &str) -> V
     let waited = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(event) = events.recv().await {
             if event["type"] == "artifact" {
-                titles.push(event["artifact"]["title"].as_str().unwrap().to_owned());
+                titles.push(event["artifact"]["title"].as_str().expect("title is a string").to_owned());
                 if titles.last().is_some_and(|t| t == last) {
                     return;
                 }
@@ -80,7 +80,7 @@ async fn library_until(host: &Host, bot: &str, ready: impl Fn(&[Value]) -> bool)
         }
     })
     .await;
-    waited.unwrap()
+    waited.expect("eventually returned only once it was found")
 }
 
 #[tokio::test]
@@ -191,10 +191,8 @@ async fn groups_and_other_bots_requests_post_no_artifact_card() {
     let group = host.call("createBot", json!({"name":"Group", "kind":"group", "members":[bot]})).await;
     let group = group["bot"]["id"].as_str().unwrap();
     host.call("send", json!({"botId": group, "text": "make-artifact"})).await;
-    let caller_dir = host.home.join("caller");
-    std::fs::create_dir_all(&caller_dir).unwrap();
     let caller_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-    let caller = host.call("createBot", json!({"name":"Caller", "backend":"custom", "cwd":caller_dir, "command":common::python_agent(&caller_agent), "connectors":[], "notify":false})).await;
+    let caller = host.call("createBot", json!({"name":"Caller", "backend":"custom", "command":common::python_agent(&caller_agent), "connectors":[], "notify":false})).await;
     let caller = caller["bot"]["id"].as_str().unwrap();
     host.call("send", json!({"botId": caller, "text": "warm up"})).await;
 
@@ -230,11 +228,11 @@ async fn answer_until(cwd: &Path, ready: impl Fn(&Value) -> bool) -> Value {
         }
     })
     .await;
-    waited.unwrap()
+    waited.expect("eventually returned only once it was found")
 }
 
 async fn library(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("library", json!({"botId": bot})).await["items"].as_array().unwrap().clone()
+    host.call("library", json!({"botId": bot})).await["items"].as_array().expect("items is a list").clone()
 }
 
 /// An update with `notify: false` (#387) replaces the HTML and refreshes the artifact's existing card and Library entry,

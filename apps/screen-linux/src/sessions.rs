@@ -51,16 +51,29 @@ impl Sessions {
         }
     }
 
-    pub(super) async fn candidate(&self, id: &str, candidate: &Candidate) -> Result<()> {
+    /// Runs `f` on session `id` while it is live: `Err` when unknown, `Ok(None)` while not ready.
+    async fn live<R>(&self, id: &str, f: impl FnOnce(&Session) -> R) -> Result<Option<R>> {
         let slot = {
             let sessions = self.0.lock().await;
             sessions.get(id).context("unknown screen session")?.clone()
         };
         let state = slot.lock().await;
-        let State::Live(session) = &*state else {
-            bail!("screen session is not ready");
-        };
-        session.candidate(candidate)
+        Ok(match &*state {
+            State::Live(session) => Some(f(session)),
+            _ => None,
+        })
+    }
+
+    pub(super) async fn candidate(&self, id: &str, candidate: &Candidate) -> Result<()> {
+        self.live(id, |session| session.candidate(candidate))
+            .await?
+            .context("screen session is not ready")?
+    }
+
+    pub(super) async fn tune(&self, id: &str, encoding: crate::encoding::Encoding) -> Result<()> {
+        self.live(id, |session| session.tune(encoding))
+            .await?
+            .context("screen session is not ready")
     }
 
     pub(super) async fn close(&self, id: &str) {
@@ -74,15 +87,25 @@ impl Sessions {
     }
 
     pub(super) async fn is_live(&self, id: &str, peer: &gst::Element) -> bool {
-        let slot = {
-            let sessions = self.0.lock().await;
-            let Some(slot) = sessions.get(id) else {
-                return false;
-            };
-            slot.clone()
-        };
-        let state = slot.lock().await;
-        matches!(&*state, State::Live(session) if session.webrtc == *peer)
+        self.live(id, |session| session.webrtc == *peer)
+            .await
+            .is_ok_and(|live| live == Some(true))
+    }
+
+    /// Whether `peer` is session `id`'s live connection, and if so whether this is its first connect
+    /// (ICE reports `connected`, then often `completed`).
+    pub(super) async fn connected(&self, id: &str, peer: &gst::Element) -> Option<bool> {
+        self.live(id, |session| {
+            (session.webrtc == *peer).then(|| {
+                !session
+                    .connected
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+            })
+        })
+        .await
+        .ok()
+        .flatten()
+        .flatten()
     }
 
     pub(super) async fn close_all(&self) {
@@ -129,7 +152,6 @@ impl Sessions {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use gst::prelude::*;
     use std::sync::Arc;

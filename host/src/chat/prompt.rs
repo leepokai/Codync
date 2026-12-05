@@ -7,10 +7,12 @@ use crate::store::{BotConfig, Entry, Store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// `skills`: the asked bot's skills on. `root`: the chat's uploads (`uploads::root`; a group's
-/// own in a group). `attachments`: the message's `{id, name}` upload metadata, as saved in the chat.
-pub fn of_message(store: &Store, skills: &[String], root: &Path, text: &str, attachments: &[Value]) -> String {
-    let asked = crate::market::expand_command(store, skills, text);
+/// `skills`: what the asked bot's message may ask for (`market::Askable`). `root`: the chat's uploads (`uploads::root`; a group's
+/// own in a group). `data`: the message as saved in the chat (its text, who wrote it, its `{id, name}` attachments).
+pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path, data: &Value) -> String {
+    let text = data["text"].as_str().unwrap_or_default();
+    let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
+    let asked = crate::market::expand_command(store, skills, text, crate::market::Words::of(data));
     let asked = asked.as_deref().unwrap_or(text);
     let paths: Vec<PathBuf> = attachments.iter().filter_map(|meta| uploads::path_of(root, meta)).collect();
     if paths.is_empty() { asked.to_owned() } else { format!("{asked}{}", uploads::prompt_suffix(&paths)) }
@@ -22,14 +24,22 @@ pub fn of_message(store: &Store, skills: &[String], root: &Path, text: &str, att
 /// (`BotConfig::plain`) has no `send_message`: it hears the words alone.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
-    let text = data["text"].as_str().unwrap_or_default();
-    let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
-    let asked = of_message(&hub.store, &bot.skills, &uploads::root(bot), text, attachments);
+    // The agent's own skills count later in the user's message too: it reads their files first.
+    let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
+    let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills.found };
+    let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
+    // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
+    let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {
         return asked;
     }
-    // What a bot's chat passed on to its task's thread (`tell_task`) says so to the thread.
-    let asked = if data["relay"] == true { crate::chat::work::relayed(&asked) } else { asked };
+    // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
+    // (`ask_thread`), which the thread's next message answers.
+    let asked = match crate::chat::work::Passed::of(data) {
+        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked),
+        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked),
+        None => asked,
+    };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
     let note = replies::note(hub, &bot.id, &data["replyTo"]);
     [id, note, Some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n")
@@ -73,5 +83,8 @@ mod tests {
         let data = json!({"text": "Also the API page.", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 1, &data).unwrap();
         assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page."));
+        let data = json!({"text": "How far?", "from": "host", "relay": true, "ask": true});
+        let asked = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 2, &data).unwrap();
+        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?"));
     }
 }

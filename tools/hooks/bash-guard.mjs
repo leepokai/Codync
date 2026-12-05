@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+// Claude Code PreToolUse hook for Bash (.claude/settings.json): refuses the commands CLAUDE.md rules out, with the
+// fix in the message. Exit 2 shows the message to the agent, which then uses the fix it names.
+// - `pkill -f "serve --port 19398"` also matches the shell running it (its own command line holds the pattern),
+//   kills that shell and leaves the tool call hanging: once for 7.7 hours.
+// - `git commit --no-verify` skips the pre-commit checks CI would fail on anyway.
+// - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
+const NO_VERIFY_FIX = 'Fix what the pre-commit hook reports and commit again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks/pre-commit, not skipped.'
+const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
+
+// `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
+const HEREDOC = /^<<-?\s*(['"]?)([A-Za-z_]\w*)\1/
+
+/** Index of the `)` closing the `(` at `open`, or the end of `text`. */
+const closing = (text, open) => {
+  let depth = 0
+  let quote = null
+  for (let i = open; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === quote) quote = null
+      else if (c === '\\' && quote === '"') i++
+    } else if (c === "'" || c === '"') quote = c
+    else if (c === '\\') i++
+    else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return i
+  }
+  return text.length
+}
+
+/**
+ * The simple commands in a shell command line, each as its words with the quotes taken off: split at `;`, `&`, `|`,
+ * newlines, parentheses and backticks. Quoted text stays one word, so a commit message or an echo that only mentions
+ * a command runs nothing; a `$( … )` is also read as commands of its own; heredoc bodies are skipped.
+ */
+export const parse = (text) => {
+  const commands = []
+  let words = []
+  let word = null
+  const add = (part) => { word = (word ?? '') + part }
+  const endWord = () => {
+    if (word !== null) words.push(word)
+    word = null
+  }
+  const endCommand = () => {
+    endWord()
+    if (words.length) commands.push(words)
+    words = []
+  }
+  // A `$( … )` starting at `i`: its commands count, and its text stays in the word.
+  const substitution = (i) => {
+    const end = closing(text, i + 1)
+    commands.push(...parse(text.slice(i + 2, end)))
+    add(text.slice(i, end + 1))
+    return end + 1
+  }
+  const heredocs = []
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '\\') {
+      add(text[i + 1] ?? '')
+      i += 2
+    } else if (c === "'") {
+      const end = text.indexOf("'", i + 1)
+      add(text.slice(i + 1, end < 0 ? text.length : end))
+      i = end < 0 ? text.length : end + 1
+    } else if (c === '"') {
+      add('')
+      i++
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === '\\' && i + 1 < text.length) {
+          add(text[i + 1])
+          i += 2
+        } else if (text.startsWith('$(', i)) i = substitution(i)
+        else add(text[i++])
+      }
+      i++
+    } else if (text.startsWith('$(', i)) i = substitution(i)
+    else if (HEREDOC.test(text.slice(i))) {
+      const [whole, , delimiter] = text.slice(i).match(HEREDOC)
+      endWord()
+      heredocs.push(delimiter)
+      i += whole.length
+    } else if (c === '\n') {
+      endCommand()
+      i++
+      for (const delimiter of heredocs.splice(0)) {
+        while (i < text.length) {
+          const next = text.indexOf('\n', i)
+          const eol = next < 0 ? text.length : next
+          const line = text.slice(i, eol)
+          i = eol + 1
+          if (line.trim() === delimiter) break
+        }
+      }
+    } else if (';&|()`'.includes(c)) {
+      endCommand()
+      i++
+    } else if (/\s/.test(c)) {
+      endWord()
+      i++
+    } else add(text[i++])
+  }
+  endCommand()
+  return commands
+}
+
+const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
+// Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun'])
+const SHELLS = new Set(['bash', 'sh', 'zsh'])
+
+/**
+ * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
+ * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far.
+ */
+export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
+  let k = 0
+  const own = { ...vars }
+  for (;;) {
+    while (k < words.length && ASSIGNMENT.test(words[k])) {
+      const [, name, value] = words[k++].match(ASSIGNMENT)
+      own[name] = value
+    }
+    if (!WRAPPERS.has(words[k])) break
+    k++
+    while (words[k]?.startsWith('-')) k++
+  }
+  // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
+  if (k === words.length) Object.assign(vars, own)
+  if (SHELLS.has(words[k])) {
+    const script = words.findIndex((word, at) => at > k && /^-[a-z]*c[a-z]*$/.test(word))
+    if (script >= 0) return programs(words[script + 1] ?? '', own)
+    k++
+    while (words[k]?.startsWith('-')) k++
+  }
+  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own }] : []
+})
+
+/** Why `command` would match its own shell, or null. */
+export const selfMatching = (command) => {
+  for (const { name, args } of programs(command)) {
+    if (name !== 'pkill' && name !== 'pgrep') continue
+    if (!args.some((arg) => /^(-[a-zA-Z]*f[a-zA-Z]*|--full)$/.test(arg))) continue
+    // A bracketed letter (`[s]erve`) keeps the pattern from matching its own text.
+    if (args.some((arg) => /\[[^\]]+\]/.test(arg))) continue
+    // pgrep only reads; it is a problem once its PIDs go to kill.
+    if (name === 'pgrep' && !/\bkill\b/.test(command)) continue
+    return `\`${name} -f\` matches the full command line, so its pattern also matches the shell running this command.`
+  }
+  return null
+}
+
+const HOOKED = new Set(['commit', 'merge', 'cherry-pick', 'rebase', 'am'])
+// git's own options before the subcommand that take the next word as their value.
+const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
+// The subcommands' options that take the next word as their value (a message can say `-n`).
+const VALUE_OPTIONS = new Set(['-m', '-F', '-C', '-c', '-t', '--message', '--file', '--author', '--date', '--template', '--reuse-message', '--reedit-message', '--fixup', '--squash', '--trailer', '--cleanup', '--strategy', '--strategy-option'])
+
+/** Whether git `commit`'s short-option cluster (`-an`, `-nm`, not `-uno`) holds `-n`. */
+const commitClusterSkips = (cluster) => {
+  for (const flag of cluster.slice(1)) {
+    if (flag === 'n') return true
+    // These take a value, attached or next: the rest of the cluster is that value.
+    if ('mFCctuS'.includes(flag)) return false
+  }
+  return false
+}
+
+/** Why `command` skips the commit hooks, or null. */
+export const skipsHooks = (command) => {
+  for (const { name, args } of programs(command)) {
+    if (name !== 'git') continue
+    let k = 0
+    let hooksPath = false
+    while (args[k]?.startsWith('-')) {
+      if (GIT_VALUE_OPTIONS.has(args[k])) {
+        hooksPath ||= /^core\.hookspath=/i.test(args[k + 1] ?? '')
+        k++
+      }
+      k++
+    }
+    const subcommand = args[k]
+    if (!HOOKED.has(subcommand)) continue
+    if (hooksPath) return `\`git -c core.hooksPath=… ${subcommand}\` skips the pre-commit checks.`
+    const rest = args.slice(k + 1)
+    for (let j = 0; j < rest.length; j++) {
+      const word = rest[j]
+      if (word === '--') break
+      if (VALUE_OPTIONS.has(word)) j++
+      else if (word === '--no-verify' || (subcommand === 'commit' && /^-[a-zA-Z]/.test(word) && commitClusterSkips(word))) {
+        return `\`git ${subcommand} --no-verify\` skips the pre-commit checks.`
+      }
+    }
+  }
+  return null
+}
+
+const XCODE_ACTIONS = new Set(['build', 'test', 'archive', 'analyze', 'install', 'installsrc', 'clean', 'docbuild', 'build-for-testing', 'test-without-building'])
+// Flags that only print or export, building nothing.
+const XCODE_QUERIES = new Set(['-showBuildSettings', '-showdestinations', '-showsdks', '-showTestPlans', '-list', '-version', '-help', '-usage', '-license', '-checkFirstLaunchStatus', '-runFirstLaunch', '-exportArchive', '-exportLocalizations', '-importLocalizations', '-downloadPlatform', '-downloadAllPlatforms'])
+
+/** Whether xcodebuild's `args` build (an action, or a scheme/project/target, whose default action is build). */
+const builds = (args) => !args.some((arg) => XCODE_QUERIES.has(arg))
+  && args.some((arg) => XCODE_ACTIONS.has(arg) || /^-(scheme|project|workspace|target|derivedDataPath)$/.test(arg))
+
+/** Whether a `-derivedDataPath` value is a checkout's or worktree's build/dd. */
+const inBuildDd = (path, vars) => {
+  const resolved = path
+    .replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => (name === 'PWD' ? whole : vars[name] ?? whole))
+    .replace(/^~(?=\/)/, homedir())
+    .replace(/\/+$/, '')
+  if (/^(\.\.?\/)*build\/dd$/.test(resolved)) return true
+  if (/^(\$PWD|\$\{PWD\}|\$\(pwd\))\/(\.\.?\/)*build\/dd$/.test(resolved)) return true
+  const root = resolved.match(/^(\/.*)\/build\/dd$/)?.[1]
+  return Boolean(root) && existsSync(join(root, '.git'))
+}
+
+/** Why `command` builds an Apple target outside the shared cache or build/dd, or null. */
+export const strayXcodeBuild = (command) => {
+  for (const { name, args, vars } of programs(command)) {
+    if ((name !== 'xcodebuild' && name !== 'xcodebuild.sh') || !builds(args)) continue
+    if (name === 'xcodebuild') return '`xcodebuild` called directly skips the shared compile cache.'
+    const at = args.indexOf('-derivedDataPath')
+    if (at < 0) return '`tools/xcodebuild.sh` without `-derivedDataPath` builds into Xcode\'s DerivedData.'
+    if (!inBuildDd(args[at + 1] ?? '', vars)) return `\`-derivedDataPath ${args[at + 1]}\` builds outside build/dd.`
+  }
+  return null
+}
+
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX]]
+
+const main = () => {
+  let input
+  try {
+    input = JSON.parse(readFileSync(0, 'utf8'))
+  } catch {
+    return
+  }
+  const command = input?.tool_input?.command
+  if (typeof command !== 'string') return
+  for (const [check, fix] of CHECKS) {
+    const why = check(command)
+    if (why) {
+      process.stderr.write(`${why} ${fix}\n`)
+      process.exit(2)
+    }
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

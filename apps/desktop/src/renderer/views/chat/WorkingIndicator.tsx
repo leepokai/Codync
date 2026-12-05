@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { needsInput, type Bot, type Entry } from '@shared/models'
+import { needsYou, type Bot, type Entry } from '@shared/models'
 import { Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -15,7 +15,7 @@ import { nestedSteps } from './trace-turns'
 export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   const tr = useTr()
   const [details] = usePref(prefs.thinkingDetails)
-  const waiting = needsInput(bot)
+  const waiting = needsYou(bot)
   const [expanded, setExpanded] = useState(false)
   const open = details && expanded
   const status = (

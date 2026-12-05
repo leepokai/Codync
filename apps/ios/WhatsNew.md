@@ -6,175 +6,179 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.54.0
+## 2.57.3
 ### zh-Hant
-- 例行工作可以指定資料夾：在例行工作編輯器的「資料夾」選一個資料夾，每次執行都會在那個資料夾裡用自己的 thread 進行；不選就在 Bot 的資料夾。
-- 新增 Threads 分頁：列出 Bot 所有的 thread，需要你處理的排最上面，接著是分組和最近的 thread。右上角的篩選按鈕可以「依資料夾分組」、「依 Bot 分組」或「依電腦分組」，也能「依狀態排序」或「依最近活動排序」；旁邊的搜尋可以用標題或 Bot 名稱找 thread，+ 可以選一個 Bot、寫下第一則訊息開新的 thread；長按 thread 可以停止、插隊、重試、複製標題或移除。分頁上的數字是正在處理的數量；原本 Bot 列表上方的「工作」按鈕已移除。
-- Bot 分頁的篩選選單新增「依電腦分組」和「依狀態排序」；「將有新動態的機器人移到最前面」改成這裡的「依最近活動排序」，不再放在管理電腦裡。
-- Bot 分頁的圖示改成機器人，和電腦版一致；右上角改成篩選、搜尋和新增三個按鈕，搜尋可以用名稱找 Bot，連線狀態移到標題下方；列表捲動時頂端改成柔和的模糊。
-- 換 Bot 的 agent 或登入設定檔後，新的 agent 不再從零開始：下一則訊息會帶上目前對話的摘要。送出前聊天裡會出現「脈絡交接待進行」的分隔線，標出從哪個 agent 換到哪個，送出後可以點開看帶了什麼。
-- 新增 Workflows 分頁（圖示和電腦版相同）：查看這台電腦的 workflow、它的步驟、觸發條件和執行紀錄，並直接核准或拒絕等待你核准的步驟。在 Bot 列表的電腦標題上點 workflow 圖示也能打開。Workflow 在電腦版建立和編輯；長按 workflow 可以釘選到 Bot 列表上方。
-- 用量畫面和小工具把 Claude 的用量標示為「Claude Code」，與 Bot 使用的 agent 名稱一致。
-- 選 agent 時一起選登入設定檔：Bot 設定和 fallback 的 agent 清單裡，每個 agent 依登入設定檔各列一次，清單最後可以新增登入設定檔；原本獨立的「登入設定檔」列已移除。
-- 聊天的輸入框改成上下兩層：上面打字，下面一排是加檔案的 +、Bot 目前的 agent 和模型、麥克風和送出鍵。點模型就能直接換 agent、登入設定檔、模型和推理強度，不必進 Bot 設定。
-- 在中國大陸也能收到推播通知了。
+- 在聊天裡只送出 /new 就會開始新的 session（不載入之前的對話），和 bot 選單的「新會話」相同、不用再確認。聊天裡會出現一條「新會話」分隔線：上面的訊息都還在，但 agent 不會再讀到。
+- 進行中的 thread 會說明它在等什麼：「在背景執行」（等 build、CI）、「需要你」、「等待對話回覆」、「等待重新傳送」或「正在寫報告」。在背景跑的工作再久也不會被當成卡住或閒置停掉；thread 沒事做又還沒交報告時，Codync 會立刻請它交報告，15 分鐘內沒交就標為失敗。
+- 備援現在可以選同一個 agent、同一個帳號的另一個模型（例如 Claude Code 的 Opus 用完後改用同帳號的 Sonnet），適合按模型分開計算用量的方案：在備援列的 agent 選單選 bot 自己的 agent，再挑另一個模型。換模型時對話接在同一個 session 裡繼續；帳號本身登出或用量用完時，會直接跳到下一個帳號或 agent。
+- 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
+- 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後刪除（電腦啟動時和每日清理時）。之前選過「永久保留」的電腦也算沒選過；想全部留著，請到「電腦」裡把「刪除舊的 thread」再改成「永久保留」。
+- 核准卡片的每個選項現在一律顯示 agent 自己的文字（例如「Always allow `create_issue`」），因為只有它說得出真正的範圍；回答後收合的那一行也顯示你選的那個選項。agent 沒給文字時才用「允許一次」、「始終允許」等通用說法。
+- 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
+- 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
+- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「用量上限」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
+- Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
+- Bot 設定新增「用量上限」區塊，收進兩個接近用量上限時的剎車：「接近用量上限時放慢」（一次只跑一個 thread）和「接近用量上限時暫停 bot 之間的工作」。兩者預設都關閉，打開後可用「起始於」調整觸發的用量比例（50% 到 95%）。
+### en-US
+- Send /new alone in a chat to start a new session without the earlier conversation, the same as New session in the bot's menu but with no confirm. The chat shows a New session divider: the messages above it stay, but the agent no longer reads them.
+- A working thread now says what it is waiting on: In the background (a build or CI), Needs you, Waiting for the chat's answer, Waiting to resend, or Writing its report. Work running in the background is never taken for stuck or idle, however long it runs; a thread with nothing left to do and no report yet is asked for it right away, and fails if none comes within 15 minutes.
+- A fallback can now be the same agent and account on another model (Claude Code on Sonnet after Opus runs out, on the same account), for plans that count each model's usage apart: in a fallback row, pick the bot's own agent, then another model. The conversation carries on in the same session on the new model; when the account itself is signed out or out of usage, the bot goes straight to the next account or agent.
+- An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
+- Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted after the update (when the computer starts and in its daily cleanup). A computer set to Keep forever before this version counts as never picked: to keep them all, set Delete old threads to Keep forever again under that computer in Computers.
+- Each answer on an approval card now reads as the agent words it (such as Always allow `create_issue`), since only its words say what it covers, and an answered card shows the answer you picked. Codync's own words (Allow once, Always allow…) show only when the agent gives none.
+- Network, which lets bots on your different computers message each other, is out of beta.
+- A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
+- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Usage limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
+- A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
+
+- Bot settings have a new Usage limits section with the two brakes near the usage limit: Slow down near usage limit (one thread at a time) and Pause bot-to-bot work near usage limit. Both are off by default; turned on, Starts at sets the usage percent they act at (50% to 95%).
+## 2.57.2
+### zh-Hant
+- 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。
+- 「壓縮對話」移到選擇模型畫面底部的正中間（快速模式和權限之間），bot 設定裡原本的那一列拿掉了，只剩這一個地方：可直接為這個 bot 設定對話在多大時壓縮（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如 400K）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
+- bot 設定裡的「顧問模式」改名為「Thread 設定」：打開後 thread 用自己的 agent、模型和備用執行，與聊天分開，功能不變。
+- 每週用量不用再找：「設定」分頁「顯示狀態」下方新增「用量上限」卡片，直接列出每個 agent 最緊的那個上限（多半是每週）和進度條，點一下看全部。所有面板左上角的關閉和右上角的動作按鈕改用 iOS 原生的玻璃按鈕。
+- bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
+- Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
+- bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案：檔案依 agent 和種類（指示、設定、MCP 伺服器、技能…）分組並可收合，顯示數量與狀態，需要注意的群組會自動展開，點 Claude Code、Codex 等 agent 名稱可把它整組收起成一行總數（這台裝置會記住），檔案多時還能篩選。
+- Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個 thread 所用帳號的方案用量（預設是每週用量；5 小時用量超過 75% 且更滿時改顯示它；超過 75% 變琥珀色，用完變紅色，讀不到最新用量時變灰），點一下可看每個時段的用量與重置時間，以及這個對話的上下文已用了多少；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
+- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」，預設關閉：打開後，agent 用量接近上限時一次只跑一個 thread，讓剩下的用量撐久一點。
+- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
+- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
+- 管理電腦裡，Mac 或 Linux 電腦有新版可更新時，「更新」旁會寫「機器人和 thread 不會中斷。」
+- Bots 和 Threads 分頁圖示上的通知點變小了，像一般的未讀小點，不再蓋住圖示。
+- 載入中的圖示換成 Codync 自己的點陣動態圖示，不再是轉圈的圓弧；執行中的工作流程也改用這個圖示。
+- 關閉「依電腦分組」時，Bots 列表就是一份跨電腦的清單：可以把一台電腦的 bot 拖到另一台電腦的 bot 之間，同名的區段也合成一個。每台電腦自己的 bot 順序照樣同步到你的所有裝置。
+- 「依狀態排序」改成「依狀態分組」：Bots 列表裡不在任何區段的 bot 會分在「需要你」、「未讀」、「正在工作」、「閒置」標題下並顯示數量，各組內保持你自己的順序，也可以在同一組內拖曳排序；釘選和自訂區段裡的 bot 不受影響。Threads 的篩選選單也多了「依狀態分組」，與依資料夾、bot、電腦分組四選一，會把 thread 分成需要你、未讀、正在工作、等待中和完成。
+- 在「擴充功能」的「已安裝」裡移除連接器或技能後，回到列表它就不再顯示已加入的勾勾。
+- 連接器的某種執行方式需要電腦上沒有的程式（例如 Docker）時，會標示「需要 docker」且不能用這種方式加入，GitHub 則預設用託管的方式。已加入的連接器在電腦上起不來時，聊天會說明原因並照常進行，不再整輪卡住。
+- 權限只剩一個設定：agent 自己的模式（例如 Claude Code 的「Bypass permissions」、Codex 的「Full access」），在模型面板右下角選，輸入框和 bot 設定的 agent 區段都是同一個地方；原本 bot 設定裡另一個「權限」列拿掉了。Bypass 類模式下，啟動開發伺服器、改 bot 設定這些 Codync 自己的動作不再跳核准卡片；其他模式（Auto、Plan、手動等）照樣跳卡片。沒有模式的 agent 一樣能選「問我」或「自動核准」。
+- 連接器改成一頁說明：大圖示、名稱、它讓 bot 做什麼，以及「連線」狀態（未連線、已連線、未登入或需要某個程式）。打開它不會再自動安裝或連線，按下底部的「連線」才會開始；需要選執行方式或填金鑰時，按「連線」後才出現。已連線的可在同一頁「中斷連線」。
+- 從 / 清單選的技能會變成訊息框開頭的一個標籤（圖示加名稱），不再是會被標出拼字錯誤的純文字；在標籤後面按刪除鍵會整個移除。送出的訊息也以同樣的標籤開頭。
+- 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
+- 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
+- 長按自己的訊息可「回溯到這裡」：這則訊息和之後的內容會從聊天中移除、文字回到輸入框，bot 從那裡接著聊；bot 的資料夾有當時的版本時，也可以連同資料夾一起還原。之後傳給其他 bot 的訊息、任務和例行工作會保留。
+- 遠端螢幕打開鍵盤時，⌘ ⌥ ⌃ ⇧ 與方向鍵那一列會貼在鍵盤正上方，不再浮在畫面中間（直向和橫向都是）；直向時電腦畫面會完整顯示在這一列上方。有輸入框的對話框（例如重新命名電腦）也會置中在鍵盤上方，不再被推到最上面。
+- 修正：bot 詳情在有開發伺服器開了很多埠時，整頁會比螢幕還寬（標題被切掉、停止按鈕看不到）；點「專案」旁的 + 會讓 app 卡住。
+- 不在家時（透過 Cloudflare、Tailscale 或直接經網路）看電腦螢幕更順：以最長邊 1600 像素傳送，網路很慢時降到 1280，畫面不再一頓一頓；捲動也不會再被遺失的封包卡住。在同一個 Wi-Fi 下照樣是全解析度。
+- 網路斷線時，bot 和 thread 不再改用備援 agent（斷線時每個 agent 都一樣連不上），而是顯示「這台電腦離線了」並等網路恢復；網路回來後訊息自動重送，從清單第一個 agent（bot 自己的）開始。改用的備援需要登入、而前面的 agent 只是暫時達上限時，也會等前面的 agent 恢復後自動重送，不再卡在「需要你登入」。
+- 隱藏的 bot 改放在 Bots 列表底部的「已隱藏」區段（預設收合，標示數量），不再藏在管理電腦裡；點一下照常打開聊天，長按選「取消隱藏」就回到列表。
 
 ### en-US
-- A routine can name a folder: pick one under Folder in the routine editor and each run works there in a thread of its own; without one it runs in the bot's folder.
-- A new Threads tab lists every thread of your bots: what needs you on top, then groups, then recent ones. Its filter button groups them by folder, bot or computer and sorts them by status or last active; Search beside it finds threads by title or bot, and + starts a new thread with a bot from its first message; touch and hold a thread to stop it, let it cut in, try it again, copy its title or drop it. Its badge counts what is being worked on. The Work button at the top of the bot list is gone.
-- The Bots tab's filter menu adds Group by computer and Sort by status. Move active bots to the top is now Sort by last active there, no longer in Manage computers.
-- The Bots tab has the robot icon the desktop app uses, and its top right holds Filter, Search and New: search finds bots by name, the connection status sits under the title, and the list now fades softly under the top bar as it scrolls.
-- Changing a bot's agent or login profile no longer starts it from nothing: your next message carries a summary of the conversation. Until then a divider in the chat reads Context handoff pending with both agents; afterwards tap it to see what was carried.
-- A Workflows tab, with the desktop's icon: see a computer's workflows, their steps, triggers and run history, and approve or reject a step that waits for you. The workflow icon on a computer's heading in the bot list opens them too. Workflows are built and edited in the desktop app. Long-press a workflow to pin it above the bots.
-- Usage and widgets name Claude's usage "Claude Code", the same name bots use for that agent.
-- Pick an agent and its login profile in one step: a bot's and each fallback's agent list shows every agent once per login profile and ends with Add login profile. The separate Login profile row is gone.
-- The message box now has two layers: you type on top, and under it are the + for files, the bot's agent and model, the mic and send. Tap the model to switch the agent, login profile, model or effort without opening the bot's settings.
-- Push notifications now reach phones and computers in mainland China.
+- Typing / in the middle of a message now also lists the agent's own installed skills (such as the ones in ~/.claude/skills); a picked one shows as a capsule in the box and the bot reads that skill first. Skills show as capsules anywhere in the box, Backspace removes one whole, and input methods such as Zhuyin keep working.
+- Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
+- Advisor mode in bot settings is now called Thread settings: turned on, threads run on an agent, model and fallbacks of their own, apart from the chat's. It works as before.
+- Weekly usage is easy to find: a Usage limits card under Show status on the Settings tab shows each agent's tightest limit (usually the weekly one) as a bar; tap it for every limit. Every sheet's Close (top left) and action buttons (top right) are now the native iOS glass buttons.
+- When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
+- In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
+- A bot's chat can use its default project's own agent settings again (.mcp.json, CLAUDE.md, .claude settings and skills, AGENTS.md, .codex/config.toml), linked live from the project, not copied: on for bots that already had a project, and new bots ask in their chat. The bot's own files come first, and a project MCP server that fails to start shows in the chat. Project agent settings in the bot's settings turns it off and lists the files, grouped by agent and kind (instructions, settings, MCP servers, skills…) in folding groups with a count and status; a group that needs a look opens by itself, tapping an agent (Claude Code, Codex) folds all its groups into one line of totals (remembered on this device), and a filter finds a file in a long list.
+- A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how much of its account's plan is used (the weekly limit, or the 5-hour one once it's past 75% and fuller; amber past 75%, red when used up, grey when the reading is out of date), which opens every limit with when it resets, then how full the conversation's context is; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
+- A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
+- New in a bot's settings, under Threads at once: Slow down near usage limit, off by default. Turn it on to run one thread at a time when the agent is near its usage limit, so the rest lasts longer.
+- Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
+- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
+- In Manage computers, an update offered to a Mac or Linux computer now says "Bots and threads won't be interrupted."
+- The notification dot on the Bots and Threads tabs is smaller now, a neat unread dot that no longer covers the icon.
+- Loading indicators are now Codync's own dot orb instead of a turning arc, and so is a running workflow's mark.
+- With Group by computer off, Bots is one list across your computers: drag a bot in among another computer's bots, and same-named sections become one. Each computer's own bot order still syncs to all your devices.
+- Sort by status is now Group by status: in Bots, the bots in no section sit under Needs you, Unread, Working and Idle, each with a count and in your own order, and you can drag them within their group; pinned bots and your own sections stay as they are. Threads gets Group by status too, beside grouping by folder, bot or computer, sorting threads into Needs you, Unread, Working, Waiting and Done.
+- After you remove a connector or skill in Extensions > Installed, its catalog row no longer shows the Added check.
+- A way to run a connector that needs something your computer lacks (like Docker) now shows Needs docker and can't be added; GitHub opens on Hosted. A connector that can't start no longer stops the chat: it says why and goes on without it.
+- Permissions are one setting now: the agent's own mode (Claude Code's Bypass permissions, Codex's Full access…), picked at the bottom right of the model panel, the same place in the message box and in a bot's settings; the separate Permissions row in bot settings is gone. In a bypass-type mode, Codync's own actions such as starting a dev server or changing a bot no longer ask on an approval card; every other mode (Auto, Plan, Manual…) still does. Agents without modes still offer Ask me or Approve automatically.
+- Connectors open on a page of their own: a large icon, the name, what it lets a bot do, and a Connection card (Not connected, Connected, Not signed in, or Needs a program). Opening one no longer installs or connects it; only Connect at the bottom does, and where it runs or its keys show only after you press it. A connected one has Disconnect on the same page.
+- A skill picked from the / list now sits at the start of the message box as one tag (its icon and name) instead of plain text with spelling marks; Delete right after it removes the whole tag. Sent messages lead with the same tag.
+- Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
+- Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
+- Long-press one of your messages and choose Rewind to here: it and everything after it leave the chat, its text comes back to the message box, and the bot carries on from there. When the bot's folder has a version from then, Rewind with folder brings that back too. Messages to other bots, tasks and routines started since stay.
+- In the remote screen, the ⌘ ⌥ ⌃ ⇧ and arrow key row now sits right above the keyboard instead of floating mid-screen, in portrait and landscape; in portrait the computer's screen shows in full above it. Dialogs with a text field (such as renaming a computer) now center above the keyboard instead of being pushed to the top.
+- Fixed: a bot's details page could get wider than the screen when one of its dev servers listened on many ports (headings cut off, Stop buttons out of reach), and tapping + next to Projects froze the app.
+- Remote screen is smoother away from home (through Cloudflare, over Tailscale or straight over the internet): it's sent at up to 1600 pixels on its longest side, 1280 on a very slow link, so it keeps moving instead of stuttering, and scrolling no longer waits behind a lost packet. On the same Wi-Fi it stays at full sharpness.
+- When your computer loses its network, a bot or thread no longer moves on to a fallback agent (every agent fails the same way offline): it says the computer is offline and waits, and once the network is back your messages go out again on the first agent of the list, the bot's own. A fallback that needs a sign-in while an agent above it only hit a limit no longer leaves the thread waiting on you: it goes back to that agent once it recovers.
+- Hidden bots now sit in a Hidden section at the bottom of the Bots list (folded, with a count) instead of Manage computers: tap one to open its chat, or touch and hold it and choose Unhide to bring it back.
 
-## 2.53.0
+## 2.56.0
 ### zh-Hant
-- Claude Code 的 Bot 使用 subagent 時，展開的工作步驟、「完整對話」和 task 的 thread 裡，subagent 做的步驟會縮排在啟動它的那一步底下；那一步也會顯示 subagent 的類型、用了多少 token 和花了多久，在背景執行的則顯示「在背景執行」。
+- Thread 右上角改成和 Claude app 一樣的一組按鈕：thread 失敗或停止時有「再試一次」；中間的小圓環顯示這個對話的上下文已用了幾 %（agent 有回報時才出現，80% 起變成琥珀色），點一下可看用了多少 tokens、這個 agent 帳號的方案用量，以及電腦是否因接近用量上限而一次只跑一個 thread；「…」選單裡有「重新命名」、「詳情」、停止、複製標題或資料夾路徑和移除。
+- 工作因為 agent 用量接近上限而等待時，列上會寫出原因，例如「等待中：Claude Code 用量接近上限」，並提供「仍然開始」和前往設定的按鈕。
+- bot 設定的「同時幾個 thread」下方新增「接近用量上限時放慢」：關掉後，接近上限時也會照設定的數量同時跑。
+- 讀不到用量（例如沒有網路）或用量已重置時，不再誤以為接近上限而讓工作卡住。
+- 選擇模型畫面的「推理強度」滑桿恢復成 Codync 原本的樣式：圓形滑塊與點狀填色的軌道，每換一級都有觸感回饋。
+- 新通知統一成一個小圓點、不再顯示數字：白點是有新回覆或你開的 thread 已完成，按進去看過就消失；琥珀色是有東西等你批准或回答，回覆後才消失；柔和的珊瑚紅是你開的 thread 失敗或停止，看過後會變淡。只有你自己開的 thread 會有通知；bot 自己派出去的工作（任務、例行工作、其他 bot 的請求）只顯示狀態，不會亮點也不會推播。在一台裝置上看過，其他裝置也會一起消掉。
+- App 圖示上的數字現在只計算等你處理的項目。
+- Thread 也能中途換 agent（例如 Claude Code 換成 Codex）或換同一個 agent 的另一個登入設定檔（例如某個帳號用量到上限時）。換 agent 會開新的會話並帶上這個 thread 的摘要；換登入設定檔時能接續原本的會話就接續，thread 裡會顯示「同一個會話」。
+- 沒有 bot 的新 thread 會沿用你在這台電腦上一個沒有 bot 的 thread 所選的 agent、登入設定檔、模型、effort 和權限。
 
 ### en-US
-- When a Claude Code bot uses subagents, each subagent's steps sit indented under the step that started it, in the unfolded working steps, Full conversation and a task's thread. That step also shows the subagent's type, the tokens it used and how long it took, or "in background" for one that runs in the background.
+- A thread's top right now works like Claude's app: Try again when the thread failed or was stopped; a small ring showing how full the conversation's context is (when its agent reports it, amber from 80%), which opens the tokens used, the plan usage of the agent's account, and whether your computer is running one thread at a time near a usage limit; and a … menu with Rename, Details, Stop, Copy title or folder path, and Drop.
+- A task waiting because its agent is near its usage limit now says so, for example "Waiting: Claude Code usage near limit", with Start anyway and a way to the setting.
+- New in a bot's settings, under Threads at once: Slow down near usage limit. Turn it off to keep running up to Threads at once near the limit.
+- Work no longer waits for a usage limit Codync couldn't read (offline, for example) or one that has reset since.
+- The Effort slider in the model picker is back to Codync's own look: a round knob over a dotted track, with a tap of haptic feedback at each level.
+- New things now show as one small dot, never a number: white for a new reply or a thread you started that finished, gone once you open it; amber when something waits for your approval or answer, gone once you answer; a soft coral red when a thread you started failed or was stopped, dimmed once you've seen it. Only threads you start notify you; work a bot sends off on its own (its tasks, routine runs, other bots' requests) shows just its status, with no dot and no notification. Seen on one device is seen on all.
+- The number on the app icon now counts only what waits for you.
+- A thread can also switch to another agent (say Claude Code to Codex) or to another login profile of its agent (say when one account hits its usage limit). Another agent starts a new session that gets a summary of the thread; another login carries on in the same session where it can, and the thread says Same session.
+- A new thread without a bot starts on the agent, login profile, model, effort and permissions your last one on that computer used.
 
-## 2.52.0
+## 2.55.0
 ### zh-Hant
-- 有些 agent（例如 Hermes）會在回覆中途問你問題，現在這些問題會顯示在聊天的選擇卡片上，等你回答，不會再被「自動核准」替你選第一個選項。有選項的問題只能選其中一個，卡片上不再顯示「其他答案」那一列。
-- Bot 設定的 Agent 卡片新增「顧問模式」：聊天負責規劃與分派工作，thread 可以改用別的 agent、模型或登入設定檔，也有自己的備用列表。
-- 等你核准或選擇的 thread 不再佔名額，下一件 task 可以先開始；你回覆後它會接著做。
-- 你在聊天裡補充正在進行的 task，Bot 會把話轉給那個 thread，task 做完仍只回報一次。
-- 寫給 thread 的訊息也可以附上照片和檔案，和聊天一樣。
+- 開新 thread 時可以選工作資料夾：bot 的專案、它的專屬資料夾，或從「瀏覽其他資料夾」挑電腦上的任何資料夾（含最近用過的）；也能先選這個 thread 要用的模型和 effort，不會改到 bot 本身的設定。
+- 在 thread 裡點輸入框旁的模型，就能替這個 thread 換模型和 effort，跟在 bot 的聊天裡一樣；下一輪起就用新模型。
+- Thread 也能中途換 agent（例如 Claude Code 換成 Codex）或換同一個 agent 的另一個登入設定檔（例如某個帳號用量到上限時）。換 agent 會開新的會話並帶上這個 thread 的摘要；換登入設定檔時能接續原本的會話就接續，thread 裡會顯示「同一個會話」。
+- 在 thread 裡，Claude Code 在背景執行的指令、workflow 和監看會顯示在輸入框上方的膠囊：「背景 ·」加上正在跑的項目（例如 workflow 的名稱和目前步驟）與時間。背景工作跑完前，這個工作會一直保持進行中，跑完後 Claude Code 會自己接著處理，最後的回覆就是工作的報告。
+- 選擇模型的畫面上方改成 iOS 原生的標題列：左邊是關閉，中間是目前的 agent 和帳號（點一下可切換 agent 或登入設定檔），右邊是搜尋。
+- 選擇模型畫面底下的「推理強度」改用 iOS 原生的分段滑桿，每一段都有刻度和觸感回饋；右邊直接顯示目前的程度。「快速模式」改成開關。
+- 選擇工作資料夾的畫面改成 iOS 原生樣式：電腦和最近使用的資料夾在可搜尋的清單裡，「取消」和「使用此資料夾」在上方，瀏覽時每個資料夾各自開成一頁。
+- 沒有 bot 的 thread 若使用 Codync 為它建立的資料夾，現在會顯示為「專屬資料夾」而不是一串 ID；在 Threads 依資料夾分組時，這些 thread 都會集中在同一個「專屬資料夾」群組。
+- 沒有 bot 的新 thread 會沿用你在這台電腦上一個沒有 bot 的 thread 所選的 agent、登入設定檔、模型、effort 和權限。
+- 在 Threads 依 bot 分組時，所有電腦上沒有 bot 的 thread 都集中在同一個「No bot」群組，不再每台電腦各一個。
+- 聊天裡已處理的工具請求，若不屬於讀取、編輯、搜尋等類別，現在和電腦版一樣顯示終端機圖示，不再是扳手和螺絲起子。
+- 複製的圖片可以直接貼進輸入框：長按輸入框選「貼上」（或用鍵盤按 ⌘V），圖片會成為附件，跟「+」選單裡的「貼上」一樣；文字照常貼成文字。
+- 在輸入框有草稿或正在打字時收到新的回覆或工作列，訊息會從輸入框上緣平順地往上推，不會再有一瞬間和輸入框重疊。
+- 擴充套件多了「登入設定」分頁，列出每個代理的登入設定檔；代理的設定頁只留安裝與登入，登入設定檔改成另開一頁，「新增登入設定檔」也會直接開到這裡。
+- 在手機上登入 Claude Code 等代理時，終端機下方多了「複製連結」和「貼上」按鈕：一鍵複製登入網址，再一鍵貼上登入頁給的代碼。離開 app 再回來時，登入畫面的文字不會再消失，也能繼續輸入。
+- 在 bot 的聊天裡輸入 `/side` 加上問題，就能在 bot 還在忙的時候順便問它目前的進度：回答以備註形式出現在聊天中，不會打斷 bot，也不會進入它的記憶（需使用 Claude Code 的 bot）。
+- 安裝代理不必再一直開著畫面：關掉後會在電腦上繼續安裝，清單裡顯示「正在安裝…」，再打開會接回同一個安裝。安裝畫面改成顯示代理、電腦和目前狀態，安裝程式的輸出收在「詳細資訊」裡，可以複製記錄；失敗時可以「重試」，需要回答問題時會提醒你。
+- 深色模式下，擴充套件裡代理的設定頁從上到下是同一個顏色，標題列不再是一條比較亮的灰帶。
+- 有多台電腦時，點電腦標題旁收合箭頭的右半邊會收合該電腦的 bot，不會再誤開 Workflows。
+- bot 設定的「同時幾個 thread」在 6 之後多了「不限」：工作一交給 thread 就馬上開始，接近用量上限時仍會一次只跑一個。
+- 設定或編輯 Routine 的畫面重新整理成三組卡片：名稱與指示、執行時間、執行設定。重複頻率和星期直接點選，下方以一句話顯示何時執行（例如「每個工作日 09:00 · Asia/Taipei」）和下次執行時間；逾時改成從 1 分鐘到 24 小時的選單。bot 詳細資訊裡的 Routine 清單也改成一張卡片。
+- 由其他 App 透過 MCP 開始的 thread（例如電腦上的 coding agent 或雲端助理），會在標題下方標示是哪個 App，例如「由 Cursor 啟動（MCP）」。這些 App 在電腦版的「電腦」裡的「MCP 存取」設定，核准一律留給你在 Codync 裡處理。
+- 手機也能看到哪些 App 可以透過 MCP 使用你的電腦：在「管理電腦」裡該電腦的「MCP 存取」可以看到每個 App 的等級和到期日，並直接撤銷，它的權杖會立刻失效。新增 App 和調整權限仍在電腦上進行。
+- Thread 綁定的 GitHub pull request 會顯示在上方 Details 旁邊和 Threads 清單的那一列：依狀態上色的 GitHub PR 圖示（開啟綠色、已合併紫色、已關閉紅色、草稿灰色）；點一下就在瀏覽器打開。長按 thread 也多了「開啟 PR」。需要電腦上已登入的 GitHub CLI（gh）。
+- 「網路」頁多了「雲端助理」卡片：你連到 Codync 帳號的每個助理 App（ChatGPT、Claude…）都有自己的地址，例如 chatgpt@cloud，在每台電腦上都一樣。可以從「⋯」重新命名或忘記它；bot 的聊天裡也會顯示是哪個 App 傳來的訊息，例如「來自 ChatGPT 的訊息」。
+- 新通知統一成一個小圓點、不再顯示數字：白點是有新回覆或你開的 thread 已完成，按進去看過就消失；琥珀色是有東西等你批准或回答，回覆後才消失；柔和的珊瑚紅是你開的 thread 失敗或停止，看過後會變淡。只有你自己開的 thread 會有通知；bot 自己派出去的工作（任務、例行工作、其他 bot 的請求）只顯示狀態，不會亮點也不會推播。在一台裝置上看過，其他裝置也會一起消掉。
+- App 圖示上的數字現在只計算等你處理的項目。
+- 雲端助理有了自己的信箱：bot 的回覆會以信件等在你的電腦上，重新啟動也不會遺失；你的 bot 和電腦上的 coding agent 也能寫信給 chatgpt@cloud，助理在你下次和它對話時讀取。「雲端助理」卡片會顯示每個助理有幾封信在等。
+- 「網路」頁多了一份存取規則：雲端助理、這台電腦上的 session、App 和每個網路的電腦各一組，看得到誰能對哪個 bot 做什麼（拒絕、唯讀、每個請求都問、自動或允許）。規則在電腦上修改；每個 bot 的「雲端助理可聯絡」開關仍可在手機上切換。
 
 ### en-US
-- Some agents, such as Hermes, ask you questions mid-reply. These now wait for you on the chat's choice card, and Approve automatically no longer picks their first option for you. A question with options takes one of them, so its card has no Something else row.
-- Advisor mode in a bot's Agent settings: the chat plans and hands work on, and its threads can run on another agent, model or login profile, with fallbacks of their own.
-- A thread waiting for your approval or choice no longer holds a place, so the next task can start; it carries on once you answer.
-- What you add in the chat about a task under way, the bot passes on to its thread, and the task still reports once.
-- Messages to a thread can carry photos and files too, as in the chat.
-
-## 2.51.0
-### zh-Hant
-- Bot 離開聊天做的事現在有兩個清楚的名稱：一件工作叫 task，Bot 做 task 的地方叫 thread，有自己的工作階段。一個 thread 一次做一件 task，做完可以接下一件。
-- 聊天上方的「背景」那一行改名為「工作」，和「工作」頁同名。
-- thread 都在忙、要選一件讓位時，提示改成「所有 thread 都在忙」；停止一件工作時問的是「停止這個 task？」。
-- 配對說明改成「配對手機」，和電腦選單上的名稱一致：同一個碼 iPhone 和 Android 手機都能配。
-- 第一次設定手機時，可以直接建立一臺 Codync Cloud 雲端電腦，不用先在自己的電腦上安裝 Codync；設定會等它準備好，再進到你的 Bot。
-
-### en-US
-- What a bot does away from the chat now has two clear names: a task is one piece of work, and a thread is where the bot does tasks, with a session of its own. A thread does one task at a time and may go on to the next.
-- The "In the background" line above the chat is now "Work", like the Work page.
-- When every thread is busy and one task has to give way, the prompt says so; stopping one asks "Stop this task?".
-- The pairing instructions now say Pair phone, the name the computer's menu uses, since the same code pairs iPhone and Android phones.
-- First-time setup can start a Codync Cloud computer instead of installing Codync on one of yours, then waits until it's ready and opens your bots.
-
-## 2.50.0
-### zh-Hant
-- 建立 Codync Cloud 雲端電腦改成在同一個畫面一步一步來：先選供應商（看得到在哪裡執行、要多少錢），再照著步驟到供應商網站建立金鑰並貼上，最後取名、建立。
-- 可以替自己的電腦取名：在「管理電腦」長按電腦的卡片，選「重新命名…」。所有 App 都會顯示這個名稱，同一台機器上的兩個帳號也分得出來；留空就改回主機名稱。
-- Bot 之間互相交接到上限（連續 8 次）而停下時，聊天裡會出現一則附「繼續」按鈕的提示：點一下就會替你傳「Continue」給 Bot，讓它重新開始。
-- 用量檢查失敗時，「用量」會保留上次讀到的數字，並標示為「已過時」。
-
-### en-US
-- Setting up a Codync Cloud computer now goes step by step in one sheet: pick a provider (where it runs, what it costs), follow the steps to make its key and paste it, then name it and create it.
-- Name your own computers: in Manage computers, touch and hold a computer's card, then Rename…. Every app shows that name, so two accounts on one machine are easy to tell apart; leave it empty to go back to the hostname.
-- When bots hand work to each other 8 times in a row and stop, the chat shows a note with a Continue button: one tap sends the bot "Continue" from you so it can go on.
-- When a usage check fails, Usage keeps the last numbers and marks them Out of date.
-
-## 2.49.3
-### zh-Hant
-- Bot 預設的工作區改名為「專屬資料夾」。
-- 電腦有安裝 Git 時，Codync 會在每一輪對話前後替 Bot 的專屬資料夾留一個版本：可以請 Bot 說明某一輪改了什麼，或把檔案還原成之前的樣子。「設定」的「工作區」下方會顯示 Git repository。
-- 在專屬資料夾裡，Bot 的背景工作都在同一個資料夾進行，所以那裡不再顯示「每個 thread 一個 worktree」開關。
-- Bot 在背景做的每件工作現在一律叫 thread：「設定」裡的「同時幾個 agent」改名為「同時幾個 thread」，「每個 agent 一個 worktree」改名為「每個 thread 一個 worktree」。
-- 主畫面的 Codync 圖示可以顯示未讀數量，和 App 內各聊天的未讀數相加一致，讀完、或打開 App 時就會更新。預設關閉，可在「設定」→「通知」開啟「在 App 圖示上顯示未讀數」。
-- Bot 在做事時旁邊的小圖示換成跟頭像同一種點陣：工作中、搜尋、等你回覆、連線和編輯檔案各有自己的動作，小尺寸也看得清楚。
-- 動態島上工作中的 Bot 臉和旁邊的小圖示，點陣現在會對齊，不再錯位。
-- 需要更新時，更新卡片上的「立即更新」「更新 Codync」和「更新」按鈕會跟著 App 語言顯示。
-- 從睡眠中醒來的 Codync Cloud 雲端電腦會顯示「正在喚醒電腦…」，不再顯示離線或連不上；這段時間傳的文字訊息會等它醒來再送出。
-
-### en-US
-- A bot's default workspace is now called Own folder.
-- With Git installed, Codync keeps a version of a bot's own folder before and after each turn: ask the bot what a turn changed, or to bring a file back as it was. Settings show Git repository under Workspace.
-- In its own folder, a bot's threads all work in that one folder, so Settings no longer show Worktree per thread there.
-- Each piece of work a bot does in the background is now called a thread everywhere: in Settings, Agents at once is now Threads at once, and Worktree per agent is now Worktree per thread.
-- The Codync icon on the Home Screen can show your unread count, the same number your chats' badges add up to; it updates as you read them and whenever you open the app. It's off by default: turn on Unread count on app icon in Settings → Notifications.
-- The small icon beside a busy bot now uses the same dot grid as the avatars: working, searching, waiting for you, connecting and editing files each move their own way, and stay clear at small sizes.
-- In the Dynamic Island, a working bot's face and the icon beside it now draw their dots lined up instead of shifted.
-- The buttons on the update cards (Update now, Update Codync, Update) now show in the app's language.
-- A Codync Cloud computer waking from sleep now shows Waking the computer… instead of offline or can't reach; a text message you send meanwhile goes out once it's up.
-
-## 2.49.1
-### zh-Hant
-- Bot 會把比較久的工作交給背景進行，而且可以同時做好幾件：聊天不會被占住，你可以繼續傳訊息，它也會照常回答。
-- 輸入框上方會有一個「背景」膠囊，顯示幾件進行中、幾件等待中；只有一件在做時會顯示它的進度與時間，也可以直接停止（已經改的內容會留著）。點一下會打開 Bot 的「詳情」。
-- 「詳情」現在列出 Bot 在做的事：「Threads」是正在進行的工作和還空著的名額，點一列會打開那個 thread 的頁面，看它做了什麼，也可以像聊天一樣直接傳訊息給它：它還在做時訊息會先排隊，可以「現在送」或「移除」；已經結束的 thread 收到訊息會再繼續。每個 thread 會顯示它工作的資料夾或分支；「Event Box」是依序等待的工作，可以「先做」、名額滿時「插隊」（選一件讓位，它之後會重新開始），或長按「丟掉」。
-- 「最近」列出一天內結束的工作：完成的可以點開看過程，停止或失敗的會說明原因，並且可以「再試一次」。
-- 「同時幾個 agent」在 Bot 的「設定」裡，可以設 1 到 6 個。
-- 「設定」的「工作區」會說明資料夾是不是 Git repository，旁邊的資訊按鈕會打開說明文件。
-- 「指令」和「智慧體」（模型、快速模式、備援等）從「詳情」移到 Bot 的「設定」最上方。
-- 背景工作需要你核准時，卡片會出現在聊天裡並標示「背景」，照平常的方式回答就好。
-- 背景工作完成後，Bot 會用一則訊息告訴你結果；沒有完成也會說明原因。
-- 例行任務和其他 Bot 的請求現在也在背景進行，不再占住聊天：例行任務執行時，你可以繼續和 Bot 對話。
-- Bot 列表上方新增「工作」按鈕（有背景工作時才會出現）：一次看到每個 Bot 正在進行和等待中的背景工作，操作和「詳情」裡一樣。
-- 背景工作可以在聊天裡問你問題（選擇卡片）、傳檔案或語音給你，並標示「背景」和那件工作的名稱。
-- 「每個 agent 一個 worktree」在 Bot 的「設定」裡（資料夾是 Git repository 時才會出現）：同時在同一個 repository 工作的 agent 各有自己的分支，不會互相改到檔案。Codync 不會合併或刪除有內容的分支。
-- 背景工作還在進行時，「實時活動」會一直留著，需要你時也會顯示。
-- 從任何 App 的分享選單選「Codync」，就能把文字、連結、照片或檔案傳給 Bot，還能附上一段訊息。上次分享的對象會排在「最近」並預先選好。
-- 更新提示會清楚指出需要更新這個 App，還是電腦上的 Codync；雲端電腦更新時也會顯示進度說明。
-- 智慧體可以有多個「登入設定」：在智慧體設定頁的「登入設定」新增賬戶（Claude Code、Codex、OpenCode、Pi、Google Antigravity 等可在同一台電腦登入多個賬戶），或為任何智慧體新增 API 金鑰（自行輸入環境變數，或從電腦的登入 shell 匯入；值只留在電腦上）。每個登入設定（包含預設的）都能自己取名，再到 bot 設定的「智慧體」選擇它要用的登入設定，兩個 bot 就能同時用不同的登入工作。
-- 備援可以選同一個智慧體的另一個登入設定：一個的額度用完，bot 會換到下一個繼續。
-- 「用量上限」會在智慧體底下分別列出每個賬戶的額度（Claude Code、Codex），小工具顯示最接近上限的那一個。
-- 電腦重新啟動或 App、Codync 更新後，iPhone 只接收新的訊息，不再重新載入每個聊天。
-- 選擇卡片改用編號選項；最後一列「其他答案」可以直接打字回答，bot 會帶著你的話繼續。
-- Bot 說「晚點回來看」時會真的設定跟進：聊天裡會出現「20 分鐘後跟進」的提示，時間到了它會自己回到聊天告訴你結果，還沒有進展就不打擾你。等待中的跟進會列在例行任務上方，可以直接取消。
-- 例行任務會記住上次做到哪裡，分批進行的工作下次會接著做。
-- 語音通話設定的 OpenAI 區塊會顯示電腦目前使用的「伺服器」：OpenAI，或你在電腦上設定的自有語音伺服器。使用自有伺服器時，模式固定為語音識別。
-- 可以只回覆訊息的其中一段：長按訊息選「選取文字」，選好文字後在選單點「回覆」，Bot 會知道你問的是哪一段。
-- Bot 也可以引用訊息：晚一點才回的答案，上方會顯示它回答的是哪一則。點一下引用就會捲到那則訊息。
-- Bot 設定的「技能」只列出名稱，點旁邊的資訊按鈕可以看完整說明。
-- 裝置上聽寫與語音通話不會再弄丟停頓前說的話。
-- Bot 改用備援時，「智慧體」卡片會說明原本的智慧體為什麼停下（已登出、被限速等），只有用量上限才顯示重設時間；這一行和備援底下的休息時間都會跟著 App 的語言。
-- 輸入 `/` 時，清單最後會列出 Bot 所用智慧體自己的指令（Claude Code、Codex、OpenCode 等），和 Codync 自己的指令、技能分開，標上智慧體的名稱、圖示和說明；選一個就會填入那個指令，送出後由智慧體直接執行。
-- 電腦的「網路」頁會列出新的規則等級：「自動」只讓其他電腦的 Bot 做 agent 判斷為安全的事，其餘先問你；「詢問」讓每個變更和指令都等你批准。沒有符合任何規則的電腦預設為「自動」，原本就在網路裡的電腦維持「允許」。
-- 備援直接在「智慧體」卡片裡設定，和 Bot 自己的智慧體一樣：點一列就能換它的智慧體、模型或登入設定，順序不變；按「+」新增的備援會直接展開。
-- 聽寫中直接按「傳送」，會等說的話轉成文字，再和打好的字一起送出，不會再丟掉。
-- 等待核准的卡片會一直算在 Bot 的未讀數字裡（顯示為琥珀色），打開聊天或「標示為已讀」都不會讓它消失，直到你回覆為止；收起的分組裡有 Bot 在等你時，分組的數字也會變成琥珀色。
-- 長按 Bot 選「新會話」，就能讓智慧體從新的上下文開始，聊天記錄會保留。
-- 背景工作也會用備援；需要登入時會在聊天裡請你登入。
-- 轉寫中、資料夾、雲端電腦更新等幾段介面文字，現在會以你選的語言顯示。
-
-### en-US
-- Bots do long work in the background, several things at once, and keep answering in the chat.
-- A capsule above the message box says how many are working and waiting (one alone: what it's doing, with Stop). Tap it for the bot's Details.
-- Details lists the bot's work. Threads: what runs now; tap one to write to it like a chat, even once it's done. Each shows its folder or branch. Event box: what waits, with First, Cut in and Drop. Recent: what ended, with Try again.
-- Agents at once, in the bot's Settings, sets how many work at a time (1 to 6). Instructions and Agent (model, fast mode, fallbacks) moved there from Details.
-- Background work can ask for approval or a choice and send files or voice notes in the chat, marked "In the background".
-- Routines and other bots' requests run in the background too.
-- Settings > Workspace says if the folder is a git repository.
-- A Work button at the top of the bot list shows every bot's running or waiting work.
-- Worktree per agent, in the bot's Settings (for a Git repository): agents working at once each get their own branch.
-- The Live Activity stays while background work runs, and shows when it needs you.
-- Share text, links, photos or files to a bot from any app: choose Codync in the share sheet, with a message if you like. Bots you shared to last are under Recent.
-- Update notices say whether this app or Codync on your computer needs updating, and when a cloud computer is updating itself.
-- Agents can have several login profiles: add an account or an API key in an agent's setup (keys stay on the computer) and pick a bot's under Agent.
-- A fallback can be the same agent on another login profile: when one runs out of usage, the bot carries on with the next.
-- Usage limits lists each account of an agent with its own limits (Claude Code, Codex), and widgets show the one nearest its limit.
-- After a restart or an update, the iPhone loads only what's new, not every chat again.
-- Choice cards show numbered options; the last row, Something else, takes your own answer.
-- A bot that says it will check back later sets a follow-up ("Follow-up in 20 minutes") and tells you what it found when it's due. Waiting ones are above its routines.
-- A routine remembers where its last run stopped, so work done in parts carries on from there.
-- Voice chat settings show which Server the computer's OpenAI engine uses: OpenAI, or your own speech server (Mode then stays on Speech).
-- Reply to one part of a message: touch and hold it, choose Select Text, select the words, then Reply.
-- Bots can quote a message too: tap the quote above an answer to see it.
-- A bot's Skills settings list only each skill's name; the info button beside one shows its description.
-- On-device dictation and calls keep the words you said before a pause.
-- On a fallback, the Agent card says why the bot's agent stopped (signed out, rate limited, etc.).
-- Typing `/` also lists the agent's own commands (Claude Code, Codex, OpenCode and more) under its name; pick one and the agent runs it when you send.
-- Network rules gain two levels: Auto (another computer's bots get only what the agent judges safe; the rest asks you) and Ask (everything waits for you). A computer no rule matches gets Auto.
-- Fallbacks are set right in the Agent card, like the bot's own agent: tap one to change its agent, model or login profile in place; + adds one already open.
-- Send while dictating waits for what you said and sends it with what you typed.
-- A waiting approval card stays in the bot's badge, in amber, until you answer it.
-- Touch and hold a bot for New session: a fresh context for its agent; the chat stays.
-- Background work uses fallbacks too; sign-ins it needs show in the chat.
-- A few more interface texts (transcribing, folders, cloud computer updates) now show in your language.
+- New thread lets you pick the folder it works in: one of the bot's projects, its own folder, or any folder on the computer from Browse other folders (recent ones included). You can also pick the thread's model and effort first, without changing the bot's own settings.
+- In a thread, tap the model beside the message box to switch that thread's model and effort, as in a bot's chat; it uses the new model from its next turn.
+- A thread can also switch to another agent (say Claude Code to Codex) or to another login profile of its agent (say when one account hits its usage limit). Another agent starts a new session that gets a summary of the thread; another login carries on in the same session where it can, and the thread says Same session.
+- In a thread, what Claude Code runs in the background (a command, a workflow, a monitor) shows in a capsule above the message box: Background · what runs, such as the workflow's name and its current step, with the time. The task stays in progress until that work finishes; then Claude Code picks it up by itself, and its last reply is the task's report.
+- The model picker's top bar is now iOS's own: Close on the left, the agent and its account in the middle (tap to switch agent or login profile), and Search on the right.
+- Effort in the model picker is now iOS's own stepped slider, with a tick and a tap at each level; the level it runs at shows beside its name. Fast mode is a switch.
+- Choosing a workspace folder looks and feels like iOS: the computer and your recent folders in a searchable list, Cancel and Use this folder at the top, and each folder opening as its own page when you browse.
+- A thread without a bot that works in the folder Codync made for it now shows Own folder instead of an ID, and grouped by folder, all such threads sit together in one Own folder group.
+- A new thread without a bot starts on the agent, login profile, model, effort and permissions your last one on that computer used.
+- Grouped by bot, the Threads tab now lists every computer's threads without a bot under one No bot group, instead of one per computer.
+- A settled tool request of no known kind (read, edit, search…) in the chat now shows the terminal symbol, as on the desktop, instead of a wrench and screwdriver.
+- Paste a copied picture straight into the message box: touch and hold it and choose Paste (or press Cmd+V on a keyboard), and the picture becomes an attachment, as Paste in the + menu does; text still pastes as text.
+- New replies and working lines that arrive while you type now push the messages up smoothly from the top of the message box, instead of overlapping it for a moment.
+- Extensions has a Login profiles section with every agent's login profiles. An agent's sheet keeps to installing and signing in, and opens its login profiles as a page of their own, where Add login profile takes you too.
+- Signing in to Claude Code and other agents on the phone has Copy link and Paste under the terminal: one tap copies the sign-in address, one pastes the code its page gives you. Leaving the app and coming back keeps the sign-in text on screen, and typing keeps working.
+- Type `/side` and a question in a bot's chat to ask about its progress while it's still busy: the answer appears as a note in the chat, without interrupting the bot or entering its memory (bots on Claude Code).
+- Installing an agent no longer needs its screen open: close it and the install keeps going on the computer, the agent reads Installing… in the list, and opening it again shows the same install. The install screen now shows the agent, the computer and how it's going, with the installer's output under Details and Copy log; a failed install offers Try again, and one that asks a question tells you.
+- In dark mode, an agent's page in Extensions is now one color top to bottom: its title bar no longer shows as a lighter band.
+- With several computers, tapping the right half of a computer heading's fold arrow now folds its bots, instead of opening Workflows.
+- Threads at once in a bot's settings goes one step past 6 to Unlimited: every task starts as soon as the bot hands it over, still one at a time near the usage limit.
+- Setting up or editing a routine is now three groups: name and instruction, when to run, and run settings. Tap how often it repeats and the weekday, and a sentence under them says when it runs ("Every weekday at 09:00 · Asia/Taipei") with the next run; the timeout is a menu from 1 minute to 24 hours. A bot's routines in its details are now one card.
+- A thread another app started over MCP (a coding agent on your computer, or a cloud assistant) says which app under its title, for example "Started by Cursor (MCP)". You set what these apps may do under MCP access on the desktop's Computers page; approvals always stay with you in Codync.
+- See which apps may use your computer over MCP from your phone: MCP access under the computer in Manage computers lists each app with its level and expiry, and revokes one right away. Adding apps and changing what they may do stays on the computer.
+- A thread's GitHub pull request shows at the top beside Details and in its row on Threads: GitHub's PR icon colored by state (green open, purple merged, red closed, grey draft); tap it to open it in the browser. Touch and hold a thread for Open pull request. Needs the GitHub CLI (gh) signed in on your computer.
+- The Network page has a Cloud assistants card: each assistant app you connected to your Codync account (ChatGPT, Claude…) has its own address, such as chatgpt@cloud, the same on every computer. Rename or forget one from its ⋯. A bot's chat also says which app a message came from, such as Message from ChatGPT.
+- New things now show as one small dot, never a number: white for a new reply or a thread you started that finished, gone once you open it; amber when something waits for your approval or answer, gone once you answer; a soft coral red when a thread you started failed or was stopped, dimmed once you've seen it. Only threads you start notify you; work a bot sends off on its own (its tasks, routine runs, other bots' requests) shows just its status, with no dot and no notification. Seen on one device is seen on all.
+- The number on the app icon now counts only what waits for you.
+- Cloud assistants have an inbox: bots' replies wait for them on your computer as letters, also across a restart, and your bots and the coding agents on your computer can write to chatgpt@cloud too; the assistant reads them the next time you talk to it. The Cloud assistants card shows how many letters wait for each.
+- The Network page shows the access rules: cloud assistants, sessions on this computer, apps and each network's computers, with what each may do on which bot (Deny, Read only, Ask for every request, Auto or Allow). Change them on the computer; each bot's Reachable by cloud assistants switch still works from the phone.

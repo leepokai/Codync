@@ -27,14 +27,14 @@ import com.codync.android.core.Fallback
 import com.codync.android.core.Login
 import com.codync.android.core.MAX_FALLBACKS
 import com.codync.android.core.fill
-import com.codync.android.core.freeLogins
 import com.codync.android.core.login
 import com.codync.android.core.moved
 import com.codync.android.core.restOf
 import com.codync.android.core.stepBannerPhrase
 import com.codync.android.core.stepLogins
 import com.codync.android.core.stepOn
-import com.codync.android.core.usable
+import com.codync.android.core.suggestedLogins
+import com.codync.android.core.stepLoginIds
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
@@ -42,34 +42,27 @@ import com.kyant.shapes.Capsule
 
 private const val ABOUT_FALLBACKS = "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next " +
     "agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it " +
-    "recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent " +
-    "itself (Claude Code's fallbackModel)."
+    "recovers. A fallback that uses an API key costs money. An agent can come again on another model, for a plan that " +
+    "counts each model's usage apart (Claude Code on Opus, then on Sonnet)."
 
-/** The chain's logins, its first agent's ([own]) first, without step [but]'s: each is in it once, and step [but] keeps its own. */
+/** The chain's logins, its first agent's ([own]) first, without step [but]'s: a new step goes on one it doesn't have first (a
+ *  login comes again on another model). */
 private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = listOf(own) + list.filterIndexed { i, _ -> i != but }.map { it.login }
 
 /** The Agent card's first row while the bot runs on a fallback ([step]): which one, until when, and Switch back. */
 @Composable internal fun FallbackBanner(state: AppState, store: AppStore, bot: Bot, step: AgentStep) {
-    val unnamed = tr("New login profile")
-    val default = tr("Default login profile")
-    // "Claude Code (Work)": a login on a login profile, and the computer's own when it's asked for by name.
-    val name = { login: Login, own: Boolean ->
-        val backend = agentBackends(state).firstOrNull { it.id == login.backend }
-        val loginProfile = login.loginProfile?.let { id -> backend?.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed }
-            ?: if (own) backend?.defaultLoginProfile?.name ?: default else null
-        backendName(state, login.backend) + if (loginProfile != null) " ($loginProfile)" else ""
-    }
+    val name = loginNamer(state)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AgentIcon(agentRegistry(state, step.agent), 22.dp)
         // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
-        val banner = bot.stepBannerPhrase(name, RelativeTime::clock)
+        val banner = bot.stepBannerPhrase(name, RelativeTime::clock, default = tr("Default"))
         Text(banner?.let { fill(tr(it.key), it.values) }.orEmpty(), Modifier.weight(1f), style = Type.subheadline, color = Palette.text)
-        if ("switchBack:" + bot.id in state.busy) Spinner() else SecondaryButton("Switch back") { store.switchBack(bot) }
+        if (switchBackKey(bot.id) in state.busy) Spinner() else SecondaryButton("Switch back") { store.switchBack(bot.id) }
     }
 }
 
 /** The Fallbacks header (ⓘ and "+"), a row per fallback picked in place like the bot's own agent, and what they do. Changes
- *  go into the form like any other. [threads]: Advisor mode's, after the threads' own agent ([own]). */
+ *  go into the form like any other. [threads]: Thread settings', after the threads' own agent ([own]). */
 @Composable internal fun FallbackList(state: AppState, store: AppStore, own: Login, list: List<Fallback>, bot: Bot?, change: (List<Fallback>) -> Unit,
     modifier: Modifier = Modifier, threads: Boolean = false) {
     var about by remember { mutableStateOf(false) }
@@ -84,18 +77,23 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             IconButton("About fallbacks", "info.circle") { about = true }
             Box(Modifier.weight(1f))
             val chain = taken(own, list, list.size)
-            // An installed agent first, as on the other apps.
-            val agent = agentBackends(state).usable(chain).let { free -> free.firstOrNull { it.available } ?: free.firstOrNull() }
-            if (list.size < MAX_FALLBACKS && agent != null) IconButton("Add fallback", "plus") {
+            // Another login of its own agent first (it picks up the same session), then another installed agent, as on the other
+            // apps; its own login again on another model is picked in the new row's agent menu.
+            val free = agentBackends(state)
+            val sameAgent = free.firstOrNull { it.id == own.backend }?.suggestedLogins(own, chain)?.firstOrNull()
+            val agent = free.firstOrNull { it.available && it.id != own.backend } ?: free.firstOrNull { it.available } ?: free.firstOrNull()
+            val step = sameAgent?.let { Fallback(it.backend, loginProfile = it.loginProfile) } ?: agent?.stepOn(chain)
+            if (list.size < MAX_FALLBACKS && step != null) IconButton("Add fallback", "plus") {
                 added = list.size
-                change(list + agent.stepOn(chain))
+                change(list + step)
             }
         }
         if (list.isEmpty()) Text(tr("No fallbacks yet."), style = Type.subheadline, color = Palette.secondary)
         // By place, not login: picking another agent keeps the row (and its open picker) where it is.
         for ((index, fallback) in list.withIndex()) key(order, index) {
-            // The chat's step; Advisor mode's threads each run their own.
-            FallbackRow(state, store, index + 1, fallback, taken(own, list, index), bot, !threads && bot?.agentStep?.login == fallback.login, added == index,
+            // The chat's step; Thread settings' threads each run their own.
+            // By its place: two steps on one login are two models.
+            FallbackRow(state, store, index + 1, fallback, own, taken(own, list, index), bot, !threads && bot?.agentStep?.step == index + 1, added == index,
                 { change(list.toMutableList().apply { set(index, it) }) }) { buildList {
                 if (index > 0) add(MenuItem("Move up", icon = "arrow.up") { renumber(list.moved(index, -1)) })
                 if (index < list.lastIndex) add(MenuItem("Move down", icon = "arrow.down") { renumber(list.moved(index, 1)) })
@@ -109,21 +107,25 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
     CodyncDialog("Fallbacks", about, { about = false }, ABOUT_FALLBACKS, cancel = "OK") { emptyList() }
 }
 
-/** One fallback: its place, its agent, model and login picked in place ([taken] is the rest of the chain's logins), whether
+/** One fallback: its place, its agent, model and login picked in place ([taken] is the rest of the chain's logins; the other
+ *  logins of the chain's first agent, [head]'s, are suggested first), whether
  *  it's resting or in use ([inUse]: the bot runs on it right now), and its menu. */
-@Composable private fun FallbackRow(state: AppState, store: AppStore, number: Int, fallback: Fallback, taken: List<Login>, bot: Bot?, inUse: Boolean,
+@Composable private fun FallbackRow(state: AppState, store: AppStore, number: Int, fallback: Fallback, head: Login, taken: List<Login>, bot: Bot?, inUse: Boolean,
     expanded: Boolean, edit: (Fallback) -> Unit, menu: () -> List<MenuItem>) {
     // The step as it was on its own agent while another is picked: picking that agent again brings back its model and login.
     var own by remember { mutableStateOf<Fallback?>(null) }
-    val choices = agentBackends(state).usable(taken, listOfNotNull(fallback.login, own?.login))
-    // The logins the rest of the chain doesn't have, with its own (and the one it had on an agent before, while no other step took it).
+    val choices = agentBackends(state)
+    // Every agent's signed-in logins (one the chain has, on another model), with its own (and the one it had on an agent before).
     val before = own
     val agents = pickerSeats(choices, fallback.login) { backend ->
-        if (backend.id == fallback.backend) backend.stepLogins(fallback.login, taken)
-        else before?.takeIf { it.backend == backend.id && it.login !in taken }?.let { backend.stepLogins(it.login, taken) } ?: backend.freeLogins(taken)
+        if (backend.id == fallback.backend) backend.stepLogins(fallback.login)
+        else before?.takeIf { it.backend == backend.id }?.let { backend.stepLogins(it.login) } ?: backend.stepLoginIds
     }
     val name = agents.firstOrNull { it.login == fallback.login }?.name ?: backendName(state, fallback.backend)
     val rest = bot?.restOf(fallback.login)
+    // The other logins of the chain's first agent, this step's own among them.
+    val suggested = agentBackends(state).firstOrNull { it.id == head.backend }?.suggestedLogins(head, taken).orEmpty() +
+        listOfNotNull(fallback.login.takeIf { it.backend == head.backend })
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // On the summary line (its 8dp padding).
@@ -138,7 +140,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
                             own = if (step == own) null else own ?: fallback
                             edit(step.copy(loginProfile = login.loginProfile))
                         }
-                    }, expanded = expanded, loginProfile = fallback.loginProfile, store = store)
+                    }, expanded = expanded, loginProfile = fallback.loginProfile, store = store, suggested = suggested)
             }
             if (inUse) Text("In use", Modifier.padding(top = 6.dp).clip(Capsule()).background(Palette.accentFill)
                 .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.caption.medium, color = Palette.onAccent)

@@ -342,7 +342,7 @@ public struct SearchField: View {
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).plainTextInput()
+            TextField(L10n.tr(prompt), text: $text).textFieldStyle(.plain).plainTextInput()
                 .focused($focused)
                 .onAppear { if autoFocus { focused = true } }
             if !text.isEmpty {
@@ -392,6 +392,25 @@ public struct Disclosure<Label: View, Content: View>: View {
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             if isExpanded { content }
         }
+    }
+}
+
+/// A chip's label in a row of chips (a chat's model chip, New thread's bot and model): what it shows, then a small
+/// chevron, in secondary ink.
+struct ChipLabel<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 5) {
+            content
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .frame(height: 34)
+        .contentShape(Rectangle())
     }
 }
 

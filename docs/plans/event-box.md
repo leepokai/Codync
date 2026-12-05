@@ -1,6 +1,9 @@
 # Event box
 
-Status: **being built**, 2026-11-15, on `feat/background-tasks`. Builds on background tasks as
+Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
+[bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
+went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is
+[bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Builds on background tasks as
 merged in 2.48.0 ([its first design](../archive/background-tasks-plan-2026-11-15.md)): what was "one task, a second
 refused" becomes a queue.
 
@@ -9,11 +12,12 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 
 ## Words
 
-- **Coordinator**: the bot's main conversation. It talks to the user, decides what is worth a task, and tells the
-  user what came of it.
+- **Chat** and **coordinator**: the bot's main conversation, and the agent working in it. The coordinator talks to
+  the user, decides what is worth a task, and tells the user what came of it.
 - **Task**: one piece of work in the box: a title, a brief, the user's own words, a status.
-- **Thread**: where the bot works tasks away from the chat, one at a time, with a session of its own: a thread bot
-  ([work](../features/work.md)). A task names the thread that has it.
+- **Thread** and **worker**: the conversation where a task is worked away from the chat, one at a time, and the agent
+  working in it, with a session of its own: a thread bot ([work](../features/work.md)). A task names the thread that
+  has it.
 - **Box**: the bot's tasks. It is the source of truth: a thread that dies leaves its task there.
 
 ## A task
@@ -23,9 +27,9 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 | `waiting` | In the box; no thread works on it |
 | `working` | A thread works on it |
 | `needsYou` | Its thread waits on an approval |
-| `done` | Finished; `result` is what its thread reported |
+| `done` | Finished; `result` is what its worker reported |
 | `failed` | It could not be finished; `result` says why |
-| `stopped` | The user or the bot stopped it |
+| `stopped` | The user or the coordinator stopped it |
 
 These six are the only words for work anywhere: the wire, every client, the bot's tools.
 
@@ -43,17 +47,18 @@ coordinator.
 
 ## The dispatcher
 
-*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, 3 unless changed).
+*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, or Unlimited (`null`) one step past 6 where `hello.unlimitedThreads`; 3 unless changed).
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
-moved, dropped or retried; a thread's turn over; the coordinator's turn over; the setting changed; host start). For
+moved, dropped or retried; a worker's turn over; the coordinator's turn over; the setting changed; host start). For
 each waiting task, lowest `order` first:
 
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
    same session. If that thread is working, the task waits for it. If that thread is gone, the task is an ordinary one.
 2. **Otherwise a new thread starts for it** when the bot is under `maxThreads` and the agent is
-   not near its usage limit (near it, only when none of the bot's threads runs).
+   not near its usage limit (near it, on a bot with Slow down near usage limit on, which is off unless turned on, only
+   when none of the bot's threads runs).
 3. **Otherwise it waits.** Nothing is refused for being over the ceiling.
 
 A task added during the coordinator's turn starts when that turn ends (a fork taken mid-turn would carry an
@@ -131,7 +136,8 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 | Section | Rows |
 | --- | --- |
-| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (a moving dot, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Outside the limit** | *(Built later.)* A dashed card: the live threads that take no seat (`seat: false`: started by the user or an outside app), as the Threads rows, then the bot's group reply threads at work (`bot.replyThreads`), each opening its group. The heading carries how many. Left out when empty ([work](../features/work.md#in-the-apps)). |
 | **Event box** | What waits for a thread, numbered 1, 2, 3 in the order it will be taken, with why it waits. The heading carries how many. **First** on every row but the first; **Cut in** on the first row when every thread of the bot is busy (not on a row that follows unfinished work or waits for usage), which asks which working task gives way; **Drop**. Left out when nothing waits. |
 | **Later** | Follow-ups the bot set (the dashed card, as today). |
 | **Routines** | As today, with **+**. |
@@ -140,7 +146,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 **Settings** (the inspector's Settings tab; the phones' bot settings) gains what Details held: **Instructions** and
 **Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace (with **Threads at once**, a
-1 to 6 stepper), Activity, Connectors, Skills.
+1 to 6 stepper, then Unlimited one step past 6 where `hello.unlimitedThreads`), Activity, Connectors, Skills.
 
 **Cut in** asks with the client's dialog: `Let "<title>" cut in`, `Every thread is busy. Pick the task that gives
 way: its thread closes and the task starts again later.`, one row per working task (title, what it does, how long), `Cancel`.
@@ -151,7 +157,8 @@ part alone when the other is zero); else the last message.
 **The same on every client**: a task whose status the client doesn't know is left out; a waiting task with no
 reason reads `Waiting`; a host that sends no `maxThreads` gets no stepper, and the client counts 3 for whether every
 thread is busy; the Threads section shows only while the bot has a live or waiting task (an idle bot's Details has
-no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered).
+no `Free` rows), and its heading says what is true (`2 / 1` right after the ceiling was lowered); a `null` `maxThreads`
+is Unlimited: the heading reads `2 / ∞`, with no `Free` rows and no Cut in ([work](../features/work.md)).
 
 **Terminal**: the line over the composer says the same as the capsule; `B` opens the bot's Details page, which lists
 the same sections; on a row `↵` opens the transcript (the terminal's thread view), `X` stops (asks), `F` moves first, `C` cuts in (asks which),
@@ -161,7 +168,7 @@ every bot's work (stage 4).
 **Words** (English key = Traditional Chinese): `Threads` Threads, `Event box` Event Box, `Free` 空位,
 `Later` 之後, `Recent` 最近,
 `{count} working` {count} 進行中, `{count} waiting` {count} 等待中, `Next up` 下一個, `{count} ahead` 前面還有
-{count} 件, `Follows what it works on` 接在進行中的事後面, `Near the usage limit: one at a time` 用量接近上限，一次只跑一個
+{count} 件, `Follows what it works on` 接在進行中的事後面, `Waiting: {agent} usage near limit` 等待中：{agent} 用量接近上限
 (stage 11; `Waiting for usage` 等用量恢復 before it), `Was cut in on; starts
 again` 被插隊，會重新開始, `First` 先做, `Cut in` 插隊, `Drop` 丟掉, `Try again` 再試, `Threads at once` 同時幾個
 thread, `Let "{title}" cut in` 讓「{title}」插隊, `Every thread is busy. Pick the task that gives way: its thread
@@ -172,19 +179,20 @@ apply are reused; `{count} tasks running` goes.
 
 - At host start: a working task whose thread resumes stays working; one whose thread can't goes back to waiting once
   (as a task that was cut in on, from its brief), then fails.
-- A thread that fails fails its task with the reason; the coordinator hears it in a report.
+- A worker that fails fails its task with the reason; the coordinator hears it in a report.
 - Every hour while a box holds waiting or working tasks, the host looks it over again (`work/sweep.rs`): the
   dispatcher takes a pass, and a working task whose thread runs no turn waits again once, then fails. A turn that
   runs, however long and quiet, is left alone. The hour counts from the box's last change; an empty box sets no
   look. Nothing here wakes an agent unless a task was lost.
 - Stopping a working task stops its thread; tasks waiting `after` it become ordinary waiting tasks.
-- Tasks ended over seven days ago are deleted, and a thread bot with no task left is deleted with its transcript.
+- Tasks ended over seven days ago leave the box for the archive, their thread bots parked; they are deleted only as
+  the user's Delete old threads says ([older threads](../features/work.md#older-threads)).
 - Chains: tasks added from a report's turn carry its hops; the ninth is refused.
 
 ## Analytics
 
 `work_added {outcome: added | elsewhere | invalid | full | hops | failed, after, source}`, `work_finished {outcome,
-agent, minutes, error, source, worktree, kept, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
+agent, minutes, error, source, worktree, kept, worktreeGone, worktreeFailed}` (`source`: `bot`, `routine`, `request`), `work_steered {how, by: bot |
 user}`, replacing the `task_*` events. Screen `thread`
 (sent as `task` before the rename) is the task's thread view (a thread's transcript before stage 11). A thread's `turn_finished` carries `work`
 (its task's source), which is where a task's failure gets its reason (the agent's error, a sign-in, a rate limit);
@@ -220,7 +228,8 @@ from the text below:
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
 - **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`): a thread has neither server, so a run that drives the screen or sets up a bot would break.
+  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
+  requests to the box is its own change.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a
@@ -274,7 +283,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   have (another computer, the cloud assistant, a deleted bot) has no mark. **Try again** isn't offered on a
   request's row. **Cut in** shows only when some live task can give way (the bot's own), and the list it asks with
   holds only those.
-- **4.** On the phones the **Threads** tab (its badge the count of working tasks, none at zero; it replaced the
+- **4.** On the phones the **Threads** tab (its badge the highest [notification dot](../design/notification-dots.md) of the threads the user started; it replaced the
   roster header's Work button and sheet), on the desktop the Threads page, lists the bots in the roster's
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
@@ -297,7 +306,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   counts line. iPhone: the Live Activity (the updates the app makes while it runs) and the widgets follow it, and
   the activity and a widget's bot row show the roster's line (`Needs you`, the chat's activity,
   `2 working · 3 waiting`). Android: the ongoing notification and the widgets follow it and show the same line.
-  A widget says `Failed` only when that status is `error`: a chat that failed while tasks still work reads as
+  A widget says `Failed` only when that status is `failed`: a chat that failed while tasks still work reads as
   working on both phones. An update that
   arrives by push carries the status only, on both phones.
 
@@ -329,7 +338,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   `docs/upstream-agents/`) were run for the agents installed on the computer. Codex, Hermes, oh-my-pi and OpenCode
   advertise fork and passed, so they fork; Antigravity, Cursor, DeepSeek Harness, Grok Build and pi don't advertise
   it and start from a brief (Grok Build wasn't signed in, so only its `initialize` was read). The spikes ran
-  without Codync's MCP servers: a fork with them attached was not checked for these agents.
+  without Codync's MCP servers: a fork with them attached was not checked for these agents. Since removed: every
+  thread now starts from a brief ([no fork](bots-projects-threads.md#no-fork)).
 - [x] **11. Talking to a thread** ([below](#stage-11-talking-to-a-thread)), on the host and the four clients: the
   host and the terminal ([as built](#as-built-host-and-terminal-stage-11)), then the iPhone, Android and desktop
   thread views, the where line and the git state in Settings
@@ -369,7 +379,9 @@ only when the workspace is a git repository). With it on, a thread that starts w
 the same repository gets its own git worktree (`~/.codync/worktrees/<bot>/<task>`, branch `codync/<title-slug>` from
 the workspace's HEAD) as its working directory; the first thread alone keeps the workspace. Its report names the
 branch. When the task ends: a worktree with no changes and no commits of its own is removed with its branch; anything
-else is kept and the report says where it is. Codync never merges, rebases or deletes a branch that has work on it.
+else that is still there is kept and the report says where it is; one whose folder is already gone (its thread
+removed it, as the project's rules asked, or the user did) is noted gone and the report names its branch. Codync never
+merges, rebases or deletes a branch that has work on it.
 
 **8. The same line elsewhere.** The iPhone Live Activity, Android's ongoing notification and the desktop island
 (face and status dot included) treat a bot with working tasks as working and show the roster's line
@@ -397,7 +409,7 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
 - **Writing to it.** A composer like the chat's (text; files and voice are not in this stage). While the thread's
   turn runs, a message waits in its queue and shows Send now and Remove, exactly as in the chat; Send now steers the
   running turn where the agent can, else stops it for the message. With no turn running the message starts one.
-- **After it ended.** A done, failed or stopped task of the bot's own whose thread still exists (kept seven days)
+- **After it ended.** A done, failed or stopped task of the bot's own whose thread still exists ([kept](../features/work.md#older-threads) until the user's Delete old threads)
   takes messages too: the first one reopens the task (`working` again, back under Threads, counted against Threads at
   once even past the ceiling, since the user asked), in the same session where the agent can resume it, else in a new
   one told what was done.
@@ -405,8 +417,8 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
   words, shortened), so the chat's account of the work stays whole. A reopened task reports again when it ends.
 - **Read-only threads.** A routine's run and another bot's request can be read and stopped, not written to: their
   result has an owner already. The composer is absent there, with one quiet line saying why.
-- **Wording.** A waiting task held back by usage reads `Near the usage limit: one at a time` instead of
-  `Waiting for usage`.
+- **Wording.** A waiting task held back by usage reads `Waiting: {agent} usage near limit` (Built,
+  2026-11-30, with Start anyway and the Slow down near usage limit switch).
 
 **Where it works, shown** (decided 2026-11-16: "顯示資料夾並且顯示這是不是 git project … information button … 打開我的 docs
 網站"; review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):
@@ -470,12 +482,18 @@ differs from the text above:
   as in the chat, with the chat's keys: `S` sends the next one now, `D` takes back the last. The heading has `⎇
   <branch>` or the folder (home as `~`) after the status. A routine's run and another bot's request have no
   composer and one dim line: `Read only: a routine's run`, `Read only: another bot's request`. The composer's
-  placeholder is `Message this thread`. What the thread put in the bot's chat is one dim line among the steps where
-  it came (`app::shared_line`: `◆` while it waits on the user, `✓`, `×` or `·` once answered or not, `▤` a file or
-  an artifact, `♪` a voice note; a sign-in card `◆`, `✓` once signed in, `×` cancelled). `tab` picks the newest line and goes up, `⇧tab` down, `esc` lets go; `↵` on a
-  picked line closes the page for the bot's chat at that entry: a card still waiting is at the chat's end, where
-  the chat's keys answer it, and anything else is picked there (an answered card counts as a message for that),
-  which brings it on screen. The page (`view/thread.rs`, `manage/threads.rs`) still opens over Details as before, not
+  placeholder is `Message this thread`. What the thread put in the bot's chat (the entries `app::is_shared` names:
+  cards, answered or not, a sign-in, files, voice notes, artifacts) shows among the steps where it came as the chat
+  draws it (`view::transcript::shared_entry_lines`): a waiting card whole, with its keys, an answered one as its
+  decided line, a file or an artifact as the bot's message. The thread's waiting card answers here with the chat's
+  keys (`y` / `a` / `n` an approval, `N` denies and gives the keys to the thread's composer to say why, `F1`… a
+  choice, `1`–`9` either, `C` its agent's sign-in), the picked one first, else the newest; a card leaves out the
+  `t shows the whole diff` hint, since the page has no trace pane, and the chat's other keys on a picked message
+  (reply, reactions, copy) stay the chat's, which `↵` opens. `tab` picks the newest of them and goes up,
+  `⇧tab` down, `esc` lets go; on a picked file or artifact `o` opens it in the browser and `f` saves it, as in the
+  chat; `↵` on a picked one closes the page for the bot's chat at that entry: a card still waiting is at the
+  chat's end, and anything else is picked there (an answered card counts as a message for that), which brings it on
+  screen. The page (`view/thread.rs`, `manage/threads.rs`) still opens over Details as before, not
   in its place.
 - **Where it works, shown (host, terminal, manual)**: `bot.gitInstalled` (bool, beside `bot.gitRepo`; absent =
   installed) from a cached look for git that never holds a snapshot up, refreshed at most every five minutes, so
@@ -493,32 +511,30 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
 
 - **Opening.** Desktop: the row opens the thread as a tab of the inspector's pane (`DetailsPanel` → `ThreadChat`,
   the chat's own form, as on the Threads page); a thread whose task left the box closes. What follows (one line per
-  shared entry, the header, a composer without dictation) is the phones'; the desktop shows each shared entry as
-  the chat's own row, answered and opened in the thread, with the chat's `Composer`. iPhone: the row
-  pushes `WorkThreadView` inside the details sheet; the system bar is hidden (`hidesSystemNavigationBar`, which keeps
-  the edge swipe back) and the page draws its own header, as Android's: a `Back to details` icon button, the title
-  over the status line, Stop. Android: `WorkThreadView` is pushed inside the sheet by the design module's
-  `NavStack`, with the same header. A row of the Threads tab opens the bot's chat with its
-  details on that thread.
-- **A row that needs you still opens the chat at its card**, not the thread. In the task's thread the card is one
-  line (below), which opens the chat at it; on the phones the thread has no card to answer.
-- **Header**: title, the status word with its mark and the time, the where line, Stop while the task is live (it
-  asks first).
+  shared entry) is the terminal's; the desktop and the phones show each shared entry as the chat's own row, answered
+  and opened in the thread, with the chat's composer. iPhone: the row pushes `ThreadChatView` inside the details
+  sheet (or, from the Threads tab, in that tab's stack) under the system navigation bar (`threadBar` in
+  `ThreadChatView.swift`: the system back and edge swipe, the bot, the title over the status line in the middle,
+  then the pull request and one capsule trailing: Try again, the plan usage ring and ⋯ (`ThreadMenu`, with Details
+  outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
+  (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
+- **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a
+  row whose task has a thread opens that thread instead (a task without one opens the chat at its card). Wherever a
+  needs-you thread is open, the card it waits on is the chat's own row there, paged back for when the chat's loaded
+  rows don't hold it (desktop `cardOf`, iPhone `card(for:in:)`, Android `holdChat`).
+- **Header**: Back, the bot (a thread without a bot: its agent), the title over the status word with its mark and the
+  time (and where it works when there is no composer to say it), and `Details` outside the details. Stop is the
+  composer's while the thread works (it asks first), or the read-only line's.
 - **Transcript**: `What it was told` folded on top (the host's first words to the thread); what the host told it
   later (a task picked up again) is a quiet quote where it happened; the user's messages are the chat's bubbles;
   the thread's final replies (kind `agent` and `final`) are the chat's agent message, read only
-  (Copy; no reactions, reply or trace); the rest are the chat's working steps, the running turn's unfolded. A thread's
+  (Copy; no reactions, reply or trace); its steps are no rows, only the working line's while it works. A thread's
   own transcript holds no file or artifact (what it shares goes to the chat), so its replies are text on every
   client. What the thread put in the bot's chat (the entries whose `data.thread.id` is the thread's id: approval and
   choice cards, answered ones too, its agent's sign-in card, files, voice notes, artifact cards) joins the transcript in time order
-  (`createdAt`, each side kept in its order, the thread's own first at the same moment) as one quiet line with a
-  symbol (the phones' `sharedLine`: `hand.raised` while it waits on the user, `checkmark`, `xmark` or `clock` once answered or
-  not, `doc`, `waveform`, `doc.richtext`; a sign-in card reads as the card stands: `Needs <agent> sign-in`, `Signed
-  in`, `Cancelled`, not `Asked in the chat to sign in to <agent>.`, which the thread's own transcript already has
-  beside it). The full card, file or artifact stays in the chat, where the coordinator
-  shows it. A tap on the line opens the chat at that entry: the phones close the details sheet and bring it into view, as a
-  needs-you row does (iPhone `BotDetailsView.openInChat`, Android `openCard`). Only the chat's loaded messages are
-  looked at, as for a needs-you row.
+  (`createdAt`, each side kept in its order, the thread's own first at the same moment) as the chat's own row,
+  answered, downloaded and opened in the thread as in the chat (desktop `buildChat`, iPhone `ChatItem.thread`,
+  Android `threadChatItems`, the terminal `shared_entry_lines`, above).
 - **Composer**: the chat's (`Message this thread`), with its + and file chips where the host takes files
   (`talkFiles`), but on the phones no dictation, commands, reply or call (the desktop's has dictation). Each
   client keeps a draft per task, under the bot's (desktop `<bot>/thread/<task>`, phones `<bot>/task/<task>`), so it
@@ -528,7 +544,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   two buttons. On the desktop a message that never arrived has Resend and Delete, and one dropped by Stop reads
   `Not sent — stopped`; the phones show the chat's own lines for both.
 - **Read-only threads**: no composer and one quiet line, `Read only: a routine's run` or `Read only: another bot's
-  request`, with Stop beside it on the desktop while it runs. An own task whose thread is gone (`talk` false) has neither.
+  request`, with Stop beside it while it runs. An own task whose thread is gone (`talk` false) has neither.
 - **Where line.** Every client writes the computer's home (`hello.home`) as `~`, with one rule (`homeRelative`,
   the terminal's `tilde`): at a separator boundary only, `/` or `\`; any other path shows whole and is cut in the
   middle.

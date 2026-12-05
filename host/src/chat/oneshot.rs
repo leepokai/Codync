@@ -14,12 +14,38 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Whether the throwaway agent may use tools. A side question (`chat::side`) must not, and only Claude's adapter
+/// can be opened with none: a harness that can't is refused rather than run with its own tools.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tools {
+    On,
+    Off,
+}
+
+/// The harness has no way to open a session without tools (`Tools::Off`).
+#[derive(Debug)]
+pub struct ToolsCannotBeOff;
+
+impl std::fmt::Display for ToolsCannotBeOff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this agent can't run without tools")
+    }
+}
+
+impl std::error::Error for ToolsCannotBeOff {}
+
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
 /// Claude gets a real system prompt, no tools, no settings and no saved session; an agent with ACP
 /// `systemPrompt` gets the instructions there, other harnesses inline. None of them may remember the job: an agent
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).
 pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<String> {
+    one_shot_with(hub, cfg, system, user, Tools::On).await
+}
+
+/// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
+/// open a session without them, before that session is created.
+pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -30,14 +56,27 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
     let (env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
     let candidates = crate::agent::bot::launch_commands(cfg)?;
     let workspace = cwd.as_str();
-    let mut conn = crate::agent::bot::start_first(candidates, &env, |candidate, mut env, _| async move {
+    let mut conn = crate::agent::bot::start_first(hub, candidates, &env, |candidate, mut env, _| async move {
         let mut command = [candidate.resolve(|_| {}).await?.acp()];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
-        crate::agent::bot::start_agent(&cfg.backend, &command[0], workspace, &env, Duration::from_mins(1)).await
+        crate::agent::bot::start_agent(
+            &cfg.backend,
+            &command[0],
+            workspace,
+            &env,
+            Duration::from_mins(1),
+            crate::agent::bot::Background::Unreported,
+        )
+        .await
     })
     .await?;
     grants.held_by(&conn.acp);
     let acp = conn.acp.clone();
+    // A harness without a way to turn tools off never gets the session: the job would run with its own tools.
+    if tools == Tools::Off && conn.adapter() != Adapter::Claude {
+        acp.kill().await;
+        return Err(anyhow::Error::new(ToolsCannotBeOff));
+    }
     let mut opened = None;
     let result = async {
         let mut params = json!({"cwd": cwd, "mcpServers": []});
@@ -68,9 +107,9 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);
         let mut out = String::new();
-        loop {
+        let answer = loop {
             tokio::select! {
-                r = &mut prompt => { r.and_then(acp::codebuddy::prompt_result)?; break }
+                r = &mut prompt => break r,
                 inc = conn.rx.recv() => {
                     if !collect(inc, &mut out) {
                         bail!("the background job's agent exited");
@@ -78,11 +117,12 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
                 }
                 () = &mut deadline => bail!("the background job timed out"),
             }
-        }
+        };
+        // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &mut out);
         }
-        Ok(out)
+        reply(answer, out)
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
@@ -108,6 +148,13 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
     }
 }
 
+/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error
+/// or streamed a limit notice (`acp::refusal`).
+fn reply(answer: Result<serde_json::Value>, out: String) -> Result<String> {
+    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| acp::refusal::prompt_result(result, &out))?;
+    Ok(out)
+}
+
 /// Keeps reply text; refuses anything the agent asks of us (a request dropped unanswered refuses itself). False once
 /// the agent is gone.
 fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
@@ -118,5 +165,26 @@ fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
             true
         }
         Some(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codync_agent::acp::RpcError;
+
+    #[test]
+    fn a_quota_notice_in_a_refusal_fails_the_job_as_a_usage_limit() {
+        let refusal = json!({"stopReason": "refusal"});
+        let error = reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into())
+            .expect_err("a usage limit");
+        let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
+        assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
+        assert_eq!(
+            reply(Ok(refusal), "I can't help with that.".into()).ok().as_deref(),
+            Some("I can't help with that.")
+        );
+        let done = json!({"stopReason": "end_turn"});
+        assert_eq!(reply(Ok(done), "Usage Limit Reached".into()).ok().as_deref(), Some("Usage Limit Reached"));
     }
 }

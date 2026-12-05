@@ -354,3 +354,12 @@ button.member-row:hover {
   gap: 6px;
   color: var(--text);
 }
+/* A project's shared folders sheet: lined up with its title. */
+.shared-folders-body {
+  padding: 4px 20px 20px;
+}
+
+/* Project agent settings: a group's files sit under its title. */
+.project-file-row {
+  padding-left: 12px;
+}

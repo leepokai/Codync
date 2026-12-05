@@ -12,29 +12,35 @@ use super::time::clock;
 use super::transcript::Built;
 use crate::chat::decision::{Answers, Status};
 
-/// An answer's label: Codync's own words for the usual kinds, in the app's language; an agent's own option keeps
-/// its name, as on the other apps.
+/// An answer's label: the agent's own name for it, since only its words say the real scope ("Always allow
+/// `create_issue`"); Codync's standard label for its kind, in the app's language, only when the name is blank.
 fn option_label(name: &str, kind: &str) -> String {
-    let label = match kind {
-        "allow_once" => "Allow once",
-        "allow_always" => "Always allow",
-        "reject_once" => "Deny",
-        "reject_always" => "Never",
-        _ => return name.to_owned(),
-    };
-    tr(label).into_owned()
+    native_or(name, || match kind {
+        "allow_once" => Some("Allow once"),
+        "allow_always" => Some("Always allow"),
+        "reject_once" => Some("Deny"),
+        "reject_always" => Some("Never"),
+        _ => None,
+    })
 }
 
-/// What a decided card says was answered, in the outcome words the other apps use; an agent's own option keeps its name.
+/// What a decided card says was answered: the chosen option's own name, or Codync's outcome words when it has none.
 fn outcome_label(name: &str, kind: &str) -> String {
-    let label = match kind {
-        "allow_once" => "Allowed once",
-        "allow_always" => "Always allowed",
-        "reject_once" => "Denied",
-        "reject_always" => "Never allowed",
-        _ => return name.to_owned(),
-    };
-    tr(label).into_owned()
+    native_or(name, || match kind {
+        "allow_once" => Some("Allowed once"),
+        "allow_always" => Some("Always allowed"),
+        "reject_once" => Some("Denied"),
+        "reject_always" => Some("Never allowed"),
+        _ => Some("Answered"),
+    })
+}
+
+fn native_or(name: &str, standard: impl FnOnce() -> Option<&'static str>) -> String {
+    let name = name.trim();
+    if !name.is_empty() {
+        return name.to_owned();
+    }
+    standard().map(|label| tr(label).into_owned()).unwrap_or_default()
 }
 
 /// Keys printed on approval buttons: y / a / n for the usual kinds, digits otherwise.
@@ -218,12 +224,13 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             card_row(out, vec![Span::styled(padded, s)], inner);
         }
         if n > 6 {
-            card_row(out, vec![Span::styled(format!("… {} more lines · t shows the whole diff", n - 6), t.dim)], inner);
+            let more = format!("… {} more lines{}", n - 6, if out.thread { "" } else { " · t shows the whole diff" });
+            card_row(out, vec![Span::styled(more, t.dim)], inner);
         }
     }
     if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && e.data["command"].is_null()) {
         // As the apps show it: wrapped, up to the length a team change's card is held to.
-        let detail: String = detail.chars().take(crate::chat::manage::MAX_CARD_DETAIL).collect();
+        let detail: String = detail.chars().take(crate::chat::own_action::MAX_CARD_DETAIL).collect();
         for l in md::wrap(&[Span::styled(detail, t.secondary)], inner, &[], &[]) {
             card_row(out, l.spans, inner);
         }
@@ -329,10 +336,44 @@ mod tests {
     }
 
     #[test]
-    fn labels_keep_an_agents_own_option_name() {
+    fn labels_are_the_agents_own_option_names() {
         assert_eq!(option_label("Custom", "other"), "Custom");
         assert_eq!(outcome_label("Custom", "other"), "Custom");
-        assert_eq!(option_label("x", "reject_once"), tr("Deny"));
-        assert_eq!(outcome_label("x", "reject_once"), tr("Denied"));
+        assert_eq!(option_label(" No ", "reject_once"), "No");
+        assert_eq!(outcome_label("No", "reject_once"), "No");
+        assert_eq!(option_label("   ", "allow_always"), tr("Always allow"));
+        assert_eq!(outcome_label("", "reject_always"), tr("Never allowed"));
+        assert_eq!(outcome_label("", "other"), tr("Answered"));
+    }
+
+    #[tokio::test]
+    async fn cards_and_decided_lines_show_the_agents_option_names() {
+        use serde_json::json;
+        let app = crate::tui::app::test_app();
+        let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
+        let options = json!([
+            {"optionId": "once", "name": "Yes", "kind": "allow_once"},
+            {"optionId": "session", "name": "Always allow `create_issue`", "kind": "allow_always"},
+            {"optionId": "always", "name": "Always allow for all sessions", "kind": "allow_always"},
+            {"optionId": "deny", "name": "", "kind": "reject_once"}
+        ]);
+        let pending = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
+            "data": {"status": "pending", "title": "mcp.chat.send_message", "options": options}});
+        let (_, e) = Entry::parse(&pending).expect("an entry parses");
+        let mut out = Built::default();
+        permission_card(&mut out, &app, &e, &bot, 80);
+        let text = out.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        for label in ["Yes", "Always allow `create_issue`", "Always allow for all sessions", &tr("Deny")] {
+            assert!(text.contains(label), "{label} in {text}");
+        }
+        assert!(!text.contains(&*tr("Allow once")), "{text}");
+
+        let answered = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
+            "data": {"status": "answered", "selected": "session", "title": "mcp.chat.send_message", "options": options}});
+        let (_, decided_entry) = Entry::parse(&answered).expect("an entry parses");
+        let mut decided = Built::default();
+        decided_line(&mut decided, &decided_entry);
+        let decided_text = decided.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        assert!(decided_text.contains("Always allow `create_issue`"), "{decided_text}");
     }
 }

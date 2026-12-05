@@ -1,6 +1,5 @@
 package com.codync.android
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,9 +27,12 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
+import com.codync.android.core.ReplyThread
+import com.codync.android.core.NotificationDot
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkTask
+import com.codync.android.core.WhereKind
 import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.whereLine
@@ -81,27 +83,35 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
     }
 }?.takeIf(String::isNotEmpty)
 
+/** How a card lists its tasks ([WorkRowsHost]): [Numbered] with each row's turn in the mark's place (the event box);
+ *  [Outside] for the threads that take no seat, whose opening is counted (`outside_thread_opened`). */
+internal enum class WorkRowList { Plain, Numbered, Outside }
+
 /**
  * A bot's work rows with what they need around them (the desktop's `LiveWork`): each row's actions and the Stop and
- * Cut in dialogs. [content] places the rows: its `rows(tasks, numbered)` adds one per task to a card, [numbered] with
- * its turn in the mark's place. A row that needs the user goes to its card in the chat ([openCard], which finds it there;
- * null where that chat isn't at hand). Any other row of a task a thread has or had opens its thread ([openThread]).
+ * Cut in dialogs. [content] places the rows: its `rows(tasks, list)` adds one per task to a card, as [WorkRowList] says.
+ * A row that needs the user goes to its card in the chat ([openCard], which finds it there; null where that chat isn't
+ * at hand). Any other row of a task a thread has or had opens its thread ([openThread]). A row waiting for usage offers
+ * the bot's settings ([openSettings]).
  */
 @Composable internal fun WorkRowsHost(bot: Bot, state: AppState, store: AppStore, openCard: ((WorkTask) -> Unit)?, openThread: (WorkTask) -> Unit,
-    content: @Composable (rows: CardRows.(List<WorkTask>, Boolean) -> Unit) -> Unit) {
+    openSettings: () -> Unit, content: @Composable (rows: CardRows.(List<WorkTask>, WorkRowList) -> Unit) -> Unit) {
     // A change reaches the computer one at a time, and only while it's there.
     val enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy
     val chat = state.entries.filter { it.botId == bot.id }
     var question by remember(bot.id) { mutableStateOf<WorkQuestion?>(null) }
-    content { tasks, numbered ->
+    content { tasks, list ->
         for ((index, task) in tasks.withIndex()) row {
             val card = if (task.status == WorkStatus.NeedsYou) pendingCard(chat, task) else null
             val open: (() -> Unit)? = when {
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
                 else -> task.thread?.let { { openThread(task) } }
             }
-            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads), enabled, open, state.home,
-                number = (index + 1).takeIf { numbered }, source = { SourceMark(task, state.bots) }) { store.runWork(it, task, bot) { question = it } }
+            val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
+            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
+                number = (index + 1).takeIf { list == WorkRowList.Numbered }, source = { SourceMark(task, state.bots) }) {
+                store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
+            }
         }
     }
     WorkQuestionDialogs(question) { question = null }
@@ -110,10 +120,15 @@ internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.dat
 /** What Stop or Cut in asks about before it acts (iOS `WorkQuestion`): [task] of [bot]'s, on [store]'s computer. */
 internal class WorkQuestion(val cutIn: Boolean, val task: WorkTask, val bot: Bot, val store: AppStore)
 
-/** Does [action] on [task] of [bot]'s; Stop and Cut in ask first ([ask], answered by [WorkQuestionDialogs]). */
-internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask: (WorkQuestion) -> Unit) = when (action) {
+/**
+ * Does [action] on [task] of [bot]'s; Stop and Cut in ask first ([ask], answered by [WorkQuestionDialogs]), and the usage
+ * setting opens the bot's settings ([settings]).
+ */
+internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask: (WorkQuestion) -> Unit, settings: () -> Unit) = when (action) {
     WorkAction.Stop -> ask(WorkQuestion(cutIn = false, task, bot, this))
     WorkAction.CutIn -> ask(WorkQuestion(cutIn = true, task, bot, this))
+    WorkAction.StartAnyway -> workStartAnyway(bot.id, task.id)
+    WorkAction.Settings -> settings()
     WorkAction.First -> workFirst(bot.id, task.id)
     WorkAction.Drop -> dropWork(bot.id, task.id)
     WorkAction.Retry -> retryWork(bot.id, task.id)
@@ -174,6 +189,26 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     Box(Modifier.semantics { contentDescription = asking.name }) { BotAvatar(asking, bots, 14.dp, animated = false) }
 }
 
+/**
+ * One of the bot's group reply threads at work (desktop `ReplyRow`): its mark, the group symbol and the group's name
+ * (one of this computer's [bots]), what it does, its time. Its card row opens the group's chat, where its words and
+ * cards are.
+ */
+@Composable internal fun ReplyRow(reply: ReplyThread, bots: List<Bot>) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WorkMark(reply.status)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr("Group chat"))
+                Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(replyLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        reply.startedAt?.let { Elapsed(it) }
+    }
+}
+
 /** A thread the bot could still start, among the ones that run: one faint row, so the ceiling is visible. */
 @Composable internal fun FreeRow() {
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -182,7 +217,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     }
 }
 
-/** A task's status as a mark (iOS `WorkMark`): attention, a moving dot, a faint ring (waiting), a ring (done), the danger mark. */
+/** A task's status as a mark (iOS `WorkMark`): attention, the thinking orb, a faint ring (waiting), a ring (done), the danger mark. */
 @Composable internal fun WorkMark(status: WorkStatus) {
     val word = tr(status.title)
     Box(Modifier.size(16.dp).semantics { contentDescription = word }, contentAlignment = Alignment.Center) {
@@ -191,7 +226,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
             WorkStatus.Working -> ThinkingOrb(size = 13.dp, color = Palette.secondary)
             WorkStatus.Waiting -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.tertiary, CircleShape))
             WorkStatus.Done -> Box(Modifier.size(10.dp).border(1.5.dp, Palette.secondary, CircleShape))
-            WorkStatus.Failed, WorkStatus.Stopped -> Box(Modifier.size(8.dp).background(Palette.danger, CircleShape))
+            WorkStatus.Failed, WorkStatus.Stopped -> NotificationDotView(NotificationDot.Failed, label = status.title)
         }
     }
 }
@@ -200,12 +235,15 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * Where a task's thread works ([whereLine]), on its row and in its thread's header: the folder or the branch symbol, then
  * [text] (the folder or the branch unless said), cut in the middle when it doesn't fit.
  */
-@Composable internal fun WhereLabel(where: WhereLine, modifier: Modifier = Modifier, text: String = where.text) {
+@Composable internal fun WhereLabel(where: WhereLine, modifier: Modifier = Modifier, text: String = whereText(where)) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Symbol(where.kind.symbol, size = 12.dp, tint = Palette.tertiary)
         Text(text, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
 }
+
+/** What a where line says: its folder or branch, or "Own folder" in the user's language. */
+@Composable internal fun whereText(where: WhereLine) = if (where.kind == WhereKind.Own) tr(where.text) else where.text
 
 /** How long a thread has had a task (iOS `WorkElapsed`): counting while it works, fixed once it ended. */
 @Composable internal fun WorkElapsed(task: WorkTask) {
@@ -232,6 +270,6 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 /** A live task in the cut-in dialog: its title, what it does, how long. */
 internal fun cutInChoice(task: WorkTask, now: Long, tr: (String) -> String): String = listOfNotNull(
     task.title,
-    if (task.status == WorkStatus.NeedsYou) tr(task.status.title) else task.activity.takeIf(String::isNotEmpty)?.let(tr),
+    if (task.status == WorkStatus.NeedsYou) tr(task.status.title) else (phaseWords(task) ?: task.activity.takeIf(String::isNotEmpty))?.let(tr),
     task.startedAt?.let { timerText(now - it) },
 ).joinToString(" · ")

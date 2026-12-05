@@ -240,9 +240,13 @@ impl Display {
     /// Agent image size for this display.
     fn shot_size(&self) -> (u32, u32) {
         let s = self.shot_scale();
-        // Display sizes are a few thousand points: always in range.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        ((self.width * s).round() as u32, (self.height * s).round() as u32)
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "float to integer, which std can't check: each side is clamped to 0..=SHOT_MAX_EDGE first"
+        )]
+        let side = |points: f64| (points * s).round().clamp(0.0, SHOT_MAX_EDGE) as u32;
+        (side(self.width), side(self.height))
     }
 
     /// Agent image pixels → display points, rejecting points off the image.

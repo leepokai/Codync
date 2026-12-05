@@ -25,8 +25,21 @@ class CompactionTest {
         assertEquals(listOf(350_000L, 360_000L, 50_000L, 960_000L), listOf(354_000L, 355_000L, 10_000L, 5_000_000L).map(tokens::fit))
         assertEquals("120K", Compaction.Tokens(120_000).label)
         assertNull(bot(""", "compactionTokens": null""").compactionTokens)
+        assertEquals(400_000L, bot(""", "agentCompactSize": 400000""").agentCompactSize)
+        assertNull(bot("").agentCompactSize)
         val small = bot(""", "compactionTokens": {"min": 50000, "max": 90000, "step": 10000, "presets": []}""")
         assertEquals(emptyList<Long>(), small.compactionTokens!!.presets)
+    }
+
+    @Test fun `a model panel shows the choice short and its menu in full`() {
+        assertEquals(CompactionText("350K", verbatim = true), Compaction.Tokens(350_000).shortValue(null))
+        assertEquals("Auto shows the agent's own size", CompactionText("400K", verbatim = true), Compaction.Off.shortValue(400_000))
+        assertEquals(CompactionText("Auto"), Compaction.Off.shortValue(null))
+        assertEquals(CompactionText("Near the limit"), Compaction.NearLimit.shortValue(400_000))
+        assertEquals(CompactionText("Default", own = "400K"), Compaction.Off.fullLabel(400_000))
+        assertEquals(CompactionText("Auto (default)"), Compaction.Off.fullLabel(null))
+        assertEquals(CompactionText("Early"), Compaction.Early.fullLabel(null))
+        assertEquals(CompactionText("120K", verbatim = true), Compaction.Tokens(120_000).fullLabel(400_000))
     }
 
     @Test fun `a typed size reads in thousands of tokens`() {

@@ -11,6 +11,10 @@ impl Hub {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
         v["managedWorkspace"] = crate::agent::workspace::is_managed(cfg).into();
+        // The bot editor's switch: a view of the bot's `cloud:* → <bot> deny` row.
+        v["reachableByAssistants"] = crate::access::open_to_cloud(&crate::access::load(&self.store), cfg).into();
+        // `worktreeMode` as the bool older apps read and send back.
+        v["threadWorktrees"] = cfg.worktree_mode.as_bool().into();
         // Null where there is no switch to show.
         v["harnessMemory"] =
             (!cfg.is_group() && crate::agent::own_memory::switchable(cfg)).then_some(cfg.harness_memory).into();
@@ -19,6 +23,9 @@ impl Hub {
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, &cfg.id)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
+        // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
+        v["agentCompactSize"] =
+            compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();
@@ -26,9 +33,17 @@ impl Hub {
             v["devServers"] = self.dev_servers.wire(&cfg.id);
             // What the bot works on away from the chat, and what waits for it.
             v["work"] = crate::chat::work::wire(self, cfg);
-            // Its folder is in a git repository. For a project folder (not `managedWorkspace`) that is where
-            // `threadWorktrees` matters, and a client shows its switch: the bot's own folder never gets worktrees.
-            v["gitRepo"] = crate::chat::work::in_repo(&cfg.cwd).into();
+            // Its group reply threads that work now: threads too, but outside its box and its seats.
+            v["replyThreads"] = crate::chat::group::thread::working(self, &cfg.id);
+            // Which of its projects are in a git repository (`projectGitRepos`, in `projects`' order): where the
+            // worktree mode matters, and a client shows it. `gitRepo`, for older apps: its default project is one
+            // (the bot's own folder never gets worktrees).
+            let repos: Vec<bool> = cfg.projects.iter().map(|p| crate::chat::work::in_repo(p)).collect();
+            // Its default project's own agent config and whether the chat uses it (`agent::project_settings`), as
+            // last built off this lock.
+            v["projectSettings"] = crate::agent::project_settings::snapshot(self, cfg);
+            v["gitRepo"] = repos.first().copied().unwrap_or_default().into();
+            v["projectGitRepos"] = repos.into();
             // Whether the host can run git at all: without it a repository gets no worktrees either.
             v["gitInstalled"] = crate::git::installed().into();
         }
@@ -51,13 +66,22 @@ impl Hub {
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
-            let agent = rt.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str());
-            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, agent));
+            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            if let Some(step) = &rt.agent_step {
+                // The step's model settings, for the message box's model panel; how the agent heading the chain rests
+                // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
+                // goes back to it.
+                let on = crate::agent::fallback::effective(cfg, step.step);
+                v["agentStep"]["modelOptions"] = json!(on.model_options);
+                let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
+                v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
+                v["agentStep"]["headBack"] = head_rest.is_none().into();
+            }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
         v["fastModeIssue"] = rt.fast_mode.issue().into();
@@ -65,6 +89,8 @@ impl Hub {
         v["unread"] = badge.unread.into();
         // How many of those are cards waiting on the user: the badge turns amber.
         v["waiting"] = badge.waiting.into();
+        // The one mark the roster shows for it: amber while a card waits, else white while something is unread.
+        v["dot"] = json!(crate::hub::Dot::of_chat(badge));
         let preview = last.as_ref().map(|l| match &l.author {
             // A group names who spoke.
             Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),

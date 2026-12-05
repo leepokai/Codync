@@ -7,6 +7,15 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// Who started a bot's new session (`Cmd::NewSession`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartedBy {
+    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
+    User,
+    /// A group member's reply thread that took its most turns (`chat::group::thread`): nobody reads that chat.
+    Rollover,
+}
+
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
@@ -27,6 +36,13 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
+    /// A thread answered the bot's `ask_thread` after the call gave up waiting, or asks the bot something
+    /// (`ask_chat`): a turn in its chat with it.
+    TaskAnswer {
+        prompt: String,
+        /// The task's hops: a task added in that turn carries them on.
+        hops: u8,
+    },
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,
@@ -100,10 +116,11 @@ pub enum Cmd {
         deadline: std::time::Instant,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
-    /// The user pressed one of a card's options (`respondDecision`).
+    /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,
         choice: String,
+        by: Option<crate::chat::work::external::StartedBy>,
         reply: tokio::sync::oneshot::Sender<Result<Value>>,
     },
     Permission {
@@ -116,7 +133,15 @@ pub enum Cmd {
         detail: String,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    NewSession,
+    /// The bot's main session starts over: who asked decides whether the chat shows it.
+    NewSession(StartedBy),
+    /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
+    /// reply carries the message's text for their message box.
+    Rewind {
+        entry_id: String,
+        folder: bool,
+        reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
@@ -124,6 +149,11 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
+    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// its reply, for the bot's dreaming as its own chat's turns are.
+    Dream(crate::chat::naming::Turn),
+    /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.
+    DreamRecount,
     Shutdown,
 }
 
@@ -133,6 +163,10 @@ pub(super) enum Queued {
     TaskReport(crate::chat::work::Report),
     WorkflowStep(String),
     Watchdog(crate::chat::work::Stuck),
+    TaskAnswer {
+        prompt: String,
+        hops: u8,
+    },
     User {
         lane: Lane,
         entry_id: String,
@@ -166,13 +200,16 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
+    /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
+    /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
+    TaskAnswer,
 }
 
 impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::TaskReport | Self::Watchdog => false,
+            Self::Opening | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => false,
             Self::FollowUp => true,
         }
     }
@@ -181,14 +218,14 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::TaskReport | Self::Watchdog => true,
+            Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => true,
         }
     }
 
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::TaskReport => TurnSource::Host,
+            Self::Opening | Self::TaskReport | Self::TaskAnswer => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
         }

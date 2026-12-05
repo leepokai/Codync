@@ -1,34 +1,35 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chainedMoves, foldsAfterRename, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
+import type { Dot } from '../../shared/dot.ts'
+import { byStatusGroup, chainedMoves, foldsAfterRename, hiddenSection, keepPlaces, rosterStatus, statusRuns, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
 
-const item = (id: string, section?: string, { pinned = false, unread = 0, waiting = 0 } = {}) => ({ id, bot: { pinned, section, unread, waiting } })
+const item = (id: string, section?: string, { pinned = false, dot = null as Dot | null } = {}) => ({ id, bot: { pinned, section, dot } })
 type Item = ReturnType<typeof item>
 
-/** Each line as text: a row's id, the "Bots" label, or a header's name, count, unread and fold. */
+/** Each line as text: a row's id, the "Bots" label, or a header's name, count, dot and fold. */
 const outline = (lines: RosterLine<Item>[]) =>
   lines.map((line) => (line.kind === 'row' ? line.item.id : line.kind === 'label' ? 'BOTS'
-    : `${line.name} ${line.count} ${line.unread}${line.folded ? ' folded' : ''}: ${line.items.map((i) => i.id).join(' ')}`))
+    : `${line.name} ${line.count} ${line.dot ?? '-'}${line.folded ? ' folded' : ''}: ${line.items.map((i) => i.id).join(' ')}`))
 
-test('a section waits on the user while one of its bots does (#366)', () => {
-  const waiting = (roster: Item[]) => rosterGroups(roster, []).map((group) => `${group.name} ${group.waiting}`)
-  assert.deepEqual(waiting([item('a', 'Work', { unread: 2, waiting: 1 }), item('b', 'Work'), item('c', 'Home')]), ['Home false', 'Work true'])
+test("a section's dot is the highest of its bots': amber while one of them waits on the user (#366)", () => {
+  const dots = (roster: Item[]) => rosterGroups(roster, []).map((group) => `${group.name} ${group.dot}`)
+  assert.deepEqual(dots([item('a', 'Work', { dot: 'unread' }), item('b', 'Work', { dot: 'needsYou' }), item('c', 'Home')]), ['Home null', 'Work needsYou'])
 })
 
 test('pinned rows first, then sections by name, then rows without a section under the label', () => {
   const roster = [
     item('pinned-work', 'Work', { pinned: true }),
     item('loose'),
-    item('work-1', 'Work', { unread: 2 }),
+    item('work-1', 'Work', { dot: 'unread' }),
     item('home', 'personal'),
-    item('work-2', 'Work', { unread: 3 }),
+    item('work-2', 'Work'),
     item('apps', 'apps'),
   ]
   assert.deepEqual(outline(rosterLines(roster, [])), [
     'pinned-work',
-    'apps 1 0: apps',
-    'personal 1 0: home',
-    'Work 2 5: work-1 work-2',
+    'apps 1 -: apps',
+    'personal 1 -: home',
+    'Work 2 unread: work-1 work-2',
     'BOTS',
     'loose',
   ])
@@ -47,7 +48,7 @@ test('every bot in on-screen order: pinned first, then section by section in the
 test('a folded section keeps its rows for the fold, but only its header is on screen', () => {
   const roster = [item('a', 'Work'), item('b', 'Work'), item('c')]
   const lines = rosterLines(roster, ['Work'])
-  assert.deepEqual(outline(lines), ['Work 2 0 folded: a b', 'BOTS', 'c'])
+  assert.deepEqual(outline(lines), ['Work 2 - folded: a b', 'BOTS', 'c'])
   assert.deepEqual(shownRows(lines).map((i) => i.id), ['c'])
   assert.deepEqual(shownRows(rosterLines(roster, [])).map((i) => i.id), ['a', 'b', 'c'])
 })
@@ -58,7 +59,7 @@ test('a section only its pinned bots are in has no header, and no header means n
 
 test('the label shows only with a section header and a bot in none', () => {
   assert.deepEqual(outline(rosterLines([item('a'), item('b')], [])), ['a', 'b'])
-  assert.deepEqual(outline(rosterLines([item('p', undefined, { pinned: true }), item('a', 'Work')], [])), ['p', 'Work 1 0: a'])
+  assert.deepEqual(outline(rosterLines([item('p', undefined, { pinned: true }), item('a', 'Work')], [])), ['p', 'Work 1 -: a'])
 })
 
 test('a bot moves past bots with the same pin state and section; pinned bots ignore sections', () => {
@@ -69,6 +70,28 @@ test('a bot moves past bots with the same pin state and section; pinned bots ign
   assert.equal(sameRosterGroup(bot(), bot('')), true)
   assert.equal(sameRosterGroup(bot('Work', true), bot('Home', true)), true)
   assert.equal(sameRosterGroup(bot('Work', true), bot('Work')), false)
+})
+
+test('Group by status stands the bots in no section by status group, each in its order; pins and sections stay', () => {
+  const bot = (id: string, status: string, change: { pinned?: boolean; section?: string; dot?: Dot | null } = {}) =>
+    ({ bot: { id, status, outside: null, dot: null, work: [], pinned: false, ...change } })
+  const items = [bot('idle1', 'idle'), bot('pin', 'needsYou', { pinned: true }), bot('work', 'working'), bot('sec', 'needsYou', { section: 'Work' }), bot('asks', 'needsYou'), bot('new', 'idle', { dot: 'unread' }), bot('idle2', 'idle')]
+  assert.deepEqual(byStatusGroup(items).filter((i) => rosterStatus(i.bot)).map((i) => i.bot.id), ['asks', 'new', 'work', 'idle1', 'idle2'])
+  assert.deepEqual(items.map((i) => rosterStatus(i.bot)), ['rest', null, 'working', null, 'needsYou', 'unread', 'rest'])
+  assert.deepEqual(statusRuns(items.filter((i) => rosterStatus(i.bot)), rosterStatus).map((run) => `${run.group}=${run.items.map((i) => i.bot.id).join(',')}`),
+    ['needsYou=asks', 'unread=new', 'working=work', 'rest=idle1,idle2'], 'together whatever order they come in')
+  // A drag stays in its group, and only moves the bot among that group's places in the user's order.
+  assert.equal(sameRosterGroup(items[0]!.bot, items[6]!.bot, rosterStatus), true)
+  assert.equal(sameRosterGroup(items[0]!.bot, items[2]!.bot, rosterStatus), false)
+  assert.equal(sameRosterGroup(items[0]!.bot, items[2]!.bot), true, 'off, one group')
+  const group = (key: string) => key.startsWith('i') ? 'rest' : key
+  assert.deepEqual(keepPlaces(['i1', 'w', 'i2', 'n'], ['n', 'w', 'i2', 'i1'], group), ['i2', 'w', 'i1', 'n'])
+  // The groups as the drag began: a bot whose status changed meanwhile isn't moved by it.
+  const lifted = new Map([['a', 'rest'], ['b', 'working'], ['c', 'rest']])
+  assert.deepEqual(keepPlaces(['a', 'b', 'c'], ['b', 'c', 'a'], (key) => lifted.get(key)), ['c', 'b', 'a'])
+  // A bot added or gone during the drag keeps its place, and none shows twice.
+  assert.deepEqual(keepPlaces(['new', 'a', 'b', 'c'], ['b', 'a', 'c'], () => 'rest'), ['new', 'b', 'a', 'c'])
+  assert.deepEqual(keepPlaces(['a', 'c'], ['c', 'gone', 'a'], () => 'rest'), ['c', 'a'])
 })
 
 test('every section once, sorted by name', () => {
@@ -169,4 +192,12 @@ test('sections show only on hosts from 2.32.0, dev builds included', () => {
   assert.equal(hostHasSections('2.31.2'), false)
   assert.equal(hostHasSections('2.32.0'), true)
   assert.equal(hostHasSections('2.32.1-dev'), true)
+})
+
+test('the Hidden section lists its bots by name and shows their rows only while open', () => {
+  const items = [{ bot: { name: 'zeta' } }, { bot: { name: 'Alpha' } }, { bot: { name: 'beta' } }]
+  const folded = hiddenSection(items, false)
+  assert.deepEqual(folded.items.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
+  assert.deepEqual(folded.shown, [])
+  assert.deepEqual(hiddenSection(items, true).shown.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
 })

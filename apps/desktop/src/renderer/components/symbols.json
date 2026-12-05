@@ -15,6 +15,7 @@
 "arrow.right.to.line",
 "arrow.triangle.2.circlepath",
 "arrow.triangle.branch",
+"arrow.triangle.pull",
 "arrow.turn.down.right",
 "arrow.up",
 "arrow.up.doc.on.clipboard",
@@ -177,5 +178,6 @@
 "checkmark.shield",
 "exclamationmark.shield",
 "list.bullet.clipboard",
-"app.dashed"
+"app.dashed",
+"questionmark.circle"
 ]

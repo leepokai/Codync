@@ -74,6 +74,23 @@ actor FakeRemote: RemoteTransport {
         if !heldUsageOrders.isEmpty { heldUsageOrders.removeFirst().resume() }
     }
 
+    /// The apps `mcpClients` lists; `mcpClientRevoke` takes one away.
+    private var mcpApps = ["a", "b"]
+    private var holdsMcpApps = false
+    private var heldMcpApps: CheckedContinuation<Void, Never>?
+    /// The next `mcpClients` answers what it read only once `answerMcpApps` is called.
+    func holdNextMcpApps() { holdsMcpApps = true }
+    func answerMcpApps() { heldMcpApps?.resume(); heldMcpApps = nil }
+
+    private func readMcpApps(_ body: Data) async throws -> Data {
+        let reply = try respond("mcpClients", body)
+        if holdsMcpApps {
+            holdsMcpApps = false
+            await withCheckedContinuation { heldMcpApps = $0 }
+        }
+        return reply
+    }
+
     private func receiveUsageOrder(_ body: Data) async {
         let ids = (try? JSONSerialization.jsonObject(with: body) as? [String: [String]])?["ids"]
         usageOrders.append(ids ?? [])
@@ -136,6 +153,16 @@ actor FakeRemote: RemoteTransport {
             return Data(#"{"instructions":"Be the relay.","tools":[],"credential":"token-\#(n)"}"#.utf8)
         case "setUsageOrder":
             return Data(#"{"providers":[]}"#.utf8)
+        case "mcpClients":
+            let rows = mcpApps.enumerated().map { #"{"id":"\#($1)","label":"App \#($1)","access":"ask","createdAt":\#($0),"expiresAt":0}"# }
+            return Data(#"{"clients":[\#(rows.joined(separator: ","))]}"#.utf8)
+        case "mcpClientRevoke":
+            let id = (try JSONSerialization.jsonObject(with: body) as? [String: String])?["id"]
+            mcpApps.removeAll { $0 == id }
+            return Data("{}".utf8)
+        case "olderThreads":
+            let row = #"{"botId":"b1","id":"t1","title":"Old","status":"done","thread":"th-1","createdAt":1,"endedAt":5}"#
+            return Data(#"{"threads":[\#(row)],"more":false}"#.utf8)
         case "createBot", "updateBot":
             // The host's reply bot, which never carries a custom icon (icons sync on their own).
             let id = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["id"] as? String ?? "new"
@@ -147,6 +174,7 @@ actor FakeRemote: RemoteTransport {
 
     nonisolated func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
+        if method == "mcpClients" { return try await readMcpApps(body) }
         return try await respond(method, body)
     }
 

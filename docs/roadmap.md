@@ -1,111 +1,196 @@
 # Roadmap
 
-Status: **proposed**, 2026-11-03. Four long-running tracks, in the order the owner listed them. Each track links to the
-doc that holds its current behavior and its detailed plan. Shipped work stays in those docs, not here; when a track
-finishes a step, update its plan doc in the same change and trim the item below.
+Direction agreed with the owner: **personal agent first, multiplayer AI later**, 2026-11-13. Reviewed 2026-12-04:
+the owner's next design and optimization focus is **cloud agent infra** ([track 4](#4-cloud-agent-infra)).
+The stages define product priorities; the four technical tracks support them continuously.
+These are goals and acceptance criteria, not claims of shipped behavior or commitments to release dates.
 
-Rules that apply to every track: [CLAUDE.md](../CLAUDE.md) (version bumps, e2e, cross-platform UI), [docs/plans/](plans/)
-(detailed plans), [docs/archive/](archive/README.md) (finished plans).
+Detailed plans live in [plans/](plans/); current behavior lives in [features/](features/).
+Move completed plans to [archive/](archive/README.md) and update corresponding feature docs.
+Each stage and track below lists what has landed since the last review (with the feature page that describes it),
+what is in progress and what is next.
 
-## 1. Cloud plan
+## Product stages
 
-Goal: users who want their bots on a cloud computer bring their own sandbox, with no charge from Codync and without
-changing how the host owns the logic.
+### 1. Personal agent: daily tasks and project work
 
-Where it stands:
+Make one person's everyday agent useful and dependable. The immediate milestone is:
 
-- The Codync cloud already carries the encrypted relay (`cloud/`, ComputerRelay DO), accounts, public routine
-  webhooks and the cloud assistant connector (`mcp.codync.dev`, [cloud assistants](features/cloud-assistants.md)).
-- A private relay is supported and has no accounts ([relay reference](reference/remote-relay.md)).
-- The product direction (owner, 2026-11-06): Codync charges nothing, and users bring their own sandbox and API key.
-  Memoh (self-hosted per-bot cloud computers) is a possible option; its role is not decided yet.
-- `feat/cloud-boat` has the cloud computer flow on Boat, so far with one Codync-held key.
-- `cloud/` is deployed by hand, never by CI ([deployment](guides/environments-and-deployment.md#releasing-cloud-changes)).
+**Daily conversation → select a project → execute a coding task → inspect the result → return to daily conversation.**
 
-Next steps:
+- Bot-based work retains the bot's identity, personal preferences, conversations and routines.
+- Project-based work makes the computer, repository, working directory, task context, execution state and results explicit.
+- Personal preferences can carry across tasks; project knowledge, permissions and execution context have clear boundaries.
+- Entering a project task must not silently reconfigure unrelated conversations or routines.
+- Starting, cancelling, recovering and understanding a failed task are part of the experience.
 
-1. Decide how users bring a sandbox: which providers come first and where their API key lives. Write the decision in
-   `docs/design/` before building.
-2. Prove one end-to-end path: sign in, start a cloud computer on the user's own sandbox, pair a phone, run a bot, read
-   the reply.
+Done when: a user completes this flow without recreating a bot or accidentally mixing project contexts, with consistent
+behavior on desktop, iPhone, Android and terminal. See the [personal agent integration plan](plans/personal-agent-experience.md).
 
-Done when: a new user can bring a sandbox, get a working cloud computer, and use it from the iPhone and desktop apps with
-no local computer, and the relay docs describe it.
+Landed since 2026-11-13 (on `dev`; the plan holds the acceptance evidence):
 
-## 2. codync-network: long-term upkeep and stable bot-to-bot exchange
+- A bot lives in its own folder and sends work to its projects ([bot workspaces](features/bot-workspaces.md),
+  [bots, projects and threads](plans/bots-projects-threads.md)); its chat reads its default project's agent settings
+  ([project agent settings](features/project-agent-settings.md)).
+- Long work runs as tasks taken by the bot's threads, so the chat stays free; threads can also start without a bot,
+  carry files, show their pull request, and report back ([work](features/work.md), [event box](plans/event-box.md)).
+- Recovery: bots, long turns and thread tasks keep working through a host restart
+  ([agent shim](architecture/agent-shim.md)); a watchdog catches stuck tasks; [rewind](features/rewind.md) takes a
+  chat back to one of the user's messages.
+- Continuity across agents: [fallbacks](features/agent-fallback.md) carry a turn on when an agent runs out of usage,
+  switching agent or [login profile](features/login-profiles.md) carries the conversation over.
 
-Goal: computers on several networks keep talking as the set of agent types grows, and bot-to-bot messages behave the
-same whatever agent is on each end.
+In progress: the plan's audit and design (step A) is largely answered by threads and projects; the open decisions of
+[bots, projects and threads](plans/bots-projects-threads.md#open) remain.
+Next: walk the acceptance scenarios end to end on every client and record the evidence in the plan; then step C
+(harden across the agent capability matrix).
 
-Where it stands: [codync-network](features/codync-network.md), [what's left](plans/codync-network-next.md), and
-[bot collaboration](features/bot-collaboration.md). Still open there: Codync-run relays (waiting for the owner to
-rent servers), the account networks, and the screen and rules items in the plan.
+### 2. Personal agent across computers
 
-Next steps:
+Make the same person's local computers, remote computers and cloud computers understandable execution destinations.
+Build on the existing network and cloud paths.
 
-1. Close the open packages in `plans/codync-network-next.md` in build order; move finished ones into the feature doc.
-2. Conformance tests for bot-to-bot exchange: one fixture per agent type (Claude, Codex, and each ACP registry agent
-   that can run a bot), checking the same message flow: request, reply, timeout, refusal, and a routine that a bot may
-   not run for another bot.
-3. Keep `host/crates/network` at its 0.x version rule: every release that changes it bumps `codync-network`.
-4. Upkeep: each release, run the conformance set against the current agent versions and record failures in
-   [upstream agent bugs](upstream-agents/README.md) when they come from an agent.
+- Make destination and handoff explicit, including the context and access the receiving agent gets.
+- Keep status and results understandable through disconnection, reconnect, timeout and remote failure.
+- Validate communication between supported coding agents before expanding the agent list.
+- Make cloud lifecycle management support the same personal workflows.
 
-Done when: the conformance set passes on every supported agent type across two computers, on the same network, in CI
-or in a documented manual run, and the network docs list no open "Beta" gaps.
+Done when: a user sends a task to another computer they own and can track where it runs, its result and failure reason.
+Validate on two real hosts. This does not promise transparent migration of a live ACP session or automatic sharing of
+all memory and credentials.
 
-## 3. Memory (codync-mem): benchmarking and optimization
+Landed since 2026-11-13: new threads pick their computer; coding agent sessions and cloud assistants get a Network
+address and mailbox; one access rules table covers cloud assistants, sessions, apps and computers
+([codync-network](features/codync-network.md), [cloud assistants](features/cloud-assistants.md),
+[MCP access](features/mcp-access.md)); a cloud computer can be started from the phone's first setup.
+Next: the cloud computer as a first-class destination for the stage 1 flow, through
+[cloud agent infra](#4-cloud-agent-infra); two-host acceptance runs.
 
-Goal: measure how well bot memory works, then improve it with numbers, not guesses.
+### 3. Multiplayer AI
 
-Where it stands: [context and memory](features/context-and-memory.md) and the design in
-[bot memory](design/bot-memory.md). Bot memory is files (`MEMORY.md` and notes) that the bot edits; dreaming tidies them
-into topic notes. The open choice is between a harness's own memory and `codync-mem`
-([harness memory](plans/harness-memory.md)).
+After personal workflows and cross-computer boundaries are dependable, define shared agents and projects,
+membership, permissions, collaborative tasks and attributable activity.
 
-Next steps:
+Entry condition: stages 1 and 2 pass their acceptance scenarios, including context boundaries and recovery.
+Detailed multiplayer behavior and acceptance criteria need a separate design before implementation. Existing
+collaboration remains maintained throughout; this ordering governs new product expansion. Not started.
 
-1. Write a benchmark set: a fixed script of conversations per bot, with questions whose answers depend on earlier
-   sessions. Keep it in `host/crates/memory` tests or a fixtures folder; no real user data.
-2. Metrics: recall (right fact returned), precision (no wrong or stale fact), tokens added to each turn, time to
-   first token, and notes size after N dreams.
-3. Run it on the current memory, then on the harness-memory option, and publish the table in `docs/reference/`.
-4. Optimize the worst metric first. Keep the rule that memory is never full: dreaming moves detail into topic notes.
-5. Use the result to decide the harness-vs-`codync-mem` question, and record the decision in the harness-memory plan.
+## Four continuous technical tracks
 
-Done when: the benchmark runs from one command, its results are in the repo, and the default memory choice is backed
-by those results.
+### 1. ACP compatibility and agent process management
 
-## 4. ACP coordination and long-term maintenance
+Goal: supported agents execute tasks reliably throughout their lifecycle.
 
-Goal: every agent that Codync drives over ACP keeps working as adapters change, and the patches around them shrink
-over time.
+- Cover launch, authentication failure, session resume, cancellation, crash recovery, process cleanup and host restart.
+- Define ownership and lifecycle for task processes and background programs so cancellation and recovery are predictable.
+- Maintain common conformance scenarios with capability-specific expectations for each supported adapter/version.
+- Record upstream defects, workarounds and removal conditions; recheck when adapters change and before release.
 
-Where it stands: the host drives agents over ACP (`host/crates/agent/src/acp.rs`, `host/src/agent/bot/`). Each agent bug,
-patched in the host or not, has a row on its agent's page in [upstream agent bugs](upstream-agents/README.md) (last
-checked 2026-11-02). Open upstream items include codex-acp#647 (429s and other errors sent as reply text) and the JetBrains AIR opt-in that works around it.
+Acceptance: supported lifecycle scenarios pass, unsupported capabilities are explicit, failures reach the user,
+and every workaround has a documented reason and removal condition.
 
-Next steps:
+Landed since 2026-11-13: agents run under a shim and outlive a host restart ([agent shim](architecture/agent-shim.md));
+typed agent events and ACP elicitation in [codync-agent](features/codync-agent.md); background programs end with
+their thread ([work](features/work.md), [dev servers](features/dev-servers.md)); agent installs run in the
+background; the idle stop follows the prompt cache ([plan](plans/idle-and-prompt-cache.md), partly built).
+Next: the rest of the idle stop plan; a conformance run per adapter before each release.
 
-1. Make the adapter check a routine: on each release, check every registry adapter version against the workaround
-   table; delete rows whose upstream fix has shipped, and add rows for new bugs in the same change.
-2. Track upstream issues in one list (owner, status, which workaround it unblocks) and re-check it on the same cadence.
-3. Once an adapter's rows are mostly gone, reconsider its place in the registry, or whether another implementation is
-   worth it. Record the decision in the workarounds doc.
-4. Keep the ACP parser tolerant (updates stay `serde_json::Value`), and add a test for each new adapter variant seen
-   in the field.
+References: [conversation runtime](architecture/conversation-runtime.md),
+[upstream agent bugs](upstream-agents/README.md), [dev servers](features/dev-servers.md).
 
-Done when: the workaround table is checked on every release, each row names an upstream issue or a delete condition,
-and no adapter is patched in code without a row.
+### 2. Agent memory
 
-## Order and dependencies
+Goal: useful continuity with understandable personal, bot and project boundaries.
 
-- Track 1 (cloud) sets the cloud option; it does not block the others.
-- Track 2 needs the adapter list from track 4, so run track 4's routine check first.
-- Track 3 feeds track 1 if cloud computers need a memory default.
+- Define what carries from daily work to a project, what stays scoped to that project, and how users inspect or forget it.
+- Resolve Codync-memory versus harness-memory choices with explicit ownership and tradeoffs.
+- Benchmark recall, wrong or stale recall, tokens added, latency and growth after repeated consolidation.
+- Include cross-project leakage and forgotten information returning in acceptance scenarios.
 
-## Open questions
+Acceptance: repeatable fixtures support memory decisions; switching work contexts preserves relevant preferences
+without exposing unrelated project knowledge. Storage and harness details remain in their authoritative docs.
 
-- Which sandbox providers can users bring first (Boat, Memoh or others)?
-- Does the memory benchmark run in CI, or as a manual run on a dev computer?
-- Who owns the adapter check each release (a routine, or the release checklist)?
+Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
+was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)).
+Next: the repeatable memory fixtures and the harness-memory choice ([harness memory](plans/harness-memory.md)).
+
+References: [context and memory](features/context-and-memory.md), [bot memory](design/bot-memory.md),
+[harness memory](plans/harness-memory.md).
+
+### 3. Agent network and coding agent support
+
+Goal: reliable exchange between agents on the user's computers, with more agents added when they can be maintained.
+
+- Prioritize open network work that blocks personal cross-computer workflows.
+- Test request, reply, timeout, refusal, reconnect and prohibited operations across supported agent combinations.
+- Distinguish transport delivery from task acceptance and completion; document retry and duplicate behavior.
+- Add agents based on user needs, demonstrated compatibility and ongoing maintenance cost.
+
+Acceptance: documented supported combinations pass two-host scenarios and expose actionable failure states.
+
+Landed since 2026-11-13: coding agent sessions on the Network (address, mailbox, letters through their hooks);
+cloud assistant addresses and mailboxes, stages A to C ([plan](plans/cloud-assistant-addresses.md)); relayed replies
+survive a host restart and arrive once; MCP access for outside apps ([MCP access](features/mcp-access.md)).
+In progress: cloud assistant cleanup (D) waits on its gates. Next: the open packages of
+[remaining network work](plans/codync-network-next.md) that block stage 2.
+
+References: [codync-network](features/codync-network.md), [remaining network work](plans/codync-network-next.md),
+[bot collaboration](features/bot-collaboration.md).
+
+### 4. Cloud agent infra
+
+Goal: a coding agent runs in the cloud as dependably as on the user's own computer, is there when no local computer
+runs, costs little while idle, and fails in ways the user understands and recovers from.
+
+This track replaces "agent cloud sandbox management" (2026-12-04) and widens it from the sandbox's lifecycle to the
+whole path a cloud agent depends on. It stays a technical track rather than a stage: it carries the stage 1 flow onto
+cloud computers and makes them one destination of stage 2, so the product order does not change.
+
+- **Execution destination**: a cloud computer as an explicit place to run a thread or task, with its project there
+  and its result inspectable from any device.
+- **Provisioning and lifecycle**: create, claim, sleep, wake, back up, restore and delete as a recorded state machine
+  that resumes or rolls back, never leaving an orphaned machine or bill.
+- **Cost and idle shutdown**: what keeps a computer awake, wake latency, the provider's start limits, visible cost.
+- **Agents in the cloud**: installs and updates in the agent user's home, headless sign-in, sign-ins that survive
+  sleep and restore.
+- **Secrets and vault**: close the keeper's open follow-ups, MFA for accounts with a cloud computer, encryption at rest.
+- **Reachability**: wake on every path (devices, mailbox, webhooks, cloud assistants, network peers), quick reconnect,
+  clear asleep/waking/unreachable states.
+- **Observability**: outcome and duration of each operation, failure categories, a fleet view; never content.
+- **Update channel**: staged rollout with a health check and rollback; dev computers on the dev release channel.
+- **Reliability and recovery**: durable work across sleep, provider outages, expired snapshots and failed updates.
+- **Providers**: another adapter only after the above works on Boat and a concrete need asks for it.
+
+Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1), the host's own idle decision with
+relay wakes, day-10 backups and restore, the keeper with proxied secrets, cloud-owned soft and hard updates, `cloud_*`
+analytics events, and isolated cloud e2e runs ([Codync Cloud](plans/codync-cloud.md),
+[cloud computer testing](guides/cloud-computer-testing.md)). Since 2026-11-13: step-by-step setup in one sheet and a
+cloud computer started from the phone's first setup. Open design questions (workspace model, idle definition, wake
+budget, headless sign-in, host isolation from agents, operation state, rollout, fleet health) and the detail are in
+the [cloud agent infra plan](plans/cloud-agent-infra.md) (proposed).
+
+Acceptance: from a phone with no other computer, a user provisions a cloud computer, signs into an agent, runs the
+stage 1 flow on a project there and inspects the result from another device; the computer sleeps and wakes for a
+device, a message, a routine and a cloud assistant within the agreed latency; a failed provision, wake, update or
+restore ends in a visible state with a recovery path and no orphaned machine; sign-ins, projects and memory survive
+sleep, a restore and an update; agents can't read proxied secrets; each operation has an outcome and duration in
+analytics.
+
+References: [cloud agent infra plan](plans/cloud-agent-infra.md), [Codync Cloud](plans/codync-cloud.md) (current
+BYOC implementation and its remaining delivery work), [remote relay](reference/remote-relay.md). Codync remains free;
+users bring their own provider account. Cloud changes follow the
+[manual deployment rules](guides/environments-and-deployment.md#releasing-cloud-changes).
+
+## Maintenance and execution
+
+Issue and PR maintenance runs throughout every stage, following the
+[roadmap maintenance guide](guides/roadmap-maintenance.md) and existing [issue and PR review](guides/issue-pr-review.md).
+
+Focus on one product milestone at a time. Fix serious reliability regressions as they arise; choose technical work
+by the milestone it enables. Stage 1 started with ACP/process reliability and memory/context boundaries; its
+acceptance walk is what remains. The design and optimization focus from 2026-12-04 is
+[cloud agent infra](#4-cloud-agent-infra), which carries the stage 1 flow onto cloud computers and opens stage 2.
+Product logic remains in the host under the [ownership rules](architecture/overview.md#host-owns-the-logic).
+
+Review this roadmap at milestone completion and when user evidence changes priorities. Do not infer completion from
+a merged PR alone: record release and acceptance evidence in the detailed plan.

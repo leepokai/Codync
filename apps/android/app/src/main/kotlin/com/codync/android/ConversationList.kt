@@ -20,15 +20,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -40,23 +43,31 @@ import kotlinx.coroutines.launch
 
 /**
  * A conversation's scrolling list (iOS `ConversationList`): it opens at the newest message (then `onOpened`) and follows
- * it as messages arrive (`last`, `rev`, `working`) or load above (`first`) until the reader scrolls away; then a round button
- * leads back down. With `refresh`, a pull past the top runs it, its indicator at `indicatorTop`.
+ * it as messages arrive (the last of `rows`, `rev`, `working`) or load above (the first) until the reader scrolls away;
+ * then a round button leads back down. The reader's own new message always brings it back down. `content` wraps each
+ * message row in [RowIn] with the [Arrivals] it gets, so new ones pop in. With `refresh`, a pull past the top runs it,
+ * its indicator at `indicatorTop`.
  */
-@Composable internal fun ConversationList(list: LazyListState, first: String?, last: String?, rev: Long?, working: Boolean, padding: PaddingValues,
+@Composable internal fun ConversationList(list: LazyListState, rows: List<ArrivingRow>, rev: Long?, working: Boolean, padding: PaddingValues,
     refresh: (suspend () -> Unit)? = null, indicatorTop: Dp = 0.dp, reveal: ConversationReveal? = null, onOpened: () -> Unit = {},
-    content: LazyListScope.() -> Unit) {
+    content: LazyListScope.(Arrivals) -> Unit) {
     val bottom = padding.calculateBottomPadding()
-    val following = rememberFollowing(list, first, last, rev, working, bottom, onOpened)
+    val newest = rows.lastOrNull()
+    var opened by remember { mutableStateOf(false) }
+    val arrivals = remember { Arrivals() }
+    val follow = rememberFollowing(list, rows.firstOrNull()?.id, newest?.id, rev, working, bottom, { opened = true; onOpened() },
+        sent = arrivals.sent(rows, opened))
+    // Before the rows compose, so a new one starts its pop from the first frame.
+    arrivals.update(rows, follow.following, opened)
     // Find's shown match: its row a third of the way down, leaving the newest message. Keyed on the row, not its index,
     // so earlier messages loading above don't scroll back to it.
     LaunchedEffect(reveal?.id, reveal?.step) {
         val row = reveal ?: return@LaunchedEffect
-        following.value = false
+        follow.following = false
         val layout = list.layoutInfo
         list.animateScrollToItem(row.index, -(layout.viewportEndOffset - layout.viewportStartOffset) / 3)
         // A row by the end leaves the list at the end: it follows again, as on iOS.
-        following.value = !list.canScrollForward
+        follow.following = !list.canScrollForward
     }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -64,13 +75,19 @@ import kotlinx.coroutines.launch
     Box(Modifier.fillMaxSize().pointerInput(focus) {
         detectTapGestures { focus.clearFocus() }
     }) {
-        if (refresh == null) LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = padding, content = content)
+        // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
+        // away, rows show under the composer again.
+        val clipped = Modifier.fillMaxSize().drawWithContent {
+            if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
+            else drawContent()
+        }
+        if (refresh == null) LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
         else PullToRefresh(refresh, Modifier.fillMaxSize(), indicatorTop) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = padding, content = content)
+            LazyColumn(clipped, state = list, contentPadding = padding) { content(arrivals) }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!following.value && last != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
-            following.value = true
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 2.dp)) {
+            follow.jumpBack()
             scope.launch { list.scrollToEnd(animated = true) }
         }
     }
@@ -79,19 +96,51 @@ import kotlinx.coroutines.launch
 /** A row ([id], now at [index]) to bring into view: each new [step] scrolls to it again (find's next match). */
 internal data class ConversationReveal(val id: String, val index: Int, val step: Int)
 
-/** Stays on the newest message until the reader scrolls away; scrolling back down follows again. */
+/** Whether a conversation's list stays on its newest message ([rememberFollowing]), and whether it rests there now. */
+internal class Follow {
+    /** On the newest message until the reader scrolls away; scrolling back down follows again. */
+    var following by mutableStateOf(true)
+    /** The reader's drag and its fling, until it settles: a new step never pulls it back down meanwhile. */
+    var touched by mutableStateOf(false)
+    /** A jump back down, until it reaches the end: what lies under the composer on the way shows as it scrolls past. */
+    private var landing by mutableStateOf(false)
+    val follows get() = following && !touched
+    /**
+     * Following and brought to the end (iOS `ConversationCollectionView.atEnd`): a row going in or growing there is laid
+     * out under the composer before the list moves up to it, so only the part above the composer shows.
+     */
+    val atEnd get() = follows && !landing
+
+    fun jumpBack() {
+        following = true
+        landing = true
+    }
+
+    /** A jump on its way down that is over: it reached the end ([atBottom]) or the reader took over. */
+    fun landed(atBottom: Boolean) = landing && (atBottom || !follows)
+
+    fun land() {
+        landing = false
+    }
+}
+
+/**
+ * Opens [list] at the newest message and keeps it there as it changes, until the reader scrolls away; [sent] (the reader
+ * just sent the newest message, [Arrivals.sent]) brings it back down.
+ */
 @Composable internal fun rememberFollowing(list: LazyListState, first: String?, last: String?, rev: Long?, working: Boolean, bottom: Dp,
-    onOpened: () -> Unit = {}): MutableState<Boolean> {
-    val following = remember { mutableStateOf(true) }
-    // The reader's drag and its fling, until it settles: a new step never pulls it back down meanwhile.
-    val touched = remember { mutableStateOf(false) }
-    fun follows() = following.value && !touched.value
+    onOpened: () -> Unit = {}, sent: Boolean = false): Follow {
+    val follow = remember { Follow() }
     LaunchedEffect(list) {
         // Only the reader's own scroll decides: new content arriving (even while Codync is in the background) keeps the follow.
-        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) touched.value = true } }
+        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) follow.touched = true } }
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling && touched.value) { touched.value = false; following.value = !list.canScrollForward }
+            if (!scrolling && follow.touched) { follow.touched = false; follow.following = !list.canScrollForward }
         }
+    }
+    // Tied to reaching the end, not to the jump's glide: a new message's glide can take over from it on the way.
+    LaunchedEffect(list) {
+        snapshotFlow { follow.landed(atBottom = !list.canScrollForward) }.collect { if (it) follow.land() }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
@@ -106,21 +155,22 @@ internal data class ConversationReveal(val id: String, val index: Int, val step:
             layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }
                 ?.let { Triple(it.key, it.size, layout.viewportEndOffset - layout.viewportStartOffset) }
         }.collect { size ->
-            if (size != null && follows()) list.scrollToEnd(animated = false)
+            if (size != null && follow.follows) list.scrollToEnd(animated = false)
         }
-    }
-    // A new message: glide down to it.
-    LaunchedEffect(last, rev, working) {
-        if (follows()) list.scrollToEnd(animated = true)
     }
     // Rows loaded above (an opened chat's window replacing its preview: hundreds of them) land past where the list looks
     // for the row it showed, so it would keep that row's index instead, far up the conversation: back to the newest. A new
-    // message that also moves the oldest row out of a long chat's window glides in instead (above).
+    // message that also moves the oldest row out of a long chat's window glides in instead (below).
     val seen = remember { arrayOf(first, last) }
     val loadedAbove = first != seen[0] && last == seen[1]
     SideEffect { seen[0] = first; seen[1] = last }
+    // A new message: glide down to it. Sending always brings the list back down, unless a drag holds it.
+    LaunchedEffect(last, rev, working) {
+        if (sent && !follow.following && !follow.touched) follow.jumpBack()
+        if (follow.follows) list.scrollToEnd(animated = true)
+    }
     LaunchedEffect(first) {
-        if (loadedAbove && follows()) list.scrollToEnd(animated = false)
+        if (loadedAbove && follow.follows) list.scrollToEnd(animated = false)
     }
     // The box growing (keyboard, more lines) changes on every frame of the keyboard's own animation: ask for the end as
     // the composition is applied, for the layout that follows (a LaunchedEffect would run after it). A glide would
@@ -128,10 +178,10 @@ internal data class ConversationReveal(val id: String, val index: Int, val step:
     // ponytail: one frame behind the composer, whose height is measured a frame earlier; move the list by the
     // keyboard inset in the layout phase if that ever shows.
     DisposableEffect(bottom) {
-        if (follows()) list.requestScrollToEnd()
+        if (follow.follows) list.requestScrollToEnd()
         onDispose {}
     }
-    return following
+    return follow
 }
 
 private suspend fun LazyListState.scrollToEnd(animated: Boolean) {

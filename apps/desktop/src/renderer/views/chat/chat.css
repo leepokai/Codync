@@ -197,6 +197,14 @@
 .chat-notice {
   text-align: center;
 }
+/* A new session: a hairline either side of its label. */
+.session-divider::before,
+.session-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
 .chat-notice-error {
   padding: 12px;
   border-radius: var(--radius-m);

@@ -1,6 +1,9 @@
 //! The agent's session modes: how it asks before it acts (Claude's Manual / Accept edits / Plan / Auto, Codex's
 //! Read-only / Auto review / Full access…), as its `mode` config option or the older `modes` field lists them.
-//! A bot names the one it wants (`BotConfig::mode`); what still reaches Codync follows the bot's Approvals.
+//! A bot names the one it wants (`BotConfig::mode`), kept as is on every agent: one that lacks it runs the bot in its
+//! [`Modes::stand_in`], never freer than the mode the user picked. Codync's own [`ASK`] and [`APPROVE`] carry over to
+//! every agent ([`carries_over`]): the agent works in the mode its session opened in, and they say what is done with
+//! what it asks; [`asks_nothing`] tells the modes that never ask.
 
 use crate::acp::text;
 use serde::{Deserialize, Serialize};
@@ -10,10 +13,12 @@ use serde_json::{Value, json};
 /// Claude's id: an agent that calls it something else (Codex's `agent`, "Auto review") is listed under it.
 pub const AUTO: &str = "auto";
 
-/// A mode a bot picked, as it carries over to another agent, whose mode ids are its own: a picked one becomes Auto.
-pub fn on_other_agent(mode: Option<&str>) -> Option<String> {
-    mode.map(|_| AUTO.to_owned())
-}
+/// Codync's own, on any agent: it works in the mode its session opened in, and what it asks about waits for the user.
+pub const ASK: &str = "ask";
+
+/// Codync's own, on any agent: it works in the mode its session opened in, and what it asks about is approved. Ranked
+/// with bypass and full access ([`asks_nothing`]). Not `approve`: that is Goose's mode that asks before every tool.
+pub const APPROVE: &str = "approveAll";
 
 /// One mode, with the agent's own id and words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,11 +59,14 @@ pub enum Ceiling {
 /// What a session does for the mode a bot wants (see [`switch`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Switch<'a> {
-    /// It's in that mode already, or the bot wants [`AUTO`] from an agent without one, which keeps its own.
+    /// It's in that mode already, or the bot wants [`AUTO`] from an agent without one, which keeps its own (one no
+    /// freer than Auto).
     Stay,
     To(&'a Mode),
-    /// The agent doesn't have that mode: the turn doesn't start, rather than run in one the user didn't pick (a fallback
-    /// step may run in its [`Modes::stand_in`]).
+    /// The agent doesn't have that mode: it runs the bot in this one, its [`Modes::stand_in`] (maybe the one it's in).
+    StandIn(&'a Mode),
+    /// The agent doesn't have that mode nor any to stand in for it: the turn doesn't start, rather than run more
+    /// freely than the user picked.
     Missing,
 }
 
@@ -92,10 +100,11 @@ impl Modes {
         self.list.iter().find(|m| m.id == id)
     }
 
-    /// The mode a fallback step runs in when it doesn't have `wanted`, the bot's mode on its own agent: the most
-    /// permissive of its modes that is no more permissive than `wanted` (see [`rank`]), the first listed on a tie.
-    /// `None` when none qualifies, so the step doesn't take the turn rather than work more freely than the user picked;
-    /// also when `wanted` itself can't be ranked (OpenCode's `build`), since how free it is can't be told.
+    /// The mode this agent runs a bot in when it doesn't have `wanted`, the bot's mode (another agent's id): the most
+    /// permissive of its modes that is no more permissive than `wanted` (see [`rank`]; the same rank qualifies, so
+    /// Claude's `bypassPermissions` runs as Codex's Full access), the first listed on a tie. `None` when none
+    /// qualifies, so the agent doesn't take the turn rather than work more freely than the user picked; also when
+    /// `wanted` itself can't be ranked (OpenCode's `build`), since how free it is can't be told.
     pub fn stand_in(&self, wanted: &str) -> Option<&Mode> {
         self.freest_within(if wanted == AUTO { AUTO_RANK } else { rank(wanted)? })
     }
@@ -113,14 +122,24 @@ impl Modes {
     }
 
     /// The mode a bot that wants `wanted` works in here: the agent's own id, [`AUTO`] for its Auto mode under any id
-    /// (without one, the mode a ceiling turn took the session out of), `None` for the mode the session opened in.
+    /// (without one, see [`Self::without_auto`]), the mode the session opened in for `None` or for [`ASK`] /
+    /// [`APPROVE`] where the agent has no mode by that id.
     fn own(&self, wanted: Option<&str>) -> Option<&Mode> {
         let id = match wanted {
-            None => self.opening.as_deref(),
-            Some(AUTO) => self.auto.as_deref().or(self.lowered_from.as_deref()),
-            Some(id) => Some(id),
+            Some(AUTO) => return self.auto.as_deref().and_then(|id| self.by_id(id)).or_else(|| self.without_auto()),
+            Some(id) if !carries_over(id) || self.by_id(id).is_some() => Some(id),
+            _ => self.opening.as_deref(),
         };
         id.and_then(|id| self.by_id(id))
+    }
+
+    /// Where a bot that wants [`AUTO`] works on an agent without one: the mode a ceiling turn took the session out of,
+    /// else the one it's in; but not one ranked freer than Auto (Gemini's YOLO), which gives way to the agent's
+    /// freest mode that isn't (its Auto Edit), where it has one.
+    fn without_auto(&self) -> Option<&Mode> {
+        let kept = self.lowered_from.as_deref().or(self.current.as_deref()).and_then(|id| self.by_id(id))?;
+        let freer = (AUTO_RANK + 1..UNKNOWN).contains(&self.rank_of(kept));
+        Some(if freer { self.freest_within(AUTO_RANK).unwrap_or(kept) } else { kept })
     }
 
     /// The mode a turn under `ceiling` runs in for a bot that wants `wanted`: the bot's own when it is no freer than
@@ -132,12 +151,10 @@ impl Modes {
             Ceiling::Ask => ASK_RANK,
             Ceiling::Auto => AUTO_RANK,
         };
-        // Asked for Auto, an agent without it keeps the mode its session is in.
-        let kept = || self.current.as_deref().filter(|_| wanted == Some(AUTO)).and_then(|id| self.by_id(id));
-        let own = self.own(wanted).or_else(kept);
+        let own = self.own(wanted);
         let limit = match (own, wanted) {
             (Some(mode), _) => self.rank_of(mode),
-            // A mode from another agent (a fallback step), as its stand-in ranks it.
+            // A mode the agent lacks (another agent's), as its stand-in ranks it.
             (None, Some(id)) if id != AUTO => rank(id)?,
             (None, _) => UNKNOWN,
         }
@@ -173,18 +190,17 @@ impl Modes {
 }
 
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
-/// [`AUTO`] for its Auto mode under any id; `None` for the mode the session opened in.
+/// [`AUTO`] for its Auto mode under any id; `None`, [`ASK`] and [`APPROVE`] for the mode the session opened in. Any
+/// other agent's id runs in this agent's stand-in for it.
 pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> {
+    let lacked = wanted.filter(|id| !carries_over(id));
     let Some(modes) = modes else {
-        return if wanted.is_some_and(|id| id != AUTO) { Switch::Missing } else { Switch::Stay };
+        return if lacked.is_some() { Switch::Missing } else { Switch::Stay };
     };
-    let mode = modes.own(wanted);
-    if mode.is_none() && wanted.is_some_and(|id| id != AUTO) {
-        return Switch::Missing;
-    }
-    match mode {
-        Some(mode) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
-        _ => Switch::Stay,
+    match (modes.own(wanted), lacked) {
+        (Some(mode), _) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
+        (Some(_), _) | (None, None) => Switch::Stay,
+        (None, Some(id)) => modes.stand_in(id).map_or(Switch::Missing, Switch::StandIn),
     }
 }
 
@@ -192,12 +208,14 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
 const ASK_RANK: u8 = 1;
 /// The rank of an Auto mode (see [`rank`]).
 const AUTO_RANK: u8 = 3;
+/// The rank of a mode that never asks: bypass, full access, YOLO, [`APPROVE`] (see [`rank`]).
+const FREE_RANK: u8 = 4;
 /// A mode [`rank`] can't place: the most permissive, so it never stands in for another.
 const UNKNOWN: u8 = 5;
 
 /// How freely a mode lets the agent act, from its id or name, least first: read-only and plan (0), ask, manual and
 /// `default` (Claude's Manual) (1), auto-edit (2), Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve
-/// everything), bypass and full access (4). `None` for words it doesn't know.
+/// everything), bypass, full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
 fn rank(word: &str) -> Option<u8> {
     let word: String = word.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     match word.as_str() {
@@ -205,9 +223,22 @@ fn rank(word: &str) -> Option<u8> {
         // `default` is Claude's Manual (and Gemini's ask-first default): it asks before every edit.
         "ask" | "manual" | "dontask" | "default" => Some(ASK_RANK),
         "autoedit" | "acceptedits" => Some(2),
-        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" => Some(4),
+        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" => Some(FREE_RANK),
         _ => None,
     }
+}
+
+/// Whether `id` is one of Codync's own modes, which every agent runs a bot in ([`AUTO`], [`ASK`], [`APPROVE`]), so a
+/// bot's choice of it carries over to another agent.
+pub fn carries_over(id: &str) -> bool {
+    matches!(id, AUTO | ASK | APPROVE)
+}
+
+/// Whether a bot in `mode` (its id, as `BotConfig::mode` names it) works without being asked anything: Claude's
+/// Bypass permissions, Codex's Full access, Gemini's YOLO, or [`APPROVE`]. Every other
+/// mode, Auto and the auto-edit ones included, and none, may still ask.
+pub fn asks_nothing(mode: Option<&str>) -> bool {
+    mode.and_then(rank) == Some(FREE_RANK)
 }
 
 /// The agent's Auto mode: Claude's `auto`, or one named "Auto review" (Codex's `agent`). Only these: another agent's
@@ -276,6 +307,7 @@ mod tests {
     fn to(modes: &Modes, wanted: Option<&str>) -> Option<String> {
         match switch(Some(modes), wanted) {
             Switch::To(mode) => Some(mode.id.clone()),
+            Switch::StandIn(mode) => Some(format!("as {}", mode.id)),
             Switch::Stay => None,
             Switch::Missing => Some("missing".into()),
         }
@@ -299,12 +331,24 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_the_agent_lacks_never_runs_in_another() {
+    fn a_mode_the_agent_lacks_runs_in_its_stand_in_never_a_freer_one() {
         let codex = Modes::from_session(&codex(), "codex").unwrap();
-        assert_eq!(to(&codex, Some("plan")).as_deref(), Some("missing"), "another agent's id");
+        assert_eq!(to(&codex, Some("plan")).as_deref(), Some("as read-only"), "Plan never becomes Auto review");
+        assert_eq!(to(&codex, Some("default")).as_deref(), Some("as read-only"), "nor Claude's Manual");
+        assert_eq!(to(&codex, Some("bypassPermissions")).as_deref(), Some("as agent-full-access"), "the same level");
+        assert_eq!(to(&codex, Some("build")).as_deref(), Some("missing"), "how free it is can't be told");
+        let on_claude = Modes::from_session(&claude(), "claude").unwrap();
+        assert_eq!(to(&on_claude, Some("read-only")).as_deref(), Some("as plan"));
+        assert_eq!(to(&on_claude, Some("agent-full-access")).as_deref(), Some("as auto"), "no bypass listed");
+        // Already in its stand-in: it stays there, still as the stand-in.
+        let manual = json!({"modes": {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]}});
+        let legacy = Modes::from_session(&manual, "kimi").unwrap();
+        assert_eq!(to(&legacy, Some("default")).as_deref(), Some("as ask"));
+        assert_eq!(to(&legacy, Some("plan")).as_deref(), Some("missing"), "nothing as careful as Plan");
         assert_eq!(switch(None, Some("plan")), Switch::Missing, "an agent without modes");
         assert_eq!(switch(None, Some(AUTO)), Switch::Stay);
         assert_eq!(switch(None, None), Switch::Stay);
+        assert_eq!((switch(None, Some(ASK)), switch(None, Some(APPROVE))), (Switch::Stay, Switch::Stay), "its own");
         // Goose's `auto` approves every tool call: it isn't the Auto mode, nor offered under its id.
         let goose = Modes::from_session(&goose(), "goose").unwrap();
         assert_eq!(to(&goose, Some(AUTO)), None);
@@ -316,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fallback_stands_in_with_its_freest_mode_no_freer_than_the_bots() {
+    fn an_agent_stands_in_with_its_freest_mode_no_freer_than_the_bots() {
         let stand_in = |modes: &Modes, wanted: &str| modes.stand_in(wanted).map(|m| m.id.clone());
         let codex = Modes::from_session(&codex(), "codex").unwrap();
         assert_eq!(stand_in(&codex, "plan").as_deref(), Some("read-only"));
@@ -380,6 +424,27 @@ mod tests {
     }
 
     #[test]
+    fn auto_on_an_agent_without_one_never_stays_freer_than_auto() {
+        let gemini = |current: &str| {
+            let modes = json!({"modes": {"currentModeId": current, "availableModes": [
+                {"id": "default", "name": "Default"}, {"id": "autoEdit", "name": "Auto Edit"}, {"id": "yolo", "name": "YOLO"},
+            ]}});
+            Modes::from_session(&modes, "gemini").unwrap()
+        };
+        assert_eq!(to(&gemini("yolo"), Some(AUTO)).as_deref(), Some("autoEdit"), "opened in YOLO");
+        assert_eq!(to(&gemini("default"), Some(AUTO)), None, "a careful mode it's in stays");
+        let mut lowered = gemini("default");
+        lowered.lowered_from = Some("yolo".into());
+        assert_eq!(to(&lowered, Some(AUTO)).as_deref(), Some("autoEdit"), "nor goes back to YOLO after a ceiling");
+        // Nothing no freer than Auto to go to: it keeps its mode, as before.
+        let only = json!({"modes": {"currentModeId": "yolo", "availableModes": [{"id": "yolo", "name": "YOLO"}, {"id": "x", "name": "x"}]}});
+        assert_eq!(to(&Modes::from_session(&only, "other").unwrap(), Some(AUTO)), None);
+        // A mode that can't be ranked (OpenCode's `build`) isn't taken for a freer one.
+        let opencode = json!({"modes": {"currentModeId": "build", "availableModes": [{"id": "build", "name": "build"}, {"id": "plan", "name": "plan"}]}});
+        assert_eq!(to(&Modes::from_session(&opencode, "opencode").unwrap(), Some(AUTO)), None);
+    }
+
+    #[test]
     fn a_bot_without_a_mode_goes_back_to_the_one_its_session_opened_in() {
         let mut claude = Modes::from_session(&claude(), "claude").unwrap();
         assert_eq!(to(&claude, None), None);
@@ -401,5 +466,38 @@ mod tests {
         );
         // A description that already ends a sentence keeps its own mark.
         assert_eq!(sentence("Plan first!".into()), "Plan first!");
+    }
+
+    #[test]
+    fn only_the_modes_that_never_ask_ask_nothing() {
+        for free in ["bypassPermissions", "agent-full-access", "yolo", APPROVE] {
+            assert!(asks_nothing(Some(free)), "{free}");
+        }
+        for careful in
+            [None, Some("plan"), Some("default"), Some("acceptEdits"), Some(AUTO), Some(ASK), Some("approve")]
+        {
+            assert!(!asks_nothing(careful), "{careful:?}");
+        }
+    }
+
+    #[test]
+    fn ask_me_and_approve_automatically_keep_any_agents_opening_mode() {
+        let opencode = json!({"modes": {"currentModeId": "build", "availableModes": [{"id": "build", "name": "build"}, {"id": "plan", "name": "plan"}]}});
+        for (session, backend) in [(claude(), "claude"), (goose(), "goose"), (opencode, "opencode")] {
+            let mut modes = Modes::from_session(&session, backend).unwrap();
+            for wanted in [ASK, APPROVE] {
+                assert_eq!(to(&modes, Some(wanted)), None, "{backend} stays in its own for {wanted}");
+            }
+            // Left for another mode, it goes back to the one it opened in.
+            let opening = modes.opening.clone();
+            modes.current = Some("plan".into());
+            let back = to(&modes, Some(APPROVE));
+            assert_eq!(back, opening.filter(|id| id != "plan"), "{backend}");
+        }
+        let claude = Modes::from_session(&claude(), "claude").unwrap();
+        assert_eq!(claude.under(Some(APPROVE), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+        // An agent with a mode by that id runs it (Kimi's Ask).
+        let manual = json!({"modes": {"currentModeId": "code", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]}});
+        assert_eq!(to(&Modes::from_session(&manual, "kimi").unwrap(), Some(ASK)).as_deref(), Some("ask"));
     }
 }

@@ -41,7 +41,7 @@ class LiveDraftTest {
                 requireNotNull(parentFile).mkdirs(); writeText("Private draft attachment acceptance")
             }
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", source)
-            compose.runOnUiThread { store.importFiles(listOf(uri)) { store.addDraftFiles(bot.id, it) } }
+            compose.runOnUiThread { store.importDraftFiles(bot.id, listOf(uri)) }
             try { compose.waitUntil(10_000) { store.state.value.drafts[bot.id]?.files?.size == 1 } }
             catch (_: Throwable) { throw AssertionError("Draft import failed: ${store.state.value.error}; busy=${store.state.value.busy}") }
             try { compose.waitUntil(10_000) { book.read().any { it.botId == bot.id && it.files.size == 1 && it.text == mainText } } }
@@ -65,7 +65,7 @@ class LiveDraftTest {
             assertFalse(store.state.value.drafts.containsKey(bot.id))
             compose.waitUntil(10_000) { book.read().none { it.nonce == nonce } }
             compose.waitUntil(30_000) { store.state.value.entries.any { it.botId == bot.id && it.kind == "permission" && it.status == "pending" } }
-            compose.onNodeWithText("Allow once").performClick()
+            compose.onNodeWithText("Allow").performClick()
             compose.waitUntil(30_000) { store.state.value.entries.any { it.botId == bot.id && it.seq > sent.seq && it.kind == "agent" && it.isChat } }
             compose.waitUntil(10_000) { book.read().none { it.botId == bot.id } }
             metadata.delete()

@@ -5,7 +5,7 @@ import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { detailMinWidth, frameInset, railWidth, sidebarMinWidth } from '@shared/chat-layout'
 import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
-import { isLive, threadSections } from '@shared/work'
+import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
@@ -17,14 +17,18 @@ import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
 import { Text } from '../components/Text'
 import { useModels } from '../lib/observable'
 import { prefs, stepTextSize, usePref, DEFAULT_TEXT_SIZE } from '../lib/prefs'
+import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
 import { useApp, StoreContext } from '../store/context'
 import { analytics } from '../store/analytics'
-import { refKey, sameRef, parseRef, type AppModel, type BotRef } from '../store/app-model'
+import { errorText } from '../lib/error-text'
+import { refKey, sameRef, parseRef, type BotRef } from '../lib/bot-ref'
+import type { AppModel } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
+import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenExtensions, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -58,7 +62,6 @@ import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
 import { OpenVoiceSettings } from './call/CallView'
-import { DesktopActionMenu } from './DesktopActionMenu'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
@@ -78,6 +81,12 @@ function openRef(app: AppModel, key: string) {
 }
 
 /** The chat window: the rail of its pages on the left, then the page (Bots: the roster and the conversation). */
+/** The workflow a clicked notification opens, or null when it opens its bot's chat. */
+function alertWorkflow(c: Extract<WindowCommand, { kind: 'openAlert' }>) {
+  const ref = parseRef(c.ref)
+  return ref && c.workflowId ? { computerId: ref.computerId, workflowId: c.workflowId } : null
+}
+
 export function ChatWindow() {
   const tr = useTr()
   const app = useApp()
@@ -117,7 +126,8 @@ export function ChatWindow() {
             return openRef(app, c.ref)
           case 'openAlert':
             analytics.track({ event: 'desktop_notification_opened', kind: alertAnalyticsKind(c.alert) })
-            return openRef(app, c.ref)
+            // A workflow's alert is opened on its page, a thread's on Threads (ChatSplitView); any other, in its bot's chat.
+            return alertWorkflow(c) || c.threadId ? undefined : openRef(app, c.ref)
           case 'stopBot': {
             const ref = parseRef(c.ref)
             const store = ref && app.store(ref.computerId)
@@ -223,7 +233,6 @@ function ChatSplitView() {
   const [botsByComputer, setBotsByComputer] = usePref(prefs.botsByComputer)
   const [botsByStatus, setBotsByStatus] = usePref(prefs.botsByStatus)
   const [threadsGroup, setThreadsGroup] = usePref(prefs.threadsGroup)
-  const [threadsByStatus, setThreadsByStatus] = usePref(prefs.threadsByStatus)
   const [threadsByActivity, setThreadsByActivity] = usePref(prefs.threadsByActivity)
   const [sidebarWidth, setSidebarWidth] = usePref(prefs.sidebarWidth)
   const [hidden, setHidden] = usePref(prefs.hiddenComputers)
@@ -288,9 +297,24 @@ function ChatSplitView() {
   const localOnline = !!app.local && onlineStores.includes(app.local)
   const roster = useComputerRoster(app, shown)
   const visibleRoster = roster.items
-  // The Threads page lists the boxes of threads without a bot too, of the computers shown.
-  const threadRoster = [...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))]
-  const threads = threadSections(threadRoster, threadsGroup, (of) => refKey(of.ref), (of) => of.store.hostName, { status: threadsByStatus, active: threadsByActivity })
+  // The Threads page lists the boxes of threads without a bot too, of the computers shown, and their older threads.
+  const threadRoster = withOlderThreads([...roster.ordered, ...app.plainBoxes.filter((r) => shown.has(r.ref.computerId))], (of) => of.store.olderThreads.shown)
+  // The rail's dots: the bots' chats, the threads the user started, an install that failed.
+  const railDots = {
+    bots: chatsDot(visibleRoster.map((i) => i.bot)),
+    threads: threadsDot(threadRoster.flatMap((of) => of.bot.work)),
+    extensions: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
+  }
+  /** The thread `threadId` of the bot `ref` names (a key), on the Threads page: a clicked alert of a thread's. Looked
+   * for among the threads the list has (its older ones too), else in the bot's work on a computer the list hides. */
+  const openThread = (key: string, threadId: string) => {
+    const ref = parseRef(key)
+    const ofThread = (work: readonly WorkTask[] | undefined) => work?.find((t) => t.thread === threadId)
+    const task = ofThread(threadRoster.find((of) => refKey(of.ref) === key)?.bot.work)
+      ?? (ref ? ofThread(app.store(ref.computerId)?.bots.get(ref.botId)?.work) : undefined)
+    if (ref && task) setPicked({ ref, taskId: task.id })
+    setPage('threads')
+  }
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -363,6 +387,12 @@ function ChatSplitView() {
         if (c.kind === 'toggleSidebar') setListHidden(!prefs.listHidden.get())
         // The window's own handler selects the bot; its chat is on the Bots page.
         if (c.kind === 'openBot') setPage('bots')
+        if (c.kind === 'openAlert') {
+          const workflow = alertWorkflow(c)
+          if (workflow) openWorkflows(workflow.computerId, workflow.workflowId)
+          else if (c.threadId) openThread(c.ref, c.threadId)
+          else setPage('bots')
+        }
         if (c.kind === 'voiceKey') {
           if (c.key === 'double' && !app.selection) app.select(voiceTarget(roster)?.ref ?? null)
           setPage('bots')
@@ -414,18 +444,34 @@ function ChatSplitView() {
   const extensionsStore = (extensionsOf ? app.store(extensionsOf) : null) ?? selectedStore ?? app.local ?? onlineStores[0] ?? null
   const extensionsChoice = computerChoice(onlineStores, extensionsStore?.computer.id, setExtensionsOf)
 
-  // One plain list. The lead stays in sight: no hide.
-  const botActions = (bot: Bot, store: BotStore): MenuItem[] => [
-    { title: bot.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: () => store.setPinned(bot, !bot.pinned) },
-    ...moveToSectionItems(bot, store, setNaming),
+  const deleteItems = (bot: Bot, store: BotStore): MenuItem[] =>
+    offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
+  const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
     { title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) },
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
+  ]
+
+  // One plain list. The lead stays in sight: no hide. A hidden bot (the Hidden section) has Unhide on top and
+  // nothing that places it in the list.
+  const unhide = (bot: Bot, store: BotStore) => {
+    analytics.track({ event: 'bot_unhidden', source: 'list' })
+    store.setHidden(bot, false)
+  }
+  const botActions = (bot: Bot, store: BotStore): MenuItem[] => bot.hidden ? [
+    { title: 'Unhide', icon: 'eye', action: () => unhide(bot, store) },
+    ...sharedBotActions(bot, store),
+    ...deleteItems(bot, store),
+  ] : [
+    { title: bot.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: () => store.setPinned(bot, !bot.pinned) },
+    // Merged, a section shows once for every computer, so any bot can join it.
+    ...moveToSectionItems(bot, store, setNaming, roster.merged ? roster.sections.flatMap((s) => [...s.store.bots.values()]) : undefined),
+    ...sharedBotActions(bot, store),
     ...makeLeadItems(bot, store),
     ...(bot.lead ? [] : [{ title: 'Hide from sidebar', icon: 'eye.slash', action: () => store.setHidden(bot, true) }]),
-    ...(offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []),
+    ...deleteItems(bot, store),
   ]
 
   // ↑/↓ in the roster move the selection; Alt+↑/↓ moves the selected bot itself.
@@ -516,14 +562,13 @@ function ChatSplitView() {
   // How the list shown is laid out, each list its own choice: the Threads list one grouping at a time.
   const layOut = (option: 'folder' | 'bot' | 'computer' | 'status', on: boolean) => {
     analytics.track({ event: 'list_layout_changed', list: page === 'threads' ? 'threads' : 'bots', option, on })
-    if (page === 'threads') setThreadsGroup(on && option !== 'status' ? option : 'none')
+    if (page === 'threads') setThreadsGroup(on ? option : 'none')
     else if (option === 'status') setBotsByStatus(on)
     else setBotsByComputer(on)
   }
-  const sortThreads = (option: 'status' | 'activity', on: boolean) => {
-    analytics.track({ event: 'list_layout_changed', list: 'threads', option, on })
-    if (option === 'status') setThreadsByStatus(on)
-    else setThreadsByActivity(on)
+  const sortThreads = (on: boolean) => {
+    analytics.track({ event: 'list_layout_changed', list: 'threads', option: 'activity', on })
+    setThreadsByActivity(on)
   }
   // The computers shown that can move a bot with a new message to the top (hosts before 2.45.1 can't): theirs to
   // keep, so the choice reaches every device, unlike the two above.
@@ -531,17 +576,26 @@ function ChatSplitView() {
     ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.autoOrder != null && s.shownConnection.kind === 'online')
     : []
   const byActivity = ordering.length > 0 && ordering.every((s) => s.autoOrder)
+  // The computers shown that keep *Show bot threads' status* (hosts before it don't): theirs to keep, for the account.
+  const statusKeepers = page === 'threads'
+    ? [...shown].flatMap((id) => app.store(id) ?? []).filter((s) => s.botThreadStatus != null && s.shownConnection.kind === 'online')
+    : []
+  const botStatus = statusKeepers.length > 0 && statusKeepers.every((s) => s.botThreadStatus)
   const listOptions: MenuItem[] = [
     ...(page === 'threads'
       ? [
-          ...(['folder', 'bot', 'computer'] as const).map((by) => ({ title: ({ folder: 'Group by folder', bot: 'Group by bot', computer: 'Group by computer' } as const)[by], selected: threadsGroup === by, keepsOpen: true, action: () => layOut(by, threadsGroup !== by) })),
+          ...(['folder', 'bot', 'computer', 'status'] as const).map((by) => ({ title: ({ folder: 'Group by folder', bot: 'Group by bot', computer: 'Group by computer', status: 'Group by status' } as const)[by], selected: threadsGroup === by, keepsOpen: true, action: () => layOut(by, threadsGroup !== by) })),
           // Beside the grouping: how the rows of each group are ordered.
-          { title: 'Sort by status', divider: true, selected: threadsByStatus, keepsOpen: true, action: () => sortThreads('status', !threadsByStatus) },
-          { title: 'Sort by last active', selected: threadsByActivity, keepsOpen: true, action: () => sortThreads('activity', !threadsByActivity) },
+          { title: 'Sort by last active', divider: true, selected: threadsByActivity, keepsOpen: true, action: () => sortThreads(!threadsByActivity) },
+          ...(statusKeepers.length ? [{
+            title: "Show bot threads' status", detail: "Working, needs-you and failed marks on threads your bots started",
+            divider: true, selected: botStatus, keepsOpen: true,
+            action: () => { for (const store of statusKeepers) void store.setBotThreadStatus(!botStatus).catch((e: unknown) => store.setError(errorText(e))) },
+          }] : []),
         ]
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
-          { title: 'Sort by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
+          { title: 'Group by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
         ]),
     ...(ordering.length ? [{
       title: 'Sort by last active', selected: byActivity, keepsOpen: true,
@@ -552,10 +606,11 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByStatus}/${threadsByActivity}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>
+    <OpenBot.Provider value={openBot}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -564,7 +619,7 @@ function ChatSplitView() {
         setTitle={setBarTitle}
         setEnd={setBarEnd}
       />
-      <NavRail page={page} go={go} working={threads.working} approvals={app.approvals.length} workflows={!!workflowStore} />
+      <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
       <div className="page-frame">
       {list ? (
         <>
@@ -580,7 +635,7 @@ function ChatSplitView() {
                   <IconButton title="Search" icon="magnifyingglass" size={32} className="sidebar-header-action" onClick={() => setSearching(true)} />
                   {list.add}
                 </HStack>
-                <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} />
+                {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </div>
               {page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
@@ -592,7 +647,7 @@ function ChatSplitView() {
                     }}
                     openExtensions={openExtensions}
                     openWorkflows={openWorkflows} />
-                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 ? (
+                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.hasHidden ? (
                     <div className="roster-empty">
                       <Text as="div" size="body" weight="medium">{onlineStores.length ? tr(`No bots yet`) : tr(`Waiting for a computer`)}</Text>
                       {onlineStores.length ? <Text as="div" size="callout" tone="secondary">{tr(`Use + to create a bot.`)}</Text> : null}
@@ -605,7 +660,14 @@ function ChatSplitView() {
                 </div>
               ) : (
                 <div className="roster">
-                  <ThreadList roster={threadRoster} picked={picked} pick={setPicked} start={startThread} openChat={(ref) => { app.select(ref); setPage('bots') }} />
+                  <ThreadList
+                    roster={threadRoster}
+                    picked={picked}
+                    pick={setPicked}
+                    start={startThread}
+                    openChat={(ref) => { app.select(ref); setPage('bots') }}
+                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                  />
                 </div>
               )}
             </div>
@@ -667,16 +729,7 @@ function ChatSplitView() {
       )}
       </div>
 
-      {context ? (
-        <div className="context-layer" onMouseDown={(e) => e.target === e.currentTarget && setContext(null)}>
-          <DesktopActionMenu
-            items={context.items}
-            onDismiss={() => setContext(null)}
-            x={context.x}
-            y={context.y}
-          />
-        </div>
-      ) : null}
+      <AnchoredMenu open={context !== null} onClose={() => setContext(null)} point={context} kind="actions" items={() => context?.items ?? []} />
 
       <SearchPalette
         open={searching}
@@ -722,6 +775,7 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenBot.Provider>
     </OpenExtensions.Provider>
   )
 }

@@ -35,7 +35,6 @@ async fn changed(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::stream::Session;
     use tokio::sync::{Mutex, mpsc};

@@ -3,6 +3,7 @@
 // never content.
 
 import type { AlertAnalyticsKind } from './alerts'
+import type { AccessPage } from './computer-access'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -33,7 +34,7 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
-export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film'
+export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request'
 
 /** What was done in the full-size picture viewer. */
 export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
@@ -41,6 +42,12 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
+export type ConnectorFrom = 'extensions' | 'chat'
+/** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
+export type ConnectStep = 'setup' | 'install' | 'sign_in'
+/** Which step of a Connect failed. */
+export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 
 export type SignInProvider = 'apple' | 'google' | 'github'
 
@@ -64,8 +71,11 @@ export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
+  | { event: 'composer_pageup_scrolled_chat' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
+  /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
+  | { event: 'computer_access_resumed'; page: AccessPage; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
   | { event: 'signed_in'; provider?: SignInProvider }
@@ -79,14 +89,23 @@ export type AnalyticsEvent =
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
   | { event: 'image_preview_action'; action: ImageAction; from: ImageFrom; outcome: 'done' | 'failed'; error?: ImageFailure }
+  /** A connector's detail sheet opened; nothing connects until Connect. */
+  | { event: 'connector_detail_opened'; from: ConnectorFrom; state: 'not_connected' | 'connected' | 'needs_sign_in' | 'needs_runtime' }
+  | { event: 'connector_connect_tapped'; from: ConnectorFrom; step: ConnectStep }
+  | { event: 'connector_connect_finished'; from: ConnectorFrom; outcome: 'connected' | 'cancelled' }
+  | { event: 'connector_connect_finished'; from: ConnectorFrom; outcome: 'failed'; error: ConnectFailure }
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
+  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
       google_search?: true; searches?: number }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
+  | { event: 'ssh_step_after_disconnect' }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }
@@ -100,11 +119,26 @@ export type AnalyticsEvent =
   | { event: 'kofi_invite_shown'; ask: number }
   | { event: 'kofi_invite_answered'; ask: number; opened: boolean }
   | { event: 'whats_new_shown' }
+  /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
+  | { event: 'island_composition_reset' }
+  /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
+  | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
+  /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
+   * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
+  | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
+  /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
+  | { event: 'bot_drag_refused'; grouped: boolean }
+  /** The Bots list's Hidden section was unfolded (`open`) or folded. */
+  | { event: 'hidden_section_toggled'; open: boolean }
+  /** A hidden bot was shown again from its row's menu in the Hidden section. */
+  | { event: 'bot_unhidden'; source: 'list' }
   | { event: 'desktop_notifications_set'; on: boolean }
+  /** The message box took a picked skill's chip out: where it stood, never which skill. */
+  | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
 
 /** `track`'s body: the event with its properties, from the desktop app. */

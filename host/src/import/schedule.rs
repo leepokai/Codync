@@ -1,11 +1,12 @@
 //! An exported routine's schedule as Codync triggers. The shapes are the ones the export skill writes (and
-//! the other apps' exports use): hourly, daily, weekdays, weekly, monthly, interval, advanced, custom and once.
+//! the other apps' exports use): hourly, daily, weekdays, weekly, monthly, interval, advanced, custom and once;
+//! and back, for Codync's own export.
 
 use crate::routines::Trigger;
 use anyhow::{Context, Result, bail};
 use chrono::TimeZone as _;
 use chrono_tz::Tz;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The trigger for `schedule` in `zone` (an IANA name), checked from `now` on.
 pub fn trigger(schedule: &Value, zone: &str, now: i64) -> Result<Trigger> {
@@ -27,6 +28,28 @@ pub fn trigger(schedule: &Value, zone: &str, now: i64) -> Result<Trigger> {
     Ok(trigger)
 }
 
+/// A trigger as an export's schedule and time zone, the way `trigger` reads it back; `None` for one an export
+/// can't carry (a webhook, an event, a past one-time run or an interval that isn't whole minutes).
+pub fn exported(trigger: &Trigger, now: i64) -> Option<(Value, String)> {
+    let zone = crate::routines::local_zone();
+    match trigger {
+        Trigger::Cron { expression, time_zone } => {
+            Some((json!({"kind": "custom", "expression": expression}), time_zone.clone()))
+        }
+        Trigger::Interval { seconds } => {
+            let (unit, size) = UNITS.into_iter().find(|(_, size)| seconds % size == 0)?;
+            Some((json!({"kind": "interval", "amount": seconds / size, "unit": unit}), zone))
+        }
+        Trigger::Once { at } if *at > now => {
+            let tz: Tz = zone.parse().ok()?;
+            let local = chrono::DateTime::from_timestamp_millis(*at)?.with_timezone(&tz);
+            let schedule = json!({"kind": "once", "date": local.format("%Y-%m-%d").to_string(), "time": local.format("%H:%M").to_string()});
+            Some((schedule, zone))
+        }
+        _ => None,
+    }
+}
+
 /// `minute hour` from the schedule's `time` (`HH:MM`), then the cron fields after them.
 fn at(schedule: &Value, rest: &str) -> Result<String> {
     let (hour, minute) = hh_mm(schedule["time"].as_str().unwrap_or_default())?;
@@ -46,14 +69,17 @@ fn ranged(value: i64, low: i64, high: i64, what: &str) -> Result<i64> {
     Ok(value)
 }
 
+/// An interval's `unit`s and the seconds in each, largest first.
+const UNITS: [(&str, i64); 3] = [("days", 86_400), ("hours", 3_600), ("minutes", 60)];
+
 /// Seconds in one of an interval's `unit`s.
 fn unit(schedule: &Value) -> Result<i64> {
-    Ok(match schedule["unit"].as_str().unwrap_or_default() {
-        "minutes" => 60,
-        "hours" => 3_600,
-        "days" => 86_400,
-        other => bail!("unknown interval unit `{other}`"),
-    })
+    let unit = schedule["unit"].as_str().unwrap_or_default();
+    UNITS
+        .iter()
+        .find(|(name, _)| *name == unit)
+        .map(|(_, size)| *size)
+        .with_context(|| format!("unknown interval unit `{unit}`"))
 }
 
 /// Months, days of the week or month, and a time or a repeat within the day, as one cron expression.
@@ -108,7 +134,6 @@ fn once(schedule: &Value, zone: &str) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn cron(schedule: &Value) -> String {
         match trigger(schedule, "Europe/Warsaw", 0).expect("valid schedule") {
@@ -139,6 +164,23 @@ mod tests {
         assert_eq!(interval.expect("valid"), Trigger::Interval { seconds: 1_800 });
         let once = trigger(&json!({"kind": "once", "date": "2030-01-02", "time": "03:04"}), "UTC", 0);
         assert_eq!(once.expect("valid"), Trigger::Once { at: 1_893_553_440_000 });
+    }
+
+    #[test]
+    fn exported_triggers_read_back_as_themselves() {
+        let now = 1_700_000_000_000;
+        for kept in [
+            Trigger::Cron { expression: "0 9 * * 1-5".into(), time_zone: "Asia/Taipei".into() },
+            Trigger::Interval { seconds: 7_200 },
+            Trigger::Interval { seconds: 90 * 60 },
+            Trigger::Once { at: 1_893_553_440_000 },
+        ] {
+            let (schedule, zone) = exported(&kept, now).expect("an export carries it");
+            assert_eq!(trigger(&schedule, &zone, now).expect("reads back"), kept, "{schedule}");
+        }
+        for left in [Trigger::Interval { seconds: 90 }, Trigger::Once { at: now - 60_000 }, Trigger::Webhook] {
+            assert!(exported(&left, now).is_none(), "{left:?}");
+        }
     }
 
     #[test]

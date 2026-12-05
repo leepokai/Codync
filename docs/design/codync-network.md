@@ -100,7 +100,7 @@ optional.
 | Codync-run relays (chosen) | cheap, no rate limits, under Codync's control | two servers to run and update with iroh |
 | n0's dedicated relays (Iroh Services) | no operations | monthly cost, another dependency |
 | Letters over Codync's Cloudflare relay when iroh fails | reuses the relay | networks aren't tied to accounts, so it needs its own authorization; the most work |
-| iroh's relay protocol on Workers | one platform | must track iroh's protocol; relay traffic keeps Durable Objects awake |
+| iroh's relay protocol on Cloudflare Workers | one platform | must track iroh's protocol; relay traffic keeps Durable Objects awake |
 
 ## Membership and trust
 
@@ -153,15 +153,16 @@ A VPS can be a member (the host or the standalone daemon, with its own bots or a
 
 ## Cloud assistants
 
-- **In the existing cloud Worker** at `mcp.codync.dev`, with **Clerk as the authorization server**: assistants sign in
+- **In the existing `cloud/` Cloudflare Worker** at `mcp.codync.dev`, with **Clerk as the authorization server**: assistants sign in
   with the Codync account (Google, Apple). Clients register with Client ID Metadata Documents (dynamic client
   registration is deprecated in MCP and stays off), and access tokens are JWTs bound to the connector's URL.
 - **Through the computer's relay socket**, like public routine webhooks; the computer is the authority: off until
   turned on there, only for its own account, never on a private relay.
 - **Not end-to-end encrypted**: a hosted assistant can't hold a device key and the cloud has to speak MCP, so the
   cloud reads these calls. That is why the computer has to opt in, and the manual says so.
-- **`read_replies` instead of a callback**: MCP can't wake a hosted assistant; replies wait on the host (in memory).
-- **The Worker defines the tool list** so adding the connector works while every computer is off; the host does the
+- **A mailbox instead of a callback**: MCP can't wake a hosted assistant; bots' replies and letters to it wait on
+  each computer's disk until it reads them with `check_inbox` ([mailboxes](../features/cloud-assistants.md#mailboxes)).
+- **The Cloudflare Worker defines the tool list** so adding the connector works while every computer is off; the host does the
   work behind each tool.
 
 ## Who sees what
@@ -187,3 +188,5 @@ network. A computer can be in several networks.
 2. Hellos that carry only what changed, lifting the roster's per-computer cap.
 3. Account networks; per-network lists of offered bots, for networks shared with other people.
 4. A control channel for the standalone daemon on Windows (named pipe).
+5. Cloud assistants with an address and mailbox each, and one access table per computer:
+   [plan](../plans/cloud-assistant-addresses.md).

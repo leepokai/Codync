@@ -56,6 +56,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description:
           "Add Codync to ChatGPT, Claude or another assistant as a connector, so it can give your bots tasks and read their answers.",
       },
+      {
+        slug: "mcp-access",
+        title: "MCP access",
+        description:
+          "Let coding agents and other apps start threads, follow them and run routines over MCP, at a level you choose.",
+      },
     ],
   },
   {
@@ -146,6 +152,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         title: "Updates",
         description:
           "How the desktop app, the host and the iPhone app update, what happens when the phone and computer versions differ, and how to uninstall Codync.",
+      },
+      {
+        slug: "troubleshooting",
+        title: "Troubleshooting",
+        description:
+          "What to do when the host isn't running, the phone can't reach the computer, pairing fails, an agent won't start, or a bot seems stuck.",
       },
       {
         slug: "privacy",

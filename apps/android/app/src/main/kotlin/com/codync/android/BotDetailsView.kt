@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
-import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
 import com.codync.android.core.WorkTask
 import com.codync.android.core.hasLibrary
@@ -39,24 +38,22 @@ import java.io.IOException
 import kotlinx.coroutines.delay
 
 /** The details sheet's pages, as on the desktop inspector (iOS `BotDetailsView.Tab`). */
-internal enum class DetailsTab(val title: String) {
+enum class DetailsTab(val title: String) {
     Details("Details"), Computer("Computer"), Library("Library"), Memory("Memory"), Settings("Settings")
 }
 
 /**
  * What to open the details sheet on (iOS `DetailsRequest`): a page (Details, the bot's timeline, unless said), a routine's
- * editor on the Details page, another bot's details than the chat's (a group member's, from its notice), or the thread
- * of one of the bot's tasks ([taskId]) pushed over the Details page.
+ * editor on the Details page, or another bot's details than the chat's (a group member's, from its notice).
  */
-internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val routineId: String? = null, val botId: String? = null,
-    val taskId: String? = null) {
+internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val routineId: String? = null, val botId: String? = null) {
     companion object {
         /** [botId]'s fallbacks, from a failure they could have carried: the Agent section of its Settings page. */
         fun fallbacks(botId: String) = DetailsRequest(DetailsTab.Settings, botId = botId)
     }
 }
 
-/** The sheet's pages: the details, and the thread of one of the bot's tasks pushed over them. */
+/** The sheet's pages: the details, and the thread chat of one of the bot's tasks pushed over them. */
 private sealed interface DetailsPage {
     data object Root : DetailsPage
     data class Thread(val taskId: String) : DetailsPage
@@ -64,13 +61,12 @@ private sealed interface DetailsPage {
 
 /**
  * A bot's details (iOS `BotDetailsView`): who it is, then what it does (Details), its computer, library, memory and how it
- * is set up (Settings). Settings save as you edit. A row of a task a thread has or had pushes its thread inside the sheet
- * ([WorkThreadView]); back returns to the details. `openInChat`: the chat at what a thread put there; `openCard`:
- * the chat at the card a task that needs you waits on (null where that chat isn't under the details: its thread
- * opens). `openArtifact`: an artifact picked in the Library, for the chat's viewer.
+ * is set up (Settings). Settings save as you edit. A row of a task a thread has or had pushes its thread chat inside the
+ * sheet ([ThreadChat]); back returns to the details. `openCard`: the chat at the card a task that needs you waits on
+ * (null where that chat isn't under the details: its thread opens). `openArtifact`: an artifact picked in the Library, for the chat's viewer.
  */
-@Composable internal fun BotDetailsView(bot: Bot, request: DetailsRequest, state: AppState, store: AppStore, openInChat: (Entry) -> Unit,
-    openCard: ((WorkTask) -> Unit)?, openArtifact: (OpenArtifact) -> Unit) {
+@Composable internal fun BotDetailsView(bot: Bot, request: DetailsRequest, state: AppState, store: AppStore, openCard: ((WorkTask) -> Unit)?,
+    openArtifact: (OpenArtifact) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotDetails))
     val dismiss = LocalDismissModal.current
     var tab by remember(request) { mutableStateOf(request.tab) }
@@ -94,10 +90,11 @@ private sealed interface DetailsPage {
     }
     val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { hasLibrary(state.hello?.text("version")) }, DetailsTab.Memory, DetailsTab.Settings)
     // The task whose thread is pushed over the details; the system back (and its gesture) returns to them.
-    var thread by remember(request) { mutableStateOf(request.taskId) }
+    var thread by remember(request) { mutableStateOf<String?>(null) }
     NavStack(listOfNotNull(DetailsPage.Root, thread?.let(DetailsPage::Thread)), key = { (it as? DetailsPage.Thread)?.taskId.orEmpty() }, pop = { thread = null }) { page ->
         when (page) {
-            is DetailsPage.Thread -> WorkThreadView(bot, page.taskId, state, store, openInChat = openInChat) { thread = null }
+            // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
+            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { thread = null; tab = it.tab }, openArtifact = openArtifact) { thread = null }
             DetailsPage.Root -> Box(Modifier.fillMaxSize().background(Palette.background)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -107,7 +104,8 @@ private sealed interface DetailsPage {
                         Box(Modifier.fillMaxWidth().padding(top = 20.dp)) {
                             when (tab) {
                                 DetailsTab.Details -> {
-                                    WorkTimeline(bot, state, store, routineId, openCard) { thread = it.id }
+                                    WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
+                                        openChat = { group -> dismiss(); store.openBot(group) }) { thread = it.id }
                                     LaunchedEffect(Unit) { routineId = null }
                                 }
                                 DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }

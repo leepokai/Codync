@@ -2,6 +2,8 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.StatusGroup
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -22,6 +24,14 @@ class RosterSectionsTest {
         assertEquals(listOf(pinned, loose, work1, work2, personal), shownBots(roster, order = listOf("", "Work", "Personal")))
     }
 
+    @Test fun theHiddenSectionListsEachOwnersHiddenBotsByNameNeverThePlainBox() {
+        val owners = mapOf(
+            "mac" to listOf(Bot("z", name = "Zed", hidden = true), Bot("s", name = "Shown"), Bot("box", plain = true, hidden = true)),
+            "mini" to listOf(Bot("a", name = "alpha", hidden = true, section = "Work")),
+        )
+        assertEquals(listOf("mini" to "a", "mac" to "z"), hiddenRoster(owners.keys.toList()) { owners.getValue(it) }.map { (o, b) -> o to b.id })
+    }
+
     @Test fun searchFindsBotsByNameInTheListsOrderFoldedSectionsIncluded() {
         val bots = listOf(Bot("a", name = "Alpha", section = "Work"), Bot("b", name = "Beta"), Bot("g", name = "Gamma", section = "Work"))
         assertEquals(listOf("g"), shownBots(bots, order = listOf("", "Work"), query = "ma").map(Bot::id))
@@ -32,35 +42,55 @@ class RosterSectionsTest {
     @Test fun pinnedBotsComeFirstThenEachSectionByNameThenBotsWithoutOneUnderTheLabel() {
         assertEquals(listOf(
             RosterLine.Row(pinned),
-            RosterLine.Header("Personal", count = 1, unread = 0, waiting = false, folded = false), RosterLine.Row(personal),
-            RosterLine.Header("Work", count = 2, unread = 5, waiting = false, folded = false), RosterLine.Row(work1), RosterLine.Row(work2),
+            RosterLine.Header("Personal", count = 1, dot = null, folded = false), RosterLine.Row(personal),
+            RosterLine.Header("Work", count = 2, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1), RosterLine.Row(work2),
             RosterLine.Label, RosterLine.Row(loose),
         ), rosterLines(roster, folded = emptySet()))
     }
 
+    @Test fun groupedByStatusTheBotsInNoSectionShowUnderAHeadingPerGroupInRosterOrder() {
+        val idle = Bot("idle")
+        val busy = Bot("busy", status = "working")
+        val asks = Bot("asks", status = "needsYou")
+        val seen = Bot("seen", unread = 1)
+        val idle2 = Bot("idle2")
+        val lines = rosterLines(listOf(pinned, idle, busy, work1, asks, idle2, seen), folded = emptySet(), byStatus = true)
+        assertEquals(listOf(
+            RosterLine.Row(pinned),
+            RosterLine.Header("Work", count = 1, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1),
+            RosterLine.Label,
+            RosterLine.Status(StatusGroup.NeedsYou, 1), RosterLine.Row(asks),
+            RosterLine.Status(StatusGroup.Unread, 1), RosterLine.Row(seen),
+            RosterLine.Status(StatusGroup.Working, 1), RosterLine.Row(busy),
+            RosterLine.Status(StatusGroup.Rest, 2), RosterLine.Row(idle), RosterLine.Row(idle2),
+        ), lines)
+        // Pinned or in a section, a bot stays where the user put it.
+        assertEquals(listOf(null, null, StatusGroup.Working), listOf(Bot("p", pinned = true, status = "working"), Bot("s", section = "Work", status = "working"), busy).map(::rosterStatus))
+    }
+
     @Test fun aSectionWaitsOnTheUserWhileOneOfItsBotsDoes() {
-        // Issue #366: its folded badge takes the needs-you colour.
+        // Issue #366: its folded dot is amber over a bot's white one.
         val asking = Bot("a", section = "Work", unread = 2, waiting = 1)
-        val waiting = rosterLines(listOf(asking, Bot("b", section = "Work"), Bot("c", section = "Home")), folded = emptySet())
-            .filterIsInstance<RosterLine.Header>().map { "${it.name} ${it.waiting}" }
-        assertEquals(listOf("Home false", "Work true"), waiting)
+        val dots = rosterLines(listOf(asking, Bot("b", section = "Work", unread = 1), Bot("c", section = "Home")), folded = emptySet())
+            .filterIsInstance<RosterLine.Header>().map { "${it.name} ${it.dot}" }
+        assertEquals(listOf("Home null", "Work NeedsYou"), dots)
     }
 
     @Test fun theLeadSitsInItsSectionLikeAnyBot() {
         val lead = Bot("lead", lead = true, section = "Work")
         assertEquals(listOf(
             RosterLine.Row(pinned),
-            RosterLine.Header("Work", count = 2, unread = 2, waiting = false, folded = false), RosterLine.Row(work1), RosterLine.Row(lead),
+            RosterLine.Header("Work", count = 2, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1), RosterLine.Row(lead),
             RosterLine.Label, RosterLine.Row(loose),
         ), rosterLines(listOf(pinned, work1, lead, loose), folded = emptySet()))
         assertEquals(listOf("lead", "w1"), moved(listOf(work1, lead), "lead", -1))
     }
 
-    @Test fun aFoldedSectionKeepsItsHeaderAndUnreadAndHidesItsBots() {
+    @Test fun aFoldedSectionKeepsItsHeaderAndDotAndHidesItsBots() {
         assertEquals(listOf(
             RosterLine.Row(pinned),
-            RosterLine.Header("Personal", count = 1, unread = 0, waiting = false, folded = false), RosterLine.Row(personal),
-            RosterLine.Header("Work", count = 2, unread = 5, waiting = false, folded = true),
+            RosterLine.Header("Personal", count = 1, dot = null, folded = false), RosterLine.Row(personal),
+            RosterLine.Header("Work", count = 2, dot = NotificationDot.Unread, folded = true),
             RosterLine.Label, RosterLine.Row(loose),
         ), rosterLines(roster, folded = setOf("Work")))
     }
@@ -91,7 +121,7 @@ class RosterSectionsTest {
     }
 
     @Test fun theLabelNeedsABotInNoSection() {
-        assertEquals(listOf(RosterLine.Header("Work", count = 1, unread = 2, waiting = false, folded = false), RosterLine.Row(work1)),
+        assertEquals(listOf(RosterLine.Header("Work", count = 1, dot = NotificationDot.Unread, folded = false), RosterLine.Row(work1)),
             rosterLines(listOf(work1), emptySet()))
     }
 

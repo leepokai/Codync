@@ -1,5 +1,9 @@
 # Codync Cloud: versions and updates
 
+**Not adopted** (owner, 2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
+(apps' versions in the cloud, `host_releases`, floors through `/v1/host/state`). The "Decision" below is this
+alternative's own proposal, kept as a record.
+
 Proposed 2026-10-24, part of [Codync Cloud](codync-cloud.md). How a cloud computer's host stays current, what
 happens when the user's phone or desktop app is older or newer than it, and what Codync does in an emergency.
 Self-hosted computers keep today's rules ([compatibility](../reference/compatibility.md)).
@@ -12,7 +16,7 @@ Self-hosted computers keep today's rules ([compatibility](../reference/compatibi
   (the host's `minApp` in `hello`). Only releases that raise `minApp` do this, which happens on renames and
   removals (three times so far: 2.18.0, 2.20.1, 2.21.0). Any other release only shows the existing
   "newer version" reminder.
-- **The host updates itself** with the signed updater it already has. The Worker never picks versions in normal
+- **The host updates itself** with the signed updater it already has. The Cloudflare Worker never picks versions in normal
   operation; it only steps in for emergencies (*hard update* below).
 - So the cloud doesn't need to know which app versions a user runs: each app already checks itself against the
   host's `hello`.
@@ -70,9 +74,9 @@ cloud computers:
 ## Cloud hard update (雲端強更新, emergencies only)
 
 For a security hole or a critical bug, an operator sets `HOST_FLOOR` (a version no higher than *latest*) and
-`HOST_FLOOR_REASON` on the Worker:
+`HOST_FLOOR_REASON` on the Cloudflare Worker:
 
-- **Running cloud machines**: the Worker's cron finds cloud computers whose `computers.version` is below the floor
+- **Running cloud machines**: the Cloudflare Worker's cron finds cloud computers whose `computers.version` is below the floor
   and runs `codync-host update --force` on each through the provider (`codync-cloud` `exec`). This works with
   any host version, including ones from before this design. Working bots are interrupted; their sessions resume.
 - **Sleeping cloud machines** update on their next wake, before the relay lets any device in: the relay refuses
@@ -82,7 +86,7 @@ For a security hole or a critical bug, an operator sets `HOST_FLOOR` (a version 
   from their daily check.
 - **Apps**: an app fix ships the normal way. Raise `MIN_APP` in the fixed release and ask App Review to expedite
   it. The gate holds that release until the App Store and Google Play have the fixed apps, then cloud hosts take it and old apps get
-  *Update this app*. No Worker-side app check is needed.
+  *Update this app*. No Cloudflare Worker-side app check is needed.
 - Tell affected users by push and email.
 
 ## Pulling back a bad release
@@ -90,7 +94,7 @@ For a security hole or a critical bug, an operator sets `HOST_FLOOR` (a version 
 - If a release doesn't start, the updater's health check rolls it back on each machine by itself.
 - If it starts but misbehaves, move *latest* back with the release gate's `allow_back` run, which stops every
   updater, then ship a fixed patch. If the problem is urgent, set `HOST_FLOOR` to the fix.
-- A staged rollout (internal accounts first) can be added once the fleet is large: the Worker would answer cloud
+- A staged rollout (internal accounts first) can be added once the fleet is large: the Cloudflare Worker would answer cloud
   hosts' "what is latest" instead of GitHub. Add it when needed.
 
 ## Changes
@@ -101,7 +105,7 @@ For a security hole or a critical bug, an operator sets `HOST_FLOOR` (a version 
 | Host, `update/mod.rs` | Managed hosts: wall-clock check on wake and hourly, install before sleep (until then, after 10 idle minutes), automatic updates always on |
 | Host, `api/devices.rs`, `api/host.rs` | `hostUpdateStatus`, `checkHostUpdate`, `installHostUpdate` allowed for account devices on a managed host; `installHostUpdate` takes `atLeast` and keeps it as a pending target (checked every 2 minutes, up to a day) while *latest* is below it |
 | Host, `remote/` | On `426 upgradeRequired` from the relay, start an update check |
-| Worker | `HOST_FLOOR` / `HOST_FLOOR_REASON` vars; cron `exec` for cloud machines below it; relay refuses devices to cloud hosts below it and (optionally) self-hosted registration with 426 |
+| Cloudflare Worker | `HOST_FLOOR` / `HOST_FLOOR_REASON` vars; cron `exec` for cloud machines below it; relay refuses devices to cloud hosts below it and (optionally) self-hosted registration with 426 |
 | `codync-cloud` | `exec(id, argv)` (Boat runs commands over its API; the scoped key needs the exec action) |
 | iPhone, Android, desktop | On a cloud computer the *Update Codync on <computer>* state calls `installHostUpdate { atLeast: <its minHost> }` itself and reads *Your cloud computer is updating*, with *Update now* (`force`) while bots work (the cloud flag comes with the provider name in `/v1/computers`). The terminal UI runs on the host and is unaffected |
 | Android | *Update this app* opens Google Play's in-app update (immediate) instead of text, before Android goes public |
@@ -111,7 +115,7 @@ For a security hole or a critical bug, an operator sets `HOST_FLOOR` (a version 
 - The `Codync-App: <platform>/<version>` header and `devices.app_version` / `app_seen_at`.
 - A per-release `compat.json` and picking a target per account ("newest release every device of the last 30 days
   can use"), with a version argument for `codync-host update`.
-- Worker-run soft updates (`exec` before `stop`) and a Worker `appFloor`.
+- Cloudflare Worker-run soft updates (`exec` before `stop`) and a Cloudflare Worker `appFloor`.
 - Holding the host back with a non-blocking "Update Codync to get your cloud computer's newest version".
 
 ## Rejected alternatives

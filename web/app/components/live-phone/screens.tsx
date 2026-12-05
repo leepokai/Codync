@@ -179,7 +179,7 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
               onClick={() => open(c.id)}
               className={`flex w-full items-center gap-[12px] px-[16px] py-[10px] text-left ${focus} active:bg-black/[0.04]`}
             >
-              <AvatarWithStatus face={faceOf(c)} members={members(c)} unread={c.unread} size={46} />
+              <AvatarWithStatus face={faceOf(c)} members={members(c)} size={46} />
               <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
                 <span className="flex items-baseline gap-[8px]">
                   <span className="flex-1 truncate text-[17px] font-semibold" style={{ color: palette.text }}>
@@ -191,14 +191,13 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
                 </span>
                 <span className="flex items-center gap-[6px] text-[15px]">
                   <span className="flex min-w-0 flex-1">{preview(c, chats)}</span>
+                  {/* One notification dot, no number: amber while a card waits, else the ink while unread. */}
                   {c.unread > 0 && (
                     <span
-                      className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[6px] text-[11px] font-bold text-white"
-                      style={{ background: palette.accentFill }}
-                      aria-label={`${c.unread} unread`}
-                    >
-                      {c.unread}
-                    </span>
+                      className="size-[10px] shrink-0 rounded-full"
+                      style={{ background: faceOf(c).mood === "needs" ? palette.warning : palette.accentFill }}
+                      aria-label={faceOf(c).mood === "needs" ? "Needs you" : "Unread"}
+                    />
                   )}
                 </span>
               </span>
@@ -233,10 +232,11 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
 function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const pending = p.outcome === null;
+  // Each option reads as the agent named it, and a settled card shows the chosen one's name.
   const options = [
-    { label: "Allow once", outcome: "Allowed once", strong: true, color: palette.text },
-    { label: "Always allow", outcome: "Always allowed", strong: false, color: palette.text },
-    { label: "Deny", outcome: "Denied", strong: false, color: palette.danger },
+    { label: "Yes", strong: true, color: palette.text },
+    { label: "Yes, allow all edits during this session", strong: false, color: palette.text },
+    { label: "No", strong: false, color: palette.danger },
   ];
   return (
     <div className="mr-[40px] flex flex-col gap-[10px] rounded-[22px] p-[16px]" style={{ background: palette.bubbleAgent }}>
@@ -293,18 +293,18 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
               key={o.label}
               type="button"
               disabled={p.answering !== null}
-              onClick={() => respond(o.outcome)}
+              onClick={() => respond(o.label)}
               className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-black/[0.04]`}
               style={{
                 color: o.color,
                 fontWeight: o.strong ? 600 : 400,
                 borderTop: i ? `0.5px solid ${palette.border}` : undefined,
-                opacity: p.answering === null || p.answering === o.outcome ? 1 : 0.4,
+                opacity: p.answering === null || p.answering === o.label ? 1 : 0.4,
               }}
             >
               <span className="flex-1">{o.label}</span>
-              {p.answering === o.outcome && (
-                <span className="size-[14px] animate-spin rounded-full border-2 border-black/15 border-t-black/60 motion-reduce:animate-none" />
+              {p.answering === o.label && (
+                <Orb color={palette.secondary} size={14} />
               )}
             </button>
           ))}

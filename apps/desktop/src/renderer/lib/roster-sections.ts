@@ -1,6 +1,9 @@
 import { isBelow } from '../../shared/compat.ts'
+import type { Dot } from '../../shared/dot.ts'
+import { chatsDot } from './notification-dot.ts'
 import { orderedSections } from './roster-section-order.ts'
 import { rosterBand } from './computer-roster.ts'
+import { BOT_STATUS_GROUPS, botStatusGroup, type BotStatusGroup } from '../../shared/work.ts'
 
 /** The first host with roster sections. */
 const ROSTER_SECTIONS_HOST = '2.32.0'
@@ -10,19 +13,17 @@ export function hostHasSections(version: string): boolean {
   return !isBelow(version, ROSTER_SECTIONS_HOST)
 }
 
-/** What placing a bot in the roster reads: its pin, the section the user put it in, its unread count and how
- * many of those are cards waiting on the user. */
+/** What placing a bot in the roster reads: its pin, the section the user put it in and its chat's notification dot. */
 interface Placed {
   pinned: boolean
   section?: string
-  unread: number
-  waiting: number
+  dot: Dot | null
 }
 
 /** One line of a computer's roster: a bot's row, a section header holding its rows, or the "Bots" label. */
 export type RosterLine<T> =
   | { kind: 'row'; item: T }
-  | { kind: 'section'; name: string; count: number; unread: number; waiting: boolean; folded: boolean; items: T[] }
+  | { kind: 'section'; name: string; count: number; dot: Dot | null; folded: boolean; items: T[] }
   | { kind: 'label' }
 
 /**
@@ -45,8 +46,15 @@ export function rosterGroups<T extends { bot: Placed }>(items: T[], folded: read
   const names = [...sectionNames(unpinned.map((item) => item.bot)), ...(unpinned.some((item) => !item.bot.section) ? [''] : [])]
   return orderedSections(names, order).map((name) => {
     const rows = unpinned.filter((item) => (item.bot.section ?? '') === name)
-    return { kind: 'section', name, count: rows.length, unread: rows.reduce((sum, item) => sum + item.bot.unread, 0), waiting: rows.some((item) => item.bot.waiting > 0), folded: name !== '' && folded.includes(name), items: rows }
+    return { kind: 'section', name, count: rows.length, dot: chatsDot(rows.map((item) => item.bot)), folded: name !== '' && folded.includes(name), items: rows }
   })
+}
+
+/** A block's Hidden section: its bots (a computer's `hiddenBots`, or several computers' at once) by name, as the
+ * user's language sorts them; its rows are on screen only while it's `open`. */
+export function hiddenSection<T extends { bot: { name: string } }>(items: T[], open: boolean): { items: T[]; open: boolean; shown: T[] } {
+  const sorted = [...items].sort((a, b) => a.bot.name.localeCompare(b.bot.name))
+  return { items: sorted, open, shown: open ? sorted : [] }
 }
 
 /** The rows on screen, top to bottom: a folded section's rows are left out. */
@@ -65,9 +73,45 @@ export function shownSection(bot: Pick<Placed, 'pinned' | 'section'>): string | 
   return bot.pinned ? undefined : bot.section || undefined
 }
 
-/** Whether a drag (or Alt+↑/↓) may move one bot past another: the same band (pinned, the rest) and the same section shown. */
-export function sameRosterGroup(a: Pick<Placed, 'pinned' | 'section'>, b: Pick<Placed, 'pinned' | 'section'>): boolean {
-  return rosterBand(a) === rosterBand(b) && shownSection(a) === shownSection(b)
+/** Whether a drag (or Alt+↑/↓) may move one bot past another: the same band (pinned, the rest), the same section
+ * shown and, with Group by status on (`statusOf`), the same status group. */
+export function sameRosterGroup<B extends Pick<Placed, 'pinned' | 'section'>>(a: B, b: B, statusOf?: (bot: B) => BotStatusGroup | null): boolean {
+  return rosterBand(a) === rosterBand(b) && shownSection(a) === shownSection(b) && statusOf?.(a) === statusOf?.(b)
+}
+
+/** The status group (`botStatusGroup`) a bot shows under with Group by status on; null for a pinned bot or one in a
+ * section, which stay where the user put them. */
+export function rosterStatus(bot: Parameters<typeof botStatusGroup>[0] & Pick<Placed, 'pinned' | 'section'>): BotStatusGroup | null {
+  return shownSection(bot) || bot.pinned ? null : botStatusGroup(bot)
+}
+
+/** `items` with the bots in no section stood by status group (`BOT_STATUS_GROUPS`), each group in its own order;
+ * the rest as they are. */
+export function byStatusGroup<T extends { bot: Parameters<typeof rosterStatus>[0] }>(items: T[]): T[] {
+  const rank = (item: T) => {
+    const group = rosterStatus(item.bot)
+    return group ? BOT_STATUS_GROUPS.indexOf(group) : -1
+  }
+  return [...items].sort((a, b) => rank(a) - rank(b))
+}
+
+/** The bots in no section under their status headings (`BOT_STATUS_GROUPS`'s order, each in `items`' order), the
+ * groups with none left out. */
+export function statusRuns<T extends { bot: B }, B>(items: T[], statusOf: (bot: B) => BotStatusGroup | null): { group: BotStatusGroup; items: T[] }[] {
+  return BOT_STATUS_GROUPS.map((group) => ({ group, items: items.filter((item) => statusOf(item.bot) === group) }))
+    .filter((run) => run.items.length)
+}
+
+/**
+ * The user's order (`manual`, keys) after a drag in a list shown stood by `groupOf` (`shown`, keys): each group's
+ * bots take the places that group held, in `shown`'s order, so the groups the list stands by never leak into the
+ * order kept. A key in only one of them (a bot added or gone meanwhile) keeps its place.
+ */
+export function keepPlaces<G>(manual: readonly string[], shown: readonly string[], groupOf: (key: string) => G): string[] {
+  const both = new Set(shown.filter((key) => manual.includes(key)))
+  const queues = new Map<G, string[]>()
+  for (const key of both) queues.set(groupOf(key), [...queues.get(groupOf(key)) ?? [], key])
+  return manual.map((key) => (both.has(key) ? queues.get(groupOf(key))?.shift() ?? key : key))
 }
 
 /** Every section among `bots` once, by name as the user's language sorts it ("İş" too; "work" before "Work", as on the phones). */

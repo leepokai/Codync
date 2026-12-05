@@ -1,0 +1,3 @@
+#!/bin/sh
+# Checks the commit message against AGENTS.md's commit rules (tools/commit-msg.mjs names what to change).
+exec node "$(git rev-parse --show-toplevel)/tools/commit-msg.mjs" "$1"

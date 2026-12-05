@@ -390,7 +390,7 @@ async fn install_available(port: u16) {
             }
         }
         Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "host update check failed"),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "host update check failed"),
     }
 }
 

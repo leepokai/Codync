@@ -5,8 +5,13 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
 - Composer: the **+** button at the bottom left of the message box. iPhone: a menu with Photos (sent as JPEG) and
   Files (plus Paste when the clipboard has an image); desktop: an open panel. Files and images can
   also be dropped on the box or pasted: ⌘V / Ctrl+V on the desktop takes a copied image or file
-  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the iPhone through Paste in the
-  + menu. A task's thread box takes files the same way ([talking to a thread](work.md#talking-to-a-thread)), where
+  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the phones through Paste in the
+  + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
+  pastes its text as text. iPhone: SwiftUI's `TextField` has no image paste before iOS 27, and its `UITextView`
+  offers Paste for an image only while it edits rich text, so `ComposerPaste.swift` turns that on while the
+  clipboard holds an image and a paste delegate takes the image items out, all of one paste together (text stays
+  plain; an item that also carries plain text, like spreadsheet cells, pastes its text); Android: the field's
+  `contentReceiver`. A task's thread box takes files the same way ([talking to a thread](work.md#talking-to-a-thread)), where
   its host says so (`work[].talkFiles`).
   Other apps' share sheets send files to a bot too, on iPhone and Android ([share to a bot](share-to-bot.md)).
   HEIC/TIFF/BMP become JPEG (`OutgoingFile.prepared`, CodyncKit). Picked files show as chips above
@@ -51,7 +56,7 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   JPEG or GIF, made off the main thread, upright, and scaled down past 4096 pixels on its long side
   like the viewer (`ImageData.largestPixels`), so a small compressed HEIC or TIFF can't run the phone
   out of memory; Android clips the original file as a FileProvider `content://` link) and, for a
-  bot-shared file, its Download button by the close button. Holding a picture, in the chat or the
+  bot-shared file, its Download button by the close button (Android: Share, then Download). Holding a picture, in the chat or the
   viewer, opens that same message menu; in the Library it offers only Copy image and Copy name.
 - Terminal UI: has no full-size viewer, zoom or Copy image: a terminal can't draw a picture, and the
   clipboard it reaches is text only. A picture shows as a file line like any other file, and `f` saves a
@@ -93,7 +98,10 @@ clients need Control access. It returns `{data: <base64>, size}` in chunks of at
 Updated clients show a filename, size, file icon and download action. File extension
 only selects the icon; it never restricts saving or changes bytes. Desktop uses its
 native Save dialog, iPhone hands the verified temporary file to the native share
-sheet (including Save to Files), and the terminal's selected-message `f` action saves
+sheet (including Save to Files), Android saves it to Downloads/Codync through MediaStore
+(no storage permission from Android 10, its minimum; a name already there gets a number) and offers
+Share (the system share sheet, which holds no save of its own) as a separate action in the card's
+menu, the Library row's menu and the picture viewer, and the terminal's selected-message `f` action saves
 to Downloads without replacing existing files. Progress and errors appear alongside
 the action; cancel stops further reads, discards late responses and removes partial
 files. Retry starts from zero. Account/computer retirement cancels its transfers.

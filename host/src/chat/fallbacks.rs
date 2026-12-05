@@ -34,7 +34,7 @@ pub fn tools() -> [Value; 2] {
                 "properties": {"fallbacks": {
                     "type": "array",
                     "maxItems": MAX_FALLBACKS,
-                    "description": format!("At most {MAX_FALLBACKS}, each a different agent from list_agents, not your own."),
+                    "description": format!("At most {MAX_FALLBACKS} agents from list_agents. An agent comes again only on another model (Claude Code on Opus, then on Sonnet, when the user's plan counts each model's usage apart); your own agent only on another model than yours."),
                     "items": {
                         "type": "object",
                         "properties": {
@@ -142,11 +142,7 @@ pub fn describe(store: &Store, list: &[Fallback]) -> String {
     let names: Vec<String> = list
         .iter()
         .map(|f| {
-            let agent = fallback::name(&f.backend);
-            let agent = match crate::agent::login_profiles::name_of(store, &f.backend, f.login_profile.as_deref()) {
-                Some(profile) => format!("{agent} ({profile})"),
-                None => agent,
-            };
+            let agent = fallback::named(store, &f.backend, f.login_profile.as_deref());
             match &f.model {
                 Some(m) => format!("{agent} · {m}"),
                 None => agent,

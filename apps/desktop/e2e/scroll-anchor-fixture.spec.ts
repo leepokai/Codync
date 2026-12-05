@@ -34,6 +34,7 @@ async function scrollTo(page: Page, top: number) {
     document.querySelector<HTMLElement>('.e2e-scroll-anchor .transcript')!.scrollTop = top
   }, top)
   await expect.poll(() => page.evaluate(() => Math.round(document.querySelector<HTMLElement>('.e2e-scroll-anchor .transcript')!.scrollTop))).toBe(top)
+  // eslint-disable-next-line no-restricted-syntax -- the scroll handler runs after the position is already the one asked for
   await page.waitForTimeout(100)
 }
 
@@ -65,6 +66,7 @@ test('a trace-only cache asks once and exposes the older visible message', async
     await mount(page, { count: 0, canLoadOlder: true, loadMode: 'none' })
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect.poll(() => calls(page)).toEqual(['loadOlder'])
+    // eslint-disable-next-line no-restricted-syntax -- a check that the same press does not ask the host again
     await page.waitForTimeout(300)
     expect(await calls(page)).toEqual(['loadOlder'])
   } finally {
@@ -95,8 +97,10 @@ test('revealing the newest card after opening a cached page leaves exactly one p
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect(rows(page)).toHaveCount(80)
     expect(await calls(page)).toEqual([])
+    // eslint-disable-next-line no-restricted-syntax -- the cached page's render commits before the reveal
     await page.waitForTimeout(150)
     await page.evaluate(() => (window as FixtureWindow).__scrollAnchorHandle!.reveal('e79'))
+    // eslint-disable-next-line no-restricted-syntax -- the reveal's effect commits before the arrival
     await page.waitForTimeout(150)
     await page.evaluate(() => (window as FixtureWindow).__scrollAnchorHandle!.append('e80'))
     await expect(rows(page), 'the reveal pinned the follower to an explicit window').toHaveCount(40)
@@ -114,6 +118,7 @@ test('deleting a rendered row above the viewport leaves the row being read pixel
   try {
     await mount(page, { count: 80 })
     await expect(rows(page)).toHaveCount(40)
+    // eslint-disable-next-line no-restricted-syntax -- the first paint lays the rows out before the reader scrolls
     await page.waitForTimeout(300)
     // The reader is well inside the page; e50 is rendered above the viewport but below the window's first row.
     await scrollTo(page, 1200)
@@ -169,6 +174,7 @@ test('a regroup below the viewport does not undo a reader scroll whose event has
   try {
     await mount(page, { count: 80 })
     await expect(rows(page)).toHaveCount(40)
+    // eslint-disable-next-line no-restricted-syntax -- the first paint lays the rows out before the reader scrolls
     await page.waitForTimeout(300)
     await scrollTo(page, 1200)
     // Move the reader to 1440 and commit a regroup below the viewport in the same JavaScript task, before the browser
@@ -191,6 +197,7 @@ test('regrouping two rendered rows above the viewport also leaves the row being 
   try {
     await mount(page, { count: 80 })
     await expect(rows(page)).toHaveCount(40)
+    // eslint-disable-next-line no-restricted-syntax -- the first paint lays the rows out before the reader scrolls
     await page.waitForTimeout(300)
     await scrollTo(page, 1200)
     const before = await topRow(page)

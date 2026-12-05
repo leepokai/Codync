@@ -1,10 +1,6 @@
 //! An agent that can't load a session but can resume one, through a real host and a fixture agent: the conversation
 //! carries on after the agent restarts, and the sessions it's done with go back like any other agent's.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::json;
 use std::time::Duration;

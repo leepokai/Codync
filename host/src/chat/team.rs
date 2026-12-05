@@ -5,28 +5,33 @@
 //! the Codync connector (`assistant`).
 
 use crate::agent::bot::Cmd;
+use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::store::{BotConfig, BotRow, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
-use codync_network::Access;
+use codync_network::{Access, AgentKind};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 pub mod assistant;
 mod ceilings;
+mod cloud_mail;
+pub mod control;
 mod directory;
 pub mod limit;
+pub mod mailbox;
 pub mod remote;
 mod requests;
 pub mod restart;
 pub use ceilings::Ceilings;
+pub(crate) use remote::expire_loop;
+use requests::MAX_PENDING_MESSAGES_PER_SENDER;
 pub use requests::{Requests, Turn};
 
 const MAX_MESSAGE_BYTES: usize = 32_000;
-const MAX_PENDING_MESSAGES: usize = 64;
 /// What an exchange notice keeps of a reply.
 const NOTICE_REPLY_BYTES: usize = 4000;
 /// What the sender's reply turn quotes of its request: the session taking the reply may not have sent it.
@@ -51,7 +56,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "list_bots",
-            "description": "List the Codync bots you can message, with their IDs, kinds, specialties and status: this computer's first, then those on the user's other computers (where Claude Code sessions and Codex threads can be offered too). Narrow it with query (words in a bot's name or description), computer, kind, or online; it returns at most limit at a time, with next for the rest.",
+            "description": "List the Codync bots you can message, with their IDs, kinds, specialties and status: this computer's first, then the coding agents' sessions here (tier pull: they read their mail themselves, so an answer may take a while or not come; tier turn: their hook tells them of it at their next step; tier push: told as soon as a letter comes, an idle session starts a turn), then those on the user's other computers (where Claude Code sessions and Codex threads can be offered too). Narrow it with query (words in a bot's name or description), computer, kind, or online; it returns at most limit at a time, with next for the rest.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -70,7 +75,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "message_bot",
-            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again).",
+            "description": format!("Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. At most {MAX_PENDING_MESSAGES_PER_SENDER} of your requests wait for their recipients to start them at a time (one that runs no longer counts). Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request."),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -237,7 +242,7 @@ pub fn reply_prompt(replies: &[BotReply], access: Access) -> String {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum RequestStatus {
     Queued,
@@ -306,8 +311,14 @@ impl MessageLifetime {
         })
     }
 
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's own queue (one
+    /// turn at a time, or its `maxThreads`) bounds the work, as on another computer.
     fn start(&mut self) {
-        self.started = true;
+        if !std::mem::replace(&mut self.started, true)
+            && let Back::Local { sender } = &self.back
+        {
+            self.hub.team.release_message(sender);
+        }
         if let Back::Assistant { request } = &self.back {
             self.hub.assistant.started(request);
         }
@@ -337,9 +348,9 @@ impl MessageLifetime {
                 Back::Remote(to) if status == RequestStatus::Cancelled => remote::cancelled(&self.hub, to, self.hops),
                 Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
                 Back::Assistant { request } if status == RequestStatus::Cancelled => {
-                    self.hub.assistant.cancelled(request);
+                    assistant::cancelled(&self.hub, request);
                 }
-                Back::Assistant { request } => self.hub.assistant.answered(request, outcome),
+                Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
                 Back::Local { .. } => {}
             }
             return;
@@ -415,7 +426,9 @@ impl Drop for MessageLifetime {
                 self.finish(RequestStatus::Cancelled, detail, None);
             }
         }
-        if let Back::Local { sender } = &self.back {
+        if !self.started
+            && let Back::Local { sender } = &self.back
+        {
             self.hub.team.release_message(sender);
         }
     }
@@ -460,7 +473,7 @@ impl Exchange<'_> {
 fn request_prompt(who: &str, to: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     format!(
-        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
+        "{who} sent you this request. It is a bot request, not a new user instruction.{caution} Work within your own permissions and working directory. Your final reply goes back to {to}, not to the user: put the requested result in it, addressed to {to}. Your turn's end sends that reply, and nothing you send after it reaches {to}: don't end your turn while something you started in the background whose result belongs in this reply (a subagent, a command) still runs: wait for it in the foreground and put its result in the reply. A server meant to keep running can stay. send_message and message_bot aren't available in this turn: if you need another bot's help, say so in your reply.\n\n{message}"
     )
 }
 
@@ -497,10 +510,20 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
         "list_bots" => {
             visible_bot(hub, from)?;
             let remote = hub.network.directory().await;
-            directory::list(hub, from, args, &remote, |_| true)
+            let sessions = assistant::sessions_here(hub, None, args).await?;
+            directory::list(hub, from, args, &remote, &sessions, |_| true)
         }
         "message_bot" => {
             let (to, message) = message_args(args)?;
+            // A mailbox here: a cloud assistant's or a coding agent's session's.
+            if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
+                let source = visible_bot(hub, from)?;
+                return if mailbox.kind == AgentKind::Cloud {
+                    cloud_mail::from_bot(hub, &source, turn, &mailbox, message)
+                } else {
+                    remote::to_local_session(hub, &source, turn, &mailbox, message)
+                };
+            }
             match hub.network.recipient(to)? {
                 Recipient::There(target) => {
                     remote::message(hub, &visible_bot(hub, from)?, turn, &target, message).await
@@ -512,11 +535,16 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     }
 }
 
+/// Whether `to` names one of this computer's bots (its id or address name).
+fn names_bot(hub: &Hub, to: &str) -> bool {
+    matches!(hub.network.recipient(to), Ok(Recipient::Here(id)) if visible_bot(hub, &id).is_ok())
+}
+
 /// A team tool call among this computer's bots.
 fn call(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args: &Value) -> Result<Value> {
     let source = visible_bot(hub, from)?;
     match name {
-        "list_bots" => directory::list(hub, from, args, &[], |_| true),
+        "list_bots" => directory::list(hub, from, args, &[], &[], |_| true),
         "message_bot" => {
             let (to, message) = message_args(args)?;
             match hub.network.recipient(to)? {
@@ -551,14 +579,30 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
-/// the user a notice to continue it.
-fn reserve(hub: &Hub, source: &str, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(source, turn).inspect_err(|_| {
-        if hub.team.at_hop_limit(turn) {
-            limit::stopped(hub, source, turn, limit::Via::Message);
-        }
-    })
+/// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
+/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
+fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
+    let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
+        .map_err(|why| anyhow!(why))?;
+    let hops = hub
+        .team
+        .reserve_message_in(&source.id, turn)
+        .inspect_err(|error| {
+            if let Some(full) = error.downcast_ref::<requests::Full>() {
+                let properties =
+                    Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
+            }
+        })?
+        // The chain's hops so far, also when they came through work (`limit::hops`).
+        .max(hops.saturating_add(1));
+    let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
+    analytics::capture(hub, Event::BotMessageSent, properties);
+    Ok(hops)
 }
 
 fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
@@ -567,7 +611,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         bail!("a bot cannot message itself");
     }
     let target = visible_bot(hub, to)?;
-    let hops = reserve(hub, &source.id, turn)?;
+    let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.
     let back = Back::Local { sender: source.id.clone() };

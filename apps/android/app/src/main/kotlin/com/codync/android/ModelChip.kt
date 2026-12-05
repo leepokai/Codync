@@ -1,14 +1,6 @@
 package com.codync.android
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -31,11 +22,12 @@ import kotlinx.coroutines.delay
 import java.io.IOException
 
 /**
- * What a bot's chat runs on, in its message box (iOS `ModelChip`, the desktop's `BotRunOptions`): the agent's logo and
- * the model. It opens the agent and model picker, whose rows are the installed agents' logins; each change is saved to
- * the bot a moment after it's made, as its settings are (a typed model ID isn't saved per keystroke: each save starts a
- * new agent session). The chip, not its sheet, keeps the draft and the save, so closing the sheet right after a pick
- * still saves it. Saving needs the computer, as the settings' Save does.
+ * What a bot's chat runs on, in its message box (iOS `ModelChip`, the desktop's `BotRunOptions`): the logo of the agent it
+ * runs on now and the model, with ↪ on a fallback ([FallbackMark]). It opens the agent and model picker, whose rows are the
+ * installed agents' logins. A pick (agent, login or model) becomes the bot's own (`setChatModel`, [AppState.picksChatModel]):
+ * the computer moves the agent it ran on to the front of its fallbacks and switches to the pick. Picks and the permissions and
+ * Fast mode (on its own agent only) are sent a moment after they're made, so closing the sheet right after still sends
+ * them. An older host takes the pick as a change to the bot's settings. Saving needs the computer, as the settings' Save does.
  */
 @Composable internal fun ModelChip(bot: Bot, state: AppState, store: AppStore) {
     var open by remember { mutableStateOf(false) }
@@ -43,34 +35,76 @@ import java.io.IOException
     val saved = BotDraft.from(bot)
     var draft by rememberBotDraft(saved, state)
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
+    val showError: (String) -> Unit = { error -> if (open) saveError = error else store.showError(IOException(error)) }
     // Keyed on the saved bot too (`BotDetailsView`): an edit made while the previous save was still out (and so skipped)
     // is sent once that save lands.
     LaunchedEffect(draft, online, saved) {
         if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
         delay(600)
-        store.saveSettings(draft) { error -> if (open) saveError = error else error?.let { store.showError(IOException(it)) } }
+        store.saveSettings(draft) { error -> if (error == null) saveError = null else showError(error) }
     }
-    Row(Modifier.height(34.dp).clip(Capsule()).clickable(enabled = online, role = Role.Button) { open = true }
-        .semantics { contentDescription = "Model" }.padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        AgentIcon(agentRegistry(state, bot.backend), 14.dp)
-        Text(bot.model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Symbol("chevron.down", size = 9.dp, tint = Palette.tertiary)
+    // What the chat runs on now, and the pick being made: sent as `ThreadModelChip` sends a thread's.
+    val running = bot.chatPick
+    var pick by remember(bot.id) { mutableStateOf(running) }
+    // The pick sent last, until the bot shows it; the one the computer refused, until the user picks again.
+    var sent by remember(bot.id) { mutableStateOf<ThreadPick?>(null) }
+    var failed by remember(bot.id) { mutableStateOf<ThreadPick?>(null) }
+    // A switch made elsewhere (another device, a fallback) shows here unless one is being picked.
+    LaunchedEffect(running) {
+        if (running == sent) sent = null
+        if (!open && sent == null) pick = running
     }
-    CodyncSheet(open, { open = false }) { ModelSheet(bot, draft, { draft = it }, saveError, state, store) }
+    val saving = chatModelKey(bot.id) in state.busy
+    if (state.picksChatModel) LaunchedEffect(pick, online, running, saving) {
+        val next = ThreadPick.toSend(pick, running, sent, failed, saving, online) ?: return@LaunchedEffect
+        delay(600)
+        sent = next
+        val started = store.setChatModel(bot, next) { error ->
+            if (error == null) saveError = null
+            else {
+                if (sent == next) sent = null
+                failed = next
+                showError(error)
+            }
+        }
+        if (!started && sent == next) sent = null
+    }
+    val step = bot.agentStep
+    ModelChipLabel(agentRegistry(state, running.login.backend), running.model.id, enabled = online, fallback = step != null,
+        back = step?.headBack == true) { open = true }
+    CodyncSheet(open, { open = false }) {
+        val notes = buildList {
+            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
+            add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
+            saveError?.let { add(tr(it) to Palette.danger) }
+        }
+        if (state.picksChatModel) {
+            // On a fallback the permissions and Fast mode stay the bot's own agent's, in its settings.
+            val own = step == null
+            ModelPanel(state, store, backend = pick.login.backend, loginProfile = pick.login.loginProfile, model = pick.model.id,
+                options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
+                fast = draft.fastMode ?: false, setFast = if (own) { on -> draft = draft.copy(fastMode = on) } else null, bot = bot,
+                seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
+                mode = draft.mode, setMode = if (own) { mode -> draft = draft.copy(mode = mode) } else null,
+                compaction = draft.compaction, setCompaction = if (own) { c -> draft = draft.copy(compaction = c) } else null,
+                status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot))
+        } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
+            choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
+            setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
+            notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) }, compaction = draft.compaction,
+            setCompaction = { draft = draft.copy(compaction = it) }, seatNote = seatNotes(bot))
+    }
 }
 
-/** The bot's agent, login and model. */
-@Composable private fun ModelSheet(bot: Bot, draft: BotDraft, edit: (BotDraft) -> Unit, error: String?, state: AppState, store: AppStore) {
-    Column(Modifier.fillMaxSize()) {
-        ModalHeader("Model")
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
-                { model, options -> edit(draft.copy(model = model, modelOptions = options)) }, { edit(draft.copy(fastMode = it)) },
-                agents = readySeats(state, draft.login), chooseAgent = { edit(draft.withAgent(it)) }, expanded = true, loginProfile = draft.loginProfile) {
-                bot.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
-            }
-            error?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
-        }
+/**
+ * The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default), with ↪ while it runs on a
+ * [fallback] and a dot once the login it left is [back]; [open] opens its picker.
+ */
+@Composable internal fun ModelChipLabel(registry: String, model: String?, modifier: Modifier = Modifier, enabled: Boolean = true,
+    fallback: Boolean = false, back: Boolean = false, open: () -> Unit) {
+    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = "Model" }) {
+        if (fallback) FallbackMark(back)
+        AgentIcon(registry, 14.dp)
+        Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

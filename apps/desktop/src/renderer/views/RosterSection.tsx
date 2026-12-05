@@ -2,7 +2,9 @@ import { useRef, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
 import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
-import { UnreadBadge } from '../components/UnreadBadge'
+import { NotificationDot } from '../components/NotificationDot'
+import type { Dot } from '@shared/dot'
+import { statusGroupTitle, type BotStatusGroup } from '@shared/work'
 import { useSlide } from '../lib/slide'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
@@ -11,20 +13,19 @@ import './computer-roster.css'
 interface Props {
   name: string
   count: number
-  /** Its bots' unread messages, shown while it's folded. */
-  unread: number
-  /** Its unread count a card waiting on the user: the folded badge takes the needs-you colour. */
-  waiting: boolean
+  /** The highest notification dot of its bots' chats, shown while it's folded. */
+  dot: Dot | null
   folded: boolean
   toggle: () => void
-  onContext: (x: number, y: number) => void
+  /** Its right-click menu; none on the Hidden section. */
+  onContext?: (x: number, y: number) => void
   drag?: ReturnType<typeof pointerDrag>
   move?: (offset: number) => void
   children: ReactNode
 }
 
-/** A section the user made (Slack's custom sidebar sections): its header folds its rows. */
-export function RosterSection({ name, count, unread, waiting, folded, toggle, onContext, drag, move, children }: Props) {
+/** A section the user made (Slack's custom sidebar sections), or the Hidden section: its header folds its rows. */
+export function RosterSection({ name, count, dot, folded, toggle, onContext, drag, move, children }: Props) {
   const tr = useTr()
   const section = useRef<HTMLElement>(null)
   useSlide(section)
@@ -32,16 +33,16 @@ export function RosterSection({ name, count, unread, waiting, folded, toggle, on
     <section ref={section} aria-label={name}>
       <button data-section-heading className="roster-section-toggle" {...drag} onKeyDown={(e) => {
         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move?.(e.key === 'ArrowUp' ? -1 : 1) }
-      }} aria-expanded={!folded} aria-label={folded && waiting ? `${name}, ${tr('Needs approval')}` : name} title={name} onClick={toggle}
+      }} aria-expanded={!folded} aria-label={folded && dot === 'needsYou' ? `${name}, ${tr('Needs approval')}` : name} title={name} onClick={toggle}
         onContextMenu={(e) => {
           e.preventDefault()
-          onContext(e.clientX, e.clientY)
+          onContext?.(e.clientX, e.clientY)
         }}>
         <HStack gap={5}>
           <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
           <Text size="caption" weight="semibold" truncate grow>{name}</Text>
           <Text size="caption" tone="tertiary" tabular>{count}</Text>
-          {folded && unread > 0 ? <UnreadBadge count={unread} waiting={waiting} /> : null}
+          {folded && dot ? <NotificationDot dot={dot} /> : null}
         </HStack>
       </button>
       <div className={`computer-roster-content ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>
@@ -49,6 +50,19 @@ export function RosterSection({ name, count, unread, waiting, folded, toggle, on
       </div>
     </section>
   )
+}
+
+/** A Group by status heading over the bots in no section: the group's name and how many bots it has. */
+export function StatusLabel({ group, count }: { group: BotStatusGroup; count: number }) {
+  const tr = useTr()
+  const label = useRef<HTMLDivElement>(null)
+  useSlide(label)
+  return <div ref={label} className="roster-label" role="heading" aria-level={3}>
+    <HStack gap={5}>
+      <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
+      <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
+    </HStack>
+  </div>
 }
 
 /** The plain "Bots" label over the bots in no section, set like a section's name; it folds nothing. */

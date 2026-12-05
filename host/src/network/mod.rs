@@ -10,7 +10,8 @@
 
 mod api;
 mod handles;
-mod saved;
+pub(crate) mod saved;
+pub mod sessions;
 
 use crate::LockExt;
 use crate::hub::Hub;
@@ -22,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub use api::{create, emit, invite, join, leave, peers, promote, recover, remove, set_rules, status, view};
-pub use handles::handle;
+pub use handles::{MAX_LEN, handle, numbered};
 
 /// Every address name ever given to one of this computer's bots (name → bot id).
 const KV_HANDLES: &str = "network_handles";
@@ -63,7 +64,9 @@ pub struct Network {
     /// still message the others and hear back.
     unoffered: Mutex<Vec<String>>,
     /// One change to the saved networks at a time: create, join, leave, rules.
-    changing: tokio::sync::Mutex<()>,
+    pub(crate) changing: tokio::sync::Mutex<()>,
+    /// Coding agents' sessions on this computer, with their mail.
+    pub sessions: sessions::Sessions,
 }
 
 /// Who a `message_bot` request is for.
@@ -137,7 +140,8 @@ impl Network {
             .iter()
             .flat_map(|s| {
                 s.node.directory().into_iter().filter(|p| !p.me).map(move |mut p| {
-                    if several {
+                    // `x@cloud` is always a cloud assistant: a computer called cloud is named with its network.
+                    if several || is_cloud(&p.name) {
                         p.name = qualified(&p.name, &s.name);
                     }
                     p
@@ -198,7 +202,12 @@ impl Network {
     /// How a target reads in listings and chats: `agent@computer`, with the network
     /// (`agent@computer.home`) while this computer is in several.
     pub fn address_text(&self, target: &Target) -> String {
-        if self.slots.locked().len() > 1 { self.full_address(target) } else { target.address.to_string() }
+        let several = self.slots.locked().len() > 1;
+        if several || is_cloud(&target.address.computer) {
+            self.full_address(target)
+        } else {
+            target.address.to_string()
+        }
     }
 
     /// `agent@computer.network`.
@@ -228,10 +237,48 @@ impl Network {
         }
     }
 
+    /// An address name no bot or session was ever given, from `base`, kept for `owner` (a
+    /// session's key) from now on: a bot never takes it, also after the session is renamed.
+    pub fn reserve(&self, store: &crate::store::Store, base: &str, owner: &str) -> Result<String> {
+        // The lock `publish` holds while it gives the bots theirs.
+        let _handles = self.handles.locked();
+        let mut given = given_handles(store);
+        // Nor a bot's id, which a message names it by too.
+        let free = numbered(base, given.len(), |h| !given.contains_key(h) && !matches!(store.bot(h), Ok(Some(_))));
+        given.insert(free.clone(), owner.to_owned());
+        store.kv_set(KV_HANDLES, &json!(given).to_string()).context("couldn't save the address names")?;
+        Ok(free)
+    }
+
+    /// Keeps the address name `name` for `owner` (a cloud assistant's `cloud:<clientId>`), as the account gave it:
+    /// never numbered, and never taken from a bot or session that already has it (a bare `name` then names that one,
+    /// and `name@cloud` still the assistant). True when `owner` holds it.
+    pub fn claim(&self, store: &crate::store::Store, name: &str, owner: &str) -> Result<bool> {
+        let _handles = self.handles.locked();
+        let mut given = given_handles(store);
+        if let Some(holder) = given.get(name) {
+            return Ok(holder == owner);
+        }
+        if matches!(store.bot(name), Ok(Some(_))) {
+            return Ok(false);
+        }
+        given.insert(name.to_owned(), owner.to_owned());
+        store.kv_set(KV_HANDLES, &json!(given).to_string()).context("couldn't save the address names")?;
+        Ok(true)
+    }
+
     /// This computer's bot behind an address name, if any.
     pub fn bot_for(&self, handle: &str) -> Option<String> {
         self.handles.locked().bot(handle)
     }
+}
+
+/// What follows the `@` of a cloud assistant's address. Never a computer's: one called `cloud` is `x@cloud.<network>`.
+pub const CLOUD: &str = "cloud";
+
+/// Whether a computer's name is `cloud`, which bare means the cloud assistants (`x@cloud`).
+fn is_cloud(computer: &str) -> bool {
+    computer.eq_ignore_ascii_case(CLOUD)
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.
@@ -265,8 +312,13 @@ pub const DEFAULT_ACCESS: codync_network::Access = codync_network::Access::Auto;
 
 /// Starts the node of every network this computer is in.
 pub async fn start(hub: &Arc<Hub>) {
+    api::follow_live(hub);
     if let Err(error) = saved::migrate(&hub.store, &crate::service::data_dir()) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the network this computer was in");
+    }
+    // Before any node takes its rules from the table.
+    if let Err(error) = crate::access::migrate::run(hub) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't make the access rules from the settings before them");
     }
     for saved in saved::load(&hub.store) {
         let id = saved.id.clone();
@@ -287,10 +339,8 @@ async fn keep_members(hub: &Hub, slot: &Slot) {
     let members: Vec<String> = slot.node.directory().into_iter().filter(|p| !p.me).map(|p| p.name).collect();
     let rules = saved::kept_members(slot.node.rules(), &members);
     let kept = slot.node.set_rules(rules.clone()).and_then(|()| {
-        saved::update(&hub.store, &slot.id, |saved| {
-            saved.rules = rules;
-            saved.auto_default = true;
-        })
+        crate::access::set_network(&hub.store, &slot.id, &rules)?;
+        saved::update(&hub.store, &slot.id, |saved| saved.auto_default = true)
     });
     match kept {
         Ok(()) => {
@@ -322,7 +372,7 @@ fn take_in(
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
     node.set_default_access(DEFAULT_ACCESS);
-    if let Err(error) = node.set_rules(saved.rules.clone()) {
+    if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }
     node.set_network_name(Some(saved.name.clone()));
@@ -348,6 +398,10 @@ async fn watch(hub: Arc<Hub>, mut changes: tokio::sync::watch::Receiver<()>) {
 /// kept off it, which only send. Called after every change to a bot's name, description,
 /// visibility or network switch.
 pub fn publish(hub: &Hub) {
+    // One at a time, from reading the bots and sessions to offering them: an older list can't
+    // land after a newer one. ponytail: one lock for every hub in the process; per hub if tests mind.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.locked();
     let slots = hub.network.slots();
     if slots.is_empty() {
         return;
@@ -360,10 +414,7 @@ pub fn publish(hub: &Hub) {
         }
     };
     let mut handles = hub.network.handles.locked();
-    let mut given: HashMap<String, String> =
-        hub.store.kv_get(KV_HANDLES).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-    // The cloud assistant's address name never goes to a bot (`chat::team::assistant::HANDLE`).
-    given.entry(crate::chat::team::assistant::HANDLE.into()).or_insert_with(|| "assistant".into());
+    let mut given = given_handles(&hub.store);
     let before = given.len();
     *handles = handles::Handles::of(bots.iter().map(|b| (b.id.clone(), b.name.clone())), &mut given);
     if given.len() != before
@@ -383,9 +434,26 @@ pub fn publish(hub: &Hub) {
     *hub.network.unoffered.locked() = kept_off.iter().filter_map(|b| handles.handle(&b.id)).collect();
     drop(handles);
     hub.network.share_senders();
+    let sessions: Vec<_> = hub.network.sessions.all(&hub.store).into_iter().filter(|s| !s.temporary).collect();
     for slot in slots {
-        slot.node.set_agents(agents.clone());
+        // A session is offered only where a rule opens it by name ([`codync_network::rules::opens`]).
+        let rules = slot.node.rules();
+        let opened = sessions.iter().filter(|s| codync_network::rules::opens(&rules, &s.address)).map(|s| {
+            let name = s.title.clone().unwrap_or_else(|| s.address.clone());
+            let agent = Agent { id: s.address.clone(), name, about: String::new(), kind: s.kind };
+            (agent, Reach::Mailbox { session: s.key.clone() })
+        });
+        slot.node.set_agents(agents.iter().cloned().chain(opened).collect::<Vec<_>>());
     }
+}
+
+/// Every address name ever given out (name → bot id, or a session's key).
+fn given_handles(store: &crate::store::Store) -> HashMap<String, String> {
+    let mut given: HashMap<String, String> =
+        store.kv_get(KV_HANDLES).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    // The cloud assistant's address name never goes to a bot (`chat::team::assistant::HANDLE`).
+    given.entry(crate::chat::team::assistant::HANDLE.into()).or_insert_with(|| "assistant".into());
+    given
 }
 
 /// This computer's host name, as a network name can hold it.

@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { isGroup } from '@shared/models'
 import { capsuleLabel } from '@shared/work'
-import { IconButton, Spinner } from '../../components/Controls'
+import { IconButton } from '../../components/Controls'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { StopWorkDialog, WorkDot } from './WorkDialogs'
+import { StopWorkDialog } from './WorkDialogs'
+import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
 import './work.css'
 
@@ -29,7 +30,7 @@ export function WorkCapsule({ botId, open }: { botId: string; open: () => void }
           <div className="work-capsule-slot">
             <HStack gap={2} className={label.stops ? 'work-capsule' : 'work-capsule plain'}>
               <button className="work-capsule-open" onClick={open}>
-                {label.mark === 'working' ? <Spinner size={12} /> : <WorkDot mark={label.mark === 'needsYou' ? 'attention' : 'waiting'} />}
+                <WorkDot mark={WORK_MARK[label.mark]} />
                 <Text size="callout" tone="secondary" className="work-capsule-lead">{tr('Work')} ·</Text>
                 <Text size="callout" tone={label.mark === 'needsYou' ? 'attention' : 'text'} truncate>{label.text}</Text>
                 {label.since !== null ? <Timer since={label.since} /> : null}

@@ -1,4 +1,8 @@
-import { Children, Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Radio as BaseRadio } from '@base-ui/react/radio'
+import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
+import { Switch as BaseSwitch } from '@base-ui/react/switch'
+import { Tabs as BaseTabs } from '@base-ui/react/tabs'
+import { Children, Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { IconButtonBase, usePresence } from './Overlay'
 import { AnchoredMenu, type MenuItem } from './Menu'
@@ -6,6 +10,7 @@ import { HStack, Spacer, VStack } from './Stack'
 import { prefs, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
 import { Text } from './Text'
+import { ThinkingOrb } from './ThinkingOrb'
 import './controls.css'
 
 // Codync's own controls (kit Controls.swift): never the stock ones.
@@ -31,19 +36,22 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
   )
 }
 
-/** Loading indicator: a thin arc that turns. */
-export function Spinner({ size = 14 }: { size?: number }) {
-  const { w, r, c, center } = ring(size)
+/** Loading indicator: the app's own thinking orb, working, in the quiet ink unless `color` says otherwise. */
+export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
-    <svg className="spinner" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={useTr()('Loading')} role="img">
-      <circle cx={center} cy={center} r={r} fill="none" stroke="var(--secondary)" strokeWidth={w} strokeLinecap="round" strokeDasharray={`${c * 0.7} ${c}`} />
-    </svg>
+    // eslint-disable-next-line no-restricted-syntax -- Spinner is the app's one loading mark; its class sizes the orb
+    <span className="spinner" role="img" aria-label={useTr()('Loading')}>
+      <ThinkingOrb size={size} color={color} />
+    </span>
   )
 }
 
 /** Determinate progress (`value` 0...1): a ring that fills clockwise, in the color around it. */
 export function ProgressRing({ value, size = 14 }: { value: number; size?: number }) {
-  const { w, r, c, center } = ring(size)
+  const w = Math.max(1.5, size / 9)
+  const r = (size - w) / 2
+  const c = 2 * Math.PI * r
+  const center = size / 2
   return (
     <svg className="progress-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
       <circle className="progress-ring-track" cx={center} cy={center} r={r} strokeWidth={w} />
@@ -61,34 +69,28 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
   )
 }
 
-/** The geometry `Spinner` and `ProgressRing` share: stroke width, radius, circumference. */
-function ring(size: number) {
-  const w = Math.max(1.5, size / 9)
-  const r = (size - w) / 2
-  return { w, r, c: 2 * Math.PI * r, center: size / 2 }
-}
-
-/** On/off switch: label on the left, a flat capsule track on the right. */
-/** `label` names a switch whose visible label sits outside it (beside an info button, say). */
+/** On/off switch (Base UI `Switch`): label on the left, a flat capsule track on the right. `label` names a switch whose
+ * visible label sits outside it (beside an info button, say). */
 export function Switch({ on, onChange, children, label, disabled, className }: { on: boolean; onChange: (on: boolean) => void; children?: ReactNode; label?: string; disabled?: boolean; className?: string }) {
   const tr = useTr()
   return (
-    <button className={`switch${className ? ` ${className}` : ''}`} role="switch" aria-checked={on} aria-label={label ? tr(label) : label} disabled={disabled} onClick={() => onChange(!on)}>
+    <BaseSwitch.Root nativeButton render={<button />} className={`switch${className ? ` ${className}` : ''}`} checked={on} onCheckedChange={onChange} aria-label={label ? tr(label) : label} disabled={disabled}>
       {children !== undefined ? <span className="switch-label">{typeof children === 'string' ? tr(children) : children}</span> : null}
-      <span className={`switch-track ${on ? 'on' : ''}`}>
-        <span className="switch-knob" />
+      <span className="switch-track">
+        <BaseSwitch.Thumb className="switch-knob" />
       </span>
-    </button>
+    </BaseSwitch.Root>
   )
 }
 
-/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts. */
-export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+/** A whole number stepped between `min` and `max`: less, the number, more. `label` names what it counts; `format` is
+ * what a step shows instead of its number (Unlimited past six threads). */
+export function Stepper({ label, value, min, max, onChange, format = String }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void; format?: (value: number) => string }) {
   const tr = useTr()
   return (
     <HStack as="span" gap={2} role="group" aria-label={tr(label)}>
       <IconButton title="Decrease" icon="minus.circle" size={24} disabled={value <= min} onClick={() => onChange(value - 1)} />
-      <Text tone="text" tabular className="stepper-value" aria-live="polite">{value}</Text>
+      <Text tone="text" tabular className="stepper-value" aria-live="polite">{format(value)}</Text>
       <IconButton title="Increase" icon="plus.circle" size={24} disabled={value >= max} onClick={() => onChange(value + 1)} />
     </HStack>
   )
@@ -134,61 +136,42 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
   )
 }
 
-/** Picks one of a few values side by side: the replacement for `.segmented`. The capsule follows the chosen button: the labels are not the same width, so a slice of the track would miss the word. */
+/** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
+ * them); its indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
-  const root = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null)
-  const shown = options.map((o) => `${o.id}\0${tr(o.label)}`).join('\n')
-
-  useLayoutEffect(() => {
-    const el = root.current
-    if (!el) return
-    const place = () => {
-      const chosen = el.querySelector<HTMLElement>(':scope > .segmented-option.on')
-      if (!chosen) {
-        setThumb((prev) => (prev === null ? prev : null))
-        return
-      }
-      // The thumb's `left` is the track's padding, so the slide starts from the button's own edge.
-      const pad = Number.parseFloat(getComputedStyle(el).paddingLeft) || 0
-      const x = chosen.offsetLeft - pad
-      const width = chosen.offsetWidth
-      setThumb((prev) => (prev && prev.x === x && prev.width === width ? prev : { x, width }))
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [shown, selection])
-
   return (
-    <div className="segmented" ref={root}>
-      {thumb ? <div className="segmented-thumb" style={{ width: thumb.width, transform: `translateX(${thumb.x}px)` }} /> : null}
-      {options.map((o) => (
-        <button key={o.id} className={`segmented-option${o.id === selection ? ' on' : ''}`} onClick={() => onChange(o.id)} aria-pressed={o.id === selection}>
-          {tr(o.label)}
-        </button>
-      ))}
-    </div>
+    <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
+      <BaseTabs.List className="segmented">
+        <BaseTabs.Indicator className="segmented-thumb" />
+        {options.map((o) => (
+          <BaseTabs.Tab key={o.id} value={o.id} className="segmented-option">
+            {tr(o.label)}
+          </BaseTabs.Tab>
+        ))}
+      </BaseTabs.List>
+    </BaseTabs.Root>
   )
 }
 
-/** Grok Bot's page tabs: plain labels, the chosen one on a light capsule. */
+/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule. */
 export function TabChoice<T extends string>({ label, selection, options, onChange }: { label: string; selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
-    <div className="tab-choice" role="tablist" aria-label={tr(label)}>
-      {options.map((o) => (
-        <button key={o.id} role="tab" aria-selected={o.id === selection} className={`tab-choice-option ${o.id === selection ? 'on' : ''}`} onClick={() => onChange(o.id)}>
-          {tr(o.label)}
-        </button>
-      ))}
-    </div>
+    <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
+      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+        {options.map((o) => (
+          <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
+            {tr(o.label)}
+          </BaseTabs.Tab>
+        ))}
+      </BaseTabs.List>
+    </BaseTabs.Root>
   )
 }
 
-/** Picks one of a few values as wrapping plain labels, the chosen one on a light capsule; `title` names a short label in full. */
+/** Picks one of a few values as wrapping plain labels (Base UI `RadioGroup`: ← → ↑ ↓ move the choice), the chosen one
+ * on a light capsule; `title` names a short label in full. */
 export function ChipChoice<T extends string | number>({ label, selection, options, onChange }: {
   label: string
   selection: T
@@ -197,13 +180,13 @@ export function ChipChoice<T extends string | number>({ label, selection, option
 }) {
   const tr = useTr()
   return (
-    <HStack gap={2} wrap role="radiogroup" aria-label={tr(label)}>
+    <BaseRadioGroup value={selection} onValueChange={(id: T) => onChange(id)} aria-label={tr(label)} render={<HStack gap={2} wrap />}>
       {options.map((o) => (
-        <button key={o.id} role="radio" aria-checked={o.id === selection} aria-label={o.title ? tr(o.title) : undefined} title={o.title ? tr(o.title) : undefined} className={`chip-choice${o.id === selection ? ' on' : ''}`} onClick={() => onChange(o.id)}>
+        <BaseRadio.Root key={o.id} value={o.id} nativeButton render={<button />} aria-label={o.title ? tr(o.title) : undefined} title={o.title ? tr(o.title) : undefined} className="chip-choice">
           {tr(o.label)}
-        </button>
+        </BaseRadio.Root>
       ))}
-    </HStack>
+    </BaseRadioGroup>
   )
 }
 
@@ -238,7 +221,8 @@ export function CardForm({ children }: { children: ReactNode }) {
 
 /**
  * A titled group of rows (ChatGPT's desktop settings): a small bold heading over a filled,
- * rounded group whose rows are split by inset hairlines.
+ * rounded group whose rows are split by inset hairlines. Each direct child is one row: a component
+ * that renders several rows (a fragment) lands in a single row, so put such rows here directly.
  */
 export function CardSection({ title, footer, accessory, fold, children }: { title?: ReactNode; footer?: ReactNode; accessory?: ReactNode; fold?: string; children: ReactNode }) {
   const tr = useTr()
@@ -342,18 +326,20 @@ export function SearchField({
   )
 }
 
-/** A row that expands to show more: the replacement for `DisclosureGroup`. */
-export function Disclosure({ expanded, onToggle, label, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; children: ReactNode }) {
+/** A row that expands to show more, folding open and shut (`Reveal`): the replacement for `DisclosureGroup`. An
+ * `accessory` sits at the row's end, before the chevron. */
+export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
     <VStack gap={8}>
       <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
         {label}
         <Spacer min={8} />
+        {accessory}
         <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       </button>
-      {expanded ? children : null}
+      <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
     </VStack>
   )
 }
@@ -381,6 +367,7 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
     <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
       <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
     </div>
@@ -448,7 +435,7 @@ export function ResizeHandle({ label, width, min, max, edge, onResize, onDraggin
   )
 }
 
-/** A quiet "Beta" pill beside a feature still in beta (Network, Codync Cloud). */
+/** A quiet "Beta" pill beside a feature still in beta. */
 export function BetaTag() {
   const tr = useTr()
   return <Text as="span" size="caption" weight="semibold" className="beta-tag">{tr('Beta')}</Text>

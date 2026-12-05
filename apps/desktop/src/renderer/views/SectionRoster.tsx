@@ -2,15 +2,18 @@ import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { moveInOrder } from '../lib/computer-roster'
 import { pointerDrag, type Point } from '../lib/pointer-drag'
-import { rosterGroups } from '../lib/roster-sections'
+import { rosterGroups, statusRuns } from '../lib/roster-sections'
 import { useSlide } from '../lib/slide'
 import type { RosterItem } from '../store/app-model'
-import { RosterLabel, RosterSection } from './RosterSection'
+import { RosterLabel, RosterSection, StatusLabel } from './RosterSection'
+import type { Bot } from '@shared/models'
+import type { BotStatusGroup } from '@shared/work'
 
 interface Drag { name: string; order: string[]; at: Point; grab: Point; width: number }
 
-/** Sections move as blocks within one computer, including the unsectioned Bots group. */
-export function SectionRoster({ computerId, items, folded, order, save, toggle, onContext, row }: {
+/** Sections move as blocks within one computer, including the unsectioned Bots group; with Group by status on
+ * (`statusOf`), that group's bots show under a heading per status group. */
+export function SectionRoster({ computerId, items, folded, order, save, toggle, onContext, row, statusOf }: {
   computerId: string
   items: RosterItem[]
   folded: string[]
@@ -19,6 +22,7 @@ export function SectionRoster({ computerId, items, folded, order, save, toggle, 
   toggle: (name: string) => void
   onContext: (name: string, x: number, y: number) => void
   row: (item: RosterItem) => ReactNode
+  statusOf?: (bot: Bot) => BotStatusGroup | null
 }) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const current = useRef<Drag | null>(null)
@@ -58,7 +62,7 @@ export function SectionRoster({ computerId, items, folded, order, save, toggle, 
     if (!group) return null
     const props = preview ? {} : { drag: handlers(name), move: (offset: number) => move(name, offset) }
     return name === '' ? <RosterLabel {...props} /> : <RosterSection name={name} count={group.count}
-      unread={group.unread} waiting={group.waiting}
+      dot={group.dot}
       folded={drag !== null || folded.includes(name)} toggle={() => toggle(name)}
       onContext={(x, y) => onContext(name, x, y)} {...props}>
       {preview ? null : group.items.map(row)}
@@ -69,7 +73,7 @@ export function SectionRoster({ computerId, items, folded, order, save, toggle, 
     {shown.map((name) => <SectionBlock key={name} name={name} lifted={drag?.name === name}>
       {name === '' && !custom ? null : label(name)}
       {name === '' ? <div className={`computer-roster-content ${drag ? 'collapsed' : ''}`} inert={drag !== null} aria-hidden={drag !== null}>
-        <div>{byName.get('')?.items.map(row)}</div>
+        <div>{statusRows(byName.get('')?.items ?? [], row, statusOf)}</div>
       </div> : null}
     </SectionBlock>)}
     {drag ? createPortal(<div ref={ghost} className="roster-ghost" style={{ width: drag.width,
@@ -77,6 +81,12 @@ export function SectionRoster({ computerId, items, folded, order, save, toggle, 
       <div className="roster-ghost-card">{label(drag.name, true)}</div>
     </div>, document.body) : null}
   </div>
+}
+
+/** The rows of the bots in no section, with Group by status on under each status group's heading. */
+function statusRows(items: RosterItem[], row: (item: RosterItem) => ReactNode, statusOf?: (bot: Bot) => BotStatusGroup | null): ReactNode[] {
+  if (!statusOf) return items.map(row)
+  return statusRuns(items, statusOf).flatMap((run) => [<StatusLabel key={`status:${run.group}`} group={run.group} count={run.items.length} />, ...run.items.map(row)])
 }
 
 function SectionBlock({ name, lifted, children }: { name: string; lifted: boolean; children: ReactNode }) {

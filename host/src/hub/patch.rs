@@ -5,11 +5,11 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation and lead fields never change here.
-pub(super) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
+/// clears it. The id, creation, lead and project settings fields never change here.
+pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead") {
+        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
             merged[k] = v.clone();
         }
     }
@@ -36,9 +36,11 @@ pub(super) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
-    // So do modes, to one agent: on another, a picked mode becomes its Auto mode, as the apps do it.
-    if cfg.backend != stored.backend && patch.get("mode").is_none() {
-        cfg.mode = codync_agent::modes::on_other_agent(cfg.mode.as_deref());
+    // An older app sends the bool it knows: on keeps Always, off is Off.
+    if patch.get("worktreeMode").is_none()
+        && let Some(on) = patch.get("threadWorktrees").and_then(Value::as_bool)
+    {
+        cfg.worktree_mode = stored.worktree_mode.with_switch(on);
     }
     if cfg.kind != stored.kind {
         bail!("a bot can't become a group, or a group a bot");
@@ -65,6 +67,26 @@ mod tests {
     }
 
     #[test]
+    fn a_patch_never_changes_the_project_settings_answer() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))
+        .expect("a bot config");
+        let answer = |patch| patched(&stored, &patch).expect("a valid patch").project_settings;
+        let kept = stored.project_settings.clone();
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "on": false}})),
+            kept,
+            "an older app's echo"
+        );
+        assert_eq!(answer(json!({"projectSettings": null})), kept);
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "state": "on", "files": []}})),
+            kept,
+            "the wire shape"
+        );
+    }
+
+    #[test]
     fn a_fallback_sent_without_a_login_profile_keeps_its_saved_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "codex", "fallbacks": [
@@ -82,6 +104,21 @@ mod tests {
     }
 
     #[test]
+    fn an_older_apps_thread_worktrees_switch_never_drops_always() {
+        use crate::store::WorktreeMode::{Always, Off, SideBySide};
+        let stored = |mode: &str| -> BotConfig {
+            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "worktreeMode": mode}))
+                .expect("a bot config")
+        };
+        let mode = |from: &str, patch| patched(&stored(from), &patch).expect("a valid patch").worktree_mode;
+        assert_eq!(mode("always", json!({"name": "b", "threadWorktrees": true})), Always, "saving another field");
+        assert_eq!(mode("off", json!({"threadWorktrees": true})), SideBySide);
+        assert_eq!(mode("always", json!({"threadWorktrees": false})), Off);
+        assert_eq!(mode("off", json!({"threadWorktrees": true, "worktreeMode": "always"})), Always, "the new key wins");
+        assert_eq!(mode("always", json!({"name": "b"})), Always);
+    }
+
+    #[test]
     fn a_new_model_keeps_only_the_options_sent_with_it() {
         let stored: BotConfig = serde_json::from_value(
             json!({"id": "a", "name": "a", "backend": "claude", "model": "opus", "modelOptions": {"effort": "low"}}),
@@ -95,12 +132,12 @@ mod tests {
     }
 
     #[test]
-    fn another_agent_works_in_its_auto_mode_unless_the_patch_picks_one() {
+    fn another_agent_keeps_the_picked_mode_unless_the_patch_picks_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "mode": "plan"}))
                 .expect("a bot config");
         let mode = |patch| patched(&stored, &patch).expect("a valid patch").mode;
-        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("auto"), "plan is Claude's");
+        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("plan"), "Codex runs it as its stand-in");
         assert_eq!(mode(json!({"backend": "codex", "mode": "read-only"})).as_deref(), Some("read-only"));
         assert_eq!(mode(json!({"name": "b"})).as_deref(), Some("plan"));
     }

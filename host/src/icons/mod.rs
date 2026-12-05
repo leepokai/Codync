@@ -27,6 +27,13 @@ pub(crate) struct Icon {
     pub tinted: bool,
 }
 
+impl Icon {
+    /// The PNG its data URL holds.
+    pub fn png(&self) -> Option<Vec<u8>> {
+        STANDARD.decode(self.data_url.strip_prefix("data:image/png;base64,")?).ok()
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Snapshot {

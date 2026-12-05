@@ -198,7 +198,7 @@ Phase 2 and 3 need these once per cloud, before the hosts that ask for them ship
 
 1. `DEVICE_CERT_KEY`: `grep '^CODYNC_DEVICE_CERT_KEY=' .env.development | cut -d= -f2- | npx wrangler secret put DEVICE_CERT_KEY --env dev` from `cloud/` (and the same from `.env.production` without `--env` for main).
 2. The pairing codes table and the signed-out mark (migrations `0005`, `0006`): `npx wrangler d1 migrations apply codync-dev --env dev --remote` (main: `codync`).
-3. `npm run deploy:dev`, then `npm run deploy:main` right after the release merges.
+3. `npm run deploy:dev`, then `npm run deploy:main` from the release PR's gated head right before the merge into `main` (`release-pr` does it: [releasing cloud changes](../guides/environments-and-deployment.md#releasing-cloud-changes)).
 
 ## Later
 

@@ -182,7 +182,7 @@ only each computer's newest location, so this doesn't grow the log. Test: change
 
 Built with the second option: the host sends letters for the assistant as `cloud-assistant` (reserved: no bot gets
 that address name), which it may send as without offering it (`Node::set_senders`); answers come back into the
-assistant's replies (`remote::Asker::Assistant`). The Worker's tool descriptions mention `name@computer` ids.
+assistant's replies (`remote::Asker::Assistant`). The Cloudflare Worker's tool descriptions mention `name@computer` ids.
 
 Before:
 
@@ -193,9 +193,10 @@ the ACL from package 2: the assistant is a sender like any other.
 
 ## 6. A local MCP server for agents that aren't Codync bots (built)
 
-Built as `codync-host mcp network --name <agent>`: the cloud assistant's three tools, backed by the host
-(`agentCall`), each agent its own replies; no registration as a network agent, so its answers wait for
-`read_replies` instead of knocking into the session. [Feature](../features/codync-network.md#bots-across-computers).
+Built as `codync-host mcp network`: the cloud assistant's tools, backed by the host (`agentCall`), plus a Network
+address and a mailbox per agent session (`whoami`, `set_name`, `check_inbox`), each session its own replies; bots'
+answers and letters both wait for `check_inbox`, instead of knocking into the session.
+[Feature](../features/codync-network.md#coding-agents-sessions). Next phases: [agent sessions](agent-sessions.md).
 
 Before:
 
@@ -233,7 +234,7 @@ Then run the crate's tests on Windows in its mirror CI (`host/crates/network/.gi
 
 ## 10. A connector users host themselves (decide first)
 
-Today the only self-hosted path is running the whole `cloud/` Worker with one's own Clerk and pointing the host at
+Today the only self-hosted path is running the whole `cloud/` Cloudflare Worker with one's own Clerk and pointing the host at
 it with `CODYNC_CLOUD_URL`. A lighter path, the host serving MCP itself behind the user's own HTTPS, needs its own
 OAuth server, because ChatGPT and Claude require OAuth for remote connectors. The user is still deciding whether to
 offer this. Until then, document the full-cloud path in `cloud/README.md` if anyone asks.
@@ -256,3 +257,9 @@ needing a design decision first:
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
 - Locations accepted only with this computer's own relay URLs; custom connectors https only.
 - The daemon's control socket created inside a private folder; recovery codes read from stdin, not argv.
+
+## 12. Cloud assistants with their own address and mailbox (proposed)
+
+Each connector client (ChatGPT, Claude, Grok) gets an address (`chatgpt@cloud`) and a mailbox on every computer it
+talks to, bots' replies come as letters, and one rules table per computer replaces the Cloud assistants switch, the
+per-bot cloud flag and the MCP access levels: [plan](cloud-assistant-addresses.md).

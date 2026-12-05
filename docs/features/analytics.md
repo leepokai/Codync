@@ -56,7 +56,7 @@ can be traced from the events around it:
 
 - **Use**: an event when it is used. A host method gets it from `api::dispatch`
   (`analytics::observe_call` in `analytics/observe.rs`); an app-only action from its client
-  (`track` on the desktop and terminal UI, added to `analytics::Reported`; the analytics client
+  (`track` on the desktop, the terminal UI and `codync-host` commands, added to `analytics::Reported`; the analytics client
   on the iPhone and Android, both alike).
 - **Outcome**: how it ended, as `turn_finished` does: `outcome` (`done`, `failed`, …) and, for a
   failure, its category in `error`. Never the error's message.
@@ -89,17 +89,22 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
   events (`analytics::observe_call`), so every client is covered once; a resent message (same
   `clientNonce`) is not counted again. Bot actors report `turn_finished`, `agent_fell_back` (a turn moved on to the bot's next
-  agent: the agent and why, see [agent fallbacks](agent-fallback.md)), `handoff_carried` (what the agent taking over
-  was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot with a conversation to another agent or
-  login profile: the agent, `loginProfile` when on one) and `agent_retired` (an agent stopped between
-  turns to give back its processes, or because it dropped Codync's MCP servers, and why), the phone channel
+  agent: the agent and why, and `step`: `model` for another model on the same login, `login` for another login, see
+  [agent fallbacks](agent-fallback.md)), `model_fell_back` (a conversation moved to another model on the same login:
+  `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
+  was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
+  agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
+  turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
+  its wait and how many minutes it was) and `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  2.x build standing in for it, or why it couldn't be), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
   carries its own `timestamp` and `uuid` (a resent batch counts once) and the computer's key
   (`computer`, a hash of its id); batches go to `/batch/` every 30 s and once more when the
   host stops.
 - **Desktop and terminal UI** report app-level events (opening, onboarding, sign-in, screens,
   the star ask, links) through the loopback-only `track` method, which accepts only the
-  catalog's events and properties. The desktop app queues them until the host answers; when it
+  catalog's events and properties. `codync-host` commands report theirs the same way with `app` =
+  `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries
@@ -109,7 +114,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
   it leaves its `share_sent` in the App Group (`Analytics.queueShare`) and the app sends it on its
   next trip to the foreground.
-- **The Codync cloud** (Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
+- **The Codync cloud** (Cloudflare Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
   the provider to wake a sleeping Codync Cloud computer and how long until its host was back. It
   follows that computer's own switch: the host tells the cloud as soon as it turns
   (`POST /v1/host/analytics`, `remote::managed::share_analytics`) and again with every sleep
@@ -153,7 +158,10 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   Processes `desktop-main`, `desktop-renderer`. The renderer is built unminified so function
   names stay readable.
 - **iPhone** (`CodyncKit` `CrashReports`): MetricKit's crash diagnostics, delivered on the next
-  launch, straight to PostHog with the version that crashed and the session it ended. Frames are
+  launch, straight to PostHog with the version that crashed and the session it ended. Its hang
+  diagnostics (a main thread that stopped answering, like the folder picker's endless relayout in
+  2.57.2) come as soon as the hang ends and go as type `AppHang`, level `error`, with the stuck
+  thread's frames and `hang_seconds`, in the session they happened in. Frames are
   code addresses with the binaries they ran in (`$debug_images`: each binary's UUID and load
   address). A crash whose stack can't be read says why in `stack_problem`
   (`no callStacks`, `no frames`, `attributed thread has no frames` when another thread stands in, or
@@ -164,7 +172,9 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   it can't resolve, such as the system's, shows `binary + offset`. Process `ios`. Reading one,
   older versions and fixes: [iPhone crash tracing](../guides/iphone-crash-tracing.md).
 - **Android** (`CrashReports.kt`): an uncaught exception is written down as it happens and sent
-  on the next launch: its type and frames (class, method, file name, line), never the message.
+  on the next launch: its type and frames (class, method, file name, line), never the message. An
+  ANR the system ended the app for since the last launch (Android 11+, `ApplicationExitInfo`) is
+  sent on the next one as type `AppHang`, level `error`, without frames, with the version that hung.
   Process `android`.
 
 What leaves the device: the error's type (`Panic`, `TypeError`, `EXC_BAD_ACCESS`), how it was

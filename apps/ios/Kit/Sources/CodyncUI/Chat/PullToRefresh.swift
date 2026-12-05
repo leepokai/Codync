@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A pull past the top of a chat: the arrow sweeps in with the pull and the refresh starts only
 /// when the reader lets go of a full circle, so a long pull never refreshes (or snaps back) under the
-/// finger. Only the indicator reads it, so a pull never re-renders the list.
+/// finger; the loading orb takes the arrow's place while it refreshes. Only the indicator reads it, so a pull never re-renders the list.
 @MainActor @Observable final class PullToRefresh {
     /// How far past the top a pull completes the circle.
     static let distance: CGFloat = 110
@@ -17,24 +17,24 @@ import SwiftUI
 
 struct PullIndicator: View {
     let pull: PullToRefresh
-    @State private var turning = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // The system's arrow, swept in from its tail as the pull grows.
-        Image(systemName: "arrow.clockwise")
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(Palette.secondary)
-            .mask { Sweep(progress: pull.refreshing ? 1 : pull.progress) }
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .animation(turning && !reduceMotion ? .linear(duration: 0.8).repeatForever(autoreverses: false) : nil,
-                       value: turning)
-            .padding(8)
-            .opacity(pull.refreshing ? 1 : min(1, pull.progress * 2))
-            .onChange(of: pull.refreshing) { _, refreshing in turning = refreshing }
-            .accessibilityHidden(!pull.refreshing)
-            .accessibilityLabel("Refreshing")
-            .allowsHitTesting(false)
+        Group {
+            if pull.refreshing {
+                // The app's own loading orb while it refreshes, as on the desktop.
+                Spinner(size: 18)
+            } else {
+                // The system's arrow, swept in from its tail as the pull grows.
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Palette.secondary)
+                    .mask { Sweep(progress: pull.progress) }
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(8)
+        .opacity(pull.refreshing ? 1 : min(1, pull.progress * 2))
+        .allowsHitTesting(false)
     }
 }
 

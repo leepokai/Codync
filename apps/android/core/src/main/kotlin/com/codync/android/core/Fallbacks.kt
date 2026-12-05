@@ -10,20 +10,75 @@ data class Login(val backend: String, val loginProfile: String? = null)
 data class Fallback(val backend: String = "", val command: String? = null, val model: String? = null, val modelOptions: Map<String, String> = emptyMap(),
     val loginProfile: String? = null) {
     val login: Login get() = Login(backend, loginProfile)
+
+    /** Whether [other] is the same step: the same login on the same model. One login comes again on another model. */
+    fun sameStep(other: Fallback): Boolean = login == other.login && chainModel(model) == chainModel(other.model)
 }
 
-/** The fallback a bot runs on right now (`agentStep`): its step, agent and model, since when, and why it left the one before. */
+/** A model as the chain compares it: null, empty and `default` are all the agent's default (the host's `step_key`). */
+fun chainModel(model: String?): String? = model?.takeIf { it.isNotEmpty() && it != "default" }
+
+/** The chain behind a head now on [head], as the host's `chain::behind` keeps it: its steps on the head's login go, but a
+ *  login it has more than once (the user's steps from one model to another) keeps its steps on other models. */
+fun List<Fallback>.behind(head: Fallback): List<Fallback> {
+    val onLogin = count { it.login == head.login }
+    return filter { it.login != head.login || (onLogin > 1 && !it.sameStep(head)) }
+}
+
+/**
+ * What a fallback's lines call the step ([on], running [onModel]) and the head: their logins ([name]; `own` names the
+ * computer's own login too when both are one agent's), and two models of one login by their models ("Claude Code · opus",
+ * [default] for the agent's default).
+ */
+fun fallbackNames(on: Login, onModel: String?, head: Login, headModel: String?, default: String, name: (Login, own: Boolean) -> String): Pair<String, String> {
+    if (on != head) return (on.backend == head.backend).let { same -> name(on, same) to name(head, same) }
+    val login = name(on, false)
+    return "$login · ${chainModel(onModel) ?: default}" to "$login · ${chainModel(headModel) ?: default}"
+}
+
+/**
+ * The fallback a bot runs on right now (`agentStep`): its step, agent, login and model with its settings, since when, and why
+ * it left the one before. [headBack]: the bot's own login rests no more, so its next message goes back to it; [headRest]: how
+ * it rests (its login, or its own model on it; null once it doesn't, and from an older host).
+ */
 @Serializable
 data class AgentStep(val step: Int = 0, val agent: String = "", val model: String? = null, val since: Long = 0, val reason: String? = null,
-    val loginProfile: String? = null) {
+    val loginProfile: String? = null, val modelOptions: Map<String, String> = emptyMap(), val headBack: Boolean = false,
+    val headRest: ThreadFallback.Rest? = null) {
     val login: Login get() = Login(agent, loginProfile)
 }
 
 /** The login the bot is set to run on. */
 val Bot.login: Login get() = Login(backend, loginProfile)
 
-/** [login]'s rest, unless it's over. */
-fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { Login(it.agent, it.loginProfile) == login && it.until > now }
+/** What a bot's chat runs on now, as its message box shows it: the fallback it is on, else its own agent, login and model. */
+val Bot.chatPick: ThreadPick get() = agentStep?.let { ThreadPick(it.login, ThreadSetup.Model.of(it.model, it.modelOptions)) }
+    ?: ThreadPick(login, ThreadSetup.Model.of(model, modelOptions))
+
+/** [login]'s rest, unless it's over: the whole login's, not one of its models'. */
+fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { it.login == login && it.model == null && it.until > now }
+
+/** What a login row of a model menu says of [login]'s rest ([Resting.seatLine]): the whole login's, else one of its models'. */
+fun Bot.seatRest(login: Login, now: Long = System.currentTimeMillis()): Resting? =
+    restOf(login, now) ?: resting.firstOrNull { it.login == login && it.model != null && it.until > now }
+
+/** The login a fallback fell back from, and how it rests: until when and why (`usageLimit`, `signedOut`…). */
+data class HeadRest(val until: Long, val reason: String)
+
+/**
+ * The first line of a model menu on a fallback, as a phrase and its names: [to] runs now because [own] can't, and resets
+ * at [rest]'s time on a usage limit (another rest names its reason); once [back], the next message goes to [own] again.
+ */
+fun fallbackStatusPhrase(to: String, own: String, rest: HeadRest?, back: Boolean, clock: (Long) -> String): FallbackPhrase = when {
+    back -> FallbackPhrase("{own} has recovered; your next message goes back to it", mapOf("own" to own))
+    rest == null -> FallbackPhrase("Using {to} while {own} can't answer", mapOf("to" to to, "own" to own))
+    rest.reason == "usageLimit" ->
+        FallbackPhrase("Using {to}: {own} reached its usage limit, resets {time}", mapOf("to" to to, "own" to own, "time" to clock(rest.until)))
+    else -> FallbackPhrase("Using {to} while {own} ${Resting(reason = rest.reason).phrase}", mapOf("to" to to, "own" to own))
+}
+
+/** A model family as a sentence names it: "fable" → "Fable". */
+fun modelFamilyName(family: String): String = family.replaceFirstChar { it.uppercase() }
 
 /**
  * A sentence before it's translated: the phrase, and the names to put in once it's read in the app's language.
@@ -31,42 +86,50 @@ fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? =
 data class FallbackPhrase(val key: String, val values: Map<String, String>)
 
 /**
- * The Agent card's first line while the bot runs on a fallback, as a phrase and its names; null on its own agent. [name]
- * says what to call a login ("Claude Code (Work)" on a login profile), the computer's own by its name too when asked,
- * which tells two logins of one agent apart; [clock] writes a time. Translating the phrase before the names go in keeps
- * a name that holds " while " from being read as the sentence's own word.
+ * The Agent card's first line while the bot runs on a fallback, as a phrase and its names; null on its own agent: the
+ * same words as the model menu's status row ([fallbackStatusPhrase]), so every client says one thing. [name] says what
+ * to call a login ("Claude Code (Work)" on a login profile), the computer's own by its name too when asked, which tells
+ * two logins of one agent apart; [clock] writes a time.
  */
-fun Bot.stepBannerPhrase(name: (Login, own: Boolean) -> String, clock: (Long) -> String, now: Long = System.currentTimeMillis()): FallbackPhrase? {
-    val step = agentStep?.login ?: return null
-    val same = step.backend == backend
-    val (to, own) = name(step, same) to name(login, same)
-    val rest = restOf(login, now)
-    if (rest == null) return FallbackPhrase("Using {to} while {own} can't answer", mapOf("to" to to, "own" to own))
-    // A reset time is real only for a usage limit; another rest names what it is (signed out, rate limited…).
-    return if (rest.reason == "usageLimit") FallbackPhrase("Using {to} until {own} resets at {time}", mapOf("to" to to, "own" to own, "time" to clock(rest.until)))
-    else FallbackPhrase("Using {to} while {own} ${rest.phrase}", mapOf("to" to to, "own" to own))
+fun Bot.stepBannerPhrase(name: (Login, own: Boolean) -> String, clock: (Long) -> String, now: Long = System.currentTimeMillis(),
+    default: String = "Default"): FallbackPhrase? {
+    val step = agentStep ?: return null
+    val (to, own) = fallbackNames(step.login, step.model, login, model, default, name)
+    return fallbackStatusPhrase(to, own, headRest(now), step.headBack, clock)
 }
+
+/** How the bot's own agent rests while it runs on a fallback: as the host says (its own model's rest included), else (an
+ *  older host) its login's. */
+fun Bot.headRest(now: Long = System.currentTimeMillis()): HeadRest? =
+    agentStep?.headRest?.let { HeadRest(it.until, it.reason) } ?: restOf(login, now)?.let { HeadRest(it.until, it.reason) }
 
 /** The login the draft is set to run on. */
 val BotDraft.login: Login get() = Login(backend, loginProfile)
 
-/** The logins of this agent a new step can still take: the computer's own (first, as null) and its signed-in login profiles, without the ones in [taken]. */
-fun AgentBackend.freeLogins(taken: List<Login>): List<String?> =
-    (listOf<String?>(null) + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }).filter { Login(id, it) !in taken }
+/** The logins of this agent a step can run on: the computer's own (first, as null) and its signed-in login profiles. */
+val AgentBackend.stepLoginIds: List<String?> get() = listOf<String?>(null) + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }
+
+/** The logins the chain ([taken]) doesn't have yet. A login it has comes again only on another model. */
+fun AgentBackend.freeLogins(taken: List<Login>): List<String?> = stepLoginIds.filter { Login(id, it) !in taken }
+
+/** The logins of the bot's own agent ([own]'s) a new step is best on, as the fallback editor suggests them: its other
+ *  signed-in ones the chain ([taken]) doesn't have, which pick up the same session, so nothing of the conversation is lost. */
+fun AgentBackend.suggestedLogins(own: Login, taken: List<Login>): List<Login> =
+    if (id != own.backend) emptyList() else freeLogins(taken).filter { it != null || signedIn != false }.map { Login(id, it) }
 
 /** The logins a chat's box can switch to (the desktop's `readySeats`): a default login still waiting on a sign-in is left
  *  out, unless it's the one in use ([on]). Null: the usual ones. */
 fun AgentBackend.readyLogins(on: Login): List<String?>? =
     if (signedIn != false || on == Login(id)) null else loginProfileChoices(on.loginProfile.takeIf { on.backend == id }).map { it.id }
 
-/** The logins [step] can pick on this agent: the free ones, and its own, even one that has signed out since. */
-fun AgentBackend.stepLogins(step: Login, taken: List<Login>): List<String?> =
-    freeLogins(taken).let { if (step.loginProfile in it) it else it + step.loginProfile }
+/** The logins [step] can pick on this agent: every signed-in one (one the chain has, on another model), and its own, even
+ *  one that has signed out since. */
+fun AgentBackend.stepLogins(step: Login): List<String?> = stepLoginIds.let { if (step.loginProfile in it) it else it + step.loginProfile }
 
-/** A step on this agent: [own] (the step before it changed agent) when it's on this agent and its login isn't elsewhere in
- *  the chain ([taken]), else its first free login with its default model. */
+/** A step on this agent: [own] (the step before it changed agent) when it's on this agent, else its first login the chain
+ *  ([taken]) doesn't have (else its first: the user picks another model there) with its default model. */
 fun AgentBackend.stepOn(taken: List<Login>, own: Fallback? = null): Fallback =
-    if (own != null && own.backend == id && own.login !in taken) own else Fallback(id, loginProfile = freeLogins(taken).firstOrNull())
+    if (own != null && own.backend == id) own else Fallback(id, loginProfile = freeLogins(taken).firstOrNull())
 
 /** One row of an agent picker: an agent on one of its logins, named "Claude Code · Work". */
 data class LoginSeat(val login: Login, val name: String)
@@ -87,22 +150,27 @@ fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, l
         }
     }
 
-/** The agents a step can use: each with a login the rest of the chain ([taken]) doesn't have, and the ones [keep] is on
- *  while no other step has that login (a step keeps its own login, even one that has signed out since). */
-fun List<AgentBackend>.usable(taken: List<Login>, keep: List<Login> = emptyList()): List<AgentBackend> =
-    filter { backend -> keep.any { it.backend == backend.id && it !in taken } || backend.freeLogins(taken).isNotEmpty() }
-
 /** The agent the bot runs on right now: its fallback's while it's on one. */
 val Bot.runningAgent: String get() = agentStep?.agent ?: backend
 
 /** The bots run more than one agent, so the roster marks each with its agent's logo. */
 fun List<Bot>.mixesAgents(): Boolean = filter { it.kind != "group" }.mapTo(HashSet()) { it.runningAgent }.size > 1
 
-/** A login of a bot's chain that rests until `until` (ms): `usageLimit`, `rateLimited`, `signedOut`… */
+/**
+ * A login of a bot's chain that rests until `until` (ms): `usageLimit`, `rateLimited`, `signedOut`… With [model] (a model
+ * family: "fable", "opus"), only that model of the login rests, on its own limit; the login runs its next model meanwhile.
+ */
 @Serializable
-data class Resting(val agent: String = "", val until: Long = 0, val reason: String = "", val loginProfile: String? = null) {
+data class Resting(val agent: String = "", val until: Long = 0, val reason: String = "", val loginProfile: String? = null,
+    val model: String? = null) {
+    val login: Login get() = Login(agent, loginProfile)
+
     /** Its line under the agent, with `until` as [time]: "Usage resets 3:00 PM", "Resting until 3:00 PM". */
     fun line(time: String): String = if (reason == "usageLimit") "Usage resets $time" else "Resting until $time"
+
+    /** Its note on a login row of a model menu, as a phrase to translate before [time] goes in: "Resets 3:00 PM" (for one
+     *  model of it, the row puts that model's name first: "Fable · Resets 3:00 PM"). */
+    fun seatLine(time: String): FallbackPhrase = FallbackPhrase("Resets {time}", mapOf("time" to time))
 
     /** Why it rests, in the banner's words: "is signed out", "is rate limited"… A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`). */
     val phrase: String get() = when (reason) {

@@ -51,6 +51,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * from the bot's work, and which task. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
+    if (LocalInThread.current) return
     val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -58,6 +59,9 @@ import kotlinx.serialization.json.jsonPrimitive
         Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment). */
+internal val LocalInThread = androidx.compose.runtime.compositionLocalOf { false }
 
 /** One of the bot's threads put [this] in the chat (iOS `EntryData.isFromThread`): it names its thread's task, by title or by id. */
 internal val Entry.isFromThread: Boolean
@@ -104,7 +108,7 @@ internal val Entry.takesOwnWords: Boolean
                 }
             }
             Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
-                .background(Palette.text.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
                 style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
@@ -123,7 +127,6 @@ internal val Entry.takesOwnWords: Boolean
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for ((index, option) in options.withIndex()) {
                     val id = option.text("optionId") ?: continue
-                    val kind = option.text("kind").orEmpty()
                     val waiting = answering && chosen != null
                     val (source, pressed) = rememberPress()
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
@@ -136,10 +139,7 @@ internal val Entry.takesOwnWords: Boolean
                             if (answering && chosen == id) Spinner(12.dp)
                             else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
                         }
-                        Text(when (kind) {
-                            "allow_once" -> tr("Allow once"); "allow_always" -> tr("Always allow"); "reject_once" -> tr("Deny"); "reject_always" -> tr("Never")
-                            else -> option.text("name").orEmpty()
-                        }, Modifier.weight(1f), style = Type.body, color = Palette.text)
+                        Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
                     }
                 }
             }
@@ -147,18 +147,37 @@ internal val Entry.takesOwnWords: Boolean
     }
 }
 
-/** The answer given, in Codync's words for the usual kinds; an agent's own option keeps its name. */
-@Composable private fun outcome(d: JsonObject): String = when (d.text("status")) {
-    "answered" -> {
-        val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
-        when (chosen?.text("kind")) {
-            "allow_once" -> tr("Allowed once"); "allow_always" -> tr("Always allowed"); "reject_once" -> tr("Denied"); "reject_always" -> tr("Never allowed")
-            else -> chosen?.text("name") ?: tr("Answered")
+/** The agent's own name for an option, trimmed; empty when it sent none. */
+private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
+
+/**
+ * An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`"); Codync's
+ * standard label for its kind only when the name is blank.
+ */
+internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> String): String =
+    nativeName(option).ifEmpty {
+        when (option.text("kind")) {
+            "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
+            else -> ""
         }
     }
-    "cancelled" -> tr("Cancelled")
-    else -> tr("Expired — the agent moved on")
+
+/** What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none. */
+internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String): String = when (d.text("status")) {
+    "answered" -> {
+        val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
+        nativeName(chosen).ifEmpty {
+            when (chosen?.text("kind")) {
+                "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
+                else -> translate("Answered")
+            }
+        }
+    }
+    "cancelled" -> translate("Cancelled")
+    else -> translate("Expired — the agent moved on")
 }
+
+@Composable private fun outcome(d: JsonObject): String = permissionOutcomeLabel(d, translator())
 
 /** One file's change: its name and line counts over the colored patch. */
 @Composable internal fun DiffView(diff: JsonObject) {

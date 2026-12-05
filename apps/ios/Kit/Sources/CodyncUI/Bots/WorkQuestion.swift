@@ -13,11 +13,14 @@ struct WorkQuestion: Identifiable {
 }
 
 extension BotStore {
-    /// Does `action` on `task` of `bot`'s; Stop and Cut in ask first (`ask`, answered by `workQuestion`).
-    func run(_ action: WorkAction, on task: WorkTask, of bot: Bot, ask: (WorkQuestion) -> Void) {
+    /// Does `action` on `task` of `bot`'s; Stop and Cut in ask first (`ask`, answered by `workQuestion`), and the
+    /// usage setting opens the bot's settings (`settings`).
+    func run(_ action: WorkAction, on task: WorkTask, of bot: Bot, ask: (WorkQuestion) -> Void, settings: () -> Void) {
         switch action {
         case .stop: ask(WorkQuestion(kind: .stop, task: task, bot: bot, store: self))
         case .cutIn: ask(WorkQuestion(kind: .cutIn, task: task, bot: bot, store: self))
+        case .startAnyway: workStartAnyway(bot.id, task: task.id)
+        case .settings: settings()
         case .first: workFirst(bot.id, task: task.id)
         case .drop: dropWork(bot.id, task: task.id)
         case .retry: retryWork(bot.id, task: task.id)
@@ -50,6 +53,6 @@ private func shown(_ question: Binding<WorkQuestion?>, _ kind: WorkQuestion.Kind
 /// A working task in the cut-in dialog: its title, what it does, how long.
 private func cutInChoice(_ task: WorkTask) -> String {
     let elapsed = task.startedAt.map { Duration.seconds(max(0, Date.now.timeIntervalSince(Date(milliseconds: $0)))).formatted(.time(pattern: .minuteSecond)) }
-    return [task.title, task.status == .needsYou || !task.activity.isEmpty ? task.what() : nil, elapsed]
+    return [task.title, task.status == .needsYou || !task.activity.isEmpty || task.phaseWords != nil ? task.what() : nil, elapsed]
         .compactMap(\.self).joined(separator: " · ")
 }

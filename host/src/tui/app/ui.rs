@@ -8,7 +8,7 @@ use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, BotChatSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
     Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
-use super::{Editor, KofiSheet, Mark, WhatsNew};
+use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -62,15 +62,20 @@ pub enum Action {
     Analytics,
     AboutAnalytics,
     AutoOrder,
+    /// "Resend when the limit resets" (`setAutoResend`).
+    AutoResend,
+    /// "Delete old threads" set to these days (0: keep forever).
+    ThreadKeep(u32),
     ComputerName,
     ResetCredentials,
     Language,
     ThinkingDetails,
     Keys,
+    McpAccess,
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 23] = [
+pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -80,9 +85,16 @@ pub const ACTIONS: [(&str, &str, Action); 23] = [
     ("New session for this bot…", "", Action::NewSession),
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
+    ("Resend when the limit resets", "", Action::AutoResend),
+    // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
+    ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),
+    ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
+    ("Delete old threads: After 30 days", "", Action::ThreadKeep(30)),
+    ("Delete old threads: After 90 days", "", Action::ThreadKeep(90)),
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
+    ("MCP access: apps that drive this computer…", "", Action::McpAccess),
     ("Usage", "U", Action::Usage),
     ("Check for updates", "", Action::CheckUpdate),
     ("Share usage analytics", "", Action::Analytics),
@@ -129,6 +141,11 @@ pub enum ConfirmAct {
     },
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
+    /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
+    Rewind {
+        bot: String,
+        entry: String,
+    },
 }
 
 pub struct Confirm {
@@ -199,18 +216,35 @@ pub enum Field {
     Fast,
     Fallbacks,
     SelfFallbacks,
-    /// Advisor mode: the bot's threads run on an agent of their own; only on a host that has it.
-    Advisor,
-    /// In Advisor mode, the agent its threads run on.
+    /// Thread settings: the bot's threads run on an agent of their own; only on a host that has it.
+    ThreadSettings,
+    /// With Thread settings on, the agent its threads run on.
     ThreadAgent,
-    /// In Advisor mode, the threads' fallbacks.
+    /// With Thread settings on, the threads' fallbacks.
     ThreadFallbacks,
+    /// The folders its threads work in, the first its default; only on a host with projects (`hello.projects`).
+    Projects,
+    /// Whether the chat uses its default project's agent config, and how each file reaches it; only for a bot whose
+    /// `projectSettings` isn't null. Answers at once (`setProjectSettings`), not on save.
+    ProjectSettings,
+    /// The picked git project's shared folders; only on a host that fills worktrees (`hello.worktreeFill`).
+    SharedFolders,
+    /// When a thread gets a worktree; only on a host with projects, for a bot with a project in a git repository.
+    WorktreeMode,
+    /// Its project folder or its own (an older host); on a host with projects, its home, read only.
     Folder,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
-    Approvals,
+    /// Usage limits: one thread at a time near the usage limit, and from what percent; only on a host that sends
+    /// `slowNearLimit`.
+    SlowNearLimit,
+    /// Usage limits: bot-to-bot work pauses near the usage limit, and from what percent; only on a host that sends
+    /// `pauseNearLimit`.
+    PauseNearLimit,
+    /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
+    Permissions,
     Compaction,
     Notify,
     Computer,
@@ -223,7 +257,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 26] = [
+pub const FIELDS: [Field; 32] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -231,16 +265,25 @@ pub const FIELDS: [Field; 26] = [
     Field::Model,
     Field::ModelOptions,
     Field::Fast,
+    // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
+    // compact there too.
+    Field::Compaction,
+    Field::Permissions,
     Field::Fallbacks,
     Field::SelfFallbacks,
-    Field::Advisor,
+    Field::ThreadSettings,
     Field::ThreadAgent,
     Field::ThreadFallbacks,
-    Field::Compaction,
+    Field::Projects,
+    Field::ProjectSettings,
+    Field::SharedFolders,
+    Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
     Field::ThreadWorktrees,
-    Field::Approvals,
+    // Usage limits: the bot's usage brakes, together (docs/features/usage-limits.md#usage-brakes).
+    Field::SlowNearLimit,
+    Field::PauseNearLimit,
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -258,7 +301,6 @@ pub struct Toggle {
     pub on: bool,
 }
 
-#[allow(clippy::struct_excessive_bools, reason = "independent bot settings and save state")]
 pub struct Form {
     pub bot_id: String,
     pub name: Editor,
@@ -273,18 +315,31 @@ pub struct Form {
     /// Agents that carry on, in order, when the bot's own can't answer.
     pub fallbacks: Vec<crate::store::Fallback>,
     pub self_fallbacks: bool,
-    /// The host has Advisor mode.
-    pub advisor: bool,
-    /// In Advisor mode, the agent the threads run on; `None`: off.
+    /// The host has Thread settings.
+    pub has_thread_settings: bool,
+    /// With Thread settings on, the agent the threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
     pub thread_fallbacks: Vec<crate::store::Fallback>,
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
-    pub max_threads: Option<u8>,
-    /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository.
+    pub max_threads: Option<super::Threads>,
+    /// A worktree per thread; `None`: the host has no worktrees, or the bot's folder is in no git repository, or the
+    /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
-    /// Approvals: Codync approves what still asks, and the agent mode (`codync_agent::modes`).
-    pub auto: bool,
+    /// One thread at a time near the agent's usage limit; `None`: the host doesn't have the setting.
+    pub slow_near_limit: Option<super::Brake>,
+    /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
+    pub pause_near_limit: Option<super::Brake>,
+    /// Its projects, the first its default; `None`: the host has no projects.
+    pub projects: Option<Vec<String>>,
+    pub worktree_mode: crate::store::WorktreeMode,
+    /// Per git project, the folders linked into its new worktrees; `None`: the host doesn't fill worktrees.
+    pub shared_folders: Option<BTreeMap<String, Vec<String>>>,
+    /// The project picked on the Projects field, whose shared folders the next field edits.
+    pub project: usize,
+    /// A shared folder's name being typed.
+    pub shared_name: Editor,
+    /// Permissions: the agent's mode (`codync_agent::modes`).
     pub mode: Option<String>,
     pub notify: bool,
     pub computer: bool,
@@ -297,6 +352,8 @@ pub struct Form {
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// `None` until the agent has told its window.
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
+    /// Where the agent compacts on its own by the user's settings, shown beside Auto.
+    pub agent_compact_size: Option<u64>,
     /// The digits of a size being typed, in thousands of tokens.
     pub compaction_typed: String,
     pub color: usize,
@@ -386,6 +443,8 @@ pub enum Overlay {
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),
+    /// The files of a bot's Project agent settings, over its form.
+    ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
     Usage(usize),
@@ -421,6 +480,7 @@ pub enum Overlay {
     Skill(SkillSheet),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),
+    Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),
@@ -450,6 +510,8 @@ pub enum Click {
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.
     Section(String),
+    /// The Hidden section's label: folds or unfolds it.
+    Hidden,
 }
 
 #[derive(Default)]

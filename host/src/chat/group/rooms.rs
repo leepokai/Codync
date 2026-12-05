@@ -1,8 +1,7 @@
 //! Room turns per group: which one is current, which one runs, and the late answers waiting for one.
 //!
-//! A member's answer can land after the room turn that asked it stopped waiting (it was busy elsewhere, or ran
-//! past [`MEMBER_TIMEOUT`]). Who it @-mentions gets a *late* room turn: right away when no room turn runs, or
-//! once the running one ends. A message of the user's allows [`MAX_LATE_TURNS`] of them; Stop allows none
+//! A member's answer can land after the room turn that asked it stopped waiting (it ran past [`MEMBER_TIMEOUT`]).
+//! Who it @-mentions gets a *late* room turn: right away when no room turn runs, or once the running one ends. A message of the user's allows [`MAX_LATE_TURNS`] of them; Stop allows none
 //! until the user writes again.
 
 use super::MEMBER_TIMEOUT;
@@ -121,18 +120,6 @@ impl Rooms {
     #[cfg(test)]
     pub(super) fn set_member_timeout(&self, timeout: Duration) {
         *self.member_timeout.locked() = timeout;
-    }
-
-    /// A room turn is running in `lane`'s group.
-    #[cfg(test)]
-    pub(super) fn running(&self, lane: &Lane) -> bool {
-        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.running.is_some())
-    }
-
-    /// A late answer in `lane`'s group waits for the running room turn to end.
-    #[cfg(test)]
-    pub(super) fn pending(&self, lane: &Lane) -> bool {
-        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.pending.is_some())
     }
 }
 

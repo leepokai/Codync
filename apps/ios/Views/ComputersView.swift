@@ -39,24 +39,6 @@ struct ComputersView: View {
                     }
                 }
             }
-            if !hiddenBots.isEmpty {
-                CardSection("Hidden bots") {
-                    ForEach(hiddenBots) { item in
-                        let store = item.store, bot = item.bot
-                        HStack {
-                            CharacterAvatar(bot: bot, size: 28, animated: false)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(bot.name)
-                                Text(store.hostName).font(.caption).foregroundStyle(Palette.tertiary)
-                            }
-                            Spacer()
-                            IconButton("Unhide", systemImage: "eye") {
-                                withAnimation(Motion.layout) { store.setHidden(bot, false) }
-                            }
-                        }
-                    }
-                }
-            }
             CardSection(footer: app.account.isSignedIn
                         ? "Computers in your account need your OK on the computer before this iPhone can use them."
                         : "Each bot runs on its own computer. Sign in to see the computers in your account.") {
@@ -123,18 +105,6 @@ struct ComputersView: View {
         accounts.cloudComputers.filter { c in !accounts.computers.contains { $0.id == c.computerId } }
     }
 
-    private struct HiddenBot: Identifiable {
-        let store: BotStore
-        let bot: Bot
-        let id: String
-    }
-
-    private var hiddenBots: [HiddenBot] {
-        accounts.computers.compactMap { accounts.store(for: $0.id) }.flatMap { store in
-            store.hiddenBots.map { HiddenBot(store: store, bot: $0, id: "\(store.computer.id)/\($0.id)") }
-        }
-    }
-
     /// The marketplace and screen open over the app, once this sheet has slid away.
     private func closeSheet(then open: @escaping @MainActor () -> Void) {
         dismissModal()
@@ -146,7 +116,8 @@ struct ComputersView: View {
 }
 
 /// A computer this iPhone can use, as the rows of its card: its connection and whether it's in the account,
-/// then Extensions, Voice chat (its keys live on the computer), Screen, whether it sends push alerts here,
+/// then Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke),
+/// how long it keeps threads, whether a message out of usage resends when a limit resets, whether it sends push alerts here,
 /// how it's reached, the Codync it runs (and its update) and, for a stale pairing, Remove.
 private struct ComputerRows: View {
     let store: BotStore
@@ -164,6 +135,7 @@ private struct ComputerRows: View {
     @State private var newName = ""
     @State private var voiceSettings = false
     @State private var networkSheet = false
+    @State private var mcpSheet = false
 
     var body: some View {
         summary
@@ -180,6 +152,13 @@ private struct ComputerRows: View {
                 Button { networkSheet = true } label: { RowLabel("Network", image: .codyncNetwork, chevron: true) }
                     .buttonStyle(.plain)
             }
+            if store.hello?.mcpAccess == true {
+                Button { mcpSheet = true } label: { RowLabel("MCP access", systemImage: "key", chevron: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("computer.mcpAccess")
+            }
+            if store.hello?.threadKeepDays != nil { ThreadKeepRow(store: store) }
+            if let on = store.autoResend { AutoResendRow(store: store, on: on) }
         }
         ComputerNotificationsRow(store: store)
         ComputerConnectionRow(store: store)
@@ -253,6 +232,7 @@ private struct ComputerRows: View {
         }
         .codyncSheet(isPresented: $voiceSettings) { VoiceChatSettingsView().environment(store) }
         .codyncSheet(isPresented: $networkSheet) { NetworkSheet().environment(store) }
+        .codyncSheet(isPresented: $mcpSheet) { McpAccessSheet().environment(store) }
         .codyncOverlay(isPresented: $coloring) { close in
             ZStack {
                 Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close)
@@ -347,6 +327,45 @@ private struct SwatchPanel: View {
             }
         }
         .padding(14)
+    }
+}
+
+/// How long the computer keeps a thread once it last finished (`threadKeepDays`).
+private struct ThreadKeepRow: View {
+    let store: BotStore
+
+    var body: some View {
+        let days = store.hello?.threadKeepDays ?? 0
+        VStack(alignment: .leading, spacing: 4) {
+            ValueRow("Delete old threads") {
+                ChoicePicker(selection: Binding(get: { days }, set: store.setThreadKeepDays),
+                             options: ThreadKeep.choices(with: days).map { ($0, ThreadKeep.label($0)) })
+            }
+            Text(L10n.tr("Counts from when a thread last finished. Its chat and its own folder are deleted with it."))
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Whether a message every agent of a bot was out of usage for goes out again once a limit resets (`autoResend`).
+private struct AutoResendRow: View {
+    let store: BotStore
+    let on: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { on }, set: store.setAutoResend)) {
+                RowLabel("Resend when the limit resets", systemImage: "clock.arrow.circlepath")
+            }
+            .toggleStyle(.codync)
+            .accessibilityIdentifier("computer.autoResend")
+            Text(L10n.tr("When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first."))
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

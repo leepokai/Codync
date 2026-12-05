@@ -1,14 +1,15 @@
-//! A git worktree for a thread that starts while another thread of its bot works in the same repository, so the two
-//! don't write over each other: `~/.codync/worktrees/<bot>/<task>`, on a branch `codync/<title>` from the
-//! workspace's HEAD. When its task is over, a worktree with no changes and no commits of its own goes, with its
-//! branch; anything else stays, and the task's report says where, until the user has merged its commits (looked at
-//! again at each host start). Codync never merges, rebases or resets, and forces nothing that held work (only a
-//! worktree it made a moment ago and can't use is taken back): work on a branch is the user's to take.
+//! A git worktree for a thread, by its bot's worktree mode (`BotConfig::worktree_mode`, [`beside`]): one that starts
+//! while another thread of its bot works in the same checkout, or every one, so they and the user don't write over
+//! each other: `~/.codync/worktrees/<bot>/<task>`, on a branch `codync/<title>` from the folder's HEAD. When its task
+//! is over, a worktree with no changes and no commits of its own goes, with its branch; anything else stays, and the
+//! task's report says where, until the user has merged its commits (looked at again at each host start and in the
+//! hourly look at a box) or its folder is gone. Codync never merges, rebases or resets, and forces nothing that held
+//! work (only a worktree it made a moment ago and can't use is taken back): work on a branch is the user's to take.
 
 use super::tasks::{Status, Task};
 use crate::hub::Hub;
-use crate::store::BotConfig;
-use anyhow::{Context as _, Result, bail, ensure};
+use crate::store::{BotConfig, WorktreeMode};
+use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -34,6 +35,17 @@ pub enum Place {
     NoWorktree,
 }
 
+/// Where a task asks its new thread to work (`add_task` and `startThread`'s `place`); none: the bot's worktree mode
+/// decides ([`wanted`]).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaceChoice {
+    /// In its folder, even beside another thread or in Always mode.
+    Here,
+    /// In a worktree of its own, even in Off mode, where its folder is in a git repository.
+    Worktree,
+}
+
 /// What became of a worktree once its task was over.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +61,16 @@ pub enum Left {
     Kept,
     /// It had no changes, and no commits the repository's own checkout doesn't have: it and its branch are gone.
     Removed,
+    /// Its folder was gone when it was looked over: its thread (as the project's rules asked) or the user removed it.
+    /// Its branch, if any, is the repository's.
+    Gone,
+}
+
+impl Left {
+    /// Whether there is a worktree left to go to.
+    pub(super) fn there(self) -> bool {
+        !matches!(self, Self::Removed | Self::Gone)
+    }
 }
 
 /// A task's worktree (`work[].worktree` carries `branch` and `path`).
@@ -69,7 +91,7 @@ pub struct Worktree {
 impl Worktree {
     /// `work[].worktree`, while there is one to go to.
     pub fn wire(&self) -> Option<serde_json::Value> {
-        (self.left != Left::Removed).then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
+        self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
     }
 
     /// What its task's report says of it, for the bot to tell the user.
@@ -79,14 +101,21 @@ impl Worktree {
             Left::Removed => "[Codync: it worked in a git worktree of its own, which had no changes and no commits \
                               your folder doesn't have, and was removed with its branch.]"
                 .to_owned(),
+            Left::Gone => format!(
+                "[Codync: it worked in a git worktree of its own on branch {branch}, whose folder is gone now: \
+                 commits it made are still on that branch unless it was deleted, and its report says what, if \
+                 anything, was merged.]"
+            ),
             Left::Kept | Left::Settling => format!(
-                "[Codync: it worked in a git worktree of its own, because other work of yours ran in the same \
-                 repository: branch {branch}, in {path}. Its changes are there, not in your folder, and nothing \
-                 was merged: tell the user the branch, and merge it when they ask.]"
+                "[Codync: it worked in a git worktree of its own, away from the user's checkout: branch {branch}, \
+                 in {path}, started from the project's last commit (without the user's uncommitted changes). Its \
+                 changes are there, not in the project folder, unless its report says it merged them as the project's \
+                 own rules ask: tell the user the branch, and merge it when they ask.]"
             ),
             Left::InUse => format!(
-                "[Codync: it worked in a git worktree of its own: branch {branch}, in {path}. The work that follows \
-                 it goes on there.]"
+                "[Codync: it worked in a git worktree of its own: branch {branch}, in {path}, started from the \
+                 project's last commit (without the user's uncommitted changes). The work that follows it goes on \
+                 there.]"
             ),
         }
     }
@@ -94,10 +123,14 @@ impl Worktree {
     /// What a thread that starts in it is told.
     pub fn brief(&self) -> String {
         format!(
-            "[Codync: other work of yours runs in this repository now, so you work in a git worktree of your own: \
-             {}, on branch {}, started from the folder's current commit. Uncommitted changes of the main folder \
-             aren't here. Commit what you want kept; don't merge, and don't change the main folder's branch: your \
-             report tells the chat where the work is.]",
+            "[Codync: you work in a git worktree of your own, away from the user's checkout: {}, on branch {}, \
+             started from the project's last commit: the user's uncommitted changes aren't here. Commit \
+             what you want kept, but never the shared folders linked in from the main folder (like node_modules). \
+             By default don't merge, and leave this worktree and its branch in place (Codync removes them once \
+             their commits are merged), unless the project's own rules or the user say otherwise. Whatever they \
+             say, never merge in the main folder, move the branch it has checked out or change its branch: a step \
+             that needs that waits for the user, so report it as one that couldn't run. Your report tells where the \
+             work is and what, if anything, was merged.]",
             self.cwd, self.branch
         )
     }
@@ -113,9 +146,43 @@ pub fn is_worktree(cwd: &str) -> bool {
     Path::new(cwd).starts_with(root())
 }
 
+/// The top folder of the checkout `cwd` is in (`git rev-parse --show-toplevel`: a repository's own, or one of its
+/// worktrees), as far as its folders say: no git is run, so the dispatcher can ask under its lock.
+pub fn top(cwd: &str) -> Option<&Path> {
+    (!cwd.is_empty()).then(|| Path::new(cwd).ancestors().find(|dir| dir.join(".git").exists())).flatten()
+}
+
 /// Whether `cwd` is inside a git repository, as far as its folders say (no git is run).
 pub fn in_repo(cwd: &str) -> bool {
-    !cwd.is_empty() && Path::new(cwd).ancestors().any(|dir| dir.join(".git").exists())
+    top(cwd).is_some()
+}
+
+/// Whether a thread that starts in `cwd` gets a worktree of its own under the bot's `mode`, `others` the checkouts
+/// ([`top`]) the bot's other threads work in now: never outside a repository; side by side, only beside another
+/// thread in the same checkout.
+pub(super) fn beside(mode: WorktreeMode, cwd: &str, others: &[PathBuf]) -> bool {
+    let Some(checkout) = top(cwd) else { return false };
+    match mode {
+        WorktreeMode::Off => false,
+        WorktreeMode::SideBySide => others.iter().any(|other| other == checkout),
+        WorktreeMode::Always => true,
+    }
+}
+
+/// Whether a thread that starts in `cwd` gets a worktree of its own: as its task asks (`choice`), else as [`beside`]
+/// says for the bot's `mode`. Never outside a repository: a task that asks for one there works in the folder.
+pub(super) fn wanted(choice: Option<PlaceChoice>, mode: WorktreeMode, cwd: &str, others: &[PathBuf]) -> bool {
+    match choice {
+        Some(PlaceChoice::Here) => false,
+        Some(PlaceChoice::Worktree) => {
+            let repo = in_repo(cwd);
+            if !repo {
+                tracing::info!(cwd, "a task asked for a worktree outside a git repository: it works in the folder");
+            }
+            repo
+        }
+        None => beside(mode, cwd, others),
+    }
 }
 
 /// A branch name's last part from a task's title: lowercase letters and digits, the rest dashes.
@@ -159,7 +226,28 @@ fn ours(worktree: &Worktree) -> bool {
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
 /// is done).
 pub fn usable(worktree: &Worktree) -> bool {
-    worktree.left != Left::Removed && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+}
+
+/// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
+/// project's rules asked, or by the user): it is marked gone then. Only its root counts: one whose working subfolder
+/// went still holds its changes, and is handed on.
+pub(super) fn gone_meanwhile(worktree: &mut Worktree) -> bool {
+    let gone = worktree.left == Left::InUse && ours(worktree) && !Path::new(&worktree.path).exists();
+    if gone {
+        worktree.left = Left::Gone;
+    }
+    gone
+}
+
+/// The worktree of the task a joining one follows in its thread (`from`): handed on while it is in use there, none
+/// when there is none or it is gone ([`gone_meanwhile`]), and the task goes on in its folder.
+pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
+    let worktree = from.as_mut().filter(|w| w.left == Left::InUse)?;
+    if gone_meanwhile(worktree) {
+        return None;
+    }
+    from.take()
 }
 
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
@@ -217,48 +305,71 @@ async fn discard(workspace: &Path, dir: &Path, branch: &str) {
 
 /// `worktree`'s task is over: a worktree with no changes goes, with its branch, when it has no commits of its own or
 /// they are merged into the repository's own checkout; anything else stays. One Codync didn't make, or can't read, is
-/// never touched.
-pub async fn settle(worktree: &Worktree) -> Left {
+/// never touched. One that should go and can't is counted (`hub`, `worktree_remove_failed`), again at each later look
+/// while it stays (the hourly sweep, host start).
+pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
     match remove_if_done(worktree).await {
         Ok(left) => left,
         Err(error) => {
             tracing::warn!(path = worktree.path, error = format!("{error:#}"), "left a thread's worktree as it is");
+            if let Some(hub) = hub.filter(|_| error.downcast_ref::<NotRemoved>().is_some()) {
+                crate::analytics::capture(hub, crate::analytics::Event::WorktreeRemoveFailed, serde_json::Map::new());
+            }
             Left::Kept
         }
+    }
+}
+
+/// A worktree [`remove_if_done`] found done with that git didn't remove.
+#[derive(Debug)]
+struct NotRemoved;
+
+impl std::fmt::Display for NotRemoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("couldn't remove a worktree its task is done with")
     }
 }
 
 async fn remove_if_done(worktree: &Worktree) -> Result<Left> {
     ensure!(ours(worktree), "not a worktree Codync made");
     let dir = Path::new(&worktree.path);
-    if !dir.is_dir() {
-        bail!("its folder is gone");
+    // Removed by its thread or the user: nothing is left here to keep. Git prunes its record of it by itself.
+    match tokio::fs::metadata(dir).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Left::Gone),
+        Err(e) => return Err(e).context("can't tell whether its folder is there"),
+        Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
     // Untracked files count whatever the user's `status.showUntrackedFiles` says, which git's own check on
-    // removal follows: this one is what keeps a thread's new files.
-    let dirty = !git(&["status", "--porcelain", "--untracked-files=all"]).await?.is_empty();
+    // removal follows: this one is what keeps a thread's new files. The shared folders Codync linked in git passes over.
+    let status = git(&["status", "--porcelain", "--untracked-files=all"]).await?;
     let on = git(&["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     // On another branch: it did something there.
-    if dirty || on != worktree.branch {
+    if !status.is_empty() || on != worktree.branch {
         return Ok(Left::Kept);
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
     // From the repository itself: a worktree can't remove the folder it is run in.
-    let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).await?;
-    let repo = Path::new(&common);
+    let repo = crate::git::rev_parse_path(dir, &["--git-common-dir"], LIMIT).await?;
     // Commits of its own stay until the repository's own checkout has them (the user merged them).
     if tip != worktree.base
-        && crate::git::run(repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
+        && crate::git::run(&repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
     {
         return Ok(Left::Kept);
     }
+    remove(dir, &repo, worktree).await.context(NotRemoved)?;
+    Ok(Left::Removed)
+}
+
+/// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
+async fn remove(dir: &Path, repo: &Path, worktree: &Worktree) -> Result<()> {
+    super::fill::unlink(dir, repo.parent().unwrap_or(repo)).await?;
     // Without --force: git refuses a worktree that changed meanwhile, and a branch that isn't merged.
     crate::git::run(repo, &["worktree", "remove", &worktree.path], LIMIT).await?;
     if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
         tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
     }
-    Ok(Left::Removed)
+    Ok(())
 }
 
 /// The worktree of task `id` of `tasks`, when the task is over and no work waits to follow it there: taken to be
@@ -269,9 +380,22 @@ pub(super) fn claim(tasks: &mut [Task], id: &str) -> Option<Worktree> {
 
 /// At host start: the worktrees the last process kept (the user may have merged one since), or didn't finish
 /// looking over, each with its task, taken to be looked over again as [`claim`] takes one.
-// ponytail: only at host start (updates restart it); on a timer if merged worktrees pile up between restarts.
 pub(super) fn recheck(tasks: &mut [Task]) -> Vec<(String, Worktree)> {
-    let again = |left: Left| matches!(left, Left::Kept | Left::Settling);
+    retake(tasks, |left| matches!(left, Left::Kept | Left::Settling))
+}
+
+/// In the hourly look at a box (`sweep`): the worktrees kept, taken to be looked over again (one being looked over
+/// now is that look's).
+pub(super) fn kept(tasks: &mut [Task]) -> Vec<(String, Worktree)> {
+    retake(tasks, |left| left == Left::Kept)
+}
+
+/// Whether `tasks` keep a worktree the user may still merge.
+pub(super) fn any_kept(tasks: &[Task]) -> bool {
+    tasks.iter().any(|i| i.worktree.as_ref().is_some_and(|w| w.left == Left::Kept))
+}
+
+fn retake(tasks: &mut [Task], again: impl Fn(Left) -> bool + Copy) -> Vec<(String, Worktree)> {
     let ids: Vec<String> =
         tasks.iter().filter(|i| i.worktree.as_ref().is_some_and(|w| again(w.left))).map(|i| i.id.clone()).collect();
     ids.into_iter().filter_map(|id| take(tasks, &id, again).map(|worktree| (id, worktree))).collect()
@@ -299,7 +423,7 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
         let Ok(mut bots) = tokio::fs::read_dir(root()).await else { return };
         while let Ok(Some(bot)) = bots.next_entry().await {
             let tasks = super::tasks::load(&hub.store, &bot.file_name().to_string_lossy());
-            removed += tidy_orphans(&bot.path(), &known(&tasks)).await;
+            removed += tidy_orphans(&hub, &bot.path(), &known(&tasks)).await;
         }
         if removed > 0 {
             let properties = serde_json::json!({"removed": removed}).as_object().cloned().unwrap_or_default();
@@ -317,7 +441,7 @@ fn known(tasks: &[Task]) -> HashSet<String> {
 
 /// The worktrees in a bot's folder of them, `dir`, whose task isn't one of `known`: each goes when its commits are
 /// merged, as [`settle`] says. How many went.
-async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
+async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> usize {
     let mut removed = 0;
     let Ok(mut tasks) = tokio::fs::read_dir(dir).await else { return 0 };
     while let Ok(Some(task)) = tasks.next_entry().await {
@@ -329,9 +453,21 @@ async fn tidy_orphans(dir: &Path, known: &HashSet<String>) -> usize {
         let path = dir.to_string_lossy().into_owned();
         // No base known: only its merged commits let it go.
         let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept };
-        removed += usize::from(settle(&orphan).await == Left::Removed);
+        let gone = settle(Some(hub), &orphan).await == Left::Removed;
+        if gone {
+            end_servers_in(hub, &orphan);
+        }
+        removed += usize::from(gone);
     }
     removed
+}
+
+/// A worktree that went takes the dev servers that ran in it along: nothing keeps running out of a deleted folder.
+pub(super) fn end_servers_in(hub: &Hub, worktree: &Worktree) {
+    let ended = hub.dev_servers.forget_folder(hub, Path::new(&worktree.path));
+    if ended > 0 {
+        tracing::info!(path = worktree.path, ended, "stopped the dev servers of a worktree that went");
+    }
 }
 
 /// The worktrees of `tasks` that are over and that nothing works in any more (`busy`: a thread's turn still runs),
@@ -362,7 +498,10 @@ pub(super) fn settle_then(
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
-        let left = settle(&worktree).await;
+        let left = settle(Some(&hub), &worktree).await;
+        if !left.there() {
+            end_servers_in(&hub, &worktree);
+        }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
             let task = tasks.iter_mut().find(|i| i.id == task);
             if let Some(w) = task.and_then(|i| i.worktree.as_mut()).filter(|w| w.left == Left::Settling) {
@@ -377,11 +516,19 @@ pub(super) fn settle_then(
     });
 }
 
-/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it.
-pub(super) fn leave(tasks: &[Task]) {
+/// `tasks` leave their box (dropped, or their bot deleted): a worktree one still had goes if nothing was done in it,
+/// and the dev servers that ran there with it (`hub`; none for a deleted bot, whose servers went with it).
+pub(super) fn leave(hub: Option<&Arc<Hub>>, tasks: &[Task]) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     for worktree in tasks.iter().filter_map(|i| i.worktree.clone()).filter(|w| w.left == Left::InUse) {
-        runtime.spawn(async move { settle(&worktree).await });
+        let hub = hub.cloned();
+        runtime.spawn(async move {
+            if !settle(hub.as_deref(), &worktree).await.there()
+                && let Some(hub) = hub
+            {
+                end_servers_in(&hub, &worktree);
+            }
+        });
     }
 }
 
@@ -393,7 +540,10 @@ pub async fn enter(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<Worktree> {
     let worktree = match task.worktree.filter(usable) {
         Some(worktree) => worktree,
         None => match create(&cfg.cwd, bot, &task.id, &task.title).await {
-            Ok(worktree) => worktree,
+            Ok(worktree) => {
+                super::fill::fill(hub, bot, &cfg.cwd, &worktree).await;
+                worktree
+            }
             Err(error) => {
                 tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "no worktree: it works in the bot's folder");
                 super::update(hub, cfg, "its missing worktree", |task| task.place = Place::NoWorktree);
@@ -409,6 +559,34 @@ pub async fn enter(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<Worktree> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_by_side_counts_threads_in_the_same_checkout_only() {
+        use WorktreeMode::{Always, Off, SideBySide};
+        let base = std::env::temp_dir().join(format!("codync-checkouts-{}", uuid::Uuid::new_v4()));
+        let (a, b, plain) = (base.join("a"), base.join("b"), base.join("plain"));
+        for repo in [&a, &b] {
+            std::fs::create_dir_all(repo.join(".git")).expect("a repository");
+        }
+        std::fs::create_dir_all(a.join("web")).expect("a folder");
+        std::fs::create_dir_all(&plain).expect("a folder");
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        let web = path(&a.join("web"));
+        assert_eq!(top(&web), Some(a.as_path()), "a subfolder's checkout is its repository's");
+
+        assert!(beside(SideBySide, &web, std::slice::from_ref(&a)), "another thread in the same repository");
+        assert!(!beside(SideBySide, &web, std::slice::from_ref(&b)), "one in another repository doesn't count");
+        assert!(!beside(SideBySide, &web, &[]), "the first thread works in the folder");
+        assert!(beside(Always, &web, &[]), "always: the first one too");
+        assert!(!beside(Off, &web, std::slice::from_ref(&a)));
+        assert!(!beside(Always, &path(&plain), &[]), "never outside a repository");
+        // A task that names its place: the mode is only the default.
+        assert!(wanted(Some(PlaceChoice::Worktree), Off, &web, &[]), "a worktree even in Off mode");
+        assert!(!wanted(Some(PlaceChoice::Here), Always, &web, &[]), "its folder even in Always mode");
+        assert!(!wanted(Some(PlaceChoice::Worktree), Always, &path(&plain), &[]), "outside a repository: the folder");
+        assert!(wanted(None, SideBySide, &web, std::slice::from_ref(&a)));
+        std::fs::remove_dir_all(base).ok();
+    }
 
     const BOT: &str = "5f0c7a52-0000-4000-8000-0000000000b1";
 
@@ -449,11 +627,17 @@ mod tests {
         assert_eq!(claim(&mut tasks, "i1").map(|w| w.left), Some(Left::Settling));
         assert!(claim(&mut tasks, "i1").is_none(), "once");
         assert_eq!(recheck(&mut tasks).len(), 1, "a look the last process didn't finish");
-        for (then, again) in [(Left::Kept, 1), (Left::Removed, 0), (Left::InUse, 0)] {
+        for (then, again) in [(Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0), (Left::InUse, 0)] {
             tasks[0].worktree.as_mut().expect("a worktree").left = then;
             assert_eq!(recheck(&mut tasks).len(), again, "{then:?}");
         }
         assert_eq!(left(&tasks), Some(Left::InUse), "one in use is left as it is");
+
+        // The hourly look takes a kept one again, and leaves one being looked over to that look.
+        for (then, again) in [(Left::Settling, 0), (Left::Kept, 1), (Left::Removed, 0), (Left::Gone, 0)] {
+            tasks[0].worktree.as_mut().expect("a worktree").left = then;
+            assert_eq!((any_kept(&tasks), kept(&mut tasks).len()), (then == Left::Kept, again), "{then:?}");
+        }
     }
 
     #[test]
@@ -471,6 +655,58 @@ mod tests {
         assert_eq!(slug("  ../../etc  "), "etc");
         assert_eq!(slug("修正登入"), "work");
         assert!(slug(&"long word ".repeat(20)).len() <= SLUG_MOST);
+    }
+
+    #[test]
+    fn a_thread_merges_only_where_asked_and_its_report_says_what_was_merged() {
+        let path = folder(BOT, &task()).expect("a folder").to_string_lossy().into_owned();
+        let worktree =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::Kept };
+        let brief = worktree.brief();
+        assert!(brief.contains("By default don't merge, and leave this worktree and its branch in place"), "{brief}");
+        assert!(brief.contains("unless the project's own rules or the user say otherwise"), "{brief}");
+        assert!(brief.contains("never merge in the main folder, move the branch it has checked out"), "{brief}");
+        assert!(brief.contains("report it as one that couldn't run"), "{brief}");
+        let kept = worktree.line();
+        assert!(kept.contains("unless its report says it merged them") && !kept.contains("nothing was merged"));
+        assert!(worktree.wire().is_some());
+        let gone = Worktree { left: Left::Gone, ..worktree };
+        assert!(gone.line().contains("whose folder is gone now: commits it made are still on that branch"));
+        assert!(gone.wire().is_none() && !usable(&gone), "nothing is left to go to");
+    }
+
+    #[test]
+    fn work_that_follows_goes_on_in_a_worktree_only_while_it_is_there() {
+        let dir = folder(BOT, &task()).expect("a folder");
+        let path = dir.to_string_lossy().into_owned();
+        let in_use =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::InUse };
+        // Its thread removed it: the work that follows goes on in the folder, and its report says it is gone.
+        let mut held = Some(in_use.clone());
+        assert!(hand_on(&mut held).is_none());
+        assert_eq!(held.as_ref().map(|w| w.left), Some(Left::Gone));
+        assert!(!gone_meanwhile(held.as_mut().expect("kept")), "once");
+        let mut kept = Some(Worktree { left: Left::Kept, ..in_use.clone() });
+        assert!(hand_on(&mut kept).is_none() && kept.is_some_and(|w| w.left == Left::Kept), "only one in use");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let mut there = Some(in_use.clone());
+        assert_eq!(hand_on(&mut there).map(|w| w.left), Some(Left::InUse));
+        assert!(there.is_none(), "handed on");
+        // Only its working subfolder went: its root and changes are there, so it is handed on.
+        let sub = dir.join("web").to_string_lossy().into_owned();
+        let mut moved = Some(Worktree { cwd: sub, ..in_use });
+        assert_eq!(hand_on(&mut moved).map(|w| w.left), Some(Left::InUse));
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[tokio::test]
+    async fn a_worktree_its_thread_removed_is_gone_not_kept() {
+        let Some(repo) = repo().await else { return };
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let made = create(&web, BOT, &task(), "Merged and removed").await.expect("a worktree");
+        crate::git::run(&repo, &["worktree", "remove", &made.path], LIMIT).await.expect("removed by its thread");
+        assert_eq!(settle(None, &made).await, Left::Gone);
+        let _ = std::fs::remove_dir_all(repo);
     }
 
     #[test]
@@ -514,10 +750,10 @@ mod tests {
         // A repository that hides untracked files from `git status` still keeps a thread's new file.
         crate::git::run(&repo, &["config", "status.showUntrackedFiles", "no"], LIMIT).await.expect("a setting");
 
-        assert_eq!(settle(&clean).await, Left::Removed);
+        assert_eq!(settle(None, &clean).await, Left::Removed);
         assert!(!Path::new(&clean.path).exists());
-        assert_eq!(settle(&dirty).await, Left::Kept, "an uncommitted file");
-        assert_eq!(settle(&committed).await, Left::Kept, "a commit of its own");
+        assert_eq!(settle(None, &dirty).await, Left::Kept, "an uncommitted file");
+        assert_eq!(settle(None, &committed).await, Left::Kept, "a commit of its own");
         assert!(Path::new(&dirty.cwd).join("new.txt").exists() && Path::new(&committed.path).exists());
         assert_eq!(branches(&repo).await, "codync/docs\ncodync/fix-login-2", "the untouched one's branch went too");
         assert!(usable(&dirty) && !usable(&Worktree { left: Left::Removed, ..clean.clone() }));
@@ -525,17 +761,33 @@ mod tests {
 
         // A record that points elsewhere is left alone, whatever is there.
         let foreign = Worktree { path: web.clone(), cwd: web.clone(), ..clean };
-        assert_eq!(settle(&foreign).await, Left::Kept);
+        assert_eq!(settle(None, &foreign).await, Left::Kept);
         assert!(Path::new(&web).exists());
 
         // Once the user merged its commits, a kept one goes, as one no task knows any more (no base) does.
         let orphan = Worktree { base: String::new(), left: Left::Kept, ..committed.clone() };
-        assert_eq!(settle(&orphan).await, Left::Kept, "not merged yet");
+        assert_eq!(settle(None, &orphan).await, Left::Kept, "not merged yet");
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &committed.branch], LIMIT).await.expect("merged");
-        assert_eq!(settle(&orphan).await, Left::Removed);
+        assert_eq!(settle(None, &orphan).await, Left::Removed);
         assert_eq!(branches(&repo).await, "codync/fix-login-2", "with its branch");
 
         let _ = std::fs::remove_dir_all(&dirty.path);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[tokio::test]
+    async fn an_untouched_worktree_git_wont_remove_stays_and_is_counted_apart() {
+        let Some(repo) = repo().await else { return };
+        let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked").await.expect("a worktree");
+        crate::git::run(&repo, &["worktree", "lock", &made.path], LIMIT).await.expect("locked");
+        let error = remove_if_done(&made).await.expect_err("git refuses a locked worktree");
+        assert!(error.downcast_ref::<NotRemoved>().is_some(), "worktree_remove_failed: {error:#}");
+        assert_eq!(settle(None, &made).await, Left::Kept);
+        let foreign = Worktree { path: repo.to_string_lossy().into_owned(), ..made.clone() };
+        let error = remove_if_done(&foreign).await.expect_err("not Codync's");
+        assert!(error.downcast_ref::<NotRemoved>().is_none(), "one it never meant to remove isn't counted");
+
+        crate::git::run(&repo, &["worktree", "remove", "--force", "--force", &made.path], LIMIT).await.expect("gone");
         let _ = std::fs::remove_dir_all(repo);
     }
 
@@ -557,9 +809,15 @@ mod tests {
         }
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &orphans[0].branch], LIMIT).await.expect("merged");
 
-        assert_eq!(tidy_orphans(&root().join(&bot), &HashSet::from([known])).await, 1);
+        let hub = crate::chat::calls::context::tests::hub();
+        let servers = &hub.dev_servers;
+        for (id, worktree) in [("merged", &orphans[0]), ("kept", &orphans[1])] {
+            servers.add_stopped(&hub.store, id, &worktree.cwd);
+        }
+        assert_eq!(tidy_orphans(&hub, &root().join(&bot), &HashSet::from([known])).await, 1);
         let there = |w: &Worktree| Path::new(&w.path).exists();
         assert!(!there(&orphans[0]) && there(&orphans[1]) && there(&working));
+        assert!(!servers.knows(&hub.store, "merged") && servers.knows(&hub.store, "kept"), "its dev servers with it");
         assert_eq!(branches(&repo).await, "codync/not-merged\ncodync/working");
 
         let _ = std::fs::remove_dir_all(root().join(&bot));
@@ -575,6 +833,63 @@ mod tests {
         assert!(create(&notes, BOT, &id, "Notes").await.is_err());
         assert!(!folder(BOT, &id).expect("a folder").exists(), "the checkout it made is taken back");
         assert_eq!(branches(&repo).await, "", "and so is its branch");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[tokio::test]
+    async fn a_new_worktree_gets_the_ignored_files_listed_and_links_to_shared_folders_and_still_goes_untouched() {
+        use crate::chat::work::fill;
+        let Some(repo) = repo().await else { return };
+        let write = |path: &str, text: &str| {
+            let path = repo.join(path);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        };
+        write(".gitignore", ".env\nsecret/\nnode_modules/\n");
+        let list = ".env\n# a comment\nsecret\nmissing.txt\nweb/index.html\nnotes.txt\n../escape\n/etc/hosts\n";
+        write(".worktreeinclude", list);
+        let commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignores"];
+        for args in [&["add", "."][..], &commit] {
+            crate::git::run(&repo, args, LIMIT).await.expect("git");
+        }
+        write(".env", "KEY=1");
+        write("secret/key", "k");
+        write("notes.txt", "not ignored");
+        write("node_modules/pkg/index.js", "module.exports = 1");
+
+        let copies = fill::included(&repo).await;
+        assert_eq!(copies, [PathBuf::from(".env"), PathBuf::from("secret")], "only what is there and ignored");
+        let project = repo.to_string_lossy().into_owned();
+        let shared = std::collections::BTreeMap::from([(project.clone(), vec!["node_modules".to_owned()])]);
+        let mut links = fill::shared_in(&repo, &shared);
+        assert_eq!(links, [PathBuf::from("node_modules")]);
+        // A link on Windows needs Developer Mode, which a test machine may lack.
+        if cfg!(windows) {
+            links.clear();
+        }
+        let made = create(&project, BOT, &task(), "Fill").await.expect("a worktree");
+        let new = Path::new(&made.path);
+        let exclude = fill::exclude_file(new).await.expect("its exclude file");
+        // One file, whichever checkout asks: git names it relative in the main one, absolute in a worktree.
+        // Compared resolved: Windows temp folders have a short and a long spelling.
+        let resolved = |path: &Path| std::fs::canonicalize(path).expect("an existing file");
+        assert_eq!(resolved(&exclude), resolved(&repo.join(".git/info/exclude")));
+        assert_eq!(resolved(&fill::exclude_file(&repo).await.expect("the main checkout's")), resolved(&exclude));
+        assert!(fill::place(&repo, new, &copies, &links, &exclude).is_empty());
+        assert_eq!(std::fs::read_to_string(new.join(".env")).expect("copied"), "KEY=1");
+        assert!(new.join("secret/key").exists() && !new.join("notes.txt").exists());
+        let linked = new.join("node_modules");
+        if cfg!(unix) {
+            assert!(linked.symlink_metadata().expect("a link").file_type().is_symlink());
+            assert!(linked.join("pkg/index.js").exists(), "the main checkout's, through the link");
+        }
+        // `node_modules/` matches no link: git still passes over it, so a thread can't commit it.
+        let status = crate::git::run(new, &["status", "--porcelain", "--untracked-files=all"], LIMIT).await;
+        assert_eq!(status.expect("a status"), "");
+
+        // Nothing done in it: it goes, with its link, and the main checkout keeps its folder.
+        assert_eq!(settle(None, &made).await, Left::Removed);
+        assert!(!new.exists() && repo.join("node_modules/pkg/index.js").exists());
         let _ = std::fs::remove_dir_all(repo);
     }
 

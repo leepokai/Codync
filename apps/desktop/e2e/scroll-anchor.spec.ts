@@ -81,8 +81,14 @@ const scrollTo = (page: Page, top: number) => page.evaluate((top) => {
 const settle = async (page: Page) => {
   for (let i = 0; i < 40; i++) {
     const s = await page.evaluate(() => ({ c: !!document.querySelector('.welcome-continue'), nav: document.querySelectorAll('.nav-rail button').length, w: !!document.querySelector('.welcome') }))
-    if (s.c) { await page.evaluate(() => document.querySelector<HTMLElement>('.welcome-continue')!.click()); await page.waitForTimeout(2500); continue }
+    if (s.c) {
+      await page.evaluate(() => document.querySelector<HTMLElement>('.welcome-continue')!.click())
+      // eslint-disable-next-line no-restricted-syntax -- the welcome screen's own transition before the next look
+      await page.waitForTimeout(2500)
+      continue
+    }
     if (s.nav > 0 && !s.w) return
+    // eslint-disable-next-line no-restricted-syntax -- the welcome screen is still up; the next pass looks again
     await page.waitForTimeout(500)
   }
 }
@@ -281,6 +287,7 @@ const viewHeight = (page: Page) => page.evaluate(() => Math.round(document.query
 const resizeWindow = async (page: Page, width: number, height: number) => {
   const was = await page.evaluate(() => ({ w: window.outerWidth, h: window.outerHeight }))
   await page.evaluate(([w, h]) => window.resizeTo(w, h), [width, height] as const)
+  // eslint-disable-next-line no-restricted-syntax -- the OS window resize lands before the view's height is read
   await page.waitForTimeout(600)
   return was
 }
@@ -347,6 +354,7 @@ test('a view that shrinks under a reader in the history keeps their row where it
 
     // Step 3: the window comes back, as the laptop is undocked. That must not move the reader either.
     await page.evaluate(([w, h]) => window.resizeTo(w, h), [was.w, was.h] as [number, number])
+    // eslint-disable-next-line no-restricted-syntax -- the OS window resize lands before the restored height is read
     await page.waitForTimeout(600)
     await expect.poll(async () => await viewHeight(page), { timeout: 10_000 }).toBe(tall)
     const restored = await offsetOf(page, held!.id)
@@ -390,6 +398,7 @@ test('the page fetched from the computer keeps the row the reader was on', async
     // newest 200 entries of each chat, so that is what the restarted window holds, and the rest has to be fetched.
     // Restarting right after the last turn instead leaves the cache saved mid-seed, and the catch-up then tops it up
     // to the whole chat — nothing left to fetch.
+    // eslint-disable-next-line no-restricted-syntax -- the app writes its chat cache before the restart; restarting sooner saves a partial cache
     await page.waitForTimeout(5000)
 
     // Restart the window, as an app launch does, so it holds only the newest entries of each chat.
@@ -497,6 +506,7 @@ test('a late history answer does not undo Jump to latest', async () => {
     for (let press = 0; press < 4; press++) {
       if (await page.evaluate(() => (window as unknown as { __scrollGate?: { held: boolean } }).__scrollGate?.held)) break
       await page.locator('.load-earlier').dispatchEvent('click')
+      // eslint-disable-next-line no-restricted-syntax -- the click's history request commits before the next look
       await page.waitForTimeout(150)
     }
     await expect.poll(

@@ -1,21 +1,43 @@
 import Foundation
 
 /// How the Threads tab groups what doesn't need the user (the desktop's `threadsGroup`): under the folder (or routine)
-/// a thread works for, under its bot, under its computer, or not at all.
+/// a thread works for, under its bot, under its computer, by status (`Item.statusGroup`), or not at all. One at a time.
 public enum ThreadGrouping: String, CaseIterable, Sendable {
-    case folder, bot, computer, none
+    case folder, bot, computer, status, none
+
+    /// The key of the one group, by bot, of every computer's threads without a bot ("No bot"); the desktop's
+    /// `NO_BOT_GROUP`.
+    public static let noBotGroup = "bot:plain"
 }
 
 /// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
 /// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
-/// routine's runs; a group per bot in the roster's order, which is the bot list's; or one per computer, in the order
-/// the computers come), then the rest. Newest first inside each, or as the sort options say.
+/// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
+/// bot in one; or one per computer, in the order the computers come; by status, `byStatus` instead), then the rest. Newest first inside each, or by when each last moved.
 public struct ThreadSections<Row> {
     public struct Item: Identifiable {
         public let of: Row
         public let task: WorkTask
         /// The row's bot and the task: task ids are only unique within a bot.
         public let id: String
+        /// Whether its status shows (`WorkTask.statusShown`): its computer's *Show bot threads' status* for a thread
+        /// a bot started.
+        public let shown: Bool
+
+        /// Its row's mark (`WorkTask.threadMark`).
+        public var mark: ThreadMark? { task.threadMark(botStatus: shown) }
+
+        /// Its place in Group by status, below Needs you (the desktop's `threadStatusGroup`): something unseen (a
+        /// failed run too), working, waiting, else done; a status that doesn't show (`shown`) counts as done.
+        public var statusGroup: StatusGroup {
+            if task.dot == .unread || task.dot == .failed { return .unread }
+            guard shown else { return .rest }
+            return switch task.status {
+            case .working: .working
+            case .waiting: .waiting
+            default: .rest
+            }
+        }
     }
 
     public struct Group {
@@ -26,34 +48,70 @@ public struct ThreadSections<Row> {
         /// The folder's last name, the routine's, the bot's or the computer's.
         public let title: String
         public internal(set) var rows: [Item] = []
+
+        /// The highest dot of the threads the user started in it.
+        public var dot: NotificationDot? { rows.highestDot(\.task.dot) }
+
+        /// What its heading shows while folded, and the row it comes from (the desktop's `foldedGroupMark`): the
+        /// highest dot of the threads the user started, else the highest status mark its rows show (failed or
+        /// stopped, then working; a bot-started thread's only while shown). Never a failed thread's mark as a fallback:
+        /// one nobody can clear would stay for good.
+        public var folded: (mark: ThreadMark, from: Item)? {
+            for dot in [NotificationDot.needsYou, .failed, .unread] {
+                if let from = rows.first(where: { $0.task.dot == dot }) { return (.dot(dot), from) }
+            }
+            // A row that needs the user with its status shown is under Needs you, never in a group.
+            let statuses: [(WorkTask.Status, Set<WorkTask.Status>)] = [(.failed, [.failed, .stopped]), (.working, [.working])]
+            for (shown, matching) in statuses {
+                let from = rows.first { item in
+                    guard case let .status(status) = item.mark else { return false }
+                    return matching.contains(status)
+                }
+                if let from { return (.status(shown), from) }
+            }
+            return nil
+        }
     }
 
+    /// How it was grouped: by status, its headings count their rows.
+    public let grouping: ThreadGrouping
     public let needsYou: [Item]
     public let groups: [Group]
+    /// Grouped by status: each status group below Needs you that has rows, in `StatusGroup`'s order.
+    public let byStatus: [(group: StatusGroup, rows: [Item])]
     public let recent: [Item]
 
-    /// `key` tells the rows apart, `computer` names a row's computer. `byStatus`: working first, then waiting, then
-    /// the ended ones; `byActivity`: by when each last moved (ended, else started, else added) instead of when it was
-    /// added.
-    public init(_ roster: [Row], grouping: ThreadGrouping, byStatus: Bool = false, byActivity: Bool = false,
-                key: (Row) -> String, computer: (Row) -> String, bot: (Row) -> Bot) {
+    /// `key` tells the rows apart, `computer` names a row's computer. `byActivity`: by when each last moved (ended, else
+    /// started, else added) instead of when it was added. `botStatus`: whether a row's computer shows bot threads'
+    /// status; a status that doesn't show isn't under Needs you and groups as done.
+    public init(_ roster: [Row], grouping: ThreadGrouping, byActivity: Bool = false,
+                key: (Row) -> String, computer: (Row) -> String, bot: (Row) -> Bot, botStatus: (Row) -> Bool = { _ in false }) {
+        self.grouping = grouping
         let time: (WorkTask) -> Int64 = byActivity ? { $0.endedAt ?? $0.startedAt ?? $0.createdAt } : { $0.createdAt }
         // Stable: rows alike keep the roster's order.
         func newest(_ items: [Item]) -> [Item] {
             items.enumerated().sorted { a, b in
-                let ranks = byStatus ? (Self.rank(a.element.task.status), Self.rank(b.element.task.status)) : (0, 0)
                 let times = (time(a.element.task), time(b.element.task))
-                if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
                 if times.0 != times.1 { return times.0 > times.1 }
                 return a.offset < b.offset
             }.map(\.element)
         }
-        let rows = roster.flatMap { of in bot(of).work.map { Item(of: of, task: $0, id: "\(key(of))/\($0.id)") } }
-        needsYou = newest(rows.filter { $0.task.status == .needsYou })
+        let rows = roster.flatMap { of in
+            let shows = botStatus(of)
+            return bot(of).work.map { Item(of: of, task: $0, id: "\(key(of))/\($0.id)", shown: $0.statusShown(botStatus: shows)) }
+        }
+        // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
+        let asks = { (item: Item) in item.task.status == .needsYou && item.shown }
+        needsYou = newest(rows.filter(asks))
         var found: [String: Group] = [:]
         var order: [String] = []
         var recent: [Item] = []
-        for row in newest(rows.filter { $0.task.status != .needsYou }) {
+        let rest = newest(rows.filter { !asks($0) })
+        byStatus = grouping != .status ? [] : StatusGroup.allCases.compactMap { group in
+            let rows = rest.filter { $0.statusGroup == group }
+            return rows.isEmpty ? nil : (group, rows)
+        }
+        for row in grouping == .status ? [] : rest {
             guard let group = Self.group(of: row, grouping, key: key, computer: computer, bot: bot) else {
                 recent.append(row)
                 continue
@@ -66,9 +124,9 @@ public struct ThreadSections<Row> {
         }
         // A bot's group keeps the bot list's order, a computer's the computers'; the others come as their newest row.
         let keys = switch grouping {
-        case .bot: roster.map { "bot:\(key($0))" }
+        case .bot: roster.map { Self.botKey(of: $0, key: key, bot: bot) }
         case .computer: roster.map { "computer:\(computer($0))" }
-        case .folder, .none: order
+        case .folder, .status, .none: order
         }
         var seen: Set<String> = []
         groups = keys.filter { seen.insert($0).inserted }.compactMap { found[$0] }
@@ -77,9 +135,13 @@ public struct ThreadSections<Row> {
 
     /// The Threads tab's search, the desktop's `threadItems`: the tasks that have a thread whose title or bot's name
     /// (not the box without a bot's) has `query`, newest first, flat.
-    public static func found(_ roster: [Row], matching query: String, key: (Row) -> String, bot: (Row) -> Bot) -> [Item] {
+    public static func found(_ roster: [Row], matching query: String, key: (Row) -> String, bot: (Row) -> Bot,
+                             botStatus: (Row) -> Bool = { _ in false }) -> [Item] {
         let rows = roster.flatMap { of in
-            bot(of).work.filter { $0.thread != nil }.map { Item(of: of, task: $0, id: "\(key(of))/\($0.id)") }
+            let shows = botStatus(of)
+            return bot(of).work.filter { $0.thread != nil }.map {
+                Item(of: of, task: $0, id: "\(key(of))/\($0.id)", shown: $0.statusShown(botStatus: shows))
+            }
         }
         return rows.filter { item in
             let owner = bot(item.of)
@@ -88,30 +150,30 @@ public struct ThreadSections<Row> {
         .enumerated().sorted { ($1.element.task.createdAt, $0.offset) < ($0.element.task.createdAt, $1.offset) }.map(\.element)
     }
 
-    /// How many tasks are worked on now: the Threads tab's badge.
-    public static func working(in roster: [Row], bot: (Row) -> Bot) -> Int {
-        roster.reduce(0) { $0 + bot($1).work.count { $0.status == .working } }
+    /// The Threads tab's dot: the highest of the threads the user started; a bot's never counts.
+    public static func dot(in roster: [Row], bot: (Row) -> Bot) -> NotificationDot? {
+        roster.flatMap { bot($0).work }.highestDot(\.dot)
     }
 
-    private static func rank(_ status: WorkTask.Status) -> Int {
-        switch status {
-        case .working: 0
-        case .waiting: 1
-        default: 2
-        }
+    /// The key of a bot's group: every computer's box of threads without a bot shares one, "No bot".
+    private static func botKey(of row: Row, key: (Row) -> String, bot: (Row) -> Bot) -> String {
+        bot(row).plain ? ThreadGrouping.noBotGroup : "bot:\(key(row))"
     }
 
     private static func group(of row: Item, _ grouping: ThreadGrouping, key: (Row) -> String, computer: (Row) -> String,
                               bot: (Row) -> Bot) -> Group? {
         let task = row.task, owner = bot(row.of)
         switch grouping {
-        case .bot: return Group(key: "bot:\(key(row.of))", kind: .bot, title: owner.name)
+        case .bot: return Group(key: botKey(of: row.of, key: key, bot: bot), kind: .bot,
+                               title: owner.plain ? L10n.tr("No bot") : owner.name)
         case .computer: return Group(key: "computer:\(computer(row.of))", kind: .computer, title: computer(row.of))
-        case .none: return nil
+        case .status, .none: return nil
         case .folder:
             if task.source?.kind == .routine {
                 return Group(key: "routine:\(key(row.of)):\(task.source?.id ?? task.title)", kind: .routine, title: task.title)
             }
+            // Every thread in a folder Codync made for it, in one group.
+            if task.ownFolder { return Group(key: "folder:own", kind: .folder, title: L10n.tr("Own folder")) }
             // A thread in its own worktree, or in its bot's folder, works where its bot does.
             guard task.worktree == nil, let path = task.wherePath, path != owner.cwd else { return nil }
             return Group(key: "folder:\(path)", kind: .folder, title: path.folderName)

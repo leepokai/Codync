@@ -22,9 +22,10 @@ agents and no app, for the account kind: `agents.rs` (how each agent keeps a log
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
 Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
 `LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile…** (the
-model panel's `+`) opens at that agent; the phones still keep the section in the agent's setup sheet. Every place
+model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
+sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile…** opens it. Every place
 that picks an agent picks its login with it: the desktop's model panel (`views/bots/ModelPicker.tsx`, its rail's seats from
-`loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Advisor mode's threads' agent, a chat's message
+`loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Thread settings' threads' agent, a chat's message
 box, a new thread) and the phones' agent picker list each agent once per login. A new thread sends its pick as
 `startThread`'s `setup.loginProfile` (`""` the default login) where `hello.threadLogins` says the host takes it. A chat's sign-in
 card for one login profile still opens that agent's sheet on it. The section shows for every agent, installed
@@ -100,10 +101,16 @@ date with the user's own setup:
   that would go with the account.
 - **Files the agent rewrites are copied.** A rewrite by rename replaces a link with a plain file.
 - **Claude Code** shares only what is named (`skills`, `agents`, `commands`, `plugins`, `rules`, `output-styles`, the
-  session folders, `CLAUDE.md`, `keybindings.json`), since it keeps runtime state beside its setup. `settings.json`
-  is copied without the settings that choose a login (`apiKeyHelper`, `forceLoginMethod`, the token variables in
-  `env`). The user's own MCP servers are one key of `~/.claude.json`, a file that also says who is signed in, so only
-  that key is carried over.
+  session folders, `CLAUDE.md`, `keybindings.json`), since it keeps runtime state beside its setup. `keybindings.json`
+  is copied; `settings.json` is copied without the settings that choose a login (`apiKeyHelper`, `forceLoginMethod`,
+  the token variables in `env`). The user's own MCP servers are one key of `~/.claude.json`, a file that also says who
+  is signed in, so only that key is carried over.
+- **Claude Code's global `CLAUDE.md` loads once.** The slot's `CLAUDE.md` is a link to `~/.claude/CLAUDE.md`, so an
+  edit shows at once; when the user has none, the slot keeps its own. A bot whose folder is under the user's home
+  would also find `~/.claude/CLAUDE.md` walking up from it and load it a second time, as project instructions. Claude
+  Code skips a file it already read through a link, and the slot's `settings.json` also lists that path in
+  `claudeMdExcludes` (after the user's own) for where the link is a copy (Windows without the privilege). A slot that
+  can't be set up keeps its agent from starting and is counted (`login_profile_setup_failed`: `agent`, `reason`).
 - **Codex** links everything in `~/.codex` except the files that hold the login (`auth.json`, its locks,
   `models_cache.json`). **Pi** does the same with `~/.pi/agent` (but `auth.json`), and **Gemini CLI** with
   `~/.gemini` into the slot's `.gemini`.

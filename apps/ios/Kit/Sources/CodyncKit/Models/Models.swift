@@ -185,6 +185,16 @@ public extension UsageProvider {
     }
 }
 
+public extension Usage {
+    /// The reading of `agent`'s login `profile` (nil: its default login), and the agent: what a thread on it may still
+    /// use of its plan. Nil when the host shows no reading for that agent.
+    func login(agent: String, profile: String?) -> (provider: UsageProvider, login: UsageLogin)? {
+        guard let provider = providers.first(where: { $0.id == agent || $0.registry == agent }),
+              let login = provider.logins.first(where: { $0.id == profile }) else { return nil }
+        return (provider, login)
+    }
+}
+
 /// One of an agent's logins with what it has used. The default login has no id, and no name unless the host knows it.
 public struct UsageLogin: Identifiable, Hashable, Sendable {
     public var id: String?
@@ -248,6 +258,14 @@ public struct UsageWindow: Codable, Hashable, Sendable, Identifiable {
             date = cal.date(byAdding: match.1 == nil ? .day : .year, value: 1, to: date) ?? date
         }
         return date
+    }
+
+    /// How the Usage tab names a window labeled `label`: "Session" for the 5-hour one, "Opus" for "Weekly · Opus",
+    /// else the label.
+    public static func title(ofLabel label: String) -> String {
+        if label == "5-hour" { return "Session" }
+        if let model = label.split(separator: " · ").dropFirst().first { return String(model) }
+        return label
     }
 
     /// "resets in 3h 20m" / "resets Sep 26 at 12pm", or nil.
@@ -364,16 +382,52 @@ public struct Hello: Codable, Sendable {
     public var canUpdate: Bool?
     /// The latest release the computer found; nil while unknown (development builds, older hosts).
     public var latestVersion: String?
+    /// Bots' agents outlive the host, so an update doesn't interrupt them (missing from older hosts: it does).
+    public var keepsWork: Bool?
     /// The computer could join an account: a signed-in phone may offer to add it (`HostClient.joinAccount`).
     public var canJoinAccount: Bool?
     /// A bot with a new message moves to the top of the roster (missing from older hosts).
     public var autoOrder: Bool?
+    /// The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Missing from
+    /// older hosts, which hide nothing.
+    public var botThreadStatus: Bool?
     /// This host serves workflows. Missing on older hosts, which is the same as false.
     public var workflows: Bool?
     /// This host starts a thread the user asks for (`startThread`). Missing on older hosts: it doesn't.
     public var startThread: Bool?
+    /// A thread may start without a bot, on an agent it names (`startThread` without `botId`). Missing on older hosts.
+    public var threadsWithoutBot: Bool?
     /// A routine can name the folder its runs work in (`folder`). Missing on older hosts: it can't.
     public var routineFolder: Bool?
+    /// A bot has projects (`Bot.projects`) and lives in its own folder. Missing on older hosts: its `cwd` is the project.
+    public var projects: Bool?
+    /// A new worktree gets the bot's `sharedFolders` linked: the setting shows. Missing on older hosts.
+    public var worktreeFill: Bool?
+    /// A thread without a bot gets a folder of its own when none is sent.
+    public var threadFolders: Bool?
+    /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
+    public var unlimitedThreads: Bool?
+    /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
+    public var threadModel: Bool?
+    /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.
+    public var threadAgent: Bool?
+    /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
+    /// Missing on older hosts.
+    public var renameThreads: Bool?
+    /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
+    /// older hosts, which don't list older threads (`olderThreads`) either.
+    public var threadKeepDays: Int?
+    /// The apps given MCP access can be listed and revoked here (`mcpClients`, `mcpClientRevoke`). Missing on older hosts.
+    public var mcpAccess: Bool?
+    /// A bot chat's message box picks its agent, login and model with `setChatModel`. Missing on older hosts: it saves
+    /// the bot (`updateBot`).
+    public var chatModel: Bool?
+    /// A thread the user picked an agent for can follow its bot again (`setThreadModel` with `follow`). Missing on
+    /// older hosts.
+    public var threadFollow: Bool?
+    /// A message every agent was out of usage for goes out again on its own once a limit resets (`setAutoResend`, on
+    /// by default). Missing on older hosts, which have no switch.
+    public var autoResend: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {
@@ -435,7 +489,6 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// The login profile it runs on. Sent as null when nil (`BotUpdate`): the login the computer already has.
     public var loginProfile: String?
     public var cwd: String
-    public var permission: String
     /// Sent as null when nil (`BotUpdate`): the agent's default.
     public var mode: String?
     public var model: String?
@@ -444,9 +497,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host has none (an older one), so it isn't sent.
     public var fallbacks: [BotFallback]?
     public var selfFallbacks: Bool?
-    /// Advisor mode's agent for the threads; nil turns it off (sent as null by `BotUpdate`).
+    /// Thread settings' agent for the threads; nil turns it off (sent as null by `BotUpdate`).
     public var threadAgent: BotFallback?
-    /// Nil where the host has no Advisor mode (an older one), so neither it nor `threadAgent` is sent.
+    /// Nil where the host has no Thread settings (an older one), so neither it nor `threadAgent` is sent.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool?
     public var hidden: Bool?
@@ -465,20 +518,30 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
-    public var maxThreads: Int?
+    public var maxThreads: ThreadLimit?
     /// Nil where the host has no such setting, so it isn't sent.
     public var threadWorktrees: Bool?
+    /// Nil where the host has no such setting, so it isn't sent.
+    public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
+    /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
+    public var projects: [String]?
+    /// Nil where the host has no such setting, so it isn't sent.
+    public var worktreeMode: WorktreeMode?
+    /// The whole map, per project. Nil where the host has no such setting, so it isn't sent.
+    public var sharedFolders: [String: [String]]?
 
     public init(name: String = "", description: String = "", avatarColor: String = AvatarPalette.colors.randomElement()!.id,
                 avatarShape: String = AvatarPalette.shapes.randomElement()!, backend: String = "claude", cwd: String = "",
-                permission: String = "ask", mode: String? = AgentMode.auto) {
+                mode: String? = AgentMode.auto) {
         self.name = name
         self.description = description
         self.avatarColor = avatarColor
         self.avatarShape = avatarShape
         self.backend = backend
         self.cwd = cwd
-        self.permission = permission
         self.mode = mode
     }
 
@@ -492,7 +555,6 @@ public struct BotDraft: Codable, Hashable, Sendable {
         command = bot.command
         loginProfile = bot.loginProfile
         cwd = bot.managedWorkspace ? "" : bot.cwd
-        permission = bot.permission
         mode = bot.mode
         model = bot.model
         modelOptions = bot.modelOptions
@@ -513,6 +575,60 @@ public struct BotDraft: Codable, Hashable, Sendable {
         compaction = bot.compaction
         maxThreads = bot.maxThreads
         threadWorktrees = bot.threadWorktrees
+        slowNearLimit = bot.slowNearLimit
+        slowNearLimitPercent = bot.slowNearLimitPercent
+        pauseNearLimit = bot.pauseNearLimit
+        pauseNearLimitPercent = bot.pauseNearLimitPercent
+        projects = bot.projects
+        worktreeMode = bot.worktreeMode
+        sharedFolders = bot.sharedFolders
+    }
+
+    /// Adds `path` as the last project (the default when it's the first); one already there stays where it is.
+    public mutating func addProject(_ path: String) {
+        var list = projects ?? []
+        if !list.contains(path) { list.append(path) }
+        projects = list
+    }
+
+    public mutating func removeProject(_ path: String) {
+        projects?.removeAll { $0 == path }
+        sharedFolders?[path] = nil
+    }
+
+    /// The folders of `project` linked into each of its new worktrees.
+    public func sharedFolders(of project: String) -> [String] { sharedFolders?[project] ?? [] }
+
+    /// `input` as the host takes a shared folder's name, a plain path inside the project (`node_modules`, `.cache/pip`):
+    /// trimmed, no `./` or trailing slash; nil for an absolute path, one with `..`, or nothing.
+    public static func sharedFolderName(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = text.split { $0 == "/" || $0 == "\\" }.filter { $0 != "." }
+        let absolute = text.hasPrefix("/") || text.hasPrefix("\\") || text.range(of: "^[A-Za-z]:", options: .regularExpression) != nil
+        guard !absolute, !parts.isEmpty, !parts.contains("..") else { return nil }
+        return parts.joined(separator: "/")
+    }
+
+    /// Adds `input` to `project`'s shared folders (once); false for a name `sharedFolderName` refuses.
+    @discardableResult
+    public mutating func addSharedFolder(_ input: String, to project: String) -> Bool {
+        guard let name = Self.sharedFolderName(input) else { return false }
+        var list = sharedFolders(of: project)
+        if !list.contains(name) { list.append(name) }
+        sharedFolders = (sharedFolders ?? [:]).merging([project: list]) { $1 }
+        return true
+    }
+
+    public mutating func removeSharedFolder(_ name: String, from project: String) {
+        let list = sharedFolders(of: project).filter { $0 != name }
+        sharedFolders?[project] = list.isEmpty ? nil : list
+    }
+
+    /// Moves `path` first: threads start there.
+    public mutating func makeDefaultProject(_ path: String) {
+        guard var list = projects, let index = list.firstIndex(of: path) else { return }
+        list.insert(list.remove(at: index), at: 0)
+        projects = list
     }
 
     /// This draft with each field it hasn't changed from `base` (the bot as the form loaded it) taken from `fresh`
@@ -524,11 +640,12 @@ public struct BotDraft: Codable, Hashable, Sendable {
             if self[keyPath: field] == base[keyPath: field] { draft[keyPath: field] = fresh[keyPath: field] }
         }
         follow(\.name); follow(\.description); follow(\.avatarColor); follow(\.avatarShape); follow(\.backend)
-        follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.permission); follow(\.mode); follow(\.model); follow(\.modelOptions)
+        follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
+        follow(\.sharedFolders)
         return draft
     }
 }

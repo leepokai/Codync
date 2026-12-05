@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Toggle, cycle,
-    merge_toggles,
+    After, App, Brake, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads,
+    Toggle, cycle, merge_toggles,
 };
 use crate::tui::manage::Page;
 
@@ -45,14 +45,20 @@ impl App {
             fast: b.fast_mode,
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
-            advisor: b.thread_fallbacks.is_some(),
+            has_thread_settings: b.thread_fallbacks.is_some(),
             thread_agent: b.thread_agent.clone(),
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
             max_threads: b.max_threads,
-            // A bot's own folder keeps all its work in one place: no switch there.
-            thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace),
-            auto: b.auto,
+            // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
+            thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
+            slow_near_limit: b.slow_near_limit,
+            pause_near_limit: b.pause_near_limit,
+            projects: self.projects.then(|| b.projects.clone()),
+            worktree_mode: b.worktree_mode.unwrap_or_default(),
+            shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
+            project: 0,
+            shared_name: Editor::default(),
             mode: b.mode.clone(),
             notify: b.notify,
             computer: b.computer,
@@ -61,6 +67,7 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction: b.compaction,
             compaction_sizes: b.compaction_sizes.clone(),
+            agent_compact_size: b.agent_compact_size,
             compaction_typed: String::new(),
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -101,6 +108,15 @@ impl App {
         if matches!(field, Field::Fallbacks | Field::ThreadFallbacks) && self.fallback_key(&mut f, k) {
             return Some(Overlay::Form(f));
         }
+        if field == Field::Projects && f.project_key(k) {
+            return Some(Overlay::Form(f));
+        }
+        if field == Field::SharedFolders
+            && let Some(project) = self.shared_project(&f).map(str::to_owned)
+            && f.shared_key(&project, k)
+        {
+            return Some(Overlay::Form(f));
+        }
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Char('s') if ctrl => {
@@ -120,11 +136,30 @@ impl App {
                 f.instructions.insert("\n");
             }
             KeyCode::Char('j') if ctrl && field == Field::Instructions => f.instructions.insert("\n"),
-            KeyCode::Backspace | KeyCode::Delete if field == Field::Folder => f.cwd.clear(),
-            KeyCode::Enter if field == Field::Folder => {
+            // On a host with projects the field is the bot's home: copied, never changed.
+            KeyCode::Char('c') if field == Field::Folder && f.projects.is_some() => {
+                if let Some(b) = self.bots.get(&f.bot_id) {
+                    super::copy(&b.cwd);
+                    self.flash("Copied");
+                }
+            }
+            KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
+            // A project is added with the folder picker (recent, browse, or ^L a path).
+            KeyCode::Enter if field == Field::Projects => {
+                self.overlays.push(Overlay::Form(f));
+                self.open_folder("");
+                return None;
+            }
+            KeyCode::Enter if field == Field::Folder && f.projects.is_none() => {
                 let start = f.cwd.clone();
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder(&start);
+                return None;
+            }
+            KeyCode::Enter if field == Field::ProjectSettings => {
+                let id = f.bot_id.clone();
+                self.overlays.push(Overlay::Form(f));
+                self.open_project_files(&id);
                 return None;
             }
             // A login profile is added and signed in on the agent's own sheet.
@@ -136,7 +171,7 @@ impl App {
             }
             // The bot's own agent again, while it runs on a fallback.
             KeyCode::Char('b') if field == Field::Agent && self.on_fallback(&f.bot_id) => {
-                self.call("switchBack", json!({"botId": f.bot_id}), After::Nothing);
+                self.switch_back(&f.bot_id, None);
             }
             KeyCode::Char('i') if field == Field::Skills => {
                 let id = f.skills.get(f.sub).map(|t| t.id.clone());
@@ -165,11 +200,15 @@ impl App {
                         | Field::LoginProfile
                         | Field::Fast
                         | Field::SelfFallbacks
-                        | Field::Advisor
+                        | Field::ThreadSettings
                         | Field::ThreadAgent
                         | Field::MaxThreads
+                        | Field::SlowNearLimit
+                        | Field::PauseNearLimit
                         | Field::ThreadWorktrees
-                        | Field::Approvals
+                        | Field::WorktreeMode
+                        | Field::ProjectSettings
+                        | Field::Permissions
                         | Field::Compaction
                         | Field::Notify
                         | Field::Computer
@@ -191,14 +230,13 @@ impl App {
                         if !ids.is_empty() {
                             let i = ids.iter().position(|x| *x == f.backend).unwrap_or(0);
                             f.backend.clone_from(&ids[cycle(i, d, ids.len())]);
-                            // Another agent's model ids mean nothing here, and a login is in the chain once.
+                            // Another agent's model ids mean nothing here, and a step is in the chain once.
                             f.model.clear();
                             f.model_options = Default::default();
                             f.login_profile = None;
-                            let own = f.backend.clone();
-                            f.fallbacks.retain(|x| x.backend != own || x.login_profile.is_some());
-                            // Nor its mode ids: a picked mode becomes the new agent's Auto mode (or, without one, asking).
-                            f.mode = codync_agent::modes::on_other_agent(f.mode.as_deref());
+                            let own = crate::store::Fallback { backend: f.backend.clone(), ..Default::default() };
+                            f.fallbacks =
+                                crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.fallbacks), &own);
                             self.want_models(&f.backend, f.login_profile.as_deref());
                         }
                     }
@@ -208,7 +246,7 @@ impl App {
                     }
                     Field::Fast => f.fast = !f.fast,
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
-                    Field::Advisor => self.toggle_advisor(&mut f),
+                    Field::ThreadSettings => self.toggle_thread_settings(&mut f),
                     Field::ThreadAgent if space => {
                         if let Some(agent) = f.thread_agent.as_mut() {
                             self.cycle_step_model(agent);
@@ -216,11 +254,28 @@ impl App {
                     }
                     Field::ThreadAgent => self.cycle_thread_agent(&mut f, d),
                     Field::ThreadWorktrees => f.thread_worktrees = f.thread_worktrees.map(|on| !on),
-                    Field::MaxThreads if !space => {
-                        let step = |n: u8| if d < 0 { n.saturating_sub(1) } else { n + 1 };
-                        f.max_threads = f.max_threads.map(|n| step(n).clamp(1, MAX_THREADS));
+                    // Space turns a brake on or off, ←→ move its percent while it's on.
+                    Field::SlowNearLimit | Field::PauseNearLimit => {
+                        let brake = if field == Field::SlowNearLimit {
+                            &mut f.slow_near_limit
+                        } else {
+                            &mut f.pause_near_limit
+                        };
+                        *brake = brake.map(|b| match (space, b.on) {
+                            (true, _) => Brake { on: !b.on, ..b },
+                            (false, true) => b.stepped(d),
+                            (false, false) => b,
+                        });
                     }
-                    Field::Approvals => self.cycle_approval(&mut f, d),
+                    Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
+                    Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
+                    Field::MaxThreads if !space => {
+                        // Unlimited is the step past six, on a host that has it.
+                        let top = MAX_THREADS + u8::from(self.unlimited_threads);
+                        let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
+                        f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
+                    }
+                    Field::Permissions => self.cycle_mode(&mut f, d),
                     Field::Compaction => f.cycle_compaction(d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,
@@ -238,16 +293,21 @@ impl App {
                             if f.model_options.0 != model {
                                 f.model_options = (model, BTreeMap::new());
                             }
-                            // Default, then each value.
-                            let ids: Vec<&str> =
-                                std::iter::once("").chain(o.values.iter().map(|(id, _)| id.as_str())).collect();
-                            let now = f.model_options.1.get(&o.id).map_or("", String::as_str);
-                            let next = ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())];
-                            if next.is_empty() {
-                                f.model_options.1.remove(&o.id);
+                            let now = f.model_options.1.get(&o.id).map(String::as_str);
+                            let next = if o.reasoning && !o.values.is_empty() {
+                                // The effort's next level; the agent's own one removes the override.
+                                o.selection(cycle(o.shown_level(now), 1, o.values.len()))
                             } else {
-                                f.model_options.1.insert(o.id.clone(), next.to_owned());
-                            }
+                                // Default, then each value.
+                                let ids: Vec<Option<&str>> = std::iter::once(None)
+                                    .chain(o.values.iter().map(|(id, _)| Some(id.as_str())))
+                                    .collect();
+                                ids[cycle(ids.iter().position(|i| *i == now).unwrap_or(0), 1, ids.len())]
+                            };
+                            match next.map(str::to_owned) {
+                                Some(next) => f.model_options.1.insert(o.id.clone(), next),
+                                None => f.model_options.1.remove(&o.id),
+                            };
                         }
                     }
                     Field::Connectors | Field::Skills => {
@@ -295,7 +355,7 @@ impl App {
 
     /// Whether bot `id` runs on a fallback now.
     pub(in crate::tui) fn on_fallback(&self, id: &str) -> bool {
-        self.bots.get(id).is_some_and(|b| b.agent_step.is_some())
+        self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
     /// Agents a bot can switch to: runnable ones on this computer first.
@@ -320,9 +380,12 @@ impl Form {
             "backend": self.backend,
             "loginProfile": self.login_profile,
             "cwd": self.cwd,
-            "maxThreads": self.max_threads,
+            "maxThreads": self.max_threads.map(Threads::to_wire),
             "threadWorktrees": self.thread_worktrees,
-            "permission": if self.auto { "auto" } else { "ask" },
+            "slowNearLimit": self.slow_near_limit.map(|b| b.on),
+            "slowNearLimitPercent": self.slow_near_limit.and_then(|b| b.percent),
+            "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
+            "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),
@@ -343,8 +406,19 @@ impl Form {
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
             "skills": self.skills.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
         });
-        // Only to a host that has Advisor mode.
-        if self.advisor {
+        // Only to a host with projects; it never gets a folder or the old switch, which it would read as a project and
+        // as a mode.
+        if let (Some(projects), Some(fields)) = (&self.projects, body.as_object_mut()) {
+            fields.remove("cwd");
+            fields.remove("threadWorktrees");
+            fields.insert("projects".into(), json!(projects));
+            fields.insert("worktreeMode".into(), json!(self.worktree_mode));
+            if let Some(shared) = &self.shared_folders {
+                fields.insert("sharedFolders".into(), json!(shared));
+            }
+        }
+        // Only to a host that has Thread settings.
+        if self.has_thread_settings {
             body["threadAgent"] = json!(self.thread_agent);
             body["threadFallbacks"] = json!(self.thread_fallbacks);
         }
@@ -388,6 +462,15 @@ impl Form {
         self.compaction = Some(choices[cycle(i, d, choices.len())]);
     }
 
+    /// The usage brake a brake field edits; `None` for other fields or a host without it.
+    pub fn brake(&self, field: Field) -> Option<Brake> {
+        match field {
+            Field::SlowNearLimit => self.slow_near_limit,
+            Field::PauseNearLimit => self.pause_near_limit,
+            _ => None,
+        }
+    }
+
     /// Whether anything changed since the form opened.
     pub fn dirty(&self) -> bool {
         self.body() != self.opened
@@ -408,6 +491,41 @@ impl Form {
 mod tests {
     use super::super::{AgentModel, Bot, FIELDS, test_app};
     use super::*;
+
+    #[tokio::test]
+    async fn a_brake_turns_on_with_space_and_steps_its_percent_within_the_hosts_range() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "pauseNearLimit": false, "pauseNearLimitPercent": 90});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::PauseNearLimit).expect("the brake field");
+        let mut press = |f, code| match app.form_key(f, KeyEvent::from(code)) {
+            Some(Overlay::Form(f)) => f,
+            _ => panic!("the editor stays"),
+        };
+        let f = press(f, KeyCode::Left);
+        assert_eq!(f.changes(), json!({}), "off, the arrows leave its percent alone");
+        let f = press(f, KeyCode::Char(' '));
+        assert_eq!(f.changes(), json!({"pauseNearLimit": true}));
+        let f = press(f, KeyCode::Left);
+        assert_eq!(f.changes()["pauseNearLimitPercent"], 85);
+        let f = (0..4).fold(f, |f, _| press(f, KeyCode::Right));
+        assert_eq!(f.changes()["pauseNearLimitPercent"], 95, "stops at the top");
+    }
+
+    #[tokio::test]
+    async fn a_host_with_only_slow_near_limit_keeps_the_switch() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "slowNearLimit": true});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert_eq!(f.brake(Field::SlowNearLimit), Some(Brake { on: true, percent: None }));
+        assert_eq!(f.brake(Field::PauseNearLimit), None);
+    }
 
     #[tokio::test]
     async fn changing_agent_clears_default_model_effort() {
@@ -443,6 +561,28 @@ mod tests {
         assert!(f.model_options().is_some_and(BTreeMap::is_empty), "back to the agent's default");
         f.model = Editor::with("other");
         assert!(f.model_options().is_none(), "another model starts without settings");
+    }
+
+    #[tokio::test]
+    async fn effort_cycles_its_levels_and_the_agents_own_removes_the_override() {
+        let mut app = test_app();
+        let opus = json!({"id": "opus", "name": "Opus", "options": [{"id": "effort", "name": "Effort", "kind": "reasoning",
+            "default": "medium", "values": [{"id": "low", "name": "Low"}, {"id": "medium", "name": "Medium"}, {"id": "high", "name": "High"}]}]});
+        app.models.insert(("claude".into(), None), Some(AgentModel::parse(&opus).into_iter().collect()));
+        let bot = json!({"id": "b", "backend": "claude", "model": "opus", "modelOptions": {"effort": "high"}});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = FIELDS.iter().position(|x| *x == Field::ModelOptions).expect("an options field");
+        let space = KeyEvent::from(KeyCode::Char(' '));
+        let effort = |f: &Form| f.model_options().and_then(|o| o.get("effort")).cloned();
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("low"), "from High round to Low, no Default stop");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f), None, "the agent's own level removes the override");
+        let Some(Overlay::Form(f)) = app.form_key(f, space) else { panic!("the editor stays") };
+        assert_eq!(effort(&f).as_deref(), Some("high"));
     }
 
     #[tokio::test]
@@ -535,6 +675,20 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Left; 9]);
         assert_eq!(f.changes(), json!({"maxThreads": 1}), "one at least");
 
+        // A host that has Unlimited: the step past six, sent as null, and back down to six.
+        app.unlimited_threads = true;
+        let f = press(&mut app, f, [KeyCode::Right; 9]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}), "unlimited at most");
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 60)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
+        let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(drawn.contains("‹ Unlimited ›"), "{drawn}");
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor is open") };
+        let f = press(&mut app, f, [KeyCode::Left]);
+        assert_eq!(f.changes(), json!({"maxThreads": 6}));
+        app.unlimited_threads = false;
+
         // A host from before the box: no field to step to, and nothing sent.
         let old = json!({"id": "o", "name": "Old", "backend": "claude"});
         app.bots.insert("o".into(), Bot::parse(&old).expect("a bot"));
@@ -543,7 +697,11 @@ mod tests {
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         f.field = at - 1;
         let f = press(&mut app, f, [KeyCode::Tab]);
-        assert_eq!(f.field, at + 2, "past the fields it doesn't have: this one and Worktree per thread");
+        assert_eq!(
+            f.field,
+            at + 4,
+            "past the fields it doesn't have: this one, Worktree per thread and the two usage brakes"
+        );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
     }

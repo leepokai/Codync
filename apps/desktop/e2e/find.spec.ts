@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { api, appPid, attach, echoBot } from './sandbox.ts'
+import { api, attach, echoBot } from './sandbox.ts'
+import { ACCESSIBILITY_SKIP, appPid, systemEventsAllowed } from './system-events.ts'
 
 // ⌘F and ⌘G are menu accelerators, which keys sent over the DevTools protocol never reach: the specs pick the
 // menu items through System Events instead (macOS). Every unpackaged sandbox app is a process named "Electron",
 // so they pick the attached app by its process ID.
 test.skip(process.platform !== 'darwin', 'drives the app menu through System Events')
+test.skip(() => !systemEventsAllowed(), ACCESSIBILITY_SKIP)
 
 type History = { entries: { kind: string; data: { text?: string } }[] }
 
@@ -133,7 +135,7 @@ test('find in a conversation keeps to the messages, steps through matches and ke
     await expect(page.getByRole('search')).toBeVisible()
 
     // Escape closes the bar from anywhere in the window, not only its field.
-    await page.locator('.composer textarea').click()
+    await page.locator('.composer .composer-input').click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('search')).toHaveCount(0)
     expect(await page.evaluate(() => CSS.highlights.has('find-match'))).toBe(false)

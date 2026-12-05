@@ -128,8 +128,10 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
             bytes.write(data)
         } while (bytes.size() < artifact.size)
         val artifact = checkNotNull(first)
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()).joinToString("") { "%02x".format(it) }
-        return if (digest == artifact.sha256) artifact to bytes.toString(Charsets.UTF_8) else null
+        val content = bytes.toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        // Decoded from a ByteArray: ByteArrayOutputStream.toString(Charset) is API 33, above minSdk 29.
+        return if (digest == artifact.sha256) artifact to content.toString(Charsets.UTF_8) else null
     }
 
     /** A small text file the host prepared (a memory export), read chunk by chunk. */
@@ -146,7 +148,7 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
             bytes.write(chunk)
             offset += chunk.size
         } while (offset < size)
-        return bytes.toString(Charsets.UTF_8)
+        return bytes.toByteArray().toString(Charsets.UTF_8) // not bytes.toString(Charset): API 33
     }
 
     /** Text too big for one call (a memory backup), sent as an upload. */

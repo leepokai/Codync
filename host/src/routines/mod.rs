@@ -175,12 +175,36 @@ fn webhook_key() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
+/// The stored routines.
+fn stored(store: &Store) -> Result<State> {
+    let Some(raw) = store.kv_read(STATE_KEY)? else { return Ok(State::default()) };
+    serde_json::from_str(&raw).context("reading routines")
+}
+
+/// The stored routines of `bots`, deleted ones too (`hub::projects::migrate`'s backup).
+pub fn of_bots(store: &Store, bots: &[&str]) -> Result<Vec<Routine>> {
+    Ok(stored(store)?.routines.into_iter().filter(|r| bots.contains(&r.bot_id.as_str())).collect())
+}
+
+/// Before `Routines::restore` reads them (`hub::projects::migrate`): `bot`'s routines that name no folder are stamped
+/// with `folder` in the stored state.
+pub fn stamp_folder(store: &Store, bot: &str, folder: &str) -> Result<()> {
+    let mut state = stored(store)?;
+    let unstamped = |r: &&mut Routine| r.bot_id == bot && !r.deleted && r.folder.is_none();
+    let mut stamped = false;
+    for routine in state.routines.iter_mut().filter(unstamped) {
+        routine.folder = Some(folder.to_owned());
+        stamped = true;
+    }
+    if stamped {
+        store.kv_set(STATE_KEY, &serde_json::to_string(&state)?)?;
+    }
+    Ok(())
+}
+
 impl Routines {
     pub fn restore(&self, store: &Store) -> Result<()> {
-        let mut state = match store.kv_read(STATE_KEY)? {
-            Some(raw) => serde_json::from_str::<State>(&raw).context("reading routines")?,
-            None => State::default(),
-        };
+        let mut state = stored(store)?;
         let mut active = self.active.locked();
         active.clear();
         for run in &mut state.runs {
@@ -418,9 +442,16 @@ impl Routines {
         if !r.triggers.iter().any(|t| matches!(t, Trigger::Webhook) || t.matches(&event)) {
             return Ok(json!({"ignored": "event does not match this routine"}));
         }
-        self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| match e.downcast::<Refused>() {
-            Ok(refused) => refused,
-            Err(e) => Refused::Invalid(format!("{e:#}")),
+        self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| {
+            let refused = e.downcast::<Refused>().unwrap_or_else(|e| Refused::Invalid(format!("{e:#}")));
+            // Issue #702 marker: `busy` with fewer than `MAX_QUEUED` queued means a run under way refused it again.
+            let props = json!({"reason": refused.code(), "queued": pending(&self.state.locked(), id)});
+            crate::analytics::capture(
+                hub,
+                crate::analytics::Event::RoutineWebhookRefused,
+                props.as_object().cloned().unwrap_or_default(),
+            );
+            refused
         })
     }
 }
@@ -488,11 +519,15 @@ fn may_run(routine: &Routine, event: &Value) -> bool {
 // ponytail: fixed ceiling per routine, whatever the payload sizes; make it a setting if a sender bursts more.
 pub const MAX_QUEUED: usize = 16;
 
-/// Whether `routine` takes no new run now: one of its runs has started, or `MAX_QUEUED` wait to. Queued runs
-/// alone don't block: each runs once, in the order it came, when its bot is free (issue #502).
+/// Whether `routine` takes no new run now: `MAX_QUEUED` of its runs wait to start. A run under way doesn't
+/// block: new ones queue behind it and run once each, in the order they came (issues #502, #702).
 fn busy(s: &State, routine: &str) -> bool {
-    started(s, routine)
-        || s.runs.iter().filter(|r| r.routine_id == routine && r.status == Status::Pending).count() >= MAX_QUEUED
+    pending(s, routine) >= MAX_QUEUED
+}
+
+/// How many runs of `routine` wait to start.
+fn pending(s: &State, routine: &str) -> usize {
+    s.runs.iter().filter(|r| r.routine_id == routine && r.status == Status::Pending).count()
 }
 
 /// Whether a run of `routine` has started and not ended: its other runs wait for it (one at a time, in order).

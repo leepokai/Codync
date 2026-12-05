@@ -16,7 +16,7 @@ enum Request {
     }
 
     /// The symbol of a request, so one tells from the next: by the tool's kind, and for a tool of no kind (an MCP
-    /// server's) by the verb its name starts with.
+    /// server's) by the verb its name starts with; the terminal symbol for anything else, as on the desktop.
     static func icon(kind: String?, title: String?) -> String {
         let byKind = ["execute": "terminal", "edit": "pencil", "delete": "trash", "move": "pencil", "fetch": "globe", "read": "doc.text", "search": "magnifyingglass"]
         if let kind, let icon = byKind[kind] { return icon }
@@ -24,13 +24,62 @@ enum Request {
                       "write": "pencil", "edit": "pencil", "update": "pencil", "create": "pencil", "add": "pencil", "save": "pencil",
                       "delete": "trash", "remove": "trash", "fetch": "globe", "open": "globe", "run": "terminal"]
         let verb = title.flatMap(mcpTool)?.tool.split(separator: "_").first.map(String.init)
-        return verb.flatMap { byVerb[$0] } ?? "wrench.and.screwdriver"
+        return verb.flatMap { byVerb[$0] } ?? fallbackIcon
     }
 
-    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry.
+    /// A run's symbol: the one its requests share, the terminal symbol when they differ.
+    static func icon(of entries: [Entry]) -> String {
+        let icons = Set(entries.map { icon(kind: $0.data.toolKind, title: $0.data.title) })
+        return icons.count == 1 ? icons.first ?? fallbackIcon : fallbackIcon
+    }
+
+    private static let fallbackIcon = "terminal"
+
+    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry. The
+    /// chosen option's name is part of it, so a folded run's one line is true of every request in it.
     static func ending(_ e: Entry) -> String? {
         guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
-        return "\(status):\(e.data.options?.first { $0.optionId == e.data.selected }?.kind ?? "")"
+        let chosen = e.data.options?.first { $0.optionId == e.data.selected }
+        let name = nativeName(chosen)
+        return "\(status):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
+    }
+
+    /// The agent's own name for an option, trimmed; empty when it sent none.
+    private static func nativeName(_ o: PermissionOption?) -> String {
+        o?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`");
+    /// Codync's standard label for its kind only when the name is blank.
+    static func optionLabel(_ o: PermissionOption) -> String {
+        let name = nativeName(o)
+        if !name.isEmpty { return name }
+        return switch o.kind {
+        case "allow_once": L10n.tr("Allow once")
+        case "allow_always": L10n.tr("Always allow")
+        case "reject_once": L10n.tr("Deny")
+        case "reject_always": L10n.tr("Never")
+        default: ""
+        }
+    }
+
+    /// What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none.
+    static func outcome(_ d: EntryData) -> String {
+        switch d.status {
+        case "answered":
+            let chosen = d.options?.first { $0.optionId == d.selected }
+            let name = nativeName(chosen)
+            if !name.isEmpty { return name }
+            return switch chosen?.kind {
+            case "allow_once": L10n.tr("Allowed once")
+            case "allow_always": L10n.tr("Always allowed")
+            case "reject_once": L10n.tr("Denied")
+            case "reject_always": L10n.tr("Never allowed")
+            default: L10n.tr("Answered")
+            }
+        case "cancelled": return L10n.tr("Cancelled")
+        default: return L10n.tr("Expired — the agent moved on")
+        }
     }
 
     /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
@@ -97,14 +146,13 @@ struct RequestRun<Row: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let icons = Set(entries.map { Request.icon(kind: $0.data.toolKind, title: $0.data.title) })
         var sources: [String] = []
         for e in entries { if let s = Request.name(e.data.title ?? "").source, !sources.contains(s) { sources.append(s) } }
         return VStack(alignment: .leading, spacing: 0) {
-            RequestLine(icon: icons.count == 1 ? icons.first! : "wrench.and.screwdriver",
+            RequestLine(icon: Request.icon(of: entries),
                         name: L10n.fill(L10n.tr("{count} tool requests"), ["count": "\(entries.count)"]),
                         source: sources.isEmpty ? nil : sources.joined(separator: ", "),
-                        ending: entries.first.map { PermissionCard.outcome($0.data) }, expanded: open) {
+                        ending: entries.first.map { Request.outcome($0.data) }, expanded: open) {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
             }
             if open {

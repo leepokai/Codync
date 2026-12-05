@@ -3,7 +3,9 @@
 use super::sign_in::Held;
 use super::{
     Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
+    StartedBy,
 };
+use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
@@ -29,6 +31,7 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
+            Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes to a thread waits behind the turn its card holds: only a press
                 // answers a thread's card, and a message neither answers nor ends it.
@@ -44,6 +47,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
+            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // (the work a card it raised goes on with too) and marks what waited as cancelled.
+            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
@@ -62,14 +68,14 @@ impl Actor {
                 let _ = reply.send(self.send_to_user(text, quote));
             }
             Cmd::Ask { data, started_at, deadline, reply } => self.ask(data, started_at, deadline, reply),
-            Cmd::Decision { entry_id, choice, reply } => {
+            Cmd::Decision { entry_id, choice, by, reply } => {
                 if !reply.is_closed() {
                     // A call that just ran out leaves its card open: a press on it is the user's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_deref() == Some(&entry_id) {
-                        self.answer_open_card(&entry_id, &choice)
+                        self.answer_open_card(&entry_id, &choice, by.as_ref())
                     } else {
-                        self.decided(&entry_id, &choice, None)
+                        self.decided(&entry_id, &choice, None, by.as_ref())
                     };
                     let _ = reply.send(answer);
                 }
@@ -86,18 +92,33 @@ impl Actor {
             Cmd::Stop => self.stop().await,
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
-            Cmd::NewSession => {
+            Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // routines still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
+                let drawn = by == StartedBy::User;
+                // Before the new start is marked, so no agent is ever told what came before the divider.
+                if drawn {
+                    self.new_session_line();
+                }
                 self.forget_parked();
+                // The queued messages run in the new session, so the chat shows them below its divider.
+                if drawn {
+                    self.requeue_below();
+                }
                 self.drop_handoff();
-                // Retain and summarize completed exchanges even when the user starts afresh. The chat shows no line
-                // for it: the user just confirmed it.
+                // Retain and summarize completed exchanges even when the user starts afresh.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
+            Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::Dream(turn) => {
+                let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
+            }
+            Cmd::DreamRecount => {
+                let _ = self.dreamer.send(memory::DreamEvent::Recount);
+            }
             Cmd::CallEnded { call } => {
                 if self.turn_call.as_ref() == Some(&call) {
                     self.turn_call = None;
@@ -105,47 +126,70 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Reconfigure(mut base) => {
-                // A thread's folder is its own (`enter_worktree`): its bot's changes (`work::fallbacks_changed`) keep it.
-                if self.cfg.is_thread() {
+                // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
+                // keep it. A group reply thread answers in its bot's.
+                if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
                 let old = std::mem::replace(&mut self.base, *base);
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
                 // moved) until `settle_chain` moves it off one it no longer uses.
-                let cfg = if crate::agent::fallback::step_of(&old, &crate::agent::fallback::login::of(&self.cfg))
-                    == Some(0)
-                {
-                    crate::agent::fallback::effective(&self.base, 0)
-                } else {
-                    super::fallback::running(&self.base, &self.cfg)
-                };
+                let mut cfg =
+                    if crate::agent::fallback::step_of(&old, &crate::agent::fallback::key_of(&self.cfg)) == Some(0) {
+                        crate::agent::fallback::effective(&self.base, 0)
+                    } else {
+                        super::fallback::running(&self.base, &self.cfg)
+                    };
+                super::fallback::keep_settled_model(&old, &self.base, &self.cfg, &mut cfg);
                 // The harness reads its own memory's switch when it starts: an agent that can resume its session
                 // restarts into it, one that can't starts afresh.
                 let memory_changed = own_memory::kept(&cfg) != own_memory::kept(&self.cfg);
                 let resumes = self.conn.as_ref().is_none_or(|c| c.sessions.reopen().is_some());
-                let restart = cfg.backend != self.cfg.backend
+                // Each starts a new session, so each owes a recap below.
+                let new_folder = cfg.cwd != self.cfg.cwd;
+                let new_model = cfg.model != self.cfg.model || cfg.model_options != self.cfg.model_options;
+                let new_login = cfg.backend != self.cfg.backend
                     || cfg.command != self.cfg.command
-                    || cfg.login_profile != self.cfg.login_profile
-                    || cfg.cwd != self.cfg.cwd
-                    || cfg.model != self.cfg.model
-                    || cfg.model_options != self.cfg.model_options
-                    || (memory_changed && !resumes);
-                self.restart_before_turn |= cfg.connectors != self.cfg.connectors
+                    || cfg.login_profile != self.cfg.login_profile;
+                // Another login of the same agent, whose logins share their sessions: it starts again on that login in
+                // the session it was in (`switched_by_user` owes the recap for when that fails).
+                let reopens = new_login
+                    && cfg.command == self.cfg.command
+                    && resumes
+                    && !new_folder
+                    && !new_model
+                    && super::fallback::carries_session(&self.cfg.backend, &cfg);
+                let restart = (new_login && !reopens) || new_folder || new_model || (memory_changed && !resumes);
+                self.restart_before_turn |= reopens
+                    || cfg.connectors != self.cfg.connectors
                     || cfg.computer != self.cfg.computer
                     || cfg.manage_team != self.cfg.manage_team
-                    || memory_changed;
-                // Live sessions switch before their next turn (see `fast_mode`).
+                    // The project's agent config is read when the agent starts (`agent::project_settings`).
+                    || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
+                    || memory_changed
+                    // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
+                    // under Claude Code's minimum, which it ignores, restarts it all the same).
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
+                // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
                 // Name, description and skill changes reach the agent as a profile update
                 // on the next message (see `context`).
                 self.switched_by_user(&cfg);
-                if cfg.cwd != self.cfg.cwd && !self.cfg.is_thread() {
-                    self.moved_folder();
+                if new_folder && !self.cfg.is_thread() {
+                    self.changed_in_place(Change::Folder);
+                }
+                // A switch of login owes its recap above (`switched_by_user`); one of model on it, here.
+                if new_model {
+                    self.changed_in_place(Change::Model);
                 }
                 self.cfg = cfg;
+                if new_login || new_model {
+                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    self.set_agents_own_size(None);
+                }
                 if threshold_changed {
                     self.threshold_changed();
                 }
@@ -153,7 +197,7 @@ impl Actor {
                     self.fast_mode_changed();
                 }
                 if mode_changed {
-                    self.mode_changed();
+                    self.mode_changed().await;
                 }
                 if memory_changed {
                     // Claude Code's notes come or go on the memory screen.
@@ -181,7 +225,7 @@ impl Actor {
     }
 
     pub(super) async fn stop(&mut self) {
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
         if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
         }
@@ -191,14 +235,12 @@ impl Actor {
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything". A room's late turn stays: the room was
-        // told this member answers there once free, and only the group's Stop drops it.
+        // Queued messages are dropped too: Stop means "stop everything".
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                Queued::Group(turn) if turn.late => self.queue.push_back(Queued::Group(turn)),
                 // A task's report is news the user still wants.
                 Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
@@ -215,11 +257,17 @@ impl Actor {
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
-        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsInput {
+        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsYou {
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
                 r.activity.clear();
             });
+            self.turn_over(Outcome::Stopped);
+        }
+        // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
+        if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+            self.hub.set_runtime(&self.id(), |r| r.background.clear());
+            self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
         }
     }
@@ -254,9 +302,7 @@ impl Actor {
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.
     pub(super) async fn restart_agent(&mut self) {
         self.files.cancel();
-        if let Some(c) = self.conn.take() {
-            c.acp.kill().await;
-        }
+        self.kill_agent().await;
         for slot in self.run_slots() {
             self.set_session(Some(&slot), None);
         }
@@ -264,6 +310,8 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
+        self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
@@ -284,7 +332,7 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -292,7 +340,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(format!("{error:#}")), false);
+                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }
@@ -397,6 +445,18 @@ impl Actor {
                     }
                     continue;
                 }
+                Some(Queued::TaskAnswer { .. }) => {
+                    let Some(Queued::TaskAnswer { prompt, hops }) = self.queue.pop_front() else {
+                        unreachable!("front is a thread's answer")
+                    };
+                    self.host_turn = Some(HostTurn::TaskAnswer);
+                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                        // A task this turn adds carries the chain on, as a report's turn does.
+                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
+                        Err(e) => self.start_error(e, done_tx).await,
+                    }
+                    continue;
+                }
                 Some(Queued::Prompt { .. }) => {
                     let Some(Queued::Prompt { text, call }) = self.queue.pop_front() else {
                         unreachable!("front is a prompt")
@@ -431,12 +491,11 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this; a late turn
-                    // answers anyway (see `GroupTurn::late`).
-                    if turn.reply.is_closed() || !(turn.late || self.hub.groups.current(&turn.lane, turn.epoch)) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, &self.cfg.id) {
+                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -495,6 +554,7 @@ impl Actor {
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
         let goes_on = self.end_task(|| Outcome::not_started(e));
+        self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;
         self.turn = None;
@@ -506,7 +566,7 @@ impl Actor {
         }
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() { BotStatus::NeedsInput } else { BotStatus::Error };
+            r.status = if needs.is_some() { BotStatus::NeedsYou } else { BotStatus::Failed };
             r.activity = needs.unwrap_or_else(|| "Couldn't start".into());
             r.started_at = None;
             r.lane = None;
@@ -514,7 +574,7 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
-        self.hub.team.end_turn(&self.cfg.id);
+        self.hub.end_turn(&self.cfg.id);
     }
 
     /// The host-started turn is over; what it was, for the turn's end to act on. `answered`: the agent ended it
@@ -524,7 +584,7 @@ impl Actor {
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
-            Some(HostTurn::Opening | HostTurn::Watchdog) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
         }
         ended
     }
@@ -543,12 +603,19 @@ impl Actor {
     }
 
     /// The turn is over, however it ended (or never began): a thread's task says how and its bot gets the report;
-    /// the tasks a bot added in the turn may start.
-    pub(super) fn turn_over(&mut self, outcome: Outcome) {
+    /// the tasks a bot added in the turn may start. Whether the thread's task goes on with what the turn left running
+    /// instead, which then stays as it is ([`work::finished`]).
+    pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         if self.cfg.is_thread() {
-            work::finished(&self.hub, &self.cfg, outcome);
+            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+            if !goes_on {
+                // Its task's next round begins from what runs then.
+                self.detached_before = None;
+            }
+            goes_on
         } else {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
+            false
         }
     }
 

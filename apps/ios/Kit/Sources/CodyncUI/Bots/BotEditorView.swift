@@ -68,8 +68,6 @@ struct BotSettingsForm: View {
     @State private var pickingFolder = false
     @State private var pickingAvatar = false
     @State private var viewingSkill: SkillRef?
-    /// Retry model list reloads Permissions too: its modes come from the same list.
-    @State private var modelReload = 0
 
     /// The saved bot, as the host has it now.
     private var bot: Bot? { draft.id.flatMap { model.bots[$0] } }
@@ -87,7 +85,7 @@ struct BotSettingsForm: View {
         .background(Palette.background)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(isPresented: $pickingFolder) {
+        .codyncSheet(isPresented: $pickingFolder, stack: .own) {
             FolderPicker(start: draft.cwd.isEmpty ? model.hello?.home : draft.cwd) {
                 draft.cwd = $0
                 pickingFolder = false
@@ -109,11 +107,12 @@ struct BotSettingsForm: View {
                              withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { draft.fastMode = on }
                          }), bot: bot,
                          agents: model.loginSeats(model.hello?.backends ?? [], on: draft.login)
-                             + [LoginSeat(login: AgentLogin(backend: "custom"), name: L10n.tr("Custom command"))],
+                             + [LoginSeat(login: AgentLogin(backend: "custom"), agent: L10n.tr("Custom command"))],
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, onReload: { modelReload += 1 })
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode,
+                         compaction: compaction)
     }
 
     /// While the bot runs on a fallback: which, and Switch back.
@@ -130,14 +129,14 @@ struct BotSettingsForm: View {
         }
     }
 
-    /// Advisor mode, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
+    /// Thread settings, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
     /// setting, no lines inside it).
-    @ViewBuilder private var advisor: some View {
+    @ViewBuilder private var threadSettings: some View {
         if draft.threadFallbacks != nil {
             VStack(alignment: .leading, spacing: 16) {
-                SwitchRow("Advisor mode", detail: "The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.",
+                SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
-                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setAdvisor(on, backends: model.hello?.backends ?? []) }
+                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
                           }))
                 if draft.threadAgent != nil {
                     ThreadsAgentRow(draft: $draft, bot: bot)
@@ -147,11 +146,39 @@ struct BotSettingsForm: View {
         }
     }
 
-    /// Only where the host summarizes this bot's chat (its bot says).
-    @ViewBuilder private var compactionPicker: some View {
-        if bot?.compaction != nil, draft.compaction != nil {
-            CompactionPicker(selection: Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 }),
-                             range: bot?.compactionTokens)
+    /// Only where the host summarizes this bot's chat (its bot says): in the agent picker's bottom row.
+    private var compaction: Binding<CompactionThreshold>? {
+        guard bot?.compaction != nil, draft.compaction != nil else { return nil }
+        return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
+    }
+
+    /// The bot's one folder, on a host without projects: its own, or a project the user picks.
+    @ViewBuilder private var folderPicker: some View {
+        ValueRow("Workspace", detail: draft.cwd.isEmpty
+                 ? "This bot has its own space for files. It can work in other folders when you ask."
+                 : "This project is the default starting folder. The bot can work elsewhere when you ask.") {
+            DropdownMenu {
+                [
+                    MenuItem("Own folder", selected: draft.cwd.isEmpty) {
+                        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.cwd = "" }
+                    },
+                    MenuItem("Choose project folder…", selected: !draft.cwd.isEmpty) {
+                        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingFolder = true }
+                    },
+                ]
+            } label: {
+                HStack(spacing: 6) {
+                    Text(draft.cwd.isEmpty ? L10n.tr("Own folder") : (draft.cwd as NSString).lastPathComponent).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+                }
+                .foregroundStyle(Palette.text)
+                .outlinedPill()
+            }
+            .help(draft.cwd.isEmpty ? "A persistent workspace allocated for this bot" : draft.cwd)
+        }
+        // From a host that says, for any folder (one Codync made too).
+        if let bot, bot.threadWorktrees != nil {
+            GitStateRow(state: bot.gitState)
         }
     }
 
@@ -162,8 +189,7 @@ struct BotSettingsForm: View {
                 fallbackBanner
                 modelPicker
                 fallbackList
-                advisor
-                compactionPicker
+                threadSettings
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
 
@@ -201,50 +227,38 @@ struct BotSettingsForm: View {
                 ValueRow("Computer") {
                     Text(model.hostName).lineLimit(1)
                 }
-                ValueRow("Workspace", detail: draft.cwd.isEmpty
-                         ? "This bot has its own space for files. It can work in other folders when you ask."
-                         : "This project is the default starting folder. The bot can work elsewhere when you ask.") {
-                    DropdownMenu {
-                        [
-                            MenuItem("Own folder", selected: draft.cwd.isEmpty) {
-                                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.cwd = "" }
-                            },
-                            MenuItem("Choose project folder…", selected: !draft.cwd.isEmpty) {
-                                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingFolder = true }
-                            },
-                        ]
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(draft.cwd.isEmpty ? L10n.tr("Own folder") : (draft.cwd as NSString).lastPathComponent).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-                        }
-                        .foregroundStyle(Palette.text)
-                        .outlinedPill()
-                    }
-                    .help(draft.cwd.isEmpty ? "A persistent workspace allocated for this bot" : draft.cwd)
+                if model.hello?.projects == true {
+                    BotProjects(draft: $draft, bot: bot)
+                } else {
+                    folderPicker
                 }
-                // From a host that says, for any folder (one Codync made too).
-                if let bot, bot.threadWorktrees != nil {
-                    GitStateRow(state: bot.gitState)
-                }
-                ApprovalPicker(draft: $draft, reload: modelReload)
                 // Only from a host with a box (its bots say).
                 if let threads = draft.maxThreads {
                     ValueRow("Threads at once") {
                         HStack(spacing: 10) {
-                            Text(verbatim: "\(threads)").monospacedDigit().foregroundStyle(Palette.text)
-                            Stepper(L10n.tr("Threads at once"), value: Binding(get: { threads }, set: { draft.maxThreads = $0 }),
-                                    in: Bot.maxThreadsRange)
+                            Text(verbatim: ThreadLimit.atOnce(threads).map(String.init) ?? L10n.tr("Unlimited"))
+                                .monospacedDigit().foregroundStyle(Palette.text)
+                            // Unlimited is the step past six, from a host that has it.
+                            Stepper(L10n.tr("Threads at once"),
+                                    value: Binding(get: { threads.step }, set: { draft.maxThreads = ThreadLimit(step: $0) }),
+                                    in: Bot.maxThreadsRange.lowerBound...(Bot.maxThreadsRange.upperBound + (model.hello?.unlimitedThreads == true ? 1 : 0)))
                                 .labelsHidden()
                         }
                     }
                 }
                 // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
                 // from a host that has the setting.
-                if bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
+                if model.hello?.projects != true, bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
                     SwitchRow("Worktree per thread", detail: "Threads that work at once in this repository each get their own branch.",
                               isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
                 }
+            }
+
+            UsageBrakes(draft: $draft)
+
+            // Under Projects, when the default project has agent config (or it is on), from a host that says.
+            if model.hello?.projects == true, let bot, let settings = bot.projectSettings {
+                ProjectAgentSettings(bot: bot, settings: settings).transition(.opacity)
             }
 
             CardSection("Activity", fold: "bot.activity") {
@@ -293,6 +307,7 @@ struct BotSettingsForm: View {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
             }
         }
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.projectSettings == nil)
     }
 }
 

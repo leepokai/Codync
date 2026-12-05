@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   nextSheetGeneration,
+  parseLocal,
   scheduleClick,
   scheduleCloseFocus,
   scheduleFinalFocus,
@@ -145,6 +146,14 @@ test('cancel returns the opener button, not null', () => {
   assert.equal(scheduleFinalFocus(true, null, opener), opener, 'a tray edit has no composer field')
   assert.equal(scheduleFinalFocus(false, field, { isConnected: false } as HTMLElement), null)
   assert.equal(scheduleFinalFocus(false, field, null), null)
+})
+
+test('a picker value is epoch milliseconds in this zone, and an incomplete one is not a time', () => {
+  assert.equal(parseLocal(''), null)
+  assert.equal(parseLocal('2026-06-15'), null)
+  assert.equal(parseLocal('2026-06-15T14'), null)
+  assert.equal(parseLocal('2026-06-15T14:30'), new Date(2026, 5, 15, 14, 30, 0, 0).getTime())
+  assert.equal(parseLocal('2026-13-40T99:99'), null)
 })
 
 test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {

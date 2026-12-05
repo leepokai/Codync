@@ -30,6 +30,16 @@ export function sheetInputsLocked(answer: SheetAnswer): boolean {
 }
 
 /**
+ * A `datetime-local` value as epoch milliseconds in this machine's zone.
+ * Null while the picker value is incomplete or not a real time.
+ */
+export function parseLocal(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null
+  const at = new Date(value).getTime()
+  return Number.isFinite(at) ? at : null
+}
+
+/**
  * A host row that is still scheduled, but is not this draft. The sheet stays open and may bind that row's
  * revision for the next submit. A row that already fired or was cancelled is not this case.
  */

@@ -6,6 +6,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import {
   nextSheetGeneration,
+  parseLocal,
   scheduleFinalFocus,
   scheduleRowConflict,
   sheetAfter,
@@ -240,11 +241,4 @@ function defaultTime(atMs?: number): string {
 function toLocalInput(at: Date): string {
   const pad = (n: number, w = 2) => String(n).padStart(w, '0')
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
-}
-
-/** A `datetime-local` value as epoch-ms, in this machine's timezone; null while incomplete. */
-function parseLocal(value: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null
-  const at = new Date(value).getTime()
-  return Number.isFinite(at) ? at : null
 }

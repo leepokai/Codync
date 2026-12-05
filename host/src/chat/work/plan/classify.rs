@@ -143,17 +143,29 @@ fn walks_above_data_folder(name: &str, args: &[String]) -> bool {
 }
 
 /// Whether path word `word` is a folder that holds the data folder or the home folder it normally sits in (`/`,
-/// `/Users`, `~`, `~/`, the home folder spelled out).
+/// `/Users`, `~`, `~/`, the home folder spelled out). `~` is that home path even where it does not start with `/`.
 fn holds_data_folder(word: &str) -> bool {
     let home = crate::service::home();
-    let spelled = match word.strip_prefix('~') {
-        Some(rest) => format!("{}{rest}", home.display()),
-        None => word.to_owned(),
-    };
-    let path = std::path::Path::new(spelled.trim_end_matches(['/', '\\']));
-    // `/…`, or on Windows the home folder `~` spells (`C:\Users\me`).
-    (spelled.starts_with('/') || path.is_absolute())
-        && (path.as_os_str().is_empty() || home.starts_with(path) || crate::service::data_dir().starts_with(path))
+    let path = expanded_home_word(word);
+    // `/…`, `\…`, `~`, a drive letter, or on Windows the home folder `~` spells (`C:\Users\me`).
+    (rooted_path(word) || path.is_absolute())
+        && (path.as_os_str().is_empty() || home.starts_with(&path) || crate::service::data_dir().starts_with(&path))
+}
+
+/// `~` and `~/…` become the home path. A trailing slash is dropped, so `/` is the empty path above every folder.
+fn expanded_home_word(word: &str) -> std::path::PathBuf {
+    let trimmed = word.trim_end_matches(['/', '\\']);
+    match trimmed.strip_prefix('~') {
+        Some(rest) => {
+            let rest = rest.trim_start_matches(['/', '\\']);
+            if rest.is_empty() { crate::service::home() } else { crate::service::home().join(rest) }
+        }
+        None => std::path::PathBuf::from(trimmed),
+    }
+}
+
+fn rooted_path(word: &str) -> bool {
+    word.starts_with(['~', '/', '\\']) || (word.len() > 2 && word.as_bytes()[1] == b':')
 }
 
 /// Whether long option `--name` (or `--name=value`) is `refused` or an abbreviation of it, which getopt accepts.

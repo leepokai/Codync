@@ -82,7 +82,8 @@ Devices approved through your account only work while the computer stays in touc
 
 Everything between your phone and your computer is encrypted on one end and decrypted on the other: messages, files, approvals, bot output, terminals. The relay passes along data it can't read.
 
-- Each connection starts with a fresh key exchange, signed with the keys learned during pairing or approval.
+- Each connection starts with a fresh key exchange, signed with the keys learned during pairing or approval. The exchange is post-quantum (X-Wing: ML-KEM-768 together with X25519), so traffic someone records today can't be decrypted later with a quantum computer. Messages waiting for an offline computer and notification text use the same protection.
+- Since 2.58.1 there is no older, non-post-quantum way to connect: an app and a computer from before it can't talk to newer ones, and you see an update notice instead (see [Updates](/docs/updates#when-the-phone-and-computer-versions-dont-match)).
 - Only you can add a device to a computer: by showing a pairing code on it, or by approving a request on it. The relay can't add one (unless you turned on **Skip the 6-digit check**).
 - A direct connection on your local network is encrypted too. Other devices on that network can still see that your phone is connecting to your computer.
 

@@ -1,22 +1,24 @@
 # Remote relay protocol
 
-Reviewed 2026-09-26. This reference preserves the channel's numbered wire-contract sections. It describes the implemented architecture; it is not a deployment acceptance report. Historical work assignments and proposed SDK definitions have been replaced by source entry points.
+Reviewed 2026-12-05. This reference preserves the channel's numbered wire-contract sections. It describes the implemented architecture; it is not a deployment acceptance report. Historical work assignments and proposed SDK definitions have been replaced by source entry points.
 
-Shared deterministic [vectors](fixtures/remote-relay-vectors.json) and their [generator](fixtures/remote-relay-vectors.py) are consumed by Rust, Swift and TypeScript; see [fixture maintenance](fixtures/README.md).
+Shared deterministic [vectors](fixtures/remote-relay-vectors.json) and their [generator](fixtures/remote-relay-vectors.py) are consumed by Rust, Swift, Kotlin and TypeScript; see [fixture maintenance](fixtures/README.md).
+
+Every key agreement in this protocol (channel handshake, mailbox, push) is **X-Wing** ([draft-connolly-cfrg-xwing-kem](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/): ML-KEM-768 + X25519 combined with SHA3-256), so traffic recorded today can't be opened later by a quantum computer. There is no classical-only path and no fallback: since 2.58.1 a host refuses a classical `hello` and apps refuse a host without X-Wing ([compatibility](compatibility.md)). Signatures (Ed25519) are unchanged: they can't be broken after the fact. X-Wing keys: public 1216 bytes, ciphertext 1120 bytes, private key a 32-byte seed; implementations: host RustCrypto `x-wing`, iOS CryptoKit `XWingMLKEM768X25519`, Android BouncyCastle `pqc.crypto.xwing`, desktop and cloud tests `@noble/post-quantum` `ml_kem768_x25519`, vector generator `kyber-py` + `cryptography`.
 
 ## 0. 決策摘要
 
 | # | 決策 | 理由 |
 |---|---|---|
 | D1 | **Cloudflare 中繼是離家連線的主要路徑**；LAN／Tailscale 直連是替代：client 先平行試直連（1.5 秒內完成握手就用），否則走中繼。Tailscale 永遠不是必要條件。 | 使用者不用裝 VPN、不用開 port。 |
-| D2 | **端對端加密（locked box）**。直連和中繼**用同一套 channel 協定**：Ed25519 簽章的臨時 X25519 ECDH → HKDF-SHA256 → ChaCha20-Poly1305。Cloudflare Worker／DO 只看得到密文與路由 metadata。 | 一套協定、一份測試向量；LAN 上也不再有明文 token。 |
+| D2 | **端對端加密（locked box）**。直連和中繼**用同一套 channel 協定**：Ed25519 簽章的臨時 X-Wing（ML-KEM-768 + X25519）金鑰封裝 → HKDF-SHA256 → ChaCha20-Poly1305。Cloudflare Worker／DO 只看得到密文與路由 metadata。 | 一套協定、一份測試向量；LAN 上也不再有明文 token。 |
 | D3 | 每台 computer 一個 Durable Object（SQLite storage、WebSocket Hibernation）：presence、轉送密文、離線 mailbox（手機→電腦，24h TTL，可取消，依序投遞，ack 後刪除）。電腦→手機的補送仍由 host 的 `rev`／events 語意負責。 | 符合產品決策；DO 不保存聊天。 |
 | D4 | **Host 是授權的唯一權威**（中繼本身只給帳號內的電腦與同帳號手機用，見 [optional sign-in](../plans/optional-sign-in.md)）。host 在本機 SQLite 保存「已授權裝置」表；**只有兩條路能新增列**：本機 QR 配對（§4.1）與 host 自己的核准動作（`decideAccessRequest` approve，§4.2 B）。雲端 state **只能縮短**授權（刪除列、延長既有列的 lease），永遠不能新增。host 把此表簽成 **ACL** 發佈到自己的 DO，DO 據此放行 WebSocket；E2E 握手時 host 再驗一次。 | host 以機器金鑰向雲端註冊，不需帳號；雲端被攻破也無法新增可解密的裝置（新增要 host 本機的使用者動作、ACL 要 host 簽、握手要 host 私鑰）；撤權有兩道即時關卡（DO 封鎖 + host 關 channel）。 |
 | D5 | **Computer ID 由 host 簽章公鑰推導**：`computerId = b64url(SHA-256(hostSignPub)[0..16])`。不由雲端分配。 | 自我驗證、離線可得、無法被搶註；DO 名稱可直接推導。代價：換 host 金鑰 = 新 computer（見 §3.5）。 |
 | D6 | 帳號 → Computers → Bots：`AccountStore`（`[ComputerID: BotStore]`），`BotReference = accountId + computerId + botId`。 | 依帳號與電腦隔離狀態。 |
 | D7 | 共用 bearer token（`~/.codync/token`）**只接受 loopback 連線**（桌面 App 本機、SSH tunnel、statusline、MCP、TUI）。手機與其他遠端 client 一律走 E2E channel。 | 移除「一個 token 開所有手機」的舊模型；不留相容路徑。 |
 | D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
-| D10 | **推播內容也加密**：host 以裝置註冊的 X25519 push key 封裝通知標題／內文（§6.7），APNs 只帶通用文字 + `mutable-content`，iOS Notification Service Extension 解開。Live Activity 只推狀態 enum，不推自由文字。 | 決策 2：Cloudflare（`relay/`）只看得到密文。 |
+| D10 | **推播內容也加密**：host 以裝置註冊的 X-Wing push key 封裝通知標題／內文（§6.7），APNs 只帶通用文字 + `mutable-content`，iOS Notification Service Extension 解開。Live Activity 只推狀態 enum，不推自由文字。 | 決策 2：Cloudflare（`relay/`）只看得到密文。 |
 
 **審查後的取捨（rev 2）**：
 - 撤權後的 DO 解封鎖以 **grantId** 判斷（新 grant 或本機配對的 null grant），不比較時間戳（見 §7.3）；比 `stateAt` 方案少一個跨時鐘欄位。
@@ -33,14 +35,14 @@ Shared deterministic [vectors](fixtures/remote-relay-vectors.json) and their [ge
 | 名稱 | 格式 | 說明 |
 |---|---|---|
 | `hostSignPub` / `signKey` | 32 bytes Ed25519 公鑰，b64url | host 身分金鑰 |
-| `hostBoxPub` / `boxKey` | 32 bytes X25519 公鑰，b64url | 只用於 mailbox 封裝 |
+| `hostBoxPub` / `boxKey` | 1216 bytes X-Wing 公鑰，b64url | 只用於 mailbox 封裝；只經 E2E channel 取得（QR 放不下） |
 | `computerId` | `b64url(SHA-256(hostSignPub)[0..16])`，22 字元 | computer 的穩定 ID（D1 `computers.id`、DO 名稱、Apple `ComputerID`） |
 | `hostId` | 既有 UUID（`store.kv host_id`） | **意義不變**：本機資料庫身分，client 用來偵測「換了一個資料庫要重置 mirror」 |
 | `deviceKey` / `dk` | 32 bytes Ed25519 公鑰，b64url | 每個 App 安裝 × 每個帳號 context 一把 |
 | `clientNonce` | 既有 UUID 字串 | `send` 去重；mailbox 的冪等鍵 |
 | `grantId`、`requestId`、`claimId`、`deviceId` | `grt_`/`req_`/`clm_`/`dev_` + b64url(16 random bytes) | D1 資源 ID |
 | `link` | b64url(12 random bytes) | DO 為每條 device WebSocket 指派，host 端用來多工 |
-| `pushKey` | 32 bytes X25519 公鑰，b64url | 每個 App 安裝 × 帳號 context 一把，只用於推播封裝（§6.7） |
+| `pushKey` | 1216 bytes X-Wing 公鑰，b64url | 每個 App 安裝 × 帳號 context 一把，只用於推播封裝（§6.7） |
 
 編碼規則（**只適用於本規格新定義的欄位**：金鑰、簽章、nonce、`d`、blob、ID、ACL、QR 參數）：二進位一律 **base64url、無 padding**（RFC 4648 §5）。時間一律 **Unix epoch 毫秒整數**（JSON number）。字串比對大小寫敏感。
 
@@ -71,11 +73,13 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
 
 ### 3.1 Host
 
-- 首次啟動產生兩把金鑰：Ed25519 `sign`、X25519 `box`（兩者獨立，不互相轉換）。
+- 首次啟動產生兩把金鑰：Ed25519 `sign`、X-Wing `box`（兩者獨立，不互相轉換）。
 - 存於 `data_dir()/identity.json`，權限 `0600`，**不放 SQLite**（避免複製資料庫就複製身分）：
   ```json
-  {"v":1,"sign":"<b64url 32-byte seed>","box":"<b64url 32-byte scalar>"}
+  {"v":2,"sign":"<b64url 32-byte seed>","box":"<b64url 32-byte X-Wing seed>"}
   ```
+- `v:1` 的檔案（X25519 `box`）在 2.58.1 第一次啟動時就地升級：保留 `sign`（`computerId` 不變、不用重新配對），產生**新的** X-Wing `box`（舊的 X25519 私鑰不沿用，它的公鑰曾經公開）。手機在下一次連線的 inner `hello` 取得新的 `boxKey`。
+- 自訂圖示上傳到雲端前的加密金鑰是 `SHA-256("codync/custom-icons/v1" ‖ box seed)`（`host/src/icons/storage.rs`）。
 - 寫入：先寫 `identity.json.tmp`（0600）再 rename。讀取失敗（格式錯）→ 啟動失敗並說明，不自動覆蓋。
 - `computerId` 由 `sign` 公鑰推導（§1）。
 
@@ -83,8 +87,8 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
 
 - 只有一把 Ed25519 金鑰（`Curve25519.Signing.PrivateKey`）。
 - 每個 `SharedStore.Context.id`（帳號 namespace，`local` 或 hash(userID)）一把，避免跨帳號關聯。
-- 另有一把 X25519 **push key**（`Curve25519.KeyAgreement.PrivateKey`），同樣每 context 一把，只用於解開推播（§6.7）。
-- Keychain：`kSecClassGenericPassword`，`kSecAttrService = "com.pokai.Codync.device-key"`（push key 用 `"com.pokai.Codync.push-key"`），`kSecAttrAccount = context.id`，值 = 32-byte `rawRepresentation`，`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，`kSecAttrSynchronizable = false`。
+- 另有一把 X-Wing **push key**（`XWingMLKEM768X25519.PrivateKey`），同樣每 context 一把，只用於解開推播（§6.7）。App 更新後第一次需要時自動產生，下一次連上電腦的 `registerDevice` 登記，不用重新配對；之前的 X25519 push key 直接刪除、不沿用。
+- Keychain：`kSecClassGenericPassword`，`kSecAttrService = "com.pokai.Codync.device-key"`（push key 用 `"com.pokai.Codync.push-kem"`），`kSecAttrAccount = context.id`，值 = 32 bytes（device key 的 `rawRepresentation`、push key 的 `seedRepresentation`），`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，`kSecAttrSynchronizable = false`。
 - 桌面 App（`apps/desktop/src/main/cloud.ts`）：每個帳號一把 Ed25519 device key，seed 以 Electron `safeStorage`（OS keychain）加密後存在 app 的 userData 目錄；只用於雲端 `/v1` API 的 `Codync-Sig`。
 - iOS App、Widgets、NotificationService 共用 access group `$(AppIdentifierPrefix)com.pokai.Codync`（`project.yml` 對這三個 target 加 `keychain-access-groups` entitlement；`CodyncKit` 從 Info.plist `CodyncKeychainGroup` 讀 group，缺值則不設 group）。
 - 私鑰永不離開 Keychain／process；雲端只存公鑰。
@@ -93,14 +97,14 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
 
 ### 3.3 Per-(device, host) E2E 金鑰
 
-沒有長期共用對稱金鑰。**每次 channel 連線**做一次 signed-ephemeral ECDH（§6.2），得到兩個方向的 32-byte 金鑰；連線結束即丟棄（前向保密）。雙方的長期身分金鑰是 pin 住的公鑰：
+沒有長期共用對稱金鑰。**每次 channel 連線**做一次簽章過的臨時 X-Wing 金鑰封裝（§6.2），得到兩個方向的 32-byte 金鑰；連線結束即丟棄（前向保密）。雙方的長期身分金鑰是 pin 住的公鑰：
 
 | 流程 | device 如何得知 host 公鑰 | host 如何得知 device 公鑰 |
 |---|---|---|
-| QR（本機、無帳號） | QR 內 `sk`／`bk`（可信的實體通道） | 配對時在 E2E channel 內以一次性 pairing code 證明（§4.1） |
+| QR（本機、無帳號） | QR 內 `sk`（可信的實體通道） | 配對時在 E2E channel 內以一次性 pairing code 證明（§4.1） |
 | 帳號 + 存取申請 | `GET /v1/computers` 取 `signKey`（雲端傳遞）＋**commit-then-reveal SAS 6 碼比對**防止雲端換鑰（§4.2） | D1 access request → host 在電腦上由使用者核准（同一組 SAS） |
 
-`boxKey`（mailbox 用）**只從已驗證來源 pin**：QR 的 `bk`，或 E2E channel 內 inner `hello` 回應的 `boxKey`。雲端回傳的 `boxKey` 只作顯示，不得用於封裝。尚未 pin `boxKey` 的 computer 不提供 mailbox（帳號流程的手機在核准後第一次連線即取得，因為核准當下 host 必定在線）。
+`boxKey`（mailbox 用）**只從 E2E channel 內 inner `hello` 回應的 `boxKey` pin**（必須是 1216 bytes 的 X-Wing 公鑰；QR 不再帶 `bk`）。雲端回傳的 `boxKey` 只作顯示，不得用於封裝。尚未 pin `boxKey` 的 computer 不提供 mailbox（QR 配對後的第一次一般連線、帳號流程核准後的第一次連線即取得，兩者當下 host 都在線）。
 
 ### 3.4 撤權
 
@@ -128,14 +132,14 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
 QR／連結保留 `codync://pair` scheme，**移除 `token`**，欄位：
 
 ```
-codync://pair?v=3&name=<pct>&id=<computerId>&sk=<signPub>&bk=<boxPub>&code=<pairing code>&urls=<pct a,b>&cloud=<pct cloud base URL>
+codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&urls=<pct a,b>&cloud=<pct cloud base URL>
 ```
 
 | 欄位 | 必填 | 說明 |
 |---|---|---|
-| `v` | 是 | 固定 `3`；缺或不同 → App 顯示「請更新電腦上的 Codync」 |
+| `v` | 是 | 固定 `4`（2.58.1 起：沒有 `bk`，channel 是 X-Wing）；缺或不同 → App 顯示「請更新電腦上的 Codync」 |
 | `id` | 是 | 必須等於 `computerId(sk)`，否則拒絕 |
-| `sk`, `bk` | 是 | host 公鑰 |
+| `sk` | 是 | host 簽章公鑰 |
 | `code` | 是 | 16 random bytes，b64url；一次性、10 分鐘；host 最多同時 5 組（新的擠掉最舊的） |
 | `urls` | 否 | 直連候選（`service::addresses`）：先 `CODYNC_EXTERNAL_URL` 設的網址（`https://host` 等，只能是 host 根路徑），再 Tailscale，再 LAN（`http://ip:port`，略過 Docker、Podman、Kubernetes、libvirt、LXD 的容器橋接介面；依 192.168、10、172.16/12 排序）；最多 16 個（手機只留前 16 個）；可為空 |
 | `cloud` | 否 | host 使用的 cloud base URL（`https://…`；DEBUG build 另允許 `http://127.0.0.1:*`／`http://localhost:*`）；缺 = host 關閉雲端 |
@@ -247,24 +251,27 @@ codync-sig-v1
 
 | `t` | 方向 | 欄位 |
 |---|---|---|
-| `hello` | device→host | `v`=1, `dk`, `ek`（device 臨時 X25519 公鑰）, `n`（32 random bytes）, `sig`, `pair`（bool，選填） |
-| `welcome` | host→device | `v`=1, `ek`（host 臨時 X25519 公鑰）, `sig` |
-| `reject` | host→device | `code`（`unauthorized`/`revoked`/`leaseExpired`/`badSignature`/`unsupportedVersion`/`pairingClosed`/`rateLimited`）, `message` |
+| `hello` | device→host | `v`=2, `dk`, `ek`（device 臨時 X-Wing 公鑰，1216 bytes）, `n`（32 random bytes）, `sig`, `pair`（bool，選填） |
+| `welcome` | host→device | `v`=2, `ct`（host 封裝給 `ek` 的 X-Wing 密文，1120 bytes）, `sig` |
+| `reject` | host→device | `code`（`unauthorized`/`revoked`/`leaseExpired`/`badSignature`/`unsupportedVersion`/`pairingClosed`/`rateLimited`）, `message`；`unsupportedVersion` 另帶 `version`（host 版本）與 `minApp`（2.58.1 起） |
 | `f` | 雙向 | `c`（u64 counter，JSON number）, `d`（b64url 密文+tag） |
 
 ### 6.2 握手
 
 ```
 cidRaw = SHA-256(hostSignPub)[0..16]
-hs1 輸入 = "codync/hs1/v1" ‖ cidRaw ‖ dk ‖ ekD ‖ n          (13+16+32+32+32 bytes)
+ekD, dkD  = device 每次連線新產生的 X-Wing 金鑰對（32-byte seed）
+hs1 輸入 = "codync/hs1/v2" ‖ cidRaw ‖ dk ‖ ekD ‖ n          (13+16+32+1216+32 bytes)
 hello.sig = Ed25519_device(hs1 輸入)
-TH        = SHA-256("codync/hs2/v1" ‖ cidRaw ‖ dk ‖ ekD ‖ n ‖ ekH)
+ct, ss    = X-Wing.Encaps(ekD)              ← host；device：ss = X-Wing.Decaps(dkD, ct)
+TH        = SHA-256("codync/hs2/v2" ‖ cidRaw ‖ dk ‖ ekD ‖ n ‖ ct)
 welcome.sig = Ed25519_host(TH)
-ss   = X25519(ekD_priv, ekH)      ← 全零結果必須拒絕
 prk  = HKDF-Extract(salt = TH, ikm = ss)
-kD2H = HKDF-Expand(prk, "codync/d2h/v1", 32)
-kH2D = HKDF-Expand(prk, "codync/h2d/v1", 32)
+kD2H = HKDF-Expand(prk, "codync/d2h/v2", 32)
+kH2D = HKDF-Expand(prk, "codync/h2d/v2", 32)
 ```
+- TH 把雙方看到的一切（device 公鑰、nonce、密文）綁進 HKDF：簽章與金鑰都跟這一次握手綁在一起。`ek` 必須是 1216 bytes、`ct` 必須是 1120 bytes，否則視為協定錯誤。X-Wing 的 X25519 部分不另外檢查全零（草案不要求；ML-KEM 部分仍提供秘密）。
+- **版本**：host 只接受 `v == 2`。其他版本（2.58.1 以前 App 的 `v:1` X25519 握手）一律 `reject unsupportedVersion`（close `4400`），在任何密碼運算之前，帶上 `version`、`minApp`，並記 `channel_handshake_failed`（`reason`）。**不降級、不 fallback**：舊 host 用同樣的 `reject unsupportedVersion`（沒有 `version`）拒絕 `v:2`，新 App 據此顯示「更新電腦上的 Codync」（見 [compatibility](compatibility.md)），不改送 `v:1`。`reject` 沒有簽章，只決定要顯示哪一種更新提示；攻擊者偽造它只能讓連線失敗，本來就做得到。
 - host 的檢查順序（便宜的先做）：
   1. 中繼 link：`hello.dk` 必須等於 DO 在 `open` 給的 `dk`；`pair` 必須與 `open.pair` 相同。不符 → `4002`。
   2. `pair == true`：沒有未過期的 pairing code → `reject pairingClosed`（不做任何密碼運算）；限流見 §4.1。
@@ -282,6 +289,7 @@ aad       = "codync/frame/v1" ‖ u64_be(c)
 plaintext = flag(1 byte: 0x00 最後一段, 0x01 還有後續) ‖ chunk bytes
 d         = ChaCha20-Poly1305(kDir, nonce, plaintext, aad)   (密文 ‖ 16-byte tag)
 ```
+- Frame 格式與 `codync/frame/v1` 標籤不變（只有金鑰的來源變成 X-Wing）。
 - 每個方向各自從 `c = 0` 起算，每 frame +1；接收方要求 `c` 恰為預期值，否則關閉（close `4002 protocolError`）。這同時提供重放與重排保護。
 - 一則 inner 訊息（§6.5 的 JSON）UTF-8 編碼後切成 ≤ 256 KiB 的 chunk；接收方串接直到 flag `0x00`，再 JSON parse。
 - 重組上限：已授權 device→host 8 MiB（含 5 MiB 自訂圖片的 base64/JSON）；僅供配對的 channel 維持 1 MiB；host→device 16 MiB。超過 → 關閉 `4013 tooLarge`。單一 WebSocket 訊息仍使用 256 KiB chunks。
@@ -289,15 +297,14 @@ d         = ChaCha20-Poly1305(kDir, nonce, plaintext, aad)   (密文 ‖ 16-byte
 ### 6.4 Mailbox 封裝（device → 離線 host）
 
 ```
-epk, eprv = 新的 X25519 金鑰對
-ss   = X25519(eprv, hostBoxPub)          ← 全零拒絕
-prk  = HKDF-Extract(salt = "codync/mbox/v1" ‖ cidRaw ‖ dk ‖ epk, ikm = ss)
-key  = HKDF-Expand(prk, "codync/mbox-key/v1", 32)
+kct, ss = X-Wing.Encaps(hostBoxPub)         ← 每次封裝新的隨機性
+prk  = HKDF-Extract(salt = SHA-256("codync/mbox/v2" ‖ cidRaw ‖ dk ‖ hostBoxPub ‖ kct), ikm = ss)
+key  = HKDF-Expand(prk, "codync/mbox-key/v2", 32)
 ct   = ChaCha20-Poly1305(key, nonce = 12 × 0x00, plaintext = inner JSON, aad = dk ‖ UTF-8(clientNonce))
-sig  = Ed25519_device("codync/mbox/v1" ‖ cidRaw ‖ epk ‖ ct)
-blob = epk(32) ‖ sig(64) ‖ ct
+sig  = Ed25519_device("codync/mbox/v2" ‖ cidRaw ‖ kct ‖ ct)
+blob = kct(1120) ‖ sig(64) ‖ ct
 ```
-固定 nonce 安全的前提：**每次封裝都必須產生新的 `epk`（MUST）**，不得快取或重用。重試時只能重送當初存下的同一個 blob，或以新的 `epk` 重新封裝。kit 與 TS 參考實作各有一個測試：連續封裝兩次同一則訊息，`epk` 不同。inner JSON：
+固定 nonce 安全的前提：**每次封裝都必須是新的 X-Wing 封裝（MUST）**，不得快取或重用 `kct`。重試時只能重送當初存下的同一個 blob，或重新封裝。每個實作各有一個測試：連續封裝兩次同一則訊息，`kct` 不同。inner JSON：
 ```json
 {"m":"send","b":{"botId":"…","text":"…","clientNonce":"<同 envelope>"},"ts":1790000000000}
 ```
@@ -339,16 +346,16 @@ v1 發出的 grant 一律 `["control","screen"]`。
 
 ### 6.7 推播封裝（host → APNs → 手機）
 
-裝置在 `registerDevice` 帶 `pushKey`（§1）。host 對每個 ticket：
+裝置在 `registerDevice` 帶 `pushKey`（§1，X-Wing 公鑰；host 拒絕其他長度）。host 對每個 ticket：
 ```
-epk, eprv = 新的 X25519 金鑰對（每則通知、每個 ticket 各自新產生）
-ss   = X25519(eprv, pushKey)            ← 全零拒絕
-prk  = HKDF-Extract(salt = "codync/push/v1" ‖ cidRaw ‖ pushKey ‖ epk, ikm = ss)
-key  = HKDF-Expand(prk, "codync/push-key/v1", 32)
-ct   = ChaCha20-Poly1305(key, nonce = 12 × 0x00, plaintext = {"title","subtitle"?,"body","from"?,"faces"?,"unread"?} JSON, aad = cidRaw)
-sealed = b64url(epk ‖ ct)
+kct, ss = X-Wing.Encaps(pushKey)         ← 每則通知、每個 ticket 各自新的隨機性
+prk  = HKDF-Extract(salt = SHA-256("codync/push/v2" ‖ cidRaw ‖ pushKey ‖ kct), ikm = ss)
+key  = HKDF-Expand(prk, "codync/push-key/v2", 32)
+ct   = ChaCha20-Poly1305(key, nonce = 12 × 0x00, plaintext = {"title","subtitle"?,"body","from"?,"faces"?,"unread"?,"waiting"?} JSON, aad = cidRaw)
+sealed = b64url(kct(1120) ‖ ct)
 ```
-送給 `relay/` 的 body：`alert` 為 Codync 與依 kind 選擇的通用說明句、`mutableContent: true`、`threadId = computerId:botId`、`category = done|needsInput|failed`、`data = {"botId","computerId","ctx":<SharedStore.Context.id>,"sealed"}`，workflow 的通知另帶 `workflowId`、`stepId`，以及選填的 `runId`、`nodeId`（點開的位置）。FCM 路徑只轉送 `workflowId`／`runId`／`stepId`，且每個都須是 64 字元以內的字串，其他欄位與過長的值都會被丟掉。Notification Service Extension 依 `ctx` 從共用 Keychain 取 push key、解開後替換 title／subtitle／body；解不開就保留通用文字。Live Activity 的 `contentState` 只含 `status` 與 `startedAt`（`activity` 固定為空字串），不含任何自由文字。向量 `push` 保留沒有 subtitle 的相容格式。通知呈現、票券更新、ActivityKit 時間與部署驗收見 [通知與 Live Activity 設計](../design/push-and-live-activity.md)。
+大小：APNs 與 FCM 的 payload 上限都是 4 KiB，X-Wing 密文 base64 後約 1.5 KB。host 把 plaintext JSON 限制在 1300 bytes（`push.rs` `SEALED_MAX`，編譯期檢查加上 relay 其他欄位仍在 4096 之內）：標題 80 bytes、副標題 80 bytes、內文 400 bytes 照舊；超過時先拿掉 `faces`（手機用自己的 roster 畫頭像），還不夠才再縮短內文，並記 `push_trimmed`（`cut`）。登記的 push key 不是 X-Wing（2.58.1 以前 App 的 ticket）→ 只送通用文字、不封裝。
+送給 `relay/` 的 body：`alert` 為 Codync 與依 kind 選擇的通用說明句、`mutableContent: true`、`threadId = computerId:botId`、`category = done|needsInput|failed`、`data = {"botId","computerId","ctx":<SharedStore.Context.id>,"sealed"}`，workflow 的通知另帶 `workflowId`、`stepId`，以及選填的 `runId`、`nodeId`（點開的位置）。FCM 路徑只轉送 `workflowId`／`runId`／`stepId`，且每個都須是 64 字元以內的字串，其他欄位與過長的值都會被丟掉。Notification Service Extension 依 `ctx` 從共用 Keychain 取 push key、解開後替換 title／subtitle／body；解不開就保留通用文字。Live Activity 的 `contentState` 只含 `status` 與 `startedAt`（`activity` 固定為空字串），不含任何自由文字。向量 `push` 的 plaintext 沒有 subtitle。通知呈現、票券更新、ActivityKit 時間與部署驗收見 [通知與 Live Activity 設計](../design/push-and-live-activity.md)。
 
 ---
 

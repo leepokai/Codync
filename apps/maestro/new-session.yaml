@@ -71,7 +71,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "second"
     timeout: 20000
-- assertVisible: "New session"
+# The answer repeats the whole profile, which can push the divider above the screen.
+- scrollUntilVisible:
+    element: "New session"
+    direction: UP
+    timeout: 60000
 - scrollUntilVisible:
     element: "hello"
     direction: UP

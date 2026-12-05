@@ -3,6 +3,7 @@
 // (docs/guides/test-stack.md#phones-maestro):
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
+//   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -72,10 +73,10 @@ export function planRuns(flows) {
   return runs
 }
 
-/** The flows of `apps/maestro` carrying any of `tags`. */
-function flowsWith(tags) {
+/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`. */
+function flowsWith(tags, files) {
   return readdirSync(flowsDir).filter((f) => f.endsWith('.yaml')).sort().map((file) => ({ file, ...readFlow(readFileSync(join(flowsDir, file), 'utf8')) }))
-    .filter((flow) => flow.tags.some((tag) => tags.includes(tag)))
+    .filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
 }
 
 /** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
@@ -127,10 +128,14 @@ function lock() {
 }
 
 function main() {
-  const { values } = parseArgs({ options: { tags: { type: 'string' }, devices: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
-  const tags = (values.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean)
-  if (!tags.length) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] [--devices "<udid>,<serial>"] [--dry-run]')
-  const flows = flowsWith(tags)
+  const { values } = parseArgs({ options: { tags: { type: 'string' }, flows: { type: 'string' }, devices: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
+  const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
+  const tags = list(values.tags)
+  const files = list(values.flows)
+  if (!tags.length && !files.length) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] [--devices "<udid>,<serial>"] [--dry-run]')
+  const flows = flowsWith(tags, files)
+  const missing = files.filter((file) => !flows.some((flow) => flow.file === file))
+  if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
   if (!flows.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)

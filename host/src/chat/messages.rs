@@ -23,6 +23,16 @@ pub(crate) fn is_side(cfg: &BotConfig, data: &Value) -> bool {
     data["from"].is_null() && !cfg.is_thread() && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
 }
 
+/// Whether `data` is the user's own `/plan` command in a bot's chat: it opens a plan thread, not a turn of the
+/// bot's own. A group has none. What the host, a call or a card passes on (`from`) and a thread's messages are
+/// never the command.
+pub(crate) fn is_plan(cfg: &BotConfig, data: &Value) -> bool {
+    data["from"].is_null()
+        && !cfg.is_thread()
+        && !cfg.is_group()
+        && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some()
+}
+
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
@@ -30,9 +40,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
         data["side"] = true.into();
     }
     // `/plan <topic>` opens a plan thread (`chat::work::plan`): like `/side`, never a turn of the bot's own.
-    // Same gate as `is_side`: the user's own typing, not a relayed message or a thread's.
-    let typed = data["from"].is_null() && !cfg.is_thread();
-    if typed && !cfg.is_group() && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some() {
+    if is_plan(cfg, &data) {
         data["plan"] = true.into();
     }
     let aside = data["side"] == true || data["plan"] == true;
@@ -72,6 +80,10 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     }
     if e.data["plan"] == true {
         crate::chat::work::plan::handle_command(hub, cfg, e);
+        // A fired plan command is queued by the sweep and marked sent here: no turn of the bot's moves its row.
+        if e.data["status"] == "queued" {
+            mark_sent(hub, e);
+        }
         return Ok(());
     }
     report_skills(hub, cfg, e);
@@ -254,6 +266,10 @@ pub fn save_scheduled(
     if is_side(cfg, &data) {
         data["side"] = true.into();
     }
+    // The mark travels with it while it waits. The fire routes by the text it has then, the same way `/side` does.
+    if is_plan(cfg, &data) {
+        data["plan"] = true.into();
+    }
     let turn = hub.store.max_turn(&cfg.id) + 1;
     // One message per `clientNonce`: the lookup and the save are one transaction, so two calls racing on the
     // same token (a retry whose answer was lost, a double press) cannot both be saved - and delivered twice.
@@ -290,6 +306,12 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
     } else if let Some(o) = data.as_object_mut() {
         o.remove("side");
     }
+    let plan = is_plan(&row.config, &data);
+    if plan {
+        data["plan"] = true.into();
+    } else if let Some(o) = data.as_object_mut() {
+        o.remove("plan");
+    }
     // Queued for both: a `/side` question's row is moved to `sent` by `hand_on` as its answer starts, since no
     // turn of the bot's will ever move it, and until then the outbox below can hand it on after a restart.
     data["status"] = "queued".into();
@@ -301,8 +323,8 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
         o.remove("notBefore");
         o.remove("scheduledAt");
     }
-    // A side question takes the turn the chat is on, as one typed now does: it needs no turn of its own.
-    let turn = if side { hub.store.live_turn(&e.bot_id) } else { hub.store.max_turn(&e.bot_id) + 1 };
+    // A side question or a plan command takes the turn the chat is on, as one typed now does.
+    let turn = if side || plan { hub.store.live_turn(&e.bot_id) } else { hub.store.max_turn(&e.bot_id) + 1 };
     // One-way at the rev we read: a cancel, an edit — even one that kept it scheduled — that landed since
     // our snapshot moved the rev, so this refuses and the sweep re-reads and fires what was actually said.
     let Some(turned) = hub.flip_scheduled(&e.id, Some(turn), &data, e.rev)? else {

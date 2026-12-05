@@ -908,6 +908,26 @@ mod tests {
         assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
     }
 
+    /// A `/plan` command held for later opens a plan thread when it fires. It is not queued as a turn of the
+    /// bot's own, and the command text never reaches that session.
+    #[tokio::test]
+    async fn a_scheduled_plan_command_is_not_a_turn_of_the_bot() {
+        let f = Fixture::new();
+        let e = f.schedule("/plan fix the login", 1);
+        assert_eq!(e.data["plan"], true, "the plan command is marked while it waits");
+        f.until(|| f.status_of(&e.id) == "sent").await;
+        let fired = f.hub.store.entry(&e.id).unwrap();
+        assert_eq!(fired.data["plan"], true);
+        assert!(fired.data["notBefore"].is_null(), "a fired plan command is no longer waiting on a clock");
+        let notice = f.notice().await.expect("opening the plan thread is said in the chat");
+        let said = notice.data["text"].as_str().unwrap_or_default();
+        assert!(said.contains("fix the login"), "the opened plan is this command: {said}");
+        f.hub.shutdown().await;
+        let prompts = f.prompts();
+        let _ = std::fs::remove_dir_all(&f.dir);
+        assert!(prompts.is_empty(), "the bot's own session never sees the command: {prompts:?}");
+    }
+
     /// A host that stops between the flip and the hand-on of a scheduled aside leaves the queued outbox row: the
     /// next start answers it once and marks it sent, so a later start does not answer it again.
     #[tokio::test]

@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         ThinkingDetails.initialize(applicationContext)
         NativeAccounts.initialize(this)
         Analytics.start(applicationContext)
-        PostQuantumTls.takeFailure()?.let { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }
+        PostQuantumTls.reportOnce { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }
         WhatsNew.start(applicationContext)
         // Clerk's session, not the UI's copy of it: right as sign-in and sign-out happen.
         Analytics.userId = NativeAccounts::activeUserId

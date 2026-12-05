@@ -6,9 +6,8 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
-import { infoArguments, pqKexAlgorithms, resolveArguments, tunnelArguments } from '../src/main/ssh-command.ts'
-import { parseConfig } from '../src/main/ssh-parse.ts'
-import { run, SSH, sshHasPqKex, sshListens } from '../src/main/ssh-process.ts'
+import { infoArguments, tunnelArguments } from '../src/main/ssh-command.ts'
+import { resolveConfig, run, signInKex, SSH, sshListens } from '../src/main/ssh-process.ts'
 
 const host = process.argv[2]
 if (!host || host.startsWith('-') || !/^[A-Za-z0-9._-]+$/.test(host)) {
@@ -91,8 +90,7 @@ async function verifyEvents(base, token) {
   }
 }
 
-const config = await run(SSH, resolveArguments(profile))
-const kex = pqKexAlgorithms(await sshHasPqKex(), config.status === 0 ? parseConfig(config.stdout)?.kexAlgorithms ?? null : null)
+const kex = await signInKex(await resolveConfig(profile))
 
 const result = await run(SSH, infoArguments(profile, homedir(), kex))
 assert.equal(result.status, 0, result.stderr)

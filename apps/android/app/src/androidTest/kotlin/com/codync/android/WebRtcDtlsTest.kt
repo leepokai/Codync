@@ -4,7 +4,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertEquals
@@ -34,12 +33,12 @@ class WebRtcDtlsTest {
                 override fun onStateChange() { if (channel.state() == DataChannel.State.OPEN) opened.countDown() }
                 override fun onMessage(buffer: DataChannel.Buffer) {}
             })
-            val offer = sdp<SessionDescription> { a.createOffer(it, MediaConstraints()) }
-            sdp<Unit> { a.setLocalDescription(it, offer) }
-            sdp<Unit> { b.setRemoteDescription(it, offer) }
-            val answer = sdp<SessionDescription> { b.createAnswer(it, MediaConstraints()) }
-            sdp<Unit> { b.setLocalDescription(it, answer) }
-            sdp<Unit> { a.setRemoteDescription(it, answer) }
+            val offer = create { a.createOffer(it, MediaConstraints()) }
+            set { a.setLocalDescription(it, offer) }
+            set { b.setRemoteDescription(it, offer) }
+            val answer = create { b.createAnswer(it, MediaConstraints()) }
+            set { b.setLocalDescription(it, answer) }
+            set { a.setRemoteDescription(it, answer) }
             assertTrue("Data channel opened over loopback WebRTC", opened.await(10, TimeUnit.SECONDS))
 
             val report = suspendCancellableCoroutine<RTCStatsReport> { cont -> a.getStats { cont.resume(it) } }
@@ -73,13 +72,18 @@ class WebRtcDtlsTest {
         override fun onRenegotiationNeeded() {}
     }
 
-    @Suppress("UNCHECKED_CAST") // T is SessionDescription for create* and Unit for set*; matches each caller.
-    private suspend fun <T> sdp(step: (SdpObserver) -> Unit): T = suspendCancellableCoroutine { done ->
+    private suspend fun create(step: (SdpObserver) -> Unit): SessionDescription = sdp(step) { requireNotNull(it) }
+
+    private suspend fun set(step: (SdpObserver) -> Unit) = sdp(step) {}
+
+    /** `result` gets the created description, or null for a set step. */
+    private suspend fun <T> sdp(step: (SdpObserver) -> Unit, result: (SessionDescription?) -> T): T = suspendCancellableCoroutine { done ->
+        fun finish(outcome: Result<T>) { if (done.isActive) done.resumeWith(outcome) }
         step(object : SdpObserver {
-            override fun onCreateSuccess(d: SessionDescription) { if (done.isActive) done.resume(d as T) }
-            override fun onSetSuccess() { if (done.isActive) done.resume(Unit as T) }
-            override fun onCreateFailure(e: String?) { if (done.isActive) done.resumeWithException(IllegalStateException(e)) }
-            override fun onSetFailure(e: String?) { if (done.isActive) done.resumeWithException(IllegalStateException(e)) }
+            override fun onCreateSuccess(d: SessionDescription) = finish(Result.success(result(d)))
+            override fun onSetSuccess() = finish(Result.success(result(null)))
+            override fun onCreateFailure(e: String?) = finish(Result.failure(IllegalStateException(e)))
+            override fun onSetFailure(e: String?) = finish(Result.failure(IllegalStateException(e)))
         })
     }
 }

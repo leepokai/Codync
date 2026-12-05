@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
 import { isWindowsShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
-import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, pqKexAlgorithms, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
+import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
 import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, parseInfo, usesProxy } from './ssh-parse'
-import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, sshHasPqKex, sshListens } from './ssh-process'
+import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolveConfig, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
@@ -172,8 +172,10 @@ class SSHComputers {
     const token: Token = { cancelled: false }
     this.tasks.set(id, token)
     this.needsLinger.delete(id)
-    const config = await run(SSH, resolveArguments(profile))
-    const kex = pqKexAlgorithms(await sshHasPqKex(), config.status === 0 ? parseConfig(config.stdout)?.kexAlgorithms ?? null : null)
+    // Leaves `notInstalled` before the first await, so a second install can't pass the guard above.
+    this.setStatus(id, { kind: 'installing', step: installSteps[0].title })
+    const kex = await signInKex(await resolveConfig(profile))
+    if (token.cancelled) return
     for (const step of installSteps) {
       this.setStatus(id, { kind: 'installing', step: step.title })
       const result = await run(SSH, installArguments(profile, step.kind, home, kex, dataDir), undefined, step.timeout)
@@ -229,7 +231,7 @@ class SSHComputers {
     const resolved = config.status === 0 ? parseConfig(config.stdout) : null
     if (!resolved) return stop({ kind: 'failed', message: sshMessage("SSH couldn't read the settings for {name}.", { name: profile.host }, lastLine(config.stderr)) })
     const name = knownHostsName(resolved)
-    const kex = pqKexAlgorithms(await sshHasPqKex(), resolved.kexAlgorithms)
+    const kex = await signInKex(resolved)
 
     // Host key (never by reading ssh's error text).
     const recorded = await this.recordedKeys(name)

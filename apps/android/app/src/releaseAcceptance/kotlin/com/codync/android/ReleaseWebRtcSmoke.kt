@@ -11,7 +11,7 @@ object ReleaseWebRtcSmoke {
     @JvmStatic fun run(instrumentation: Instrumentation) = runBlocking {
         // VoiceReleaseRunner.onCreate starts its worker before ActivityThread calls Application.onCreate on main.
         instrumentation.runOnMainSync {}
-        val failure = PostQuantumTls.takeFailure()
+        val failure = PostQuantumTls.failure
         check(failure == null) { "Bundled Conscrypt failed to load in minified release: $failure" }
         val first = Security.getProviders()[0]
         check(Conscrypt.isConscrypt(first)) { "Bundled Conscrypt is not first; got ${first.name} (${first.javaClass.name})" }

@@ -14,7 +14,7 @@ import org.junit.Test
 /** The app's TLS is its own Conscrypt, which offers X25519MLKEM768 (iOS 26's URLSession does by itself). */
 class PostQuantumTlsTest {
     @Test fun theAppsConscryptRunsEveryTlsConnection() {
-        assertEquals(null, PostQuantumTls.takeFailure())
+        assertEquals(null, PostQuantumTls.failure)
         assertTrue(Conscrypt.isConscrypt(Security.getProviders()[0]))
         val socket = OkHttpClient().sslSocketFactory.createSocket()
         assertTrue("OkHttp's sockets come from the app's Conscrypt", Conscrypt.isConscrypt(socket as SSLSocket))

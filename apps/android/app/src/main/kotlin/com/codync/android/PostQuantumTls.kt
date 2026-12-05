@@ -11,7 +11,9 @@ import org.conscrypt.Conscrypt
  */
 internal object PostQuantumTls {
     /** Why it couldn't be installed (the exception's type, never its message); null when it runs. */
-    private var failure: String? = null
+    var failure: String? = null
+        private set
+    private var reported = false
 
     /** Once per process, before anything opens a connection. A phone whose ABI can't load it keeps the system's TLS. */
     fun install() {
@@ -24,8 +26,13 @@ internal object PostQuantumTls {
         }
     }
 
-    /** The failure to report (main thread), handed out once per process so a recreated activity doesn't count it again. */
-    fun takeFailure(): String? = failure.also { failure = null }
+    /** Hands the failure to `report` once per process (main thread), so a recreated activity doesn't count it again. */
+    fun reportOnce(report: (String) -> Unit) {
+        val failure = failure ?: return
+        if (reported) return
+        reported = true
+        report(failure)
+    }
 
     private fun fail(e: Throwable) {
         failure = e.javaClass.simpleName.ifEmpty { "Error" }

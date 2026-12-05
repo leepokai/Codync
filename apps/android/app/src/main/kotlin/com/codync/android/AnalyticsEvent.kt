@@ -258,6 +258,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
     }
+    /** A plan link under a thread's bar was tapped: the thread it names ([to]) and whether it opened over the thread the link
+     *  is on ([stacked]), so Back returns there; it opened in that thread's place until 2.58.1 (iOS `planLinkOpened`). */
+    data class PlanLinkOpened(val to: PlanLink, val stacked: Boolean) : AnalyticsEvent("plan_link_opened") {
+        override val properties get() = mapOf("to" to to.json, "stacked" to JsonPrimitive(stacked))
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
@@ -285,6 +290,7 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
+internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 

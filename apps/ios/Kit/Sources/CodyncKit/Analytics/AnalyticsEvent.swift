@@ -105,6 +105,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
     case planViewed(version: Int)
+    /// A plan link under a thread's bar was tapped: the thread it names (a plan's working thread, or a working thread's
+    /// plan), and whether it opened over the thread the link is on, so Back returns there (Android opened it in that
+    /// thread's place until 2.58.1).
+    case planLinkOpened(PlanLink, stacked: Bool)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -190,6 +194,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
     public enum OutsideThread: String, Sendable { case thread, reply }
+    public enum PlanLink: String, Sendable { case working, plan }
     public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
@@ -364,6 +369,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .quoteOpened: "quote_opened"
         case .groupTaskOpened: "group_task_opened"
         case .outsideThreadOpened: "outside_thread_opened"
+        case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .shareSent: "share_sent"
@@ -388,6 +394,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
             var p: [String: Analytics.Value] = ["action": .string(action.rawValue), "from": .string(from.rawValue)]

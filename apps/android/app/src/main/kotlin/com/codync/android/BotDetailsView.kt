@@ -55,7 +55,7 @@ internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val
     }
 }
 
-/** The sheet's pages: the details, and the thread chat of one of the bot's tasks pushed over them. */
+/** The sheet's pages: the details, and the thread chats of the bot's tasks pushed over them. */
 private sealed interface DetailsPage {
     data object Root : DetailsPage
     data class Thread(val taskId: String) : DetailsPage
@@ -91,13 +91,15 @@ private sealed interface DetailsPage {
         store.saveSettings(draft) { error -> if (shown.value) saveError = error else error?.let { store.showError(IOException(it)) } }
     }
     val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { hasLibrary(state.hello?.text("version")) }, DetailsTab.Memory, DetailsTab.Settings)
-    // The task whose thread is pushed over the details; the system back (and its gesture) returns to them.
-    var thread by remember(request) { mutableStateOf(request.thread) }
-    NavStack(listOfNotNull(DetailsPage.Root, thread?.let(DetailsPage::Thread)), key = { (it as? DetailsPage.Thread)?.taskId.orEmpty() }, pop = { thread = null }) { page ->
+    // The tasks whose threads are pushed over the details: one opened from them, then those its plan links opened over
+    // it (as iOS pushes them). The system back (and its gesture) returns to the one before, then to the details.
+    var threads by remember(request) { mutableStateOf(listOfNotNull(request.thread)) }
+    val back = { threads = threads.dropLast(1) }
+    NavStack(listOf<DetailsPage>(DetailsPage.Root) + threads.map(DetailsPage::Thread), key = { (it as? DetailsPage.Thread)?.taskId.orEmpty() }, pop = back) { page ->
         when (page) {
             // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
-            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { thread = null; tab = it.tab },
-                openArtifact = openArtifact, openThread = { thread = it }) { thread = null }
+            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { threads = emptyList(); tab = it.tab },
+                openArtifact = openArtifact, openThread = { threads = planLinkOpened(bot, it, threads, pushed(threads, it)) }, back = back)
             DetailsPage.Root -> Box(Modifier.fillMaxSize().background(Palette.background)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -108,7 +110,7 @@ private sealed interface DetailsPage {
                             when (tab) {
                                 DetailsTab.Details -> {
                                     WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
-                                        openChat = { group -> dismiss(); store.openBot(group) }) { thread = it.id }
+                                        openChat = { group -> dismiss(); store.openBot(group) }) { threads = listOf(it.id) }
                                     LaunchedEffect(Unit) { routineId = null }
                                 }
                                 DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }

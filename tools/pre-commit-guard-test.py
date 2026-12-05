@@ -15,6 +15,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUARD = ROOT / "tools" / "pre-commit-guard.sh"
 HOOK = ROOT / ".githooks" / "pre-commit"
 
+
+def without_git_env(base=None):
+    """A hook runs these tests with GIT_DIR pointing at the real repository. git -C does not override it."""
+    env = dict(base if base is not None else os.environ)
+    for name in list(env):
+        if name.startswith("GIT_"):
+            del env[name]
+    return env
+
 STUB = """\
 import { appendFileSync } from 'node:fs'
 const log = process.env.LINT_LOG
@@ -27,7 +36,7 @@ def git(repo, *args, check=True):
     return subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
          "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
-        text=True, capture_output=True, check=check)
+        text=True, capture_output=True, check=check, env=without_git_env())
 
 
 def init_repo(path):
@@ -36,12 +45,13 @@ def init_repo(path):
     return path
 
 
-def sh(repo, body, env=None, check=True):
-    merged = os.environ.copy()
+def sh(repo, body, env=None, check=True, timeout=30):
+    merged = without_git_env()
     merged["GUARD"] = str(GUARD)
     if env:
         merged.update(env)
-    result = subprocess.run(["sh", "-c", body], cwd=repo, env=merged, text=True, capture_output=True)
+    result = subprocess.run(
+        ["sh", "-c", body], cwd=repo, env=merged, text=True, capture_output=True, timeout=timeout)
     if check and result.returncode != 0:
         raise AssertionError(f"exit {result.returncode}\n{result.stdout}\n{result.stderr}")
     return result
@@ -105,7 +115,7 @@ def stop(proc):
 
 def start_hold(repo, status, wait=None):
     status.unlink(missing_ok=True)
-    env = os.environ.copy()
+    env = without_git_env()
     env["PRECOMMIT_LOCK_STATUS"] = str(status)
     if wait is not None:
         env["PRECOMMIT_QUEUE_WAIT"] = str(wait)
@@ -219,7 +229,7 @@ def hook_fixture(path):
 
 def start_hook(repo, log, status, exit_code="0", wait=None):
     status.unlink(missing_ok=True)
-    env = os.environ.copy()
+    env = without_git_env()
     env["LINT_LOG"] = str(log)
     env["LINT_EXIT"] = exit_code
     env["PRECOMMIT_LOCK_STATUS"] = str(status)
@@ -359,11 +369,117 @@ def queue_cases(base):
         stop(waiter)
 
 
+def scratch_ignores_inherited_git_dir(base):
+    saved = {name: os.environ.pop(name) for name in list(os.environ) if name.startswith("GIT_")}
+    fake = base / "not-a-repo"
+    os.environ["GIT_DIR"] = str(fake)
+    os.environ["GIT_INDEX_FILE"] = str(base / "not-an-index")
+    try:
+        repo = init_repo(base / "isolated")
+        (repo / "f").write_text("a\n")
+        git(repo, "add", "f")
+        git(repo, "commit", "-q", "-m", "c")
+        assert (repo / ".git" / "HEAD").is_file()
+        assert not fake.exists(), "scratch git commands wrote to the inherited GIT_DIR"
+    finally:
+        for name in list(os.environ):
+            if name.startswith("GIT_"):
+                os.environ.pop(name)
+        os.environ.update(saved)
+
+
+def diff_and_worktree_keys(base):
+    repo = init_repo(base / "keys")
+    (repo / ".githooks").mkdir()
+    (repo / "tools").mkdir()
+    shutil.copy(HOOK, repo / ".githooks" / "pre-commit")
+    shutil.copy(GUARD, repo / "tools" / "pre-commit-guard.sh")
+    (repo / "readme.txt").write_text("one\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "base")
+    narrow = sh(repo, 'staged_files=readme.txt\n. "$GUARD"\nprecommit_check_key marker').stdout.strip()
+    wide = sh(
+        repo,
+        "staged_files='readme.txt\nhost/src/network/a.rs'\n. \"$GUARD\"\nprecommit_check_key marker",
+    ).stdout.strip()
+    assert narrow != wide, "the files this commit checks are part of the key"
+    assert narrow == sh(repo, 'staged_files=readme.txt\n. "$GUARD"\nprecommit_check_key marker').stdout.strip()
+
+    other = base / "keys-other"
+    git(repo, "worktree", "add", "-q", "--detach", str(other))
+    (repo / "readme.txt").write_text("two\n")
+    (other / "readme.txt").write_text("two\n")
+    git(repo, "add", "readme.txt")
+    git(other, "add", "readme.txt")
+    here = sh(repo, '. "$GUARD"\nprecommit_check_key marker readme.txt').stdout.strip()
+    there = sh(other, '. "$GUARD"\nprecommit_check_key marker readme.txt').stdout.strip()
+    assert here == there, "two worktrees with the same inputs share a key"
+
+
+def wider_diff_reruns(base):
+    repo = hook_fixture(base / "wider")
+    log = base / "wider-lint"
+    status = base / "wider-status"
+
+    def run():
+        proc = start_hook(repo, log, status)
+        out, err = proc.communicate(timeout=20)
+        assert proc.returncode == 0, err
+        return out
+
+    (repo / "a.txt").write_text("a\n")
+    git(repo, "add", "a.txt")
+    run()
+    git(repo, "commit", "-q", "-m", "a")
+    (repo / "b.txt").write_text("b\n")
+    git(repo, "add", "b.txt")
+    log.write_text("")
+    run()
+    git(repo, "commit", "-q", "-m", "b")
+    git(repo, "reset", "-q", "--soft", "HEAD~2")
+    log.write_text("")
+    out = run()
+    assert log.read_text() == "x", out
+    assert "Checking the repository rules" in out, "a wider diff reused a success stored for the same tree"
+
+
+def run_acquire(repo, path, timeout):
+    env = without_git_env()
+    env["GUARD"] = str(GUARD)
+    env["PATH"] = path
+    return subprocess.run(
+        ["/bin/sh", "-c", '. "$GUARD"\nprecommit_queue_acquire'],
+        cwd=repo, env=env, text=True, capture_output=True, timeout=timeout)
+
+
+def lock_helper_must_start(base):
+    repo = init_repo(base / "helper")
+    missing = run_acquire(repo, "/bin", timeout=10)
+    assert missing.returncode != 0
+    assert "perl" in missing.stderr, missing.stderr
+
+    bindir = base / "fake-perl"
+    bindir.mkdir()
+    exe = bindir / "perl"
+    # Consume the program on stdin, then exit. A helper that never writes a status must not leave the hook waiting.
+    exe.write_text("#!/bin/sh\ncat >/dev/null\nexit 9\n")
+    exe.chmod(0o755)
+    started = time.monotonic()
+    exited = run_acquire(repo, str(bindir) + os.pathsep + os.environ.get("PATH", "/bin:/usr/bin"), timeout=5)
+    assert time.monotonic() - started < 5
+    assert exited.returncode != 0
+    assert "lock helper" in exited.stderr, exited.stderr
+
+
 def main():
     base = pathlib.Path(tempfile.mkdtemp(prefix="precommit-guard-"))
     try:
+        scratch_ignores_inherited_git_dir(base)
         cache_cases(base)
+        diff_and_worktree_keys(base)
         hook_cache(base)
+        wider_diff_reruns(base)
+        lock_helper_must_start(base)
         queue_cases(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)

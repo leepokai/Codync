@@ -2,7 +2,7 @@
 # Runs CI's checks for the parts of the repo a commit touches, on the staged files only: other
 # agents' uncommitted edits in this checkout don't count. Skip with `git commit --no-verify`.
 # One pre-commit runs at a time in a repository, and a check that already succeeded for the same
-# staged files and the same command is not run again (tools/pre-commit-guard.sh).
+# staged blobs, the same diff, and the same command is not run again (tools/pre-commit-guard.sh).
 set -eu
 
 staged_files=$(git diff --cached --name-only)
@@ -192,8 +192,11 @@ android_checks() {
 # The quick checks first, on a private copy, so a failure shows up before the host and Android builds.
 # They do not take the snapshot lock. The repository queue is already held for the whole hook.
 if touches "^(apps/desktop/|$shared_text)"; then
+    # npm test runs catalogs.test.ts, which also reads the iPhone, Android and terminal sources.
+    # A desktop success from before those blobs changed must not be reused: this branch then skips
+    # the catalog-only check below.
     desktop_key=$(precommit_check_key "npm run typecheck && npm run lint && npm test" \
-        apps/desktop apps/ios/Kit/Sources/CodyncKit/Resources/Languages apps/ios/Kit/Sources/CodyncUI/Resources/Announcements)
+        apps/desktop apps/ios apps/android/app/src/main host/src/tui)
     if ! precommit_reuse desktop "$desktop_key" "the desktop app (typecheck, lint, test)"; then
         private_copy
         echo "Checking the desktop app (typecheck, lint, test)..."

@@ -218,14 +218,18 @@ plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`
 
 **The command classifier** (`plan::classify::readonly_command`, pure, unit-tested; fails closed): shell words, a pipe
 only when every stage passes; refused: `;`, `&`, `&&`, `||`, newlines, redirection, substitution (`$(`, backticks),
-subshells, and any word naming `.codync`. Allowed commands and their refused flags:
+subshells, any word that names `.codync` or may once the shell expands it (a glob in a hidden part, `~/.cod*`, or a
+brace, `~/{.cod,}ync`), and a recursive `rg`, `find`, `fd`, `tree`, `du`, `grep -r` or `ls -R` over the home folder or
+one above it (`~`, `/Users`, `/`), which would reach the data folder unnamed. An agent held in place (`mode`, `gate`)
+can't open a plan in a folder inside the data folder: the gate would deny its own files. Allowed commands and their
+refused flags:
 
 | Command | Allowed | Refused flags / subcommands |
 | --- | --- | --- |
 | `git` | `log`, `show`, `diff`, `status`, `blame`, `grep`, `ls-files`, `ls-tree`, `rev-parse`, `describe`, `shortlog`, `cat-file`, `branch` (listing flags only), `tag` (`-l`/`--list` only), `remote` (`-v` only), `reflog` (no subcommand) | `-c`, `-C`, `--output`, `--ext-diff`, `--textconv`, `--exec`; every other subcommand |
-| `rg` | any search | `--pre`, `--pre-glob`, `--search-zip` |
+| `rg` | any search | `--pre`, `--pre-glob`, `--search-zip`, `--hostname-bin` |
 | `grep`, `egrep`, `fgrep`, `ls`, `pwd`, `cat`, `head`, `wc`, `stat`, `du`, `df`, `which`, `type`, `realpath`, `basename`, `dirname`, `cut`, `tr`, `diff`, `cmp`, `jq`, `echo` | as typed | none |
-| `sort`, `tree`, `file`, `uniq` | as typed | `sort -o`, `tree -o`, `file -C`, `uniq` with an output file |
+| `sort`, `tree`, `file`, `uniq` | as typed | `sort -o`, `tree -o`, `tree -R`, `file -C`, `uniq` with an output file (`uniq - out` too) |
 | `tail` | as typed | `-f`, `-F` |
 | `find` | as typed | `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls` |
 | `fd` | as typed | `-x`, `-X`, `--exec`, `--exec-batch` |

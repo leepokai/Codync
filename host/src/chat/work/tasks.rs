@@ -96,6 +96,14 @@ pub struct FromPlan {
     pub version: i64,
 }
 
+/// The group chat a task was started from (`work[].group`): a member's `add_task` in its reply thread there
+/// (`chat::group::work`). The task is still the bot's own work; the group hears when it starts and how it ends.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct FromGroup {
+    pub id: String,
+    pub name: String,
+}
+
 /// Who started a task (`work[].origin`): only a thread the user started notifies.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -408,6 +416,9 @@ pub(super) struct Task {
     /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_card: Option<String>,
+    /// The group chat its member started it from (`add_task` in a room turn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<FromGroup>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -503,6 +514,7 @@ impl Task {
             context: None,
             copy_of: None,
             start_card: None,
+            group: None,
         }
     }
 
@@ -896,6 +908,10 @@ pub(super) fn row(
     // The outside app that started it (`external`): every client names it on the thread.
     if let Some(by) = &task.started_by {
         row["startedBy"] = json!(by);
+    }
+    // The group chat it was started from: every client names it on the thread.
+    if let Some(group) = &task.group {
+        row["group"] = json!(group);
     }
     if let Some(pull) = &task.pull {
         row["pr"] = json!(pull);

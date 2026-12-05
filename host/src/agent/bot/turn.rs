@@ -101,6 +101,10 @@ impl Actor {
         {
             prompt = format!("{prompt}\n\n[Codync: {lines}]");
         }
+        // Work it started from a group chat, which this chat didn't see: told once, before what it answers.
+        if own_chat && let Some(notes) = crate::chat::group::work::notes(&self.hub.store, &self.cfg.id) {
+            prompt = format!("{notes}\n\n{prompt}");
+        }
         Ok(prompt)
     }
 

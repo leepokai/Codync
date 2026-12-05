@@ -555,3 +555,68 @@ async fn a_bot_goes_out_without_a_reply_thread_that_is_removed_mid_turn() {
     assert_eq!(last["bot"]["replyThreads"], json!([]), "its removed reply thread is gone from it");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_starts_its_own_task_from_the_room_and_the_room_hears_how_it_went() {
+    let dir = std::env::temp_dir().join(format!("codync-room-work-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir.join("test.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+    let member = bot("a", "Alice");
+    hub.store.save_bot(&member).unwrap();
+    let group: BotConfig =
+        serde_json::from_value(json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": "/tmp"}))
+            .unwrap();
+    hub.store.save_bot(&group).unwrap();
+    let id = thread::id("g", "a");
+    hub.store.save_bot(&crate::chat::work::as_thread(&member, member.clone(), id.clone(), 0)).unwrap();
+    // The member's own chat is busy, so nothing starts a thread here.
+    hub.set_runtime("a", |rt| rt.status = BotStatus::Working);
+    let args = json!({"title": "Ship the fix", "brief": "The room decided: patch the login redirect."});
+    let add = || crate::chat::work::call(&hub, &id, "add_task", &args);
+    let refusal = "add_task works only while you answer this group chat";
+    assert_eq!(add().await.unwrap_err().to_string(), refusal, "no room turn runs");
+
+    hub.set_runtime(&id, |rt| {
+        rt.status = BotStatus::Working;
+        rt.lane = Some(Lane::main("g"));
+    });
+    let answer = add().await.expect("added");
+    let task = answer["taskId"].as_str().unwrap().to_owned();
+    assert!(answer["note"].as_str().is_some_and(|n| n.contains("room")), "{answer}");
+
+    // The member's own work, tagged with the group.
+    let work = crate::chat::work::wire(&hub, &member);
+    let row = work.as_array().unwrap().iter().find(|t| t["id"] == task.as_str()).expect("in the member's box");
+    assert_eq!(row["group"], json!({"id": "g", "name": "Crew"}));
+    assert!(row["source"].is_null(), "still the bot's own work");
+
+    // The room's line, from the member.
+    let lines = hub.store.messages_after(&Lane::main("g"), 0, 10).unwrap();
+    let line = lines.last().expect("a line in the group");
+    assert_eq!((line.kind.as_str(), line.data["author"].as_str()), ("agent", Some("a")));
+    assert_eq!(line.data["text"], "Started: Ship the fix");
+    assert_eq!(line.data["groupTask"]["status"], "started");
+    assert_eq!(line.data["groupTask"]["task"], task.as_str());
+
+    // The member's own chat is told once.
+    let note = work::notes(&hub.store, "a").expect("a note");
+    assert!(note.contains("\"Crew\"") && note.contains("Ship the fix") && note.contains("login redirect"), "{note}");
+    assert!(work::notes(&hub.store, "a").is_none(), "told once");
+
+    // Its end: the room's line with the result's first line.
+    let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
+    let result = Some("\nPatched the redirect in auth.rs; tests pass.\n\nDetails…");
+    work::finished(&hub, "a", &crew, &task, "Ship the fix", work::Line::Done, result);
+    let lines = hub.store.messages_after(&Lane::main("g"), 0, 10).unwrap();
+    let line = lines.last().unwrap();
+    assert_eq!(line.data["text"], "Finished: Ship the fix\nPatched the redirect in auth.rs; tests pass.");
+    assert_eq!(line.data["groupTask"]["summary"], "Patched the redirect in auth.rs; tests pass.");
+
+    // A member that left the group: the room hears nothing.
+    hub.store.save_bot(&BotConfig { members: vec![], ..group }).unwrap();
+    work::finished(&hub, "a", &crew, &task, "Ship the fix", work::Line::Failed, None);
+    assert_eq!(hub.store.messages_after(&Lane::main("g"), 0, 10).unwrap().len(), lines.len());
+    std::fs::remove_dir_all(dir).ok();
+}

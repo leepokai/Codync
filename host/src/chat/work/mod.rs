@@ -56,7 +56,7 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 pub use tasks::put_working_for_test;
 pub use tasks::thread_of_task;
 pub use tasks::{
-    Approval, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
+    Approval, FromGroup, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
     working_threads,
 };
 pub use tell::Passed;
@@ -64,7 +64,7 @@ pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
-pub use tools::{TOOLS, acting_as, call, refuse_chat_only, thread_may, tools};
+pub use tools::{ADD, TOOLS, acting_as, call, refuse_chat_only, room_add_tool, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
@@ -212,9 +212,9 @@ impl Work {
 /// message of the user's in between: a report's turn adding the next task, or telling an ended thread to go on). Near
 /// the usage limit of `bot`'s agent or the one its threads start on, the chain pauses (`limit`): the user gets the
 /// Continue notice and the bot [`limit::PAUSED`].
-fn next_hop(hub: &Hub, bot: &BotConfig) -> Result<u8, &'static str> {
+fn next_hop(hub: &Hub, bot: &BotConfig, turn: &str) -> Result<u8, &'static str> {
     use crate::chat::team::limit;
-    let hops = limit::brake(hub, &bot.id, &bot.id, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])?;
+    let hops = limit::brake(hub, &bot.id, turn, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])?;
     Ok(hops.saturating_add(1))
 }
 
@@ -705,7 +705,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         "outcome": task.status,
         "minutes": (now_ms() - task.started_at.unwrap_or(task.created_at)) / 60_000,
         "source": task.source.kind(), "worktree": task.worktree.is_some(),
-        "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(),
+        "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(), "fromGroup": task.group.is_some(),
     });
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -759,6 +759,11 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
     deliver(hub, bot, task);
+    // Started from a group: the room hears how it went too, from its member.
+    if let (Some(group), Some(line)) = (&task.group, crate::chat::group::work::line_of(task.status)) {
+        let result = task.result.as_deref();
+        crate::chat::group::work::finished(hub, bot, group, &task.id, &task.title, line, result);
+    }
 }
 
 /// A deleted bot's box goes with it, and so do the requests it hadn't answered.

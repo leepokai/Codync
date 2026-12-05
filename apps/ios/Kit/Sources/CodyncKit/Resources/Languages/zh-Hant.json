@@ -2736,5 +2736,10 @@
   "It hasn't started yet": "還沒開始",
   "That thread is no longer here": "那個 thread 已不在了",
   "Post-quantum encryption": "後量子加密",
-  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "你的裝置與電腦之間的一切，包括等電腦上線的訊息和通知內容，現在都以未來的量子電腦也解不開的方式加密。也請更新每台電腦上的 Codync：這個版本以前的 App 和電腦無法再連線。"
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "你的裝置與電腦之間的一切，包括等電腦上線的訊息和通知內容，現在都以未來的量子電腦也解不開的方式加密。也請更新每台電腦上的 Codync：這個版本以前的 App 和電腦無法再連線。",
+  "From group {name}": "從群組「{name}」開始",
+  "Started: {title}": "已開始：{title}",
+  "Finished: {title}": "已完成：{title}",
+  "Couldn't finish: {title}": "未能完成：{title}",
+  "Stopped: {title}": "已停止：{title}"
 }

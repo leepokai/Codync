@@ -2736,5 +2736,10 @@
   "It hasn't started yet": "Il n'a pas encore commencé",
   "That thread is no longer here": "Ce thread n'est plus là",
   "Post-quantum encryption": "Chiffrement post-quantique",
-  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "Tout ce qui passe entre vos appareils et vos ordinateurs, y compris les messages qui attendent un ordinateur hors ligne et le texte des notifications, est désormais chiffré pour qu'un futur ordinateur quantique ne puisse pas l'ouvrir. Mettez aussi Codync à jour sur chaque ordinateur : les apps et ordinateurs antérieurs à cette version ne peuvent pas se connecter."
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "Tout ce qui passe entre vos appareils et vos ordinateurs, y compris les messages qui attendent un ordinateur hors ligne et le texte des notifications, est désormais chiffré pour qu'un futur ordinateur quantique ne puisse pas l'ouvrir. Mettez aussi Codync à jour sur chaque ordinateur : les apps et ordinateurs antérieurs à cette version ne peuvent pas se connecter.",
+  "From group {name}": "Lancé depuis le groupe {name}",
+  "Started: {title}": "Lancé : {title}",
+  "Finished: {title}": "Terminé : {title}",
+  "Couldn't finish: {title}": "Inachevé : {title}",
+  "Stopped: {title}": "Arrêté : {title}"
 }

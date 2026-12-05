@@ -14,6 +14,7 @@
 
 mod rooms;
 pub mod thread;
+pub mod work;
 
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::hub::Hub;
@@ -302,7 +303,7 @@ fn speakers<'a>(
 /// Who answers the user: the members @-mentioned or replied to since the user's last message, or
 /// everyone when nobody (or `@all` / `@everyone`) is.
 fn responders<'a>(members: &'a [BotConfig], messages: &[Entry]) -> Vec<&'a BotConfig> {
-    let texts: Vec<&str> = messages.iter().filter_map(|e| e.data["text"].as_str()).collect();
+    let texts: Vec<&str> = messages.iter().filter(|e| !work_line(e)).filter_map(|e| e.data["text"].as_str()).collect();
     let everyone = texts.iter().any(|t| names_everyone(t));
     let replied = |m: &BotConfig| messages.iter().any(|e| e.data["replyTo"]["author"] == m.id.as_str());
     let named: Vec<&BotConfig> = members.iter().filter(|m| replied(m) || texts.iter().any(|t| names(t, m))).collect();
@@ -316,7 +317,7 @@ fn cited<'a>(members: &'a [BotConfig], messages: &[Entry], asked: &HashMap<Strin
     let mut cited_at: HashMap<&str, i64> = HashMap::new();
     // The newest message each member answered or passed on.
     let mut seen: HashMap<&str, i64> = asked.iter().map(|(id, seq)| (id.as_str(), *seq)).collect();
-    for e in messages.iter().filter(|e| e.kind == EntryKind::Agent.as_str()) {
+    for e in messages.iter().filter(|e| e.kind == EntryKind::Agent.as_str() && !work_line(e)) {
         let Some(author) = e.data["author"].as_str() else { continue };
         let at = seen.entry(author).or_default();
         *at = (*at).max(e.seq);
@@ -328,6 +329,12 @@ fn cited<'a>(members: &'a [BotConfig], messages: &[Entry], asked: &HashMap<Strin
         cited_at.get(m.id.as_str()).is_some_and(|cited| seen.get(m.id.as_str()).is_none_or(|seen| seen < cited))
     };
     members.iter().filter(pending).collect()
+}
+
+/// A member's line about a task it started here ([`work`]): the host's words, so its title or result never
+/// @-mentions anyone into the room turn.
+fn work_line(e: &Entry) -> bool {
+    !e.data["groupTask"].is_null()
 }
 
 /// The members other than `author` that `text` @-mentions (all of them on `@all` / `@everyone`).

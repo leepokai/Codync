@@ -2736,5 +2736,10 @@
   "It hasn't started yet": "まだ始まっていません",
   "That thread is no longer here": "その thread はもうありません",
   "Post-quantum encryption": "耐量子暗号",
-  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "デバイスとコンピュータの間のすべて（オフラインのコンピュータを待つメッセージや通知の内容も含む）が、将来の量子コンピュータでも開けない方式で暗号化されるようになりました。各コンピュータの Codync も更新してください。このバージョンより前のアプリとコンピュータは接続できません。"
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "デバイスとコンピュータの間のすべて（オフラインのコンピュータを待つメッセージや通知の内容も含む）が、将来の量子コンピュータでも開けない方式で暗号化されるようになりました。各コンピュータの Codync も更新してください。このバージョンより前のアプリとコンピュータは接続できません。",
+  "From group {name}": "グループ「{name}」から開始",
+  "Started: {title}": "開始：{title}",
+  "Finished: {title}": "完了：{title}",
+  "Couldn't finish: {title}": "完了できませんでした：{title}",
+  "Stopped: {title}": "停止：{title}"
 }

@@ -25,7 +25,7 @@ codync-host status
 - The script puts `codync-host` in `~/.local/bin` (`/usr/local/bin` as root; set `CODYNC_BIN_DIR` to choose), checks its checksum, and restarts the service when you run it again to upgrade.
 - `codync-host install` sets up a systemd user service and saves your current `PATH` into it, so install Node and your agents first. If you add an agent later and the host doesn't find it, run `codync-host install` again.
 - Run `codync-host install` from a real login session (an SSH login, not `sudo su user`), or systemd can't reach your user's services.
-- Each user on a computer runs their own host, and two can't share a port. When another user's host already holds 19222, `codync-host install` says so; install yours on a free port with `codync-host install --port 19223` and open it with `codync-host tui --port 19223`. The terminal UI says the same when it reaches a host that refuses your token.
+- Each user on a computer runs their own host, and two can't share a port. When another user's host already holds 19222, `codync-host install` says so; install yours on a free port with `codync-host install --port 19223` and open it with `codync-host tui --port 19223`. The terminal UI says the same when it reaches a host that refuses your token, and then doesn't offer **I** (installing again can't take the port).
 
 `--host-only` also works on a Mac without a display.
 

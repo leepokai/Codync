@@ -28,6 +28,8 @@ codync-host status
 
 The script puts `codync-host` in `~/.local/bin` (`/usr/local/bin` as root; override with `CODYNC_BIN_DIR`), checks its SHA-256, and restarts the service on upgrade. `install` saves the current `PATH` into the service, so install Node and the agents first. If you add an agent later and the host doesn't find it, run `codync-host install` again. `install` needs a real login session (SSH login, not `sudo su user`), otherwise `systemctl --user` can't reach the user's service manager.
 
+One port holds one host: when another user on the machine already runs one on 19222 (a Codync Cloud computer runs `codync-agent`'s there), `install` stops with the port's error instead of leaving a service that can't bind, and `codync-host tui` against that host says it refuses this user's token (`data_dir()/token`) instead of offering `I`. Install yours on a free port (`codync-host install --port 19223`) and open it with `codync-host tui --port 19223`; `I` in the TUI installs on the TUI's own `--port`. Linux writes the unit only once the port is free, so a refused install keeps the previous unit.
+
 Other commands work the same as on a desktop: `codync-host pair`, `codync-host tui`, `codync-host uninstall` (keeps data in `~/.codync`). Logs go to the journal: `journalctl --user -u codync-host -f`.
 
 ## Reaching it from the phone

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs CI's checks for the parts of the repo a commit touches, on the staged files only: other
 # agents' uncommitted edits in this checkout don't count. Skip with `git commit --no-verify`.
+# One pre-commit runs at a time in a repository, and a check that already succeeded for the same
+# staged files and the same command is not run again (tools/pre-commit-guard.sh).
 set -eu
 
 staged_files=$(git diff --cached --name-only)
@@ -17,11 +19,12 @@ fi
 touches() { printf '%s\n' "$staged_files" | grep -Eq "$1"; }
 
 repo=$(git rev-parse --show-toplevel)
-# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a second).
-node "$repo/tools/repo-lint.mjs" --staged
+# shellcheck disable=SC1091 # the hook invokes shellcheck without -x, and passes the guard file on its own
+. "$repo/tools/pre-commit-guard.sh"
 # The host and Android builds share one snapshot and one build cache across the main checkout and all its worktrees,
-# so a commit from a new worktree builds warm; the lock keeps two commits from sharing them at once. Every other
-# check reads a private copy of the staged tree, so it never waits behind another commit's host run.
+# so a commit from a new worktree builds warm. The queue lock already lets one pre-commit run in this repository;
+# the snapshot lock keeps a second writer, including an older hook, off that copy. Every other check reads a private
+# copy of the staged tree.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 # Beside the build cache, in the main checkout's ignored host/target: not under .git, where cargo, listing a path
 # crate's files through git (host/vendor/noq-udp), takes .git for a bare repository and stops.
@@ -36,11 +39,26 @@ locked=""
 private=""
 
 cleanup() {
-    [ -z "$locked" ] || rm -rf "$lock"
-    [ -z "$private" ] || rm -rf "$private"
+    # Free the snapshot before the queue, so the commit that was waiting does not find it still taken.
+    # Re-exit with the status we entered with: the release command would otherwise become the hook's status.
+    status=$?
+    [ -z "$locked" ] || rm -rf "$lock" || true
+    [ -z "$private" ] || rm -rf "$private" || true
+    precommit_queue_release || true
+    exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
+
+# A second pre-commit in this repository waits here, instead of running its checks at the same time.
+precommit_queue_acquire
+
+# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a second).
+lint_key=$(precommit_check_key "node tools/repo-lint.mjs --staged")
+if ! precommit_reuse repo-lint "$lint_key" "the repository rules"; then
+    echo "Checking the repository rules..."
+    precommit_finish repo-lint "$lint_key" node "$repo/tools/repo-lint.mjs" --staged
+fi
 
 # Runs a command, and everything it starts, for at most $1 seconds: a hung test would otherwise hold
 # the commit, and every other commit waiting on the lock, until someone notices.
@@ -59,13 +77,32 @@ private_copy() {
 }
 
 # The staged tree in the shared snapshot ($snapshot), under the lock, for the host and Android builds.
+# A holder that exited without removing the directory is dropped (its pid is gone). The wait stops at the
+# same limit as the repository queue, so a leftover directory cannot hold the commit forever.
 shared_copy() {
     [ -n "$locked" ] && return
-    until mkdir "$lock" 2>/dev/null; do
+    snapshot_waited=0
+    snapshot_limit=$(precommit_queue_wait)
+    while ! mkdir "$lock" 2>/dev/null; do
+        snapshot_holder=$(cat "$lock/pid" 2>/dev/null || true)
+        if [ -n "$snapshot_holder" ] && ! kill -0 "$snapshot_holder" 2>/dev/null; then
+            rm -rf "$lock"
+            continue
+        fi
+        if [ "$snapshot_waited" -ge "$snapshot_limit" ]; then
+            echo "The shared pre-commit snapshot is still in use after ${snapshot_limit}s; stopped waiting so this commit is not left hanging." >&2
+            exit 1
+        fi
         echo "Waiting for another commit's host or Android checks..."
-        sleep 5
+        snapshot_step=5
+        if [ $((snapshot_limit - snapshot_waited)) -lt "$snapshot_step" ]; then
+            snapshot_step=$((snapshot_limit - snapshot_waited))
+        fi
+        sleep "$snapshot_step"
+        snapshot_waited=$((snapshot_waited + snapshot_step))
     done
     locked=1
+    printf '%s\n' "$$" > "$lock/pid"
     # Only the files that differ are rewritten: an unchanged file keeps its time, so cargo and Gradle rebuild only
     # what changed. node_modules are links to the checkout's own, made again by each check.
     staged=$(mktemp -d)
@@ -128,104 +165,173 @@ host_tests() {
 # The catalogs and What's new announcements the iPhone app shares with the desktop app and the terminal UI.
 shared_text='apps/ios/Kit/Sources/(CodyncKit/Resources/Languages|CodyncUI/Resources/Announcements)/'
 
-# The quick checks first, on a private copy: a commit fails fast, and never waits on the lock for them.
+# Each check runs in the current shell (so it can see private_copy's directory) and cds in a subshell.
+desktop_checks() { (cd "$private/apps/desktop" && npm run typecheck && npm run lint && npm test); }
+catalog_checks() { (cd "$private/apps/desktop" && node --test --experimental-strip-types src/renderer/lib/catalogs.test.ts); }
+web_checks() { (cd "$private/web" && npm run check:docs); }
+worker_checks() { (cd "$1" && npm run typecheck && npm test); }
+release_checks() { python3 "$private/tools/release-deploy-test.py" && node "$private/tools/release-pr-test.mjs"; }
+after_change_checks() {
+    node "$private/tools/after-change/plan-test.mjs" &&
+        node "$private/tools/stop-port-test.mjs" &&
+        node "$private/tools/hooks/bash-guard-test.mjs" &&
+        node "$private/tools/hooks/edit-guard-test.mjs"
+}
+lint_message_checks() { node "$private/tools/repo-lint-test.mjs" && node "$private/tools/commit-msg-test.mjs"; }
+review_checks() {
+    node "$private/tools/review-issue-pr/plan-test.mjs" && node "$private/tools/review-issue-pr/workflow-test.mjs"
+}
+swiftlint_checks() { (cd "$private/apps/ios" && swiftlint lint --strict --quiet); }
+screen_macos_checks() { (cd "$private" && xcrun swiftc -parse apps/screen-macos/*.swift); }
+android_checks() {
+    (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" nice -n 10 ./gradlew --console=plain -q --build-cache \
+        -Dorg.gradle.daemon.idletimeout=600000 -Pkotlin.compiler.execution.strategy=in-process \
+        :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
+}
+
+# The quick checks first, on a private copy, so a failure shows up before the host and Android builds.
+# They do not take the snapshot lock. The repository queue is already held for the whole hook.
 if touches "^(apps/desktop/|$shared_text)"; then
-    private_copy
-    echo "Checking the desktop app (typecheck, lint, test)..."
-    ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
-    (cd "$private/apps/desktop" && npm run typecheck && npm run lint && npm test)
+    desktop_key=$(precommit_check_key "npm run typecheck && npm run lint && npm test" \
+        apps/desktop apps/ios/Kit/Sources/CodyncKit/Resources/Languages apps/ios/Kit/Sources/CodyncUI/Resources/Announcements)
+    if ! precommit_reuse desktop "$desktop_key" "the desktop app (typecheck, lint, test)"; then
+        private_copy
+        echo "Checking the desktop app (typecheck, lint, test)..."
+        ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
+        precommit_finish desktop "$desktop_key" desktop_checks
+    fi
 # The desktop's catalog test also checks the iPhone, Android and terminal tr() phrases against the catalogs (#488):
 # a change to those alone runs just that test.
 elif touches '^(apps/ios/.*\.swift|apps/android/app/src/main/.*\.kt|host/src/tui/.*)$'; then
-    private_copy
-    echo "Checking the tr() phrases against the catalogs..."
-    ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
-    (cd "$private/apps/desktop" && node --test --experimental-strip-types src/renderer/lib/catalogs.test.ts)
+    catalog_key=$(precommit_check_key "node --test --experimental-strip-types src/renderer/lib/catalogs.test.ts" \
+        apps/ios apps/android/app/src/main host/src/tui apps/desktop/src/renderer/lib/catalogs.test.ts)
+    if ! precommit_reuse desktop-catalogs "$catalog_key" "the tr() phrases against the catalogs"; then
+        private_copy
+        echo "Checking the tr() phrases against the catalogs..."
+        ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
+        precommit_finish desktop-catalogs "$catalog_key" catalog_checks
+    fi
 fi
 
 if touches '^web/'; then
-    private_copy
-    echo "Checking the user manual (pages compile, links and anchors)..."
-    ln -sfn "$repo/web/node_modules" "$private/web/node_modules"
-    (cd "$private/web" && npm run check:docs)
+    web_key=$(precommit_check_key "npm run check:docs" web)
+    if ! precommit_reuse web "$web_key" "the user manual (pages compile, links and anchors)"; then
+        private_copy
+        echo "Checking the user manual (pages compile, links and anchors)..."
+        ln -sfn "$repo/web/node_modules" "$private/web/node_modules"
+        precommit_finish web "$web_key" web_checks
+    fi
 fi
 
 for dir in cloud relay discord private-relay; do
     if touches "^($dir/|docs/reference/fixtures/remote-relay-vectors\\.json)"; then
-        private_copy
-        echo "Checking $dir (typecheck, test)..."
-        ln -sfn "$repo/$dir/node_modules" "$private/$dir/node_modules"
-        (cd "$private/$dir" && npm run typecheck && npm test)
+        worker_key=$(precommit_check_key "cd $dir && npm run typecheck && npm test" \
+            "$dir" docs/reference/fixtures/remote-relay-vectors.json)
+        if ! precommit_reuse "$dir" "$worker_key" "$dir (typecheck, test)"; then
+            private_copy
+            echo "Checking $dir (typecheck, test)..."
+            ln -sfn "$repo/$dir/node_modules" "$private/$dir/node_modules"
+            precommit_finish "$dir" "$worker_key" worker_checks "$private/$dir"
+        fi
     fi
 done
 
 # The PR validation check reads the base branch's template, and no CI job runs its test.
 if touches '^(tools/pr-validation|\.github/pull_request_template\.md)'; then
-    private_copy
-    echo "Checking the PR validation script against the PR template..."
-    python3 "$private/tools/pr-validation-test.py"
+    pr_key=$(precommit_check_key "python3 tools/pr-validation-test.py" \
+        ":(glob)tools/pr-validation*" .github/pull_request_template.md)
+    if ! precommit_reuse pr-validation "$pr_key" "the PR validation script against the PR template"; then
+        private_copy
+        echo "Checking the PR validation script against the PR template..."
+        precommit_finish pr-validation "$pr_key" python3 "$private/tools/pr-validation-test.py"
+    fi
 fi
 
 # No CI job runs the release workflow's checks; they run the deploy script against fakes, never production. The
 # routes table is in: every route in it must stay one the deploy script can probe.
 if touches '^(tools/(release-deploy|release-pr-test|pr-gate)|\.claude/workflows/release-pr\.js|cloud/src/index\.ts$)'; then
-    private_copy
-    echo "Checking the release workflow and its deploy script..."
-    python3 "$private/tools/release-deploy-test.py"
-    node "$private/tools/release-pr-test.mjs"
+    release_key=$(precommit_check_key "python3 tools/release-deploy-test.py && node tools/release-pr-test.mjs" \
+        ":(glob)tools/release-deploy*" ":(glob)tools/release-pr-test*" ":(glob)tools/pr-gate*" \
+        .claude/workflows/release-pr.js cloud/src/index.ts)
+    if ! precommit_reuse release "$release_key" "the release workflow and its deploy script"; then
+        private_copy
+        echo "Checking the release workflow and its deploy script..."
+        precommit_finish release "$release_key" release_checks
+    fi
 fi
 
 # No CI job runs the worktree seeding hook's checks (scratch repos, macOS clones).
 if touches '^(tools/seed-worktree|\.githooks/post-checkout)'; then
-    private_copy
-    echo "Checking the worktree seeding hook..."
-    python3 "$private/tools/seed-worktree-test.py"
+    seed_key=$(precommit_check_key "python3 tools/seed-worktree-test.py" \
+        ":(glob)tools/seed-worktree*" .githooks/post-checkout)
+    if ! precommit_reuse seed-worktree "$seed_key" "the worktree seeding hook"; then
+        private_copy
+        echo "Checking the worktree seeding hook..."
+        precommit_finish seed-worktree "$seed_key" python3 "$private/tools/seed-worktree-test.py"
+    fi
 fi
 
 # No CI job runs the dev leftovers cleanup's checks (scratch repos).
 if touches '^tools/cleanup-dev-leftovers'; then
-    private_copy
-    echo "Checking the dev leftovers cleanup..."
-    python3 "$private/tools/cleanup-dev-leftovers-test.py"
+    cleanup_key=$(precommit_check_key "python3 tools/cleanup-dev-leftovers-test.py" ":(glob)tools/cleanup-dev-leftovers*")
+    if ! precommit_reuse cleanup-dev "$cleanup_key" "the dev leftovers cleanup"; then
+        private_copy
+        echo "Checking the dev leftovers cleanup..."
+        precommit_finish cleanup-dev "$cleanup_key" python3 "$private/tools/cleanup-dev-leftovers-test.py"
+    fi
 fi
 
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
 if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
-    private_copy
-    echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
-    node "$private/tools/after-change/plan-test.mjs"
-    node "$private/tools/stop-port-test.mjs"
-    node "$private/tools/hooks/bash-guard-test.mjs"
-    node "$private/tools/hooks/edit-guard-test.mjs"
+    after_key=$(precommit_check_key "after-change plan, stop-port, bash-guard and edit-guard tests" \
+        tools/after-change ":(glob)tools/stop-port*" tools/hooks .claude/workflows/after-change.js .claude/settings.json)
+    if ! precommit_reuse after-change "$after_key" "the after-change plan, workflow routing, stop-port and the Bash and edit guards"; then
+        private_copy
+        echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
+        precommit_finish after-change "$after_key" after_change_checks
+    fi
 fi
 
 # The repository lint and the commit message check run on every commit; their own checks run when they change.
 if touches '^tools/(repo-lint|commit-msg)'; then
-    private_copy
-    echo "Checking the repository lint and the commit message check..."
-    node "$private/tools/repo-lint-test.mjs"
-    node "$private/tools/commit-msg-test.mjs"
+    lint_test_key=$(precommit_check_key "node tools/repo-lint-test.mjs && node tools/commit-msg-test.mjs" \
+        ":(glob)tools/repo-lint*" ":(glob)tools/commit-msg*")
+    if ! precommit_reuse repo-lint-tests "$lint_test_key" "the repository lint and the commit message check"; then
+        private_copy
+        echo "Checking the repository lint and the commit message check..."
+        precommit_finish repo-lint-tests "$lint_test_key" lint_message_checks
+    fi
 fi
 
 # No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
 if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|tools/pr-security-scan\.py|\.claude/workflows/review-issue-pr\.js)'; then
-    private_copy
-    echo "Checking the review-issue-pr tiers and workflow routing..."
-    node "$private/tools/review-issue-pr/plan-test.mjs"
-    node "$private/tools/review-issue-pr/workflow-test.mjs"
+    review_key=$(precommit_check_key "review-issue-pr plan and workflow tests" \
+        tools/review-issue-pr tools/after-change/plan.mjs tools/pr-security-scan.py .claude/workflows/review-issue-pr.js)
+    if ! precommit_reuse review-issue-pr "$review_key" "the review-issue-pr tiers and workflow routing"; then
+        private_copy
+        echo "Checking the review-issue-pr tiers and workflow routing..."
+        precommit_finish review-issue-pr "$review_key" review_checks
+    fi
 fi
 
 if touches '^apps/screen-linux/'; then
-    private_copy
-    echo "Checking Linux screen helper formatting..."
-    cargo fmt --manifest-path "$private/apps/screen-linux/Cargo.toml" -- --check
+    screen_linux_key=$(precommit_check_key "cargo fmt --check apps/screen-linux" apps/screen-linux)
+    if ! precommit_reuse screen-linux "$screen_linux_key" "Linux screen helper formatting"; then
+        private_copy
+        echo "Checking Linux screen helper formatting..."
+        precommit_finish screen-linux "$screen_linux_key" \
+            cargo fmt --manifest-path "$private/apps/screen-linux/Cargo.toml" -- --check
+    fi
 fi
 
 if touches '^apps/ios/.*(\.swift|\.swiftlint\.yml)$'; then
     if command -v swiftlint >/dev/null 2>&1; then
-        private_copy
-        echo "Checking the iPhone app's UI rules (SwiftLint)..."
-        (cd "$private/apps/ios" && swiftlint lint --strict --quiet)
+        swiftlint_key=$(precommit_check_key "swiftlint lint --strict --quiet" apps/ios)
+        if ! precommit_reuse swiftlint "$swiftlint_key" "the iPhone app's UI rules (SwiftLint)"; then
+            private_copy
+            echo "Checking the iPhone app's UI rules (SwiftLint)..."
+            precommit_finish swiftlint "$swiftlint_key" swiftlint_checks
+        fi
     else
         echo "Skipping the iPhone app's SwiftLint check (brew install swiftlint)."
     fi
@@ -233,23 +339,49 @@ fi
 
 if touches '^apps/screen-macos/'; then
     if [ "$(uname -s)" = "Darwin" ]; then
-        private_copy
-        echo "Checking macOS screen helper syntax..."
-        xcrun swiftc -parse "$private"/apps/screen-macos/*.swift
+        screen_macos_key=$(precommit_check_key "xcrun swiftc -parse apps/screen-macos" apps/screen-macos)
+        if ! precommit_reuse screen-macos "$screen_macos_key" "macOS screen helper syntax"; then
+            private_copy
+            echo "Checking macOS screen helper syntax..."
+            precommit_finish screen-macos "$screen_macos_key" screen_macos_checks
+        fi
     else
         echo "Skipping macOS screen helper syntax check (requires macOS)."
     fi
 fi
 
-if touches '^\.githooks/'; then
-    if command -v shellcheck >/dev/null 2>&1; then
+# No CI job runs the pre-commit cache and queue checks (scratch repos, a lock held by another process).
+if touches '^(\.githooks/pre-commit|tools/pre-commit-guard)'; then
+    guard_key=$(precommit_check_key "python3 tools/pre-commit-guard-test.py" \
+        .githooks/pre-commit tools/pre-commit-guard.sh tools/pre-commit-guard-test.py)
+    if ! precommit_reuse precommit-guard "$guard_key" "the pre-commit cache and queue"; then
         private_copy
-        echo "Checking the git hooks (ShellCheck)..."
-        shellcheck -s sh "$private"/.githooks/*
+        echo "Checking the pre-commit cache and queue..."
+        precommit_finish precommit-guard "$guard_key" python3 "$private/tools/pre-commit-guard-test.py"
+    fi
+fi
+
+if touches '^(\.githooks/|tools/pre-commit-guard\.sh$)'; then
+    if command -v shellcheck >/dev/null 2>&1; then
+        shell_key=$(precommit_check_key "shellcheck -s sh .githooks and tools/pre-commit-guard.sh" \
+            .githooks tools/pre-commit-guard.sh)
+        if ! precommit_reuse shellcheck "$shell_key" "the git hooks (ShellCheck)"; then
+            private_copy
+            echo "Checking the git hooks (ShellCheck)..."
+            precommit_finish shellcheck "$shell_key" \
+                shellcheck -s sh "$private"/.githooks/* "$private/tools/pre-commit-guard.sh"
+        fi
     else
         echo "Skipping the git hooks' ShellCheck check (brew install shellcheck)."
     fi
 fi
+
+# The cargo checks. Arguments are the test targets host_tests prints.
+run_host() {
+    (cd "$snapshot/host" && export CARGO_TARGET_DIR="$build_cache" CARGO_PROFILE_DEV_DEBUG=0 &&
+        cargo fmt --all --check && nice -n 10 cargo clippy --workspace --all-targets -- -D warnings &&
+        within 2700 nice -n 10 cargo nextest run --workspace --profile precommit "$@")
+}
 
 # The builds last, in the shared snapshot under the lock.
 if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vectors\\.json|$shared_text)"; then
@@ -257,30 +389,34 @@ if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vect
         echo "The host checks run their tests with cargo-nextest, as CI does: cargo install cargo-nextest --locked"
         exit 1
     fi
-    shared_copy
-    cache_kb=$(du -sk "$build_cache" 2>/dev/null | cut -f1)
-    cache_gb=$(( ${cache_kb:-0} / 1048576 ))
-    if [ "$cache_gb" -ge "$build_cache_cap_gb" ]; then
-        echo "Clearing the host checks' build cache ($cache_gb GB of old builds)..."
-        rm -rf "$build_cache"
+    host_key=$(precommit_check_key "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace --profile precommit" \
+        host packaging/updates docs/reference/fixtures/remote-relay-vectors.json \
+        apps/ios/Kit/Sources/CodyncKit/Resources/Languages apps/ios/Kit/Sources/CodyncUI/Resources/Announcements)
+    if ! precommit_reuse host "$host_key" "the host (cargo fmt, clippy, test)"; then
+        shared_copy
+        cache_kb=$(du -sk "$build_cache" 2>/dev/null | cut -f1)
+        cache_gb=$(( ${cache_kb:-0} / 1048576 ))
+        if [ "$cache_gb" -ge "$build_cache_cap_gb" ]; then
+            echo "Clearing the host checks' build cache ($cache_gb GB of old builds)..."
+            rm -rf "$build_cache"
+        fi
+        # shellcheck disable=SC2046 # one cargo argument per line, none with spaces
+        set -- $(host_tests)
+        # Cargo only warns when a patch stops applying (host/vendor/noq-udp/CODYNC.md).
+        if grep -q '^\[\[patch.unused\]\]' "$snapshot/host/Cargo.lock" ||
+            grep -A2 '^name = "noq-udp"' "$snapshot/host/Cargo.lock" | grep -q '^source'; then
+            echo "noq-udp no longer comes from host/vendor/noq-udp: see host/vendor/noq-udp/CODYNC.md"
+            precommit_cache_drop host "$host_key"
+            exit 1
+        fi
+        echo "Checking the host (cargo fmt, clippy, test: ${*:-every target})..."
+        # nextest retries a flaky test and stops one that hangs after five minutes, runs the end-to-end tests two
+        # cores each, and leaves the slowest to CI (`host/.config/nextest.toml`). The outer limit only catches nextest
+        # itself hanging: a loaded machine runs the whole suite for well over 15 minutes without anything being stuck.
+        # No debug info: a failing test still names its file and line, the build links in half the time, and macOS
+        # keeps no object files beside the binaries. `nice` leaves the computer to what someone is using.
+        precommit_finish host "$host_key" run_host "$@"
     fi
-    # shellcheck disable=SC2046 # one cargo argument per line, none with spaces
-    set -- $(host_tests)
-    # Cargo only warns when a patch stops applying (host/vendor/noq-udp/CODYNC.md).
-    if grep -q '^\[\[patch.unused\]\]' "$snapshot/host/Cargo.lock" ||
-        grep -A2 '^name = "noq-udp"' "$snapshot/host/Cargo.lock" | grep -q '^source'; then
-        echo "noq-udp no longer comes from host/vendor/noq-udp: see host/vendor/noq-udp/CODYNC.md"
-        exit 1
-    fi
-    echo "Checking the host (cargo fmt, clippy, test: ${*:-every target})..."
-    # nextest retries a flaky test and stops one that hangs after five minutes, runs the end-to-end tests two
-    # cores each, and leaves the slowest to CI (`host/.config/nextest.toml`). The outer limit only catches nextest
-    # itself hanging: a loaded machine runs the whole suite for well over 15 minutes without anything being stuck.
-    # No debug info: a failing test still names its file and line, the build links in half the time, and macOS
-    # keeps no object files beside the binaries. `nice` leaves the computer to what someone is using.
-    (cd "$snapshot/host" && export CARGO_TARGET_DIR="$build_cache" CARGO_PROFILE_DEV_DEBUG=0 &&
-        cargo fmt --all --check && nice -n 10 cargo clippy --workspace --all-targets -- -D warnings &&
-        within 2700 nice -n 10 cargo nextest run --workspace --profile precommit "$@")
 fi
 
 # Markdown under apps/android/ (WhatsNew.md, the README) builds nothing.
@@ -289,13 +425,15 @@ if printf '%s\n' "$staged_files" | grep -v '^apps/android/.*\.md$' |
     # Gradle needs JDK 21: macOS finds it with java_home, elsewhere JAVA_HOME points at it.
     jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
     if [ -n "$jdk" ]; then
-        shared_copy
-        echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
-        # Kotlin compiles inside Gradle's daemon instead of a second one, and that daemon quits after ten idle
-        # minutes instead of three hours: neither holds gigabytes of memory between commits.
-        (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" nice -n 10 ./gradlew --console=plain -q --build-cache \
-            -Dorg.gradle.daemon.idletimeout=600000 -Pkotlin.compiler.execution.strategy=in-process \
-            :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
+        android_key=$(precommit_check_key "gradlew detekt core design app unit tests and debug Kotlin compile" \
+            apps/android apps/project.yml apps/ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames.json)
+        if ! precommit_reuse android "$android_key" "the Android app (UI rules, unit tests, compile, instrumentation tests compile)"; then
+            shared_copy
+            echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
+            # Kotlin compiles inside Gradle's daemon instead of a second one, and that daemon quits after ten idle
+            # minutes instead of three hours: neither holds gigabytes of memory between commits.
+            precommit_finish android "$android_key" android_checks
+        fi
     else
         echo "Skipping the Android checks (needs JDK 21)."
     fi

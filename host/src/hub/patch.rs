@@ -16,8 +16,10 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
             for (limit, value) in sent {
                 merged[k][limit] = value.clone();
             }
-        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "expectedLoginProfile" | "projectSettings")
-        {
+        } else if !matches!(
+            k.as_str(),
+            "id" | "createdAt" | "createdBy" | "lead" | "expectedLoginProfile" | "projectSettings"
+        ) {
             merged[k] = v.clone();
         }
     }

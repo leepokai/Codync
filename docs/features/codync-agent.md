@@ -158,6 +158,8 @@ downloaded). It runs for one agent on demand: `--version` is never run for the w
   | `Npx` | it has an npm package and `npx` is found | `npx -y <package>`, installed first without the handshake's timeout |
   | `Uvx` | it has a Python package and `uvx` is found | `uvx <package>` |
 
+  Archive request errors omit reqwest's attached URL before leaving the downloader: ACP registry URLs can be
+  short-lived signed asset links. The error keeps the transport cause and asset filename, not the signature query.
   Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npx install and one
   archive download run at a time (a lock each); uvx doesn't wait. An npx install that was cut
   short (the first Codex download takes minutes) is started over, as npx otherwise fails with "command not found" on
@@ -234,7 +236,7 @@ a channel of `Incoming`:
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
   `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Two version quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2) and `drops_servers` (OpenCode 2.x).
-- **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
+- **Failures by kind**: `FailureKind` (`NotSetUp`, `LaunchFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
   CodeBuddy's `data.category`), kept only when it is an identifier. From those:

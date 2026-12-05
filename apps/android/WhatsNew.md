@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.58.1
 ### zh-Hant
+- Agent 無法啟動或 ACP 下載失敗時，若有設定備援，Codync 會改試下一個 agent；只有對方實際回覆後才顯示已接手。閒置時切回會清楚標示是下一則訊息的選擇，下載錯誤也不再顯示臨時簽名網址。
 - 群組裡的 bot 可以直接開工：成員把結論變成自己的工作，在群組貼「已開始：…」，做完貼結果；bot 自己的聊天也看得到這項工作和報告。
 - 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
 - 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
@@ -26,6 +27,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 ### en-US
+- When an agent cannot start or its ACP build cannot download, Codync tries the next configured fallback. It confirms the handoff only after a successful response, labels idle switches as the next message's selection, and keeps temporary signed URLs out of download errors.
 - Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
 - New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.

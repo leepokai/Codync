@@ -37,7 +37,7 @@ When one side is too old for the other, the chat shows **Update this app** or **
 - **"… isn't set up on this computer"** (a thread's agent: **"… isn't installed on this computer"**): install the agent from **Extensions → Agents**, or on the computer yourself. See [Agents](/docs/agents#extensions-install-and-set-up-agents).
 - **The agent is installed but Codync doesn't find it**: the host looks on your login shell's `PATH`. On Linux the service keeps the `PATH` it had when you ran `codync-host install`, so run it again after installing an agent. See [How Codync finds installed agents](/docs/agents#how-codync-finds-installed-agents).
 - **A card asks you to sign in**: choose **Sign in** and follow the steps. See [Signing in](/docs/agents#signing-in).
-- **"Couldn't start the agent: …"** or **"the agent didn't answer the ACP handshake within …"**: the agent failed or hung while starting. The rest of the message is the agent's own error. Try the agent in a terminal on the computer to see the full error.
+- **"Couldn't start the agent: …"** or **"the agent didn't answer the ACP handshake within …"**: the agent failed or hung while starting. For a downloaded agent, the chat keeps the archive name and download cause but omits the temporary signed URL. If the bot has a fallback, Codync tries it and only says it carried on after that agent answers without an error. The desktop error card wraps long diagnostics to its width. Try the agent in a terminal on the computer to see the full error.
 - **Out of usage or rate limited**: give the bot a [fallback](/docs/agent-fallbacks) so another agent carries on.
 
 ## Git isn't installed

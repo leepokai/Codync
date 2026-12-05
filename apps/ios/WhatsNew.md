@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.58.1
 ### zh-Hant
+- Agent 無法啟動或 ACP 下載失敗時，若有設定備援，Codync 會改試下一個 agent；只有對方實際回覆後才顯示已接手。閒置時切回會清楚標示是下一則訊息的選擇，下載錯誤也不再顯示臨時簽名網址。
 - 群組裡的 bot 現在可以直接開工：群組討論出結論後，成員 bot 會把它變成自己的工作，在群組貼出「已開始：…」（點一下打開那個 thread），做完再貼一行結果。這項工作也會出現在 bot 自己的聊天裡，標示「從群組開始」，bot 知道是從哪個群組、要做什麼，完整報告也回到那裡。
 - 手機和電腦之間的端對端加密（連線、離線時排隊的訊息、通知內容）改用後量子的 X-Wing 金鑰交換：現在錄下的流量，日後也無法被量子電腦解開。電腦需要 Codync 2.58.1 以上，較舊的電腦會顯示「更新電腦上的 Codync」；已配對的電腦不必重新配對。
 - 新的「計劃 thread」：在 bot 的聊天打 /plan 加主題（或從 + 選單選「計劃」、在新 thread 頁開「先計劃」），bot 會在另一個 thread 裡跟你一起把計劃想清楚：它只讀不改你的檔案，計劃存在 Codync 裡，thread 頂端的按鈕可以看每個版本。計劃好了它會問你要不要開始，只有你按「開始工作」才會開一個照計劃做事的 thread；在計劃 thread 打 /start 也可以直接開始。
@@ -26,6 +27,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 ### en-US
+- When an agent cannot start or its ACP build cannot download, Codync tries the next configured fallback. It confirms the handoff only after a successful response, labels idle switches as the next message's selection, and keeps temporary signed URLs out of download errors.
 - Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
 - New plan threads: type /plan and a topic in a bot's chat (or pick Plan from the + menu, or turn on Plan first on the new-thread page), and the bot plans the work with you in a thread of its own. It only reads, never changes your files, and keeps the plan in Codync: the button at the top of the thread shows every version. When the plan is ready it asks whether to start, and only your Start working opens a thread that carries it out; /start in the plan thread starts it too.

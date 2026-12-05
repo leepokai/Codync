@@ -1,6 +1,7 @@
 # Agent fallbacks
 
-When a bot's agent can't answer (its usage ran out, it's rate limited or overloaded, signed out, or won't start), the
+When a bot's agent can't answer (its usage ran out, it's rate limited or overloaded, signed out, or won't start,
+including when Codync can't prepare or download its ACP build), the
 next agent in the bot's list carries the same turn on, in the same chat, with the same memory, workspace and tools.
 The bot goes back to its own agent once that one recovers ([#184](https://github.com/leepokai/Codync/issues/184)).
 A failure while the computer is offline moves nothing: every agent would fail the same way, so the turn waits for the
@@ -97,7 +98,7 @@ host's own `Failure`:
 | `outOfCredits` | Claude `billing_error`, `account_on_hold` | 6 h |
 | `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded` (its `codexErrorInfo`, as `rate_limit_exceeded` and `server_overloaded`); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
-| `notStarting` | `FailureKind::NotSetUp`, `Timeout`, `Exited` | 5 min |
+| `notStarting` | `FailureKind::NotSetUp`, `LaunchFailed`, `Timeout`, `Exited` | 5 min |
 | `modelMissing` | `model_not_found`, or the agent refusing the step's model (`FailureKind::NoModel`) | None: it's the bot's setup, not the agent's. The bot skips that step until its settings change |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
@@ -354,8 +355,11 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   login, picked in place like the bot's own, with its rest line) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
-- **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
-  on.") or the bot's own came back ("Back on Claude Code."); it unfolds to what the agent was told (past 8,000 bytes,
+- **Chat**: an automatic switch line appears only after the next agent answers without an error ("Claude Code reached
+  its usage limit (resets in 2 h). Codex carried on." or, when going back, "Back on Claude Code."). A failed startup,
+  prompt error or cancelled turn never announces a completed handoff. **Switch back** while idle instead says
+  "Claude Code is selected for the next message.": selecting it starts no turn. A completed switch unfolds to what
+  the agent was told (past 8,000 bytes,
   its start and its end: the messages in the middle are in the chat). Moving past a
   signed-out agent also posts its sign-in card (`connectionRequest` kind `agent`), whose Sign in opens the agent's
   sign-in sheet. A failure with

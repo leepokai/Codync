@@ -292,7 +292,7 @@ Every connection that signs in (the probe, the identity command, the install ste
 post-quantum key exchanges (`mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`) ahead of the host's
 `ssh -G`-resolved `KexAlgorithms` (falling back to `^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` only
 when nothing was resolved) whenever the local `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9+; asked once per
-run of the app, `sshHasPqKex`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts
+run of the app; `signInKex` in `ssh-process.ts`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts
 classical `ecdh-sha2-nistp256` first, so without it a Mac's tunnel was P-256 even to a server with ML-KEM; carrying the
 host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server.
 Windows' built-in OpenSSH and older Linux ones don't list it and keep their own order (an unknown name would make ssh

@@ -633,10 +633,10 @@ The following implemented clarifications take precedence over the original contr
   (iOS 26 URLSession) and Android (the app's own Conscrypt, `PostQuantumTls.kt`, installed as the first security
   provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
   (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
-  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (Electron/Chromium
-  default), iOS and the macOS screen helper (`stasel/WebRTC` 153 with `WebRTC-EnableDtlsPqc`), and Android
+  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (`src/main/index.ts` forces the
+  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 153 with `WebRTC-EnableDtlsPqc`), and Android
   (`io.github.webrtc-sdk:android` 150.7871.09 with `WebRTC-EnableDtlsPqc`).
-  The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are still classical X25519 on this
-  branch (covered separately), and Linux `codync-screen` (`gstreamer-webrtc` / OpenSSL) waits on OpenSSL 4.1+ and
+  The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are classical X25519 here (their
+  hybrid ML-KEM / X-Wing change is described in §6), and Linux `codync-screen` (`gstreamer-webrtc` / OpenSSL) waits on OpenSSL 4.1+ and
   GStreamer 1.28.6+/1.30 in target distros (falling back cleanly to DTLS 1.2).
 - Mailbox retention is bounded and is not cloud transcript storage. Phone-native SSH and team sharing are outside this contract. Screen media uses the separate short-lived TURN flow in [Remote screen](../features/remote-screen.md).

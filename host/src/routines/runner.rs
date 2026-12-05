@@ -214,28 +214,43 @@ impl Routines {
         let failed = matches!(status, Status::Failed | Status::Interrupted);
         // A run that hit its time limit could hold the bot that long again.
         let safe = failed && !ran.timed_out && !retry::acted(hub, id, ran.thread);
-        let (bot, withdrawn) = self.change(&hub.store, |s| {
+        let (bot, withdrawn, decisions) = self.change(&hub.store, |s| {
             let i = s.runs.iter().position(|r| r.id == id).context("routine run not found")?;
             let mut withdrawn = Vec::new();
+            let mut decisions = None;
             let r = &mut s.runs[i];
             if r.status.active() {
                 let now = now_ms();
                 r.status = status;
                 r.finished_at = Some(now);
                 r.detail = detail;
-                // A reply that ends in `(pass)` says nothing, even with a line before it (a quiet run that added a
-                // reason first): the text stays in the run's trace.
-                r.result = text.filter(|t| !crate::chat::group::ends_in_pass(t));
-                r.report_pending = r.result.is_some() || failed;
+                // 保留上游的静默结果语义，串联事件同样忽略以 (pass) 结尾的回复。
+                let reply = text.filter(|t| !crate::chat::group::ends_in_pass(t));
+                r.report_pending = reply.is_some() || failed;
                 if failed {
                     withdrawn = retry::after_failure(s, i, safe, now);
                 }
+                decisions = super::chain::emit(s, i, reply.as_deref());
+                s.runs[i].result = reply;
                 if !s.runs[i].retryable {
                     s.runs[i].event = Value::Null;
                 }
             }
-            Ok((s.runs[i].bot_id.clone(), withdrawn))
+            Ok((s.runs[i].bot_id.clone(), withdrawn, decisions))
         })?;
+        // change 已完成持久化并释放状态锁，此后才记录不含内容的串联决策。
+        if let Some(decisions) = decisions {
+            use crate::analytics::{RoutineChainDecision, routine_chain_decided};
+            for (decision, count) in [
+                (RoutineChainDecision::Queued, decisions.queued),
+                (RoutineChainDecision::Busy, decisions.busy),
+                (RoutineChainDecision::Depth, decisions.depth),
+            ] {
+                if count != 0 {
+                    routine_chain_decided(hub, decisions.upstream, decision, count);
+                }
+            }
+        }
         retry::withdraw(hub, &withdrawn);
         self.release(&bot);
         Ok(())

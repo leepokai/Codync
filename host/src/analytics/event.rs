@@ -161,6 +161,7 @@ pub enum Event {
     RoutineDeleted,
     RoutineRun,
     RoutineRetried,
+    RoutineChainDecided,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
@@ -523,6 +524,7 @@ impl Event {
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
+            Self::RoutineChainDecided => "routine_chain_decided",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",

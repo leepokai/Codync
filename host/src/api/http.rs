@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub fn router(hub: Arc<Hub>) -> Router {
@@ -75,8 +76,8 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
 /// A program on this computer sent a token this host doesn't hold: most often another user's Codync on the same
 /// port (`local_token_rejected`), whose terminal UI showed only "invalid token". Once per host run.
 fn report_rejected_token(hub: &Hub) {
-    static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    if !REPORTED.swap(true, Ordering::Relaxed) {
         crate::analytics::capture(hub, crate::analytics::Event::LocalTokenRejected, serde_json::Map::new());
     }
 }

@@ -366,11 +366,10 @@ async fn install_is_offered_only_when_it_can_help() {
     use crossterm::event::{KeyCode, KeyEvent};
     use ratatui::{Terminal, backend::TestBackend};
     let mut app = test_app();
-    app.url = "http://127.0.0.1:19222".into();
     app.error = Some(crate::tui::net::NOT_INSTALLED.into());
     assert!(app.offers_install(), "no host here: installing starts one");
     // Another user's host holds the port and refuses this user's token: a new install can't take the port.
-    app.error = Some(crate::tui::net::TOKEN_REFUSED.into());
+    app.error = Some(crate::tui::net::token_refused());
     assert!(!app.offers_install());
     app.on_key(KeyEvent::from(KeyCode::Char('I')));
     assert!(app.hint.is_none(), "I starts no install");
@@ -379,7 +378,7 @@ async fn install_is_offered_only_when_it_can_help() {
     let lines: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
     assert!(lines.contains("isn't yours"), "{lines}");
     assert!(!lines.contains("Press I"), "{lines}");
-    app.url = "http://10.0.0.2:19222".into();
+    app.on_this_computer = false;
     app.error = Some(crate::tui::net::NOT_INSTALLED.into());
     assert!(!app.offers_install(), "another computer's host isn't installed from here");
 }

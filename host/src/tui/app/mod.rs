@@ -106,6 +106,8 @@ pub struct App {
     pub url: String,
     /// Whether the host is this computer's. Attached with `--url` nothing tells: a tunnel's address looks local.
     pub on_this_computer: bool,
+    /// This computer's host port (`--port`), which `I` installs the host on.
+    pub port: u16,
     pub host: String,
     pub home: String,
     /// The host's version (`hello`): features newer than `MIN_HOST` check it.
@@ -252,6 +254,7 @@ impl App {
             tx,
             url,
             on_this_computer: true,
+            port: crate::service::DEFAULT_PORT,
             host: String::new(),
             home: String::new(),
             host_version: String::new(),

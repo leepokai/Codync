@@ -159,11 +159,12 @@ pub fn install(port: u16) -> Result<()> {
         );
         let file = systemd_unit();
         create_parent(&file)?;
-        std::fs::write(&file, unit).with_context(|| format!("writing {}", file.display()))?;
-        run("systemctl", &["--user", "daemon-reload"])?;
-        run("systemctl", &["--user", "stop", UNIT])?;
+        // Not installed yet is the normal case here; the unit is written only once the port is ours.
+        let _ = Command::new("systemctl").args(["--user", "stop", UNIT]).stderr(Stdio::null()).status();
         wait_for_host_exit()?;
         ensure_port_free(port)?;
+        std::fs::write(&file, unit).with_context(|| format!("writing {}", file.display()))?;
+        run("systemctl", &["--user", "daemon-reload"])?;
         run("systemctl", &["--user", "enable", "--now", UNIT])?;
         println!("Tip: `loginctl enable-linger $USER` keeps the host running while you're logged out.");
     }

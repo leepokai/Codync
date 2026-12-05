@@ -16,21 +16,22 @@ impl App {
         self.pick = pick;
     }
 
-    /// `codync-host install` with this same binary, for when nothing is listening yet.
     /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
     /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
     pub(in crate::tui) fn offers_install(&self) -> bool {
         self.bots.is_empty()
-            && (self.url.contains("127.0.0.1") || self.url.contains("localhost"))
-            && self.error.as_deref().is_some_and(|e| e != crate::tui::net::TOKEN_REFUSED)
+            && self.on_this_computer
+            && self.error.as_deref().is_some_and(|e| !crate::tui::net::is_token_refused(e))
     }
 
+    /// `codync-host install` on this TUI's port with this same binary, for when nothing is listening yet.
     pub(super) fn install_host(&mut self) {
         let Ok(exe) = std::env::current_exe() else { return };
         self.flash("Installing the host…");
         let tx = self.tx.clone();
+        let port = self.port.to_string();
         tokio::spawn(async move {
-            let out = tokio::process::Command::new(exe).arg("install").output().await;
+            let out = tokio::process::Command::new(exe).args(["install", "--port", &port]).output().await;
             let r = match out {
                 Ok(o) if o.status.success() => Ok(Value::Null),
                 Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()),

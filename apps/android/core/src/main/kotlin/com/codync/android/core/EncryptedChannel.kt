@@ -42,10 +42,35 @@ sealed interface LinkState {
     data class Ready(val route: HostRoute) : LinkState
     /** The relay says the computer isn't connected; [waking]: the relay is starting it (a cloud computer asleep). */
     data class ComputerOffline(val lastSeenAt: Long?, val waking: Boolean = false) : LinkState
-    data class Failed(val message: String, val status: Int? = null) : LinkState
+    /** [refusal]: the computer turned this app's channel version away (status 426), saying which side updates. */
+    data class Failed(val message: String, val status: Int? = null, val refusal: VersionRefusal? = null) : LinkState {
+        /** The failure as the error a caller throws, keeping the version refusal. */
+        val error: IOException get() = when {
+            refusal != null -> VersionRefused(refusal)
+            status != null -> HostError(status, message)
+            else -> IOException(message)
+        }
+
+        companion object {
+            fun of(error: Throwable) = Failed(
+                error.message ?: "Can't reach the computer.",
+                (error as? HostError)?.status,
+                (error as? VersionRefused)?.refusal,
+            )
+        }
+    }
 }
 
-class HostError(val status: Int, override val message: String) : IOException(message)
+open class HostError(val status: Int, override val message: String) : IOException(message)
+
+/** Statuses a retry doesn't change on its own: access was taken away (403), or one side must update (426). */
+private val terminalStatuses = setOf(403, 426)
+val HostError.isTerminal: Boolean get() = status in terminalStatuses
+val LinkState.Failed.isTerminal: Boolean get() = status in terminalStatuses
+
+/** The computer refused this app's channel version ([VersionRefusal]): retried with backoff while showing the update notice, never with another handshake version. */
+class VersionRefused(val refusal: VersionRefusal) : HostError(426,
+    if (refusal.hostVersion == null) "Update Codync on that computer." else "Update Codync to keep using it.")
 
 /** One encrypted connection; its owner decides when to reconnect and when to retire it. */
 class EncryptedChannel internal constructor(
@@ -88,7 +113,8 @@ class EncryptedChannel internal constructor(
             } catch (error: Throwable) {
                 val failure = if (error is ChannelClosed) when (error.code) {
                     4001, 4003, 4410 -> HostError(403, requireNotNull(error.message))
-                    4400 -> HostError(426, requireNotNull(error.message))
+                    // A close with no reject before it: a host that doesn't say its version.
+                    4400 -> VersionRefused(VersionRefusal(null, null))
                     else -> error
                 } else error
                 fail(failure)
@@ -148,7 +174,7 @@ class EncryptedChannel internal constructor(
             }
             "welcome" -> {
                 val current = requireNotNull(handshake) { "Unexpected host welcome" }
-                val keys = current.finish(requireNotNull(wire.text("ek")).decodeBase64Url(32),
+                val keys = current.finish(requireNotNull(wire.text("ct")).decodeBase64Url(XWing.CIPHERTEXT_SIZE),
                     requireNotNull(wire.text("sig")).decodeBase64Url(64))
                 writer.withLock {
                     handshake = null
@@ -164,7 +190,7 @@ class EncryptedChannel internal constructor(
                 throw when (wire.text("code")) {
                     // The computer couldn't confirm the account's approval lately; it may again, so the owner retries.
                     "leaseExpired" -> IOException(message ?: "The computer can't confirm this device's access right now. Try again shortly.")
-                    "unsupportedVersion" -> HostError(426, message ?: "Update Codync to connect to this computer.")
+                    "unsupportedVersion" -> VersionRefused(VersionRefusal(wire.text("version"), wire.text("minApp")))
                     else -> HostError(403, message ?: "This device isn't allowed on the computer. Pair it again.")
                 }
             }
@@ -226,7 +252,7 @@ class EncryptedChannel internal constructor(
         when (current) {
             is LinkState.Ready -> Unit
             is LinkState.ComputerOffline -> throw IOException("The computer is offline.")
-            is LinkState.Failed -> if (current.status != null) throw HostError(current.status, current.message) else throw IOException(current.message)
+            is LinkState.Failed -> throw current.error
             LinkState.Connecting -> error("Unreachable")
         }
     }
@@ -267,13 +293,14 @@ class EncryptedChannel internal constructor(
         }
     }
 
-    suspend fun enqueue(send: PendingSend) {
+    /** Seals [send] to the computer's [boxKey] ([Computer.pinnedBoxKey], as its latest `hello` pinned it) for the relay to hold. */
+    suspend fun enqueue(send: PendingSend, boxKey: ByteArray) {
         require(route == HostRoute.Relay && !pairing && send.files.isEmpty()) { "Only text can wait in the relay mailbox." }
         val inner = buildJsonObject {
             put("m", "send"); put("ts", System.currentTimeMillis())
             put("b", send.body())
         }
-        val blob = RelayCrypto.sealMailbox(inner.toString().toByteArray(), computer, identity, send.nonce)
+        val blob = RelayCrypto.sealMailbox(inner.toString().toByteArray(), computer.id, boxKey, identity, send.nonce)
         val result = mailboxRequest(send.nonce, buildJsonObject { put("t", "mbox.put"); put("nonce", send.nonce); put("d", blob) })
         if (result.text("t") == "mbox.err") throw IOException(result.text("code") ?: "The relay couldn't queue this message.")
     }
@@ -336,7 +363,7 @@ class EncryptedChannel internal constructor(
 
     private fun fail(error: Throwable) {
         if (closed) return
-        mutableState.value = LinkState.Failed(error.message ?: "Can't reach the computer.", (error as? HostError)?.status)
+        mutableState.value = LinkState.Failed.of(error)
         firstState.completeExceptionally(error)
         dropPending(error)
         close()

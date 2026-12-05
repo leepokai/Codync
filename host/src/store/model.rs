@@ -1,5 +1,6 @@
 //! Row and wire types: bot configs, lanes, entries and their kinds.
 
+use super::limits::Limits;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -140,6 +141,10 @@ pub struct BotConfig {
     /// one only, and the thread gets them even without a bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
+    /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
+    /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -212,6 +217,9 @@ pub struct BotConfig {
     /// The usage (percent of a plan window) past which [`Self::pause_near_limit`] pauses.
     #[serde(default = "default_pause_percent")]
     pub pause_near_limit_percent: u8,
+    /// The brakes on runaway work the user turned on (`limits`, see [`Limits`]): all off unless the user turns one on.
+    #[serde(default)]
+    pub limits: Limits,
     #[serde(default)]
     pub created_at: i64,
 }
@@ -311,6 +319,12 @@ impl BotConfig {
     /// A group reply thread (`chat::group::thread`): its bot answering one group, outside the box.
     pub fn is_room(&self) -> bool {
         self.is_thread() && is_room_id(&self.id)
+    }
+
+    /// A thread whose cards go to its bot's chat, where only a press answers them: every thread but a plan thread,
+    /// which is a conversation with the user of its own (its cards stay in it and take typed answers, as a chat's).
+    pub fn cards_in_chat(&self) -> bool {
+        self.is_thread() && !self.plan
     }
 
     /// A thread of the bot's box, on a task: a thread that isn't a group reply thread.

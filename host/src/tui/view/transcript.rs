@@ -151,8 +151,22 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
 /// A message's text, which find searches.
 fn message_text(out: &mut Built, e: &Entry, width: usize) {
     let text_from = out.lines.len();
-    out.lines.extend(md::render(e.text(), width, 1));
+    let text = group_task_text(e);
+    out.lines.extend(md::render(text.as_deref().unwrap_or(e.text()), width, 1));
     out.texts.push((text_from, out.lines.len()));
+}
+
+/// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
+/// stands, its title, and the first line of its result.
+fn group_task_text(e: &Entry) -> Option<String> {
+    use serde::Deserialize;
+    let marker = &e.data["groupTask"];
+    let status = crate::chat::group::work::Line::deserialize(&marker["status"]).ok()?;
+    let line = fill(&tr(status.template()), &[("title", marker["title"].as_str()?)]);
+    Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
+        Some(summary) => format!("{line}\n\n{summary}"),
+        None => line,
+    })
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
@@ -184,11 +198,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let mut body = if e.text().is_empty() {
                 vec![]
             } else {
-                // The skills it named stand out as the composer drew them (the apps' chips).
+                // The commands it named stand out as the composer drew them (the apps' capsules).
                 let spans: Vec<Span> = app
-                    .skill_pieces(e.text(), crate::market::Words::of(&e.data))
+                    .capsule_pieces(e.text(), crate::market::Words::of(&e.data))
                     .into_iter()
-                    .map(|(skill, s)| Span::styled(s.to_owned(), if skill { t.chip() } else { t.text }))
+                    .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
                     .collect();
                 md::wrap(&spans, width.saturating_sub(1), &[Span::raw(" › ")], &[Span::raw("   ")])
             };
@@ -344,6 +358,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · F tries again", e.notice_text())
             } else if e.continues() {
                 format!("{} · F continues", e.notice_text())
+            } else if e.plan_thread().is_some() {
+                format!("{} · {}", e.notice_text(), tr("↵ opens"))
             } else {
                 e.notice_text()
             };
@@ -384,6 +400,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }

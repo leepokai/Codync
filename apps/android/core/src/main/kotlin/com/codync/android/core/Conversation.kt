@@ -91,8 +91,7 @@ data class Entry(
             text.trim().trim('"', '.', '*').lowercase().let { it.isEmpty() || it == "(pass)" || it == "pass" }
 
         fun decode(value: JsonObject): Entry {
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-            val entry = WireJson.decodeFromJsonElement<Entry>(value).threadNamed()
+            val entry = WireJson.decodeFromJsonElement<Entry>(value)
             require(entry.id.isNotBlank() && entry.botId.isNotBlank() && entry.kind.isNotBlank() && entry.seq >= 0 && entry.rev >= 0) {
                 "The computer sent an invalid conversation update."
             }
@@ -248,8 +247,7 @@ sealed interface MirrorEvent {
             "bot" -> BotChanged(HostClient.decode(value.getValue("bot").jsonObject))
             "entry" -> EntryChanged(Entry.decode(value.getValue("entry").jsonObject))
             // One this app can't read is passed over: the catch-up carries none, and the thread's page fetches them again.
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0 (`taskEntry`, [threadOfEntryEvent]).
-            "threadEntry", "taskEntry" -> runCatching { ThreadEntryChanged(requireNotNull(value.threadOfEntryEvent()), Entry.decode(value.getValue("entry").jsonObject)) }
+            "threadEntry" -> runCatching { ThreadEntryChanged(requireNotNull(value.text("thread")), Entry.decode(value.getValue("entry").jsonObject)) }
                 .getOrDefault(Ignored)
             "usage" -> Usage(value.getValue("usage").jsonObject)
             "screen" -> Screen(value.getValue("screen").jsonObject)

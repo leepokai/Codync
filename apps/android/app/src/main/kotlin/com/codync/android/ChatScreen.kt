@@ -126,7 +126,7 @@ import kotlinx.coroutines.delay
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
-    LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id)) { details = null; reveal(askedCard.id) } }
+    LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
     val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot)), it.query) }.orEmpty()
     // A card or quote brought into view since find's last step is what the chat shows, without find's match.
@@ -185,7 +185,9 @@ import kotlinx.coroutines.delay
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
-            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) }) { peer = it }
+            openThread = { details = DetailsRequest(thread = it) },
+            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
+            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) }) { peer = it }
     }
     CodyncDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
@@ -299,7 +301,19 @@ private fun AppState.chatItems(bot: Bot) =
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
-    openCall: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit, openPeer: (String) -> Unit) {
+    openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
+    openMemberThread: (String, String) -> Unit, openPeer: (String) -> Unit) {
+    // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
+    // member's chat once the task left its work.
+    fun openGroupTask(state: AppState, link: GroupTask) {
+        val member = state.bots.firstOrNull { it.id == link.bot }?.let(state::withOlder)
+        val target = link.target(member?.work) ?: return
+        Analytics.capture(AnalyticsEvent.GroupTaskOpened(target == GroupTaskTarget.Thread))
+        when (target) {
+            GroupTaskTarget.Thread -> openMemberThread(link.bot, link.task)
+            GroupTaskTarget.Chat -> store.openBot(link.bot)
+        }
+    }
     val entries = state.chatEntries(bot)
     val items = state.chatItems(bot)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
@@ -341,7 +355,10 @@ private fun AppState.chatItems(bot: Bot) =
                 is ChatItem.Separator -> TimeSeparator(item.at)
                 is ChatItem.Message -> {
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
-                    if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
+                    // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
+                    val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
+                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
+                    else if (routine != null) RoutineNotice(item.entry, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
@@ -356,7 +373,7 @@ private fun AppState.chatItems(bot: Bot) =
                             // `quote_opened` shows `found: false` often.
                             Analytics.capture(AnalyticsEvent.QuoteOpened(items.any { (it as? ChatItem.Message)?.entry?.id == id }))
                             openQuote(id)
-                        })
+                        }, openGroupTask = { link -> openGroupTask(state, link) })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
                 is ChatItem.Exchanges -> BotMessageRow(item.group, state) { openPeer(item.group.peerId) }

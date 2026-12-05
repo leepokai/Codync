@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Network, NetworkComputer } from '@shared/network'
-import { Button } from '../../components/Controls'
+import { SESSION_WAKES } from '@shared/limits'
+import { Button, CardSection } from '../../components/Controls'
 import { Dialog, Sheet } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -12,6 +13,7 @@ import { copyOf, network, refreshNetwork } from '../../store/network'
 import { NetworkCard, type RulesOf } from './NetworkCard'
 import { CloudAssistantsCard } from './CloudAssistantsCard'
 import { SessionsCard } from './SessionsCard'
+import { LimitRow } from '../bots/Limits'
 import { AccessRulesCard } from './AccessRulesCard'
 import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
@@ -111,6 +113,12 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
         />
       ))}
       {!master && view.sessions?.length ? <SessionsCard sessions={view.sessions} /> : null}
+      {/* The computer's own limit: these sessions belong to no bot, so it isn't in a bot's Limits. */}
+      {!master && view.sessionWakes ? (
+        <CardSection title="Limits">
+          <LimitRow spec={SESSION_WAKES} limit={view.sessionWakes} set={(_, limit) => run(() => network.setSessionWakes(store, limit))} />
+        </CardSection>
+      ) : null}
       {assistants.length ? (
         <CloudAssistantsCard
           assistants={assistants}

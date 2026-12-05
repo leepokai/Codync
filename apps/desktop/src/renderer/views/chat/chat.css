@@ -219,6 +219,21 @@
   font-size: var(--text-caption);
   color: var(--secondary);
 }
+/* A plan's line (PlanNotice.tsx): it opens the plan thread, the plan's version or the working thread it names. */
+.chat-plan-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  color: var(--secondary);
+  transition: background-color var(--hover);
+}
+.chat-plan-notice:hover {
+  background: rgba(var(--text-rgb), 0.06);
+}
 .message {
   display: flex;
   flex-direction: column;
@@ -473,4 +488,15 @@
   .row-in {
     animation: fade-in 0.12s both;
   }
+}
+/* A member's task line in a group (`GroupTaskMessage`): it opens the task's thread. */
+.group-task-line {
+  display: block;
+  max-width: 100%;
+  text-align: start;
+  border-radius: var(--radius-xs);
+  transition: opacity var(--hover);
+}
+.group-task-line:hover {
+  opacity: 0.7;
 }

@@ -190,10 +190,11 @@ if touches '^tools/cleanup-dev-leftovers'; then
 fi
 
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
-if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
+if touches '^(tools/after-change/|tools/maestro-run|apps/maestro/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
     private_copy
     echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
     node "$private/tools/after-change/plan-test.mjs"
+    node "$private/tools/maestro-run-test.mjs"
     node "$private/tools/stop-port-test.mjs"
     node "$private/tools/hooks/bash-guard-test.mjs"
     node "$private/tools/hooks/edit-guard-test.mjs"

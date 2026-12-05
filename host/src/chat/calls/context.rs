@@ -353,6 +353,7 @@ pub(crate) mod tests {
             position: 0,
             hidden: false,
             plain: false,
+            plan: false,
             workflow: None,
             section: None,
             notify: None,
@@ -377,6 +378,7 @@ pub(crate) mod tests {
             slow_near_limit_percent: 75,
             pause_near_limit: false,
             pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             lead: false,
             created_at: 0,
         }

@@ -3,7 +3,7 @@ import { api, attach } from './sandbox.ts'
 
 test('typing / lists the bot\'s commands, and the keyboard moves, picks and hides', async () => {
   const { browser, page } = await attach()
-  // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query (`/fa`).
+  // Digits only: the list matches any part of a name, and letters of a stamp could match a typed query.
   const run = String(Date.now())
   const name = `Command Bot ${run}`
   const { skill } = await api<{ skill: { id: string } }>(page, 'installSkill', { name: `Menu Skill ${run}`, description: 'Checks the list', instructions: 'Say hi.' })
@@ -20,13 +20,16 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 
-    // Fast mode first, then Side question and New session, then the bot's skill.
+    // Side question, New session and Plan (a host with plan threads), then the bot's skill; no Fast mode (it is set in
+    // the run options), and each row's symbol says where it comes from.
     await field.fill('/')
     await expect(rows).toHaveCount(4)
-    await expect(rows.nth(0)).toContainText('Fast mode')
-    await expect(rows.nth(1)).toContainText('Side question')
-    await expect(rows.nth(2)).toContainText('New session')
+    await expect(rows.nth(0)).toContainText('Side question')
+    await expect(rows.nth(1)).toContainText('New session')
+    await expect(rows.nth(2)).toContainText('Plan')
+    await expect(rows.nth(2).locator('[data-symbol="list.bullet.clipboard"]')).toHaveCount(1)
     await expect(rows.nth(3)).toContainText('Checks the list')
+    await expect(rows.nth(3).locator('[data-symbol="book.pages"]')).toHaveCount(1)
     // The outline every floating layer has.
     expect(await page.locator('.composer-menu').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth)).toBe('1px')
 
@@ -67,6 +70,13 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await expect(field).toHaveAttribute('data-value', '/side ')
     expect(await sent()).toBe(0)
 
+    // Return on Plan fills in `/plan ` for the topic and sends nothing.
+    await field.fill('/plan')
+    await expect(rows).toHaveCount(1)
+    await field.press('Enter')
+    await expect(field).toHaveAttribute('data-value', '/plan ')
+    expect(await sent()).toBe(0)
+
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.fill('/')
     await expect(rows).toHaveCount(4)
@@ -77,15 +87,9 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await field.fill('/')
     await expect(rows).toHaveCount(4)
 
-    // Return runs Fast mode here: the box empties and the row now offers the opposite.
+    // `/fast` lists nothing: Fast mode is no command.
     await field.fill('/fa')
-    await expect(rows).toHaveCount(1)
-    const before = await rows.nth(0).textContent()
-    await field.press('Enter')
-    await expect(field).toHaveAttribute('data-value', '')
-    expect(await sent()).toBe(0)
-    await field.fill('/fa')
-    await expect(rows.nth(0)).not.toHaveText(before!)
+    await expect(rows).toHaveCount(0)
 
     // Return on a skill whose name is typed out sends the message.
     await field.fill(`/${skill.id}`)

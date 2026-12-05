@@ -142,6 +142,17 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         public init(label: String) { self.label = label }
     }
 
+    /// The group chat a member bot started it from (`add_task` in its reply there); only its name shows.
+    public struct FromGroup: Codable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
     /// Who started it: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
     /// run, another bot's request). Only the user's notify.
     public enum ThreadOrigin: String, Codable, Sendable { case user, bot }
@@ -250,6 +261,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var runsOnLogin: String?
     /// The outside app that started it over MCP (docs/features/mcp-access.md); nil for the user's own, and from an older host.
     public var startedBy: StartedBy?
+    /// The group chat its bot started it from; nil for any other, and from an older host.
+    public var group: FromGroup?
     /// The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); nil
     /// from a host before `threadModel`.
     public var model: ThreadSetup.Model?
@@ -297,6 +310,18 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public enum Awaiting: String, Codable, Hashable, Sendable {
         case user, chat, resend
     }
+    /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
+    public var kind: Kind
+    /// A plan's latest saved version; nil before its first save, and for work.
+    public var planDoc: PlanVersion?
+    /// A plan's working threads started from it (task ids), in the order they started.
+    public var started: [String]
+    /// A working task started from a plan: that plan and the version.
+    public var fromPlan: FromPlan?
+    /// What keeps a plan read only; nil for work, and where the host didn't say.
+    public var hold: PlanHold?
+    /// A plan's start card is open (its status then reads `needsYou`).
+    public var startCard: Bool
 
     /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
     public var fallbackRun: FallbackRun? {
@@ -320,9 +345,11 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
-                startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
+                startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
-                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil) {
+                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
+                startCard: Bool = false) {
         self.id = id
         self.title = title
         self.status = status
@@ -344,6 +371,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.agent = agent
         self.runsOn = runsOn
         self.startedBy = startedBy
+        self.group = group
         self.model = model
         self.loginProfile = loginProfile
         self.background = background
@@ -355,6 +383,12 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.fallback = fallback
         self.phase = phase
         self.awaiting = awaiting
+        self.kind = kind
+        self.planDoc = planDoc
+        self.started = started
+        self.fromPlan = fromPlan
+        self.hold = hold
+        self.startCard = startCard
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -365,8 +399,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
         status = try c.decode(Status.self, forKey: .status)
         activity = (try? c.decodeIfPresent(String.self, forKey: .activity)) ?? ""
-        // Hosts before 2.51.0 (`task`): goes when minHost reaches 2.51.0.
-        thread = (try? c.decodeIfPresent(String.self, forKey: .thread)) ?? OldHostWire.value(String.self, "task", from: decoder)
+        thread = try? c.decodeIfPresent(String.self, forKey: .thread)
         wait = try? c.decodeIfPresent(Wait.self, forKey: .wait)
         cutIn = (try? c.decodeIfPresent(Bool.self, forKey: .cutIn)) ?? false
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
@@ -384,6 +417,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
         runsOnLogin = (try? c.decodeIfPresent(String.self, forKey: .runsOnLogin)).flatMap { $0.isEmpty ? nil : $0 }
         startedBy = (try? c.decodeIfPresent(StartedBy.self, forKey: .startedBy)).flatMap { $0?.label.isEmpty == false ? $0 : nil }
+        // One without a name (or that doesn't read) says nothing rather than failing the row.
+        group = (try? c.decodeIfPresent(FromGroup.self, forKey: .group)).flatMap { $0?.name.isEmpty == false ? $0 : nil }
         model = try? c.decodeIfPresent(ThreadSetup.Model.self, forKey: .model)
         loginProfile = (try? c.decodeIfPresent(String.self, forKey: .loginProfile)).flatMap { $0.isEmpty ? nil : $0 }
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
@@ -398,6 +433,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
         phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil
         awaiting = (try? c.decodeIfPresent(Awaiting.self, forKey: .awaiting)) ?? nil
+        // A kind this app doesn't know (a newer host's) is ordinary work.
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)).flatMap { $0 } ?? .work
+        planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
+        started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
+        fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -413,6 +455,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
     /// bot's request, whose owner named it.
     public var canRename: Bool { source == nil }
+
+    /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
+    public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
 
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     public var takesSeat: Bool { seat ?? status.isLive }
@@ -469,6 +514,11 @@ public extension WorkTask {
     /// Which outside app started it, under the thread's title; nil for the user's own.
     func startedByLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
         startedBy.map { L10n.fill(tr("Started by {name} (MCP)"), ["name": $0.label]) }
+    }
+
+    /// The group chat its bot started it from, under the thread's title; nil for any other.
+    func groupLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        group.map { L10n.fill(tr("From group {name}"), ["name": $0.name]) }
     }
 
     /// Why a waiting task waits.

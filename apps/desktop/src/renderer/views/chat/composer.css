@@ -151,7 +151,7 @@
   pointer-events: none;
 }
 /* A picked skill: one token in the text, a quiet fill of the ink like the other chips, its name a step bolder. */
-.skill-chip {
+.command-capsule {
   /* Inline, so its fill and padding never make the line taller than the text around it. */
   display: inline;
   padding: 2px 5px;
@@ -164,7 +164,7 @@
   cursor: default;
   user-select: all;
 }
-.skill-chip-icon {
+.command-capsule-icon {
   /* As tall as the letters, the symbol centred in it, so the chip keeps the line's height. */
   display: inline-flex;
   align-items: center;

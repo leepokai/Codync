@@ -1,0 +1,119 @@
+import CodyncKit
+import SwiftUI
+
+/// A bot's Limits section: its usage brakes and its brakes on work without the user, each off by default, with the
+/// level it acts at (docs/features/usage-limits.md#usage-brakes). Only the ones the host has (its bots say).
+struct BotLimits: View {
+    @Binding var draft: BotDraft
+
+    private var nearUsage: [Limit.Key] { Limit.Key.nearUsage.filter { draft.limits?[$0.rawValue] != nil } }
+    private var withoutYou: [Limit.Key] { Limit.Key.withoutYou.filter { draft.limits?[$0.rawValue] != nil } }
+
+    var body: some View {
+        if draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil {
+            CardSection("Limits", fold: "bot.limits") {
+                LimitsHeading("Near usage limit")
+                brake("brake-slow", "Slow down near usage limit",
+                      detail: "Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
+                      on: \.slowNearLimit, percent: \.slowNearLimitPercent)
+                brake("brake-pause", "Pause bot-to-bot work near usage limit",
+                      detail: "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
+                      on: \.pauseNearLimit, percent: \.pauseNearLimitPercent)
+                ForEach(nearUsage, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
+                if !withoutYou.isEmpty {
+                    LimitsHeading("Work without you")
+                    ForEach(withoutYou, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
+                }
+            }
+            .animation(Motion.layout, value: [draft.slowNearLimit, draft.pauseNearLimit])
+            .animation(Motion.layout, value: draft.limits)
+        }
+    }
+
+    /// One brake: its switch, and while it's on, the percent it starts at; `id` names that Starts at row, so a test
+    /// reaches its stepper, not Threads at once's (Android's `brakeRow`).
+    @ViewBuilder
+    private func brake(_ id: String, _ title: String, detail: String, on: WritableKeyPath<BotDraft, Bool?>,
+                       percent: WritableKeyPath<BotDraft, Int?>) -> some View {
+        if let isOn = draft[keyPath: on] {
+            SwitchRow(title, detail: detail, isOn: Binding(get: { isOn }, set: { draft[keyPath: on] = $0 }))
+            if isOn, let at = draft[keyPath: percent] {
+                ValueRow("Starts at") {
+                    HStack(spacing: 10) {
+                        Text(verbatim: "\(at)%").monospacedDigit().foregroundStyle(Palette.text)
+                        Stepper(L10n.tr("Starts at"), value: Binding(get: { at }, set: { draft[keyPath: percent] = $0 }),
+                                in: Bot.brakePercents, step: Bot.brakeStep)
+                            .labelsHidden()
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(id)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+}
+
+/// A group of limits inside the Limits card (as the group editor labels its Members).
+struct LimitsHeading: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(L10n.tr(title))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.secondary)
+            .padding(.top, 4)
+    }
+}
+
+/// One limit of a `limits` map (a bot's or a group's): its switch, and while it's on, its number. Nothing when the
+/// host doesn't have it.
+struct LimitRows: View {
+    let key: Limit.Key
+    @Binding var limits: [String: Limit]?
+
+    var body: some View {
+        if let limit = limits?[key.rawValue] {
+            LimitControl(title: key.title, detail: key.detail, label: key.label, unit: key.unit, id: "limit-\(key.rawValue)",
+                         range: key.range, step: key.step,
+                         limit: Binding(get: { limit }, set: { limits?[key.rawValue] = $0 }))
+        }
+    }
+}
+
+/// A limit's switch and, while on, the stepper for its number (`id` on that row for tests).
+struct LimitControl: View {
+    let title: String
+    let detail: String
+    let label: String
+    let unit: Limit.Unit
+    let id: String
+    let range: ClosedRange<Int>
+    let step: Int
+    @Binding var limit: Limit
+
+    var body: some View {
+        SwitchRow(title, detail: detail, isOn: $limit.on)
+        if limit.on {
+            ValueRow(label) {
+                HStack(spacing: 10) {
+                    Text(verbatim: shown).monospacedDigit().foregroundStyle(Palette.text)
+                    Stepper(L10n.tr(label), value: $limit.at, in: range, step: step).labelsHidden()
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(id)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    private var shown: String {
+        switch unit {
+        case .percent: "\(limit.at)%"
+        case .minutes: L10n.fill(L10n.tr("{count} min"), ["count": "\(limit.at)"])
+        case .count: "\(limit.at)"
+        }
+    }
+}

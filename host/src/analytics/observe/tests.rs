@@ -463,6 +463,16 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) =
         observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimitPercent": 75})).unwrap();
     assert!(p.get("slowNearLimitPercent").is_none(), "75 already");
+    let limits = json!({"waitingTasks": {"on": true, "at": 20}, "groupRounds": {"on": false, "at": 5}, "newer": {}});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "limits": limits})).unwrap();
+    assert_eq!((&p["waitingTasks"], &p["groupRoundsAt"]), (&json!(true), &json!(5)));
+    assert!(p.get("waitingTasksAt").is_none() && p.get("groupRounds").is_none(), "unchanged: 20, off");
+    let wakes = json!({"on": true, "at": 6});
+    let (e, p) = observe_call(&hub, &Caller::Local, "setSessionWakes", &wakes).unwrap();
+    assert_eq!(
+        (e, &p["setting"], &p["on"], &p["at"]),
+        (Event::SettingChanged, &json!("session_wakes"), &json!(true), &json!(6))
+    );
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =

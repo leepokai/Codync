@@ -119,6 +119,8 @@ impl Store {
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
+        // A plan thread's plans (`chat::plan`).
+        c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
         // Its dreaming bookmark, notices' revisions and the record of its moved memory.
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
@@ -290,6 +292,7 @@ mod tests {
             position: 0,
             hidden: false,
             plain: false,
+            plan: false,
             workflow: None,
             section: None,
             notify: None,
@@ -314,6 +317,7 @@ mod tests {
             slow_near_limit_percent: 75,
             pause_near_limit: false,
             pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

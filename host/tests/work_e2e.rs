@@ -148,11 +148,13 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
     // The watchdog looks every second here, not every five minutes.
     let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    // Spaced out by the bot's watchdog limit (off by default: then every look may wake it).
+    host.call("updateBot", json!({"id": bot, "limits": {"watchdogWakes": {"on": true, "at": 60}}})).await;
     host.reply(&bot, "ADD Tail the log|LOOP HOLD:tail").await;
 
     let looked = reply(&host, &bot, "Watchdog:").await;
     assert_eq!(looked, "Watchdog: it has called \"Read the log\" 6 times in a row");
-    // It went on looking meanwhile: the bot is woken for a thread at most once an hour.
+    // It went on looking meanwhile: the bot is woken for a thread at most once in the limit's 60 minutes.
     tokio::time::sleep(Duration::from_secs(3)).await;
     let woken: Vec<Value> = logged(&host.workspace(&bot), "prompts.jsonl")
         .into_iter()
@@ -288,7 +290,11 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     tokio::time::sleep(Duration::from_secs(2)).await;
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
     let alive = std::process::Command::new("/bin/kill").args(["-0", pid.trim()]).status().unwrap().success();
+    // Looking back at it shows the same phase.
+    host.reply(&bot, "RECALL Review").await;
+    let recalled = reply(&host, &bot, "Recalled").await;
     release(&host, &bot, "review");
+    assert!(recalled.ends_with("| background, next thread"), "{recalled}");
     assert_eq!(now["status"], "working", "its background work still runs, so the task isn't over: {now}");
     assert_eq!((&now["phase"], &now["next"]), (&json!("background"), &json!("thread")), "{now}");
     assert_ne!(now["result"], progress, "a progress line isn't its report");
@@ -2721,15 +2727,27 @@ async fn a_bots_thread_keeps_its_conversation_on_another_model() {
 }
 
 #[tokio::test]
-async fn the_bot_asks_a_working_task_and_gets_its_answer_apart_from_its_report() {
+async fn the_bot_asks_a_working_task_and_its_answer_comes_back_later_as_a_turn_of_its_own() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
     host.reply(&bot, "ADD Working|HOLD:working").await;
-    task(&host, &bot, "Working", "working").await;
-    host.reply(&bot, "ASKTASK Working|How far along are you?").await;
-    let asked = reply(&host, &bot, "Asked:").await;
-    assert!(asked.contains("\"answer\":\"Answer: How far along are you?\""), "{asked}");
-    // The thread heard it as its bot's question.
+    let working = task(&host, &bot, "Working", "working").await;
+    // The call returns at once: the thread answers a moment later, and the bot's turn is long over by then.
+    host.reply(&bot, "TELL Working|SLOW How far along are you?|now|reply").await;
+    let asked = reply(&host, &bot, "Told:").await;
+    let said = async |prefix: &str| text_starting(&host, &bot, prefix).await;
+    assert!(asked.contains("comes to you later"), "{asked}");
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": working["thread"]})).await;
+    let answer = entries["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["data"]["text"].as_str())
+        .any(|t| t.contains("Answer:"));
+    assert!(!answer, "the call returned before the thread answered");
+    common::eventually("the answer's turn", Duration::from_secs(30), async || said("Answered:").await.is_some()).await;
+    assert_eq!(said("Answered:").await.unwrap(), "Answered: Answer: SLOW How far along are you?");
+    // The thread heard it as its bot's question, in its running turn.
     let heard = logged(&host.workspace(&bot), "prompts.jsonl");
     assert!(heard.iter().all(|p| !p["text"].as_str().unwrap().contains("asks you this")), "it joined the turn");
 
@@ -2738,10 +2756,35 @@ async fn the_bot_asks_a_working_task_and_gets_its_answer_apart_from_its_report()
     let report = relayed_for(&host, &bot, "Working").await;
     assert!(!report.contains("Answer:"), "{report}");
     task(&host, &bot, "Working", "done").await;
-    // An ended task is refused: its report came already.
-    host.reply(&bot, "ASKTASK Working|And now?").await;
-    let refused = reply(&host, &bot, "Refused:").await;
-    assert!(refused.contains("has ended"), "{refused}");
+    // An ended task has no turn to answer from: it goes on from the question, and answers in its report.
+    host.reply(&bot, "TELL Working|And now?|reply").await;
+    let reopened = wait("the second Told:", async || {
+        let texts =
+            history(&host, &bot).await.into_iter().filter_map(|e| e["data"]["text"].as_str().map(str::to_owned));
+        texts.filter(|t| t.starts_with("Told:") || t.starts_with("Refused:")).nth(1)
+    })
+    .await;
+    assert!(reopened.contains("works again") && reopened.contains("its answer is in its report"), "{reopened}");
+}
+
+/// Without `now` the question waits for the thread's running turn to end, which doesn't end the task: the question is
+/// a turn of its own, whose answer comes to the bot's chat apart, and, the turn's last message, is the report too.
+#[tokio::test]
+async fn a_question_without_now_is_answered_once_the_running_turn_ends() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Working|HOLD:working").await;
+    task(&host, &bot, "Working", "working").await;
+    host.reply(&bot, "TELL Working|How far?|reply").await;
+    let asked = reply(&host, &bot, "Told:").await;
+    assert!(asked.contains("once its current turn ends"), "{asked}");
+    release(&host, &bot, "working");
+    let answered = async || text_starting(&host, &bot, "Answered:").await;
+    common::eventually("the answer's turn", Duration::from_secs(30), async || answered().await.is_some()).await;
+    assert_eq!(answered().await.unwrap(), "Answered: Answer: How far?");
+    task(&host, &bot, "Working", "done").await;
+    let report = wait("its report", async || relayed(&host, &bot).await.pop()).await;
+    assert_eq!(report, "Relayed: Answer: How far?");
 }
 
 /// The first message in `bot`'s chat that starts with `prefix`.
@@ -2756,30 +2799,14 @@ async fn an_agent_that_cannot_take_the_question_mid_turn_answers_it_in_a_turn_of
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Working|HOLD:working").await;
     task(&host, &bot, "Working", "working").await;
-    host.reply(&bot, "ASKTASK Working|Which file?").await;
-    let asked = reply(&host, &bot, "Asked:").await;
-    assert!(asked.contains("\"answer\":\"Answer: Which file?\""), "{asked}");
+    host.reply(&bot, "TELL Working|Which file?|now|reply").await;
     // Its running turn stopped for the question, and its answer, the turn's last message, is its report too.
     task(&host, &bot, "Working", "done").await;
     let report = wait("its report", async || relayed(&host, &bot).await.pop()).await;
     assert_eq!(report, "Relayed: Answer: Which file?");
-}
-
-#[tokio::test]
-async fn an_answer_after_the_minute_comes_to_the_bot_as_a_turn_of_its_own() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
-    host.reply(&bot, "ADD Working|HOLD:working").await;
-    task(&host, &bot, "Working", "working").await;
-    host.call("send", json!({"botId": bot, "text": "ASKTASK Working|SLOW how far?"})).await;
-    let said = async |prefix: &str| text_starting(&host, &bot, prefix).await;
-    common::eventually("the call to give up", Duration::from_secs(90), async || said("Asked:").await.is_some()).await;
-    assert!(said("Asked:").await.unwrap().contains("no answer yet"));
-    common::eventually("the late answer's turn", Duration::from_secs(30), async || said("Late:").await.is_some()).await;
-    assert_eq!(said("Late:").await.unwrap(), "Late: Answer: SLOW how far?");
-    release(&host, &bot, "working");
-    let report = relayed_for(&host, &bot, "Working").await;
-    assert!(!report.contains("Answer:"), "{report}");
+    let answered = async || text_starting(&host, &bot, "Answered:").await;
+    common::eventually("the answer's turn", Duration::from_secs(30), async || answered().await.is_some()).await;
+    assert_eq!(answered().await.unwrap(), "Answered: Answer: Which file?");
 }
 
 #[tokio::test]
@@ -3080,6 +3107,10 @@ async fn the_usage_brakes_are_off_until_the_user_turns_them_on() {
         let refused = host.refused("updateBot", json!({"id": bot, "slowNearLimitPercent": percent})).await;
         assert_eq!(refused, "slowNearLimitPercent and pauseNearLimitPercent are 50 to 95 in steps of 5");
     }
+    for at in [0, 3] {
+        let refused = host.refused("updateBot", json!({"id": bot, "limits": {"waitingTasks": {"on": true, "at": at}}}));
+        assert_eq!(refused.await, "limits.waitingTasks is 5 to 100 in steps of 5");
+    }
     assert_eq!(row(&host, &bot).await["slowNearLimit"], false, "off unless turned on");
     host.call("updateBot", json!({"id": bot, "slowNearLimit": true})).await;
     assert_eq!(row(&host, &bot).await["slowNearLimit"], true);
@@ -3123,4 +3154,75 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
     assert!(in_group.contains("only a bot's own chat"), "{in_group}");
     let unknown = host.refused("rewind", json!({"botId": bot, "entryId": "nowhere"})).await;
     assert!(unknown.contains("isn't in this chat"), "{unknown}");
+}
+
+/// The first line a plan thread is opened with, which names it.
+const PLAN_TOPIC: &str = "Login PLAN:write PLAN:ls PLAN:rm PLAN:memory PLAN:add PLAN:save PLAN:propose";
+
+#[tokio::test]
+async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_users_yes() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    let started = host.call("startThread", json!({"botId": bot, "text": PLAN_TOPIC, "plan": true})).await;
+
+    // Every request is the host's to answer, with no card: writes and commands off the list refused, reads let through.
+    let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
+    let said = done["result"].as_str().unwrap();
+    assert!(said.contains("write reject") && said.contains("ls allow") && said.contains("rm reject"), "{said}");
+    assert!(said.contains("Refused: edit_memory isn't available"), "memory is read only: {said}");
+    assert!(said.contains("add_task isn't available in a plan thread"), "{said}");
+    assert!(said.contains("Saved: {\"version\":1}") && said.contains("Proposed: "), "{said}");
+    assert!(!host.workspace(&bot).join("made.txt").exists());
+    assert_eq!((&done["kind"], &done["planDoc"]["version"]), (&json!("plan"), &json!(1)));
+    // The test agent is none Codync checked, so it plans on a throwaway copy, while its row names the user's folder.
+    assert_eq!(done["hold"], "copy");
+    assert_eq!(done["seat"], false, "a plan takes no seat");
+    let start_card = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["status"] == "needsYou").await;
+    assert_eq!(start_card["startCard"], true);
+
+    let plan = host.call("readPlan", json!({"botId": bot, "taskId": started["taskId"]})).await;
+    assert_eq!((&plan["title"], &plan["version"]), (&json!("Fix the login"), &json!(1)));
+    assert_eq!(plan["text"], "# Fix the login\n\n1. Read the form");
+
+    // Its card is in the plan thread, never the chat; only the user's yes starts the bot's work from the plan.
+    let entries = transcript(&host, &bot, &done).await;
+    let card = entries.iter().find(|e| e["data"]["planStart"].is_object()).expect("the start card is in the thread");
+    assert!(entries.iter().any(|e| e["data"]["planDoc"]["version"] == 1), "a row says the plan was saved");
+    assert!(history(&host, &bot).await.iter().all(|e| e["data"]["planStart"].is_null()));
+    assert!(!work(&host, &bot).await.iter().any(|r| r["fromPlan"].is_object()), "the agent can't start work");
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "Start working"})).await;
+    let working = wait_for_row(&host, &bot, "Fix the login", |r| r["fromPlan"].is_object()).await;
+    assert_eq!(working["fromPlan"], json!({"task": started["taskId"], "version": 1}));
+    assert_eq!(working["origin"], "bot", "the bot's work, which reports in its chat");
+    wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["started"] == json!([working["id"]])).await;
+    wait("the chat to be told", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["data"]["planThread"]["id"] == started["taskId"])
+    })
+    .await;
+    result(&host, &bot, "Fix the login", "Report Fix the login").await;
+}
+
+#[tokio::test]
+async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.call("startThread", json!({"botId": bot, "text": "Not a plan PLAN:save"})).await;
+    let done = result(&host, &bot, "Not a plan PLAN:save", "Plan:").await;
+    assert!(done["result"].as_str().unwrap().contains("save_plan works only in a plan thread"), "{done}");
+
+    // `/plan <topic>` in the chat opens one, never a turn of the bot's own, with a notice that opens it.
+    host.call("send", json!({"botId": bot, "text": "/plan Tidy the docs PLAN:save", "clientNonce": "p1"})).await;
+    let notice = wait("the plan's notice", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["data"]["planThread"].is_object())
+    })
+    .await;
+    assert_eq!(notice["data"]["text"], "Planning · Tidy the docs PLAN:save");
+    let opened = result(&host, &bot, "Tidy the docs PLAN:save", "Plan: Saved").await;
+    assert_eq!(opened["kind"], "plan");
+    assert_eq!(opened["seat"], false, "a plan takes no seat: the apps list it under Outside the limit");
+    let entries = transcript(&host, &bot, &opened).await;
+    assert!(
+        entries[0]["data"]["planContext"].as_str().is_some_and(|c| c.contains("/plan Tidy the docs")),
+        "{entries:?}"
+    );
 }

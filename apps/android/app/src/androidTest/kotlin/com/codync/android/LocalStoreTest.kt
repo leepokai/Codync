@@ -115,6 +115,44 @@ class LocalStoreTest {
         } finally { store.erase() }
     }
 
+    @Test fun anIdentityFromBeforeXWingKeepsItsDeviceKeyAndGetsAFreshPushKey() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = "test-${java.util.UUID.randomUUID()}"
+        val store = LocalStore(context, scope)
+        try {
+            store.identity() // Makes this scope's Keystore key.
+            // The record before X-Wing: the signing seed, then an X25519 push seed, 64 bytes sealed the same way.
+            val signing = ByteArray(32) { 3 }
+            val oldPush = ByteArray(32) { 12 }
+            val scopeId = java.security.MessageDigest.getInstance("SHA-256").digest(scope.toByteArray()).joinToString("") { "%02x".format(it) }
+            val keys = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, keys.getKey("codync.identity.$scopeId", null) as javax.crypto.SecretKey)
+            cipher.updateAAD(scopeId.toByteArray())
+            File(store.directory, "identity").writeBytes(cipher.iv + cipher.doFinal(signing + oldPush))
+
+            val upgraded = store.identity()
+            val classical = DeviceIdentity(signing, oldPush)
+            // Computers still know this phone; the push key is new, never the old seed's.
+            assertEquals(classical.publicKey, upgraded.publicKey)
+            assertNotEquals(classical.pushKey, upgraded.pushKey)
+            assertEquals(1216, java.util.Base64.getUrlDecoder().decode(upgraded.pushKey).size)
+            // Upgraded once, in place.
+            assertEquals(upgraded.pushKey, LocalStore(context, scope).identity().pushKey)
+        } finally { store.erase() }
+    }
+
+    @Test fun aComputerSavedWithAClassicalBoxKeyStaysWithItsKeyUnpinned() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = LocalStore(context, "test-${java.util.UUID.randomUUID()}")
+        try {
+            val computer = computer(1, "Mac mini")
+            val classical = computer.copy(boxKey = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 2 }))
+            File(store.directory, "computers.json").writeText(Json.encodeToString(listOf(classical)))
+            assertEquals(listOf(computer), store.computers())
+        } finally { store.erase() }
+    }
+
     @Test fun cryptoOpensTheSharedPushVectorOnAndroidWithoutARegisteredProvider() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val fixture = assets.open("remote-relay-vectors.json").bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }

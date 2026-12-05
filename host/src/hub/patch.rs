@@ -5,11 +5,18 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation, lead and project settings fields never change here.
+/// clears it. The id, creation, lead, login snapshot and project settings fields never change here.
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "expectedLoginProfile" | "projectSettings")
+        if k == "limits"
+            && let Some(sent) = v.as_object()
+        {
+            // The limits an app sends join the saved ones: one it leaves out keeps what the user set.
+            for (limit, value) in sent {
+                merged[k][limit] = value.clone();
+            }
+        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "expectedLoginProfile" | "projectSettings")
         {
             merged[k] = v.clone();
         }
@@ -65,6 +72,18 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn a_patch_keeps_the_saved_limits_it_leaves_out() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "limits": {"waitingRequests": {"on": true, "at": 32}}}))
+        .expect("a bot config");
+        let cfg =
+            patched(&stored, &json!({"limits": {"waitingTasks": {"on": true, "at": 20}}})).expect("a valid patch");
+        let limits = serde_json::to_value(&cfg.limits).expect("limits serialize");
+        assert_eq!(limits["waitingRequests"], json!({"on": true, "at": 32}), "left out: kept");
+        assert_eq!(limits["waitingTasks"], json!({"on": true, "at": 20}));
     }
 
     #[test]

@@ -101,6 +101,12 @@ impl Actor {
         {
             prompt = format!("{prompt}\n\n[Codync: {lines}]");
         }
+        // Work it started from a group chat, which this chat didn't see: told once (cleared when the turn went
+        // through), before what it answers.
+        if own_chat && let Some((count, notes)) = crate::chat::group::work::notes(&self.hub.store, &self.cfg.id) {
+            prompt = format!("{notes}\n\n{prompt}");
+            self.group_notes = count;
+        }
         Ok(prompt)
     }
 
@@ -217,7 +223,7 @@ impl Actor {
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
-        work::ask::heard(&self.hub, &self.cfg, entry_ids);
+        work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
@@ -412,6 +418,7 @@ impl Actor {
         self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.told = None;
+        self.group_notes = 0;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;
         self.announce = None;
@@ -618,6 +625,10 @@ impl Actor {
         }
         if done.is_ok() {
             self.file_codex_session();
+            let notes = std::mem::take(&mut self.group_notes);
+            if notes > 0 {
+                crate::chat::group::work::told(&self.hub.store, &self.cfg.id, notes);
+            }
         }
         if let (Some(user), Some(agent), "end_turn") = (self.turn_text.take(), &final_text, stop_reason.as_str()) {
             let turn = crate::chat::naming::Turn { user, agent: agent.clone() };
@@ -722,6 +733,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
+        let adapter = self.conn.as_ref().and_then(|c| c.sessions.name.as_deref());
         let end = TurnEnd {
             outcome,
             stop_reason,
@@ -732,6 +744,7 @@ impl Actor {
             context_bytes,
             reminders,
             refusal_mentions_limit,
+            adapter,
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }

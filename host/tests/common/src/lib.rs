@@ -57,6 +57,8 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             // And reads itself as online, so an agent's failure never depends on the machine's network
             // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
             .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
+            // And keeps a plan thread's throwaway copies with `home`, out of the computer's cache folder.
+            .env("CODYNC_PLAN_COPIES", home.join("plan-copies"))
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))
@@ -106,8 +108,9 @@ pub async fn ready(base: &str, home: &Path) -> Result<(), String> {
 /// test's own limit (launchd gives `HOST_EXIT`, 40 s): an agent's background program keeps the host
 /// waiting its whole 10 s exit grace.
 pub fn stop(child: &mut Child) {
-    // Where no `kill` delivers it (Windows), waiting would only delay the kill.
-    let signalled = Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
+    // Windows has no signal to ask with, and Git Bash's `kill` reads the number as one of its own process ids, so it
+    // can end another process (the test runner itself): there the child is killed at once.
+    let signalled = cfg!(unix) && Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
     let deadline = Instant::now() + if signalled { Duration::from_secs(20) } else { Duration::ZERO };
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {

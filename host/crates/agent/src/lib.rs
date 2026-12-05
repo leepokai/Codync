@@ -16,6 +16,7 @@ pub mod events;
 pub mod mcp_names;
 pub mod models_chain;
 pub mod modes;
+pub mod native;
 pub mod node;
 #[cfg(feature = "usage")]
 pub mod opencode;
@@ -25,6 +26,7 @@ pub mod process;
 pub mod project_config;
 pub mod project_mcp;
 pub mod proxy;
+pub mod readonly;
 pub mod registry;
 mod setup;
 pub mod shell;

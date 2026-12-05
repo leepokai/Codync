@@ -36,7 +36,8 @@ export interface ThreadPick {
 const SHOWN_RECENT = 8
 
 /**
- * The Threads page's list, in the shape of a chat app's sidebar (its header's `+` starts a thread): what needs the user, then
+ * The Threads page's list, in the shape of a chat app's sidebar (its header's `+` starts a thread): what needs the user, the
+ * plan threads (Plans), then
  * the groups the list's options make (`threadsGroup`: the folders threads work in outside their bot's own and the
  * routines' runs, a group per bot in the bot list's order, or one per computer), then the rest, newest first, the last of it on demand.
  * A row is a thread's title and one mark at its end for how it stands; a group's heading folds it, and a bot's has a
@@ -64,7 +65,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   // A thread's menu asks before Stop and Cut in, with its bot's dialogs.
   const [asking, setAsking] = useState<{ of: RosterItem; task: WorkTask; kind: 'stop' | 'cutIn' } | null>(null)
   const [naming, setNaming] = useState<Naming | null>(null)
-  const { needsYou, groups, byStatus: statusGroups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, byActivity, (of) => of.store.showsBotThreadStatus)
+  const { needsYou, plans, groups, byStatus: statusGroups, recent } = threadSections(roster, grouping, (of) => refKey(of.ref), (of) => of.store.hostName, byActivity, (of) => of.store.showsBotThreadStatus)
   // Folded, a heading still says what is new in it, else the highest status its rows show.
   const headingMarks = new Map(groups.filter((g) => folded.includes(g.key)).map((g) => [g.key, foldedGroupMark(g.rows)]))
   const coral = [...headingMarks.values()].find((m) => m?.mark === 'failed')?.from
@@ -114,6 +115,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   return (
     <>
       {needsYou.length ? <section aria-label={tr('Needs you')}>{label('Needs you', byStatus ? needsYou.length : undefined)}{needsYou.map((r) => row(r))}</section> : null}
+      {plans.length ? <section aria-label={tr('Plans')}>{label('Plans', byStatus ? plans.length : undefined)}{plans.map((r) => row(r))}</section> : null}
       {statusGroups.map(({ group, rows }) => (
         <section key={group} aria-label={tr(statusGroupTitle(group, 'threads'))}>
           {label(statusGroupTitle(group, 'threads'), rows.length)}

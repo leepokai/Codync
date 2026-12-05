@@ -102,7 +102,7 @@ internal data class ThreadRef(val computerId: String, val botId: String, val tas
 internal data object NewThreadRoute : ThreadsRoute
 
 /**
- * The Threads tab, the desktop's Threads list: every task of [roster]'s bots, what needs the user first, then the groups the
+ * The Threads tab, the desktop's Threads list: every task of [roster]'s bots, what needs the user first, then the plans, then the groups the
  * list's options make (folders and routines' runs, a group per bot, or one per computer), then the rest under Recent,
  * newest first, the last of it on demand. A row is a thread's title and one mark for how it stands; a group's heading folds
  * it (on this device). Tapping a row a thread has or had pushes its thread chat over the list ([open], which [openThread]
@@ -117,15 +117,21 @@ internal data object NewThreadRoute : ThreadsRoute
     val plain = plainComputer(shown)
     // A thread that starts once its page was left opens nowhere.
     val current by rememberUpdatedState(open)
-    NavStack(listOfNotNull<Any>(ThreadsPage, open), key = {
+    // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
+    var linked by remember(open) { mutableStateOf(emptyList<ThreadRef>()) }
+    val back = { if (linked.isEmpty()) openThread(null) else linked = linked.dropLast(1) }
+    NavStack(listOfNotNull<Any>(ThreadsPage, open) + linked, key = {
         when (it) {
             is ThreadRef -> "${it.computerId}/${it.botId}/${it.taskId}"
             NewThreadRoute -> "new"
             else -> "threads"
         }
-    }, pop = { openThread(null) }) { page ->
+    }, pop = back) { page ->
         when (page) {
-            is ThreadRef -> ThreadPage(page, roster, accounts) { openThread(null) }
+            is ThreadRef -> ThreadPage(page, roster, accounts, openLinked = { bot, task ->
+                val stack = listOfNotNull(open as? ThreadRef) + linked
+                linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
+            }, back = back)
             NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
             else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
         }
@@ -135,7 +141,7 @@ internal data object NewThreadRoute : ThreadsRoute
 private data object ThreadsPage
 
 /** A thread chat pushed over the list, with its bot's details over it on demand (the desktop's panel). */
-@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, back: () -> Unit) {
+@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, openLinked: (Bot, String) -> Unit, back: () -> Unit) {
     val of = roster.firstOrNull { it.state.computer.id == ref.computerId && it.bot.id == ref.botId }
     val store = accounts.store(ref.computerId)
     // Its computer or bot gone meanwhile: nothing to show.
@@ -148,7 +154,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -213,6 +219,10 @@ private data object ThreadsPage
             val counted = grouping == ThreadGrouping.Status
             if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
                 for (row in sections.needsYou) line(row, row.task.title, 0.dp)
+            }
+            // Plan threads, whatever the grouping, right under Needs you.
+            if (sections.plans.isNotEmpty()) ThreadSection("Plans", sections.plans.size.takeIf { counted }) {
+                for (row in sections.plans) line(row, row.task.title, 0.dp)
             }
             for ((group, rows) in sections.byStatus) ThreadSection(group.title(bots = false), rows.size) {
                 for (row in rows) line(row, row.task.title, 0.dp)
@@ -374,7 +384,7 @@ private object HeadingMarkReport {
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
+    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill("Switch back to {agent}", "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }

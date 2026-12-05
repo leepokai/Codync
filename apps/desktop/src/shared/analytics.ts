@@ -100,6 +100,8 @@ export type AnalyticsEvent =
   | { event: 'quote_opened'; found: boolean }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  | { event: 'group_task_opened'; found: boolean }
+  | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
@@ -125,6 +127,8 @@ export type AnalyticsEvent =
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }
+  /** A plan thread's plan shown in its panel tab: the version shown. */
+  | { event: 'plan_viewed'; version: number }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
@@ -163,6 +167,8 @@ export type AnalyticsEvent =
       error: number
       paused: boolean
     }
+  /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
+  | { event: 'channel_version_refused'; needs: 'host' | 'app' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

@@ -1,7 +1,8 @@
 import type { RemoteShell, SSHProfile } from '../shared/ssh.ts'
 import { remoteShell } from './ssh-command.ts'
 
-type Probe = (profile: SSHProfile) => Promise<{ status: number; stdout: string }>
+/** `kex`: the `KexAlgorithms` to sign in with (`pqKexAlgorithms`). */
+type Probe = (profile: SSHProfile, kex: string | null) => Promise<{ status: number; stdout: string }>
 
 /**
  * The shell each profile's computer runs commands in (`cmd` and PowerShell on Windows need their own command
@@ -24,10 +25,10 @@ export class RemoteShells {
   }
 
   /** A probe that doesn't come back leaves the POSIX command to report why; a cancelled one remembers nothing. */
-  async of(profile: SSHProfile, token: { readonly cancelled: boolean }): Promise<RemoteShell> {
+  async of(profile: SSHProfile, token: { readonly cancelled: boolean }, kex: string | null): Promise<RemoteShell> {
     const known = this.shells.get(profile.id)
     if (known) return known
-    const probe = await this.probe(profile)
+    const probe = await this.probe(profile, kex)
     if (probe.status !== 0) return 'posix'
     const shell = remoteShell(probe.stdout)
     // Edited or removed meanwhile: the answer may be another computer's.

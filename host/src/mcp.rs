@@ -110,8 +110,16 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             let told = match chat {
                 ChatOf::Bot => crate::chat::outbox::BOT_SERVER.to_owned(),
                 ChatOf::Thread | ChatOf::Room => crate::chat::outbox::instructions(true),
+                ChatOf::Plan => crate::chat::work::plan::PROMPT.to_owned(),
             };
-            ("codync-chat", told, chat_tools(chat))
+            let mut tools = chat_tools(chat);
+            // Only the lead bot suggests plan threads; the host refuses any other's call too.
+            if LEAD_CHAT.get() != Some(&true)
+                && let Some(list) = tools.as_array_mut()
+            {
+                list.retain(|tool| tool["name"] != crate::chat::work::plan::tools::OPEN);
+            }
+            ("codync-chat", told, tools)
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -195,11 +203,33 @@ pub(crate) enum ChatOf {
     Thread,
     /// A group reply thread (`chat::group::thread`): a thread that answers a room, so it reacts there.
     Room,
+    /// A plan thread (`chat::work::plan`): its plan tools and what reads, nothing else.
+    Plan,
+}
+
+/// Set as a `chat` server starts for a plan thread (`codync-host mcp chat --plan`).
+static PLAN_CHAT: OnceLock<bool> = OnceLock::new();
+/// Set as a `chat` server starts for the lead bot (`--lead`): it lists `open_plan`.
+static LEAD_CHAT: OnceLock<bool> = OnceLock::new();
+
+/// Serves the `chat` server for `bot`, a plan thread's when `plan`, the lead bot's when `lead`.
+pub async fn serve_chat(bot: String, port: u16, plan: bool, lead: bool) -> Result<()> {
+    // Set once, as the process starts: there is no earlier value to keep.
+    let _ = PLAN_CHAT.set(plan);
+    let _ = LEAD_CHAT.set(lead);
+    serve(bot, port, Server::Chat).await
 }
 
 impl ChatOf {
+    /// Whose `chat` server `bot`'s is, as the host's config says (`BotConfig::plan` for a plan thread).
+    pub(crate) fn of_config(cfg: &crate::store::BotConfig) -> Self {
+        if cfg.plan { Self::Plan } else { Self::of(&cfg.id) }
+    }
+
     pub(crate) fn of(bot: &str) -> Self {
-        if crate::store::is_room_id(bot) {
+        if PLAN_CHAT.get() == Some(&true) {
+            Self::Plan
+        } else if crate::store::is_room_id(bot) {
             Self::Room
         } else if crate::store::is_thread_id(bot) {
             Self::Thread
@@ -221,9 +251,16 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
+        list.extend(crate::chat::work::plan::tools::tools());
         list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
+        }
+        // A group reply thread's add_task hands the room's conclusion to the member's own work.
+        if chat == ChatOf::Room {
+            for tool in list.iter_mut().filter(|tool| tool["name"] == crate::chat::work::ADD) {
+                *tool = crate::chat::work::room_add_tool();
+            }
         }
     }
     tools
@@ -325,10 +362,6 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
         Server::Chat if params["name"] == crate::chat::decision::TOOL => {
             ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
-        }
-        // `ask_thread` waits for the thread's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
-            ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
         }
         // `ask_chat` waits for the bot's answer.
         Server::Chat if params["name"] == crate::chat::work::ask_chat::TOOL => {
@@ -524,6 +557,15 @@ pub(crate) mod tests {
         assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
         // A group reply thread reacts in its room, and has no task to ask its bot about.
         assert!(room.iter().any(|n| n == "react") && !room.iter().any(|n| n == "ask_chat" || n == "send_message"));
+        // It hands the room's conclusion to its member's own work, with add_task alone of the box's tools.
+        assert!(room.iter().any(|n| n == "add_task"), "{room:?}");
+        for gone in ["steer_task", "tell_thread", "recall_task", "work_status", "message_bot", "follow_up"] {
+            assert!(!room.iter().any(|n| n == gone), "{gone} offered to a room: {room:?}");
+        }
+        let room_add = chat_tools(ChatOf::Room);
+        let room_add = room_add.as_array().into_iter().flatten().find(|t| t["name"] == "add_task").expect("add_task");
+        assert!(room_add["description"].as_str().is_some_and(|d| d.contains("group chat")), "{room_add}");
+        assert!(room_add["inputSchema"]["properties"]["after"].is_null(), "a room sees no box to follow");
         assert_eq!(ChatOf::of("thread-room-g.b"), ChatOf::Room);
     }
 

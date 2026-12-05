@@ -1,14 +1,14 @@
 {
   "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. mode: the bot mode in which its shell tool asks first.",
   "agents": {
-    "claude-acp": {
+    "claude": {
       "backend": "claude",
-      "version": "0.110.0",
+      "registry": false,
       "mode": "default"
     },
-    "codex-acp": {
+    "codex": {
       "backend": "codex",
-      "version": "2.10.0",
+      "registry": false,
       "mode": "read-only"
     },
     "github-copilot-cli": {

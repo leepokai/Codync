@@ -313,6 +313,28 @@ describe("claims", () => {
     expect(r.body.computer.boxKey).toBe(ref.b64url(host.box.pub));
   });
 
+  it("registers and claims an X-Wing boxKey and an older host's 32-byte one, nothing else", async () => {
+    // Hosts from 2.58.1 send a 1216-byte X-Wing key; older ones a 32-byte X25519 key, which the cloud keeps serving.
+    for (const pub of [ref.boxKey().pub, ref.random(32)]) {
+      const u = await newUser();
+      const host = await newHost(ref.signKey(), { seed: ref.random(32), pub });
+      const r = await claim(u, host);
+      expect(r.status).toBe(200);
+      expect(ref.unb64url(r.body.computer.boxKey).length).toBe(pub.length);
+    }
+    for (const length of [0, 31, 33, 1215, 1217]) {
+      const r = await call("POST", "/v1/host/register", {
+        key: ref.signKey(),
+        body: { boxKey: ref.b64url(ref.random(length)), name: "Mac", platform: "macos", version: "2.58.1" },
+      });
+      expect(r.status).toBe(400);
+    }
+    const u = await newUser();
+    const host: TestHost = { sign: ref.signKey(), box: { seed: ref.random(32), pub: ref.random(64) }, cid: "", ver: 0 };
+    host.cid = ref.computerId(host.sign.pub);
+    expect((await claim(u, host)).status).toBe(400);
+  });
+
   it("rejects a bad signature, a wrong computerId, someone else's claim and a used claim", async () => {
     const u = await newUser();
     const other = await newUser("o");

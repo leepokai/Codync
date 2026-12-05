@@ -1,27 +1,28 @@
 import CodyncKit
 
-/// A command in the composer's `/` list.
+/// A command in the composer's `/` list, drawn as a capsule where it acts (`capsuleWords`).
 struct SlashCommand: Identifiable, Equatable {
-    /// `agent`: one of the agent's own commands, with the agent that lists it (its logo marks the row); `skill`, one of
+    /// `agent`: one of the agent's own commands, with the agent that lists it (its heading names it); `skill`, one of
     /// its skills (`AgentCommand.skill`) the host hands to the agent later in the text too.
-    enum Action: Hashable { case fast, side, newSession, skill(String), agent(name: String, agent: String, skill: Bool) }
+    enum Action: Hashable { case side, newSession, plan, skill(String), agent(name: String, agent: String, skill: Bool) }
 
     /// What follows the `/`.
     let name: String
+    /// The symbol of where it comes from, the same in the list, the box and a sent bubble (docs/design/visual-language.md,
+    /// "Slash commands").
     let icon: String
     let title: String
     let detail: String
-    let warning: Bool
     let action: Action
 
     var id: Action { action }
 
-    /// A skill (Codync's, or the agent's own) is listed mid-text and drawn as a chip where its `/<id>` stands as its own
-    /// word; other commands stay text.
+    /// A skill (Codync's, or the agent's own) is listed mid-text and a capsule there too; other commands only leading
+    /// the message.
     var isSkill: Bool {
         switch action {
         case .skill, .agent(_, _, skill: true): true
-        case .fast, .side, .newSession, .agent: false
+        case .side, .newSession, .plan, .agent: false
         }
     }
 
@@ -31,20 +32,16 @@ struct SlashCommand: Identifiable, Equatable {
     }
 }
 
-/// The skills a chip may stand for, by id: Codync's, and the agent's own, which leading a message is a chip too but goes
-/// to the agent as typed, so no skill after it counts. An array literal lists Codync's.
-struct ChipSkills: Equatable, ExpressibleByArrayLiteral {
-    var codync: Set<String>
-    var agent: Set<String>
-
-    init(codync: Set<String>, agent: Set<String> = []) {
-        self.codync = codync
-        self.agent = agent
+extension AgentCommand.Source {
+    /// The symbol an agent's command of this source shows (docs/design/visual-language.md, "Slash commands").
+    var symbol: String {
+        switch self {
+        case .command: "terminal"
+        case .skill: "doc.text"
+        case .plugin: "puzzlepiece.extension"
+        case .mcp: "point.3.connected.trianglepath.dotted"
+        }
     }
-
-    init(arrayLiteral ids: String...) { self.init(codync: Set(ids)) }
-
-    func contains(_ id: String) -> Bool { codync.contains(id) || agent.contains(id) }
 }
 
 /// A `/` being typed at the caret: the `/` starts the text or follows whitespace (so `and/or` and URLs don't count), no
@@ -81,9 +78,8 @@ struct SlashTrigger: Equatable {
 }
 
 /// The composer's `/` commands, listed while the draft is just `/partial` (mid-text, after a space: the skills alone, the
-/// agent's own among them), the same in a group: Fast mode runs here
-/// through the host's `updateBot` (a group's on each member; a new session is in the bot's menu); a skill fills in `/<id> `, and the host turns that message into "read this skill first"
-/// (`host/src/market/skills.rs` `expand_command`). A bot's own chat then lists its agent's commands (`agentCommands`),
+/// agent's own among them), the same in a group (skills only): `/new` runs here (the bot menu's New session); a skill fills
+/// in `/<id> `, and the host turns that message into "read this skill first" (`host/src/market/skills.rs` `expand_command`). A bot's own chat then lists its agent's commands (`agentCommands`),
 /// which fill in `/<name> ` and reach the agent as typed. docs/features/marketplace.md, "Commands".
 enum SlashCommands {
     /// The command name being typed after a leading `/`, before any space.
@@ -94,28 +90,28 @@ enum SlashCommands {
 
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
-    /// `hostVersion` is the computer's host's.
+    /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
     /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
     /// message's start.
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil) -> [SlashCommand] {
+                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
-            SlashCommand(name: $0.id, icon: "book.pages", title: $0.name, detail: $0.description, warning: false, action: .skill($0.id))
+            SlashCommand(name: $0.id, icon: "book.pages", title: $0.name, detail: $0.description, action: .skill($0.id))
         }
         let matches = { (command: SlashCommand) in
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
         let agent = (bot.isGroup ? [] : bot.agentCommands.map {
-            SlashCommand(name: $0.name, icon: $0.skill ? "book.pages" : "", title: $0.name,
+            SlashCommand(name: $0.name, icon: $0.source.symbol, title: $0.name,
                          detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
-                         warning: false, action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill))
+                         action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill))
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
         }
-        return (builtIn(bot, members: members, hostVersion: hostVersion) + own).filter(matches) + agent
+        return (builtIn(bot, hostVersion: hostVersion, plans: plans) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -130,60 +126,53 @@ enum SlashCommands {
         }
     }
 
-    /// A draft that is just a built-in command (`/fast`): sending it runs the command.
-    static func builtIn(for bot: Bot?, members: [Bot] = [], draft: String, hostVersion: String? = nil) -> SlashCommand? {
+    /// A draft that is just a built-in command (`/new`): sending it runs the command.
+    static func builtIn(for bot: Bot?, draft: String, hostVersion: String? = nil, plans: Bool = false) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return builtIn(bot, members: members, hostVersion: hostVersion).first { $0.name == name }
+        return builtIn(bot, hostVersion: hostVersion, plans: plans).first { $0.name == name }
     }
 
-    /// `/<id> rest` (or just `/<id>`) for one of the skills in `commands`: drawn as one chip leading a sent bubble,
-    /// while the text itself stays as typed.
-    static func chip(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
+    /// `/<name> rest` (or just `/<name>`) for one of `commands`: drawn as one capsule leading a sent bubble, while the
+    /// text itself stays as typed.
+    static func leading(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
         guard text.hasPrefix("/") else { return nil }
         let body = text.dropFirst()
         let name = body.prefix { !$0.isWhitespace }
         let after = body[name.endIndex...]
         guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name && $0.isSkill }) else { return nil }
+              let command = commands.first(where: { $0.name == name }) else { return nil }
         return (command, String(after.dropFirst()))
     }
 
-    /// Backspace at the end of a skill word drawn as a chip (`skillWords`) takes the whole word, as the desktop's chip
+    /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
     /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
     /// characters).
-    static func wholeSkillDeleted(old: String, new: String, skills: ChipSkills, later: Bool) -> (text: String, caret: Int)? {
+    static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
         guard after.count == before.count - 1 else { return nil }
         let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
         guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = skillWords(old, skills: skills, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
+              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
         return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
     }
 
-    /// The skills among `commands`: what a chip may stand for.
-    static func skills(in commands: [SlashCommand]) -> ChipSkills {
-        commands.filter(\.isSkill).reduce(into: ChipSkills(codync: [])) { skills, command in
-            if command.isCodyncSkill { skills.codync.insert(command.name) } else { skills.agent.insert(command.name) }
-        }
-    }
-
-    /// The `/<id>` words of `text` naming one of `skills`, as character offsets (the desktop's `draftPieces`, the host's
-    /// `asked_ids`): each starts the text or follows whitespace and runs to the next whitespace. None when the text starts
-    /// with a `/name` that is no skill (the agent's own command); one of the agent's own skills leading it is the only one
-    /// (the agent runs it as typed, so nothing later asks); with `later` false only a leading one.
-    static func skillWords(_ text: String, skills: ChipSkills, later: Bool) -> [Range<Int>] {
+    /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's
+    /// `asked_ids`): each starts the text or follows whitespace and runs to the next whitespace. Leading the text, any of
+    /// `commands`; later in it only a skill, and only when the text starts with no `/name` or with Codync's skill (the host
+    /// sends a message led by any other command as typed, so nothing later asks); with `later` false only a leading one.
+    static func capsuleWords(_ text: String, commands: [SlashCommand], later: Bool) -> [Range<Int>] {
         let chars = Array(text)
         var words: [Range<Int>] = [], start = 0
         for (i, c) in (chars + [" "]).enumerated() where c.isWhitespace {
-            let word = String(chars[start..<i])
-            if word.hasPrefix("/") {
-                let id = String(word.dropFirst())
+            let word = chars[start..<i]
+            if word.first == "/" {
+                let name = String(word.dropFirst())
+                let command = commands.first { $0.name == name }
                 if start == 0 {
-                    // The agent's own skill leading it goes to the agent as typed: a chip, and nothing after it asks.
-                    if skills.agent.contains(id), !skills.codync.contains(id) { return [start..<i] }
-                    guard skills.codync.contains(id) else { return [] }
+                    guard let command else { return [] }
                     words.append(start..<i)
-                } else if later, skills.contains(id) {
+                    if !command.isCodyncSkill { return words }
+                } else if later, command?.isSkill == true {
                     words.append(start..<i)
                 }
             }
@@ -192,11 +181,11 @@ enum SlashCommands {
         return words
     }
 
-    /// Every command that can start a message to `botId` (its chat's `/` list, unfiltered): what a chip may stand for.
+    /// Every command that can start a message to `botId` (its chat's `/` list, unfiltered): what a capsule may stand for.
     @MainActor static func all(for botId: String, in model: BotStore) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version)
+                    hostVersion: model.hostVersion?.version, plans: model.startsPlans)
     }
 
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
@@ -214,32 +203,30 @@ enum SlashCommands {
         !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
     }
 
-    /// Fast mode, while the bot (or a member of the group) shows it; in a bot's own chat, then a side question and a new
-    /// session.
-    private static func builtIn(_ bot: Bot, members: [Bot], hostVersion: String?) -> [SlashCommand] {
-        if bot.isGroup {
-            let group = GroupFastMode(members)
-            return group.members.isEmpty ? [] : [fast(group.detail, group.state)]
-        }
-        let own = bot.fastModeShown ? [fast(bot.fastModeDetail, bot.fastModeState)] : []
+    /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread; a
+    /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
+    private static func builtIn(_ bot: Bot, hostVersion: String?, plans: Bool) -> [SlashCommand] {
+        if bot.isGroup { return [] }
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
         let side = hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true
             ? [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
                             detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
-                            warning: false, action: .side)]
+                            action: .side)]
             : []
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         let newSession = hostVersion.map({ !AppVersion.isBelow($0, newSessionHost) }) ?? true
             ? [SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
                             detail: "Start over with a fresh context; the messages above stay in the chat",
-                            warning: false, action: .newSession)]
+                            action: .newSession)]
             : []
-        return own + side + newSession
+        // A host command too: a thread that plans with the user, read only, before any work starts.
+        return side + newSession + (plans ? [plan] : [])
     }
 
-    private static func fast(_ detail: String, _ state: Bot.FastModeState) -> SlashCommand {
-        SlashCommand(name: "fast", icon: "bolt", title: "Fast mode", detail: detail, warning: state == .refused, action: .fast)
-    }
+    /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.
+    static let plan = SlashCommand(name: "plan", icon: "list.bullet.clipboard", title: "Plan",
+                                   detail: "Plan it in a read-only thread before any work starts",
+                                   action: .plan)
 }
 
 /// The `@partial` being typed at the end of a group's draft, if any. A member's full name and its space end it, so the

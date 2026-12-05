@@ -385,21 +385,6 @@ extension BotStore {
         answer(entry, "retry") { try await $0.retryRoutineRun(botId: entry.botId, runId: runId) }
     }
 
-    public func setFastMode(_ bot: Bot, _ fastMode: Bool) {
-        var d = BotDraft(bot)
-        d.fastMode = fastMode
-        bots[bot.id]?.fastMode = fastMode
-        perform(replay: true) { _ = try await $0.updateBot(d) }
-    }
-
-    /// The composer's `/fast`: the bot's Fast mode flips; in a group, every member that shows it
-    /// goes to the opposite of the group's state.
-    public func toggleFastMode(_ bot: Bot) {
-        guard bot.isGroup else { return setFastMode(bot, !bot.fastMode) }
-        let group = GroupFastMode(members(of: bot))
-        for member in group.members { setFastMode(member, group.state == .off) }
-    }
-
     // MARK: roster order
 
     /// Puts the roster in `ids` order (the lead and pinned bots still sort first) and sends it; the host
@@ -661,6 +646,13 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Sets the computer's limit on a session's wakes by push at once; put back when the host refuses it.
+    public func setSessionWakes(_ limit: Limit) async {
+        let before = network?.sessionWakes
+        network?.sessionWakes = limit
+        await attempt(undo: { self.network?.sessionWakes = before }) { try await $0.setSessionWakes(limit) }
     }
 
     /// Renames one of the account's cloud assistants; the network is read again.

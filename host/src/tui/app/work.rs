@@ -70,6 +70,8 @@ pub struct WorkTask {
     pub seat: Option<bool>,
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
+    /// The name of the group chat its bot started it from (`add_task` there).
+    pub from_group: Option<String>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -92,6 +94,71 @@ pub struct WorkTask {
     /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
     /// activity says more), for a phase this terminal doesn't know, and from an older host.
     pub phase: Option<&'static str>,
+    /// Work, or a plan thread (`kind`), which only reads and keeps a plan.
+    pub kind: TaskKind,
+    /// A plan's latest saved plan (`planDoc`); none before the first save.
+    pub plan_doc: Option<PlanDoc>,
+    /// A plan's working threads, started from it (`started`), oldest first.
+    pub started: Vec<String>,
+    /// The plan a working thread was started from (`fromPlan`).
+    pub from_plan: Option<FromPlan>,
+    /// What keeps a plan's agent from changing anything (`hold`).
+    pub hold: Option<Hold>,
+    /// A plan's start card waits for the user (`startCard`).
+    pub start_card: bool,
+}
+
+/// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskKind {
+    #[default]
+    Work,
+    Plan,
+}
+
+/// A plan's latest saved version (`work[].planDoc`).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDoc {
+    pub version: i64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub saved_at: i64,
+}
+
+/// The plan a working thread was started from (`work[].fromPlan`): the plan's task and the version it works from.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct FromPlan {
+    pub task: String,
+    pub version: i64,
+}
+
+/// What keeps a plan thread's agent read only (`work[].hold`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Hold {
+    /// The agent's own read-only mode, and Codync's check.
+    Mode,
+    /// Codync answers every request the agent makes.
+    Gate,
+    /// The agent can't be held: it works on a throwaway copy of the folder.
+    Copy,
+}
+
+impl Hold {
+    /// What holds it, as the apps explain the read-only line (a catalog phrase).
+    pub fn explained(self) -> &'static str {
+        match self {
+            Self::Mode => "The agent's read-only mode and Codync's check keep it from changing anything.",
+            Self::Gate => "Codync answers every request it makes: only reading and read-only commands go through.",
+            Self::Copy => {
+                "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes \
+                 reaches your files."
+            }
+        }
+    }
 }
 
 /// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
@@ -191,6 +258,7 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
@@ -201,7 +269,23 @@ impl WorkTask {
             pinned: v["pinned"] == true,
             fallback: ThreadFallback::parse(&v["fallback"]),
             phase: phase_words(&v["phase"], &v["awaiting"]),
+            kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),
+            plan_doc: PlanDoc::deserialize(&v["planDoc"]).ok(),
+            started: v["started"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect(),
+            from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
+            hold: Hold::deserialize(&v["hold"]).ok(),
+            start_card: v["startCard"] == true,
         })
+    }
+
+    /// A plan thread: it reads and plans, and is listed under Plans.
+    pub fn is_plan(&self) -> bool {
+        self.kind == TaskKind::Plan
     }
 
     /// The share of its thread's context window in use, 0 to 100, when its agent says.

@@ -161,6 +161,10 @@ pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) 
 /// twice is one. Answers `{entry, reopened, queued}`: the message as the thread's transcript holds it, whether it
 /// reopened the task, and whether it waits behind a running turn (both null for a message sent before).
 pub fn message(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, uploads: &[String], nonce: &str) -> Result<Value> {
+    // A plan thread's `/start`, and the start card a message ends.
+    if let Some(answered) = super::plan::on_message(hub, bot, id, text, nonce)? {
+        return Ok(answered);
+    }
     send(hub, bot, id, text, nonce, Author::User { uploads }, |_, _| Ok(()))
 }
 

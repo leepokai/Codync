@@ -173,12 +173,18 @@ fn a_tier_only_rises_and_wakes_are_capped() {
     assert!(sessions.hook(&store, &s.key, Tier::Push).unwrap().unwrap().raised);
     assert!(!sessions.hook(&store, &s.key, Tier::Turn).unwrap().unwrap().raised);
     assert_eq!(sessions.by_key(&store, &s.key).unwrap().tier, Tier::Push, "never lowered");
-    assert!((0..WAKES_PER_HOUR).all(|_| sessions.may_wake(&s.key, "1") == Wake::Allowed), "asking spends nothing");
-    (0..WAKES_PER_HOUR).for_each(|_| sessions.woke(&s.key));
-    assert_eq!(sessions.may_wake(&s.key, "1"), Wake::Limited, "an hour's wakes are used up");
-    assert_eq!(sessions.may_wake(&s.key, "1"), Wake::StillLimited, "said once per letter");
-    assert_eq!(sessions.may_wake(&s.key, "2"), Wake::Limited);
-    assert_eq!(sessions.may_wake("claude-code:other", "1"), Wake::Allowed, "per session");
+    let cap = Some(12);
+    assert!((0..12).all(|_| sessions.may_wake(&s.key, "1", cap) == Wake::Allowed), "asking spends nothing");
+    (0..12).for_each(|_| sessions.woke(&s.key));
+    assert_eq!(sessions.may_wake(&s.key, "1", None), Wake::Allowed, "off by default: no limit");
+    assert_eq!(sessions.may_wake(&s.key, "1", cap), Wake::Limited, "an hour's wakes are used up");
+    assert_eq!(sessions.may_wake(&s.key, "1", cap), Wake::StillLimited, "said once per letter");
+    assert_eq!(sessions.may_wake(&s.key, "2", cap), Wake::Limited);
+    assert_eq!(sessions.may_wake("claude-code:other", "1", cap), Wake::Allowed, "per session");
+    assert_eq!(wake_limit(&store), Limit { on: false, at: 12 });
+    assert!(set_wake_limit(&store, Limit { on: true, at: 13 }).is_err(), "off its steps");
+    set_wake_limit(&store, Limit { on: true, at: 6 }).unwrap();
+    assert_eq!(wake_limit(&store), Limit { on: true, at: 6 });
 }
 
 #[test]

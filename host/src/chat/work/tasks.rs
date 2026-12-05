@@ -64,6 +64,46 @@ pub enum Source {
     },
 }
 
+/// What a task is (`work[].kind`, absent for work): work, as every task before plan threads, or a plan thread
+/// (`chat::plan`), which reads and plans and never changes anything.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Work,
+    Plan,
+}
+
+impl Kind {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    pub fn is_work(&self) -> bool {
+        *self == Self::Work
+    }
+
+    /// `work_added` and `work_finished`'s `kind`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Plan => "plan",
+        }
+    }
+}
+
+/// The plan a working task was started from (`work[].fromPlan`): the plan task and the version its brief is.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct FromPlan {
+    pub task: String,
+    pub version: i64,
+}
+
+/// The group chat a task was started from (`work[].group`): a member's `add_task` in its reply thread there
+/// (`chat::group::work`). The task is still the bot's own work; the group hears when it starts and how it ends.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct FromGroup {
+    pub id: String,
+    pub name: String,
+}
+
 /// Who started a task (`work[].origin`): only a thread the user started notifies.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -257,6 +297,9 @@ pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -
 #[serde(rename_all = "camelCase")]
 pub(super) struct Task {
     pub id: String,
+    /// Work, or a plan thread.
+    #[serde(default, skip_serializing_if = "Kind::is_work")]
+    pub kind: Kind,
     pub title: String,
     /// What its thread is told: the bot's brief, a routine run's prompt (written when it starts) or the request.
     pub brief: String,
@@ -356,6 +399,30 @@ pub(super) struct Task {
     /// until then ([`super::seen`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<i64>,
+    /// The plan it was started from, for work a plan thread started (`chat::plan::start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_plan: Option<FromPlan>,
+    /// For a plan: the working tasks started from it, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub started: Vec<String>,
+    /// For a plan opened from the chat: the chat's last messages it opened with, which every new session of its
+    /// thread is told again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// For a plan thread on a throwaway copy (`plan::copy`, an agent nothing else holds read only): the user's folder
+    /// it copies, which its rows show and its work starts in. Its own folder (`setup.cwd`) is the copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
+    /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_card: Option<String>,
+    /// The group chat its member started it from (`add_task` in a room turn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<FromGroup>,
+    /// The group it came from heard how it ended: a reopened round ends with no second line there. Cleared by Try
+    /// again, which the group hears of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group_told: bool,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -411,6 +478,7 @@ impl Task {
     pub(super) fn waiting(title: &str, brief: &str, words: Option<String>, after: Option<&str>, hops: u8) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
+            kind: Kind::Work,
             title: title.to_owned(),
             brief: brief.to_owned(),
             source: Source::Bot,
@@ -445,6 +513,13 @@ impl Task {
             started_by: None,
             pull: None,
             read_at: None,
+            from_plan: None,
+            started: Vec::new(),
+            context: None,
+            copy_of: None,
+            start_card: None,
+            group: None,
+            group_told: false,
         }
     }
 
@@ -706,7 +781,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
+            let status = super::plan::needs_you(&task, status);
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            if let Some(fields) = row.as_object_mut() {
+                fields.extend(plan);
+            }
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
                 row["wait"]["agent"] = agent.as_str().into();
             }
@@ -833,6 +913,10 @@ pub(super) fn row(
     // The outside app that started it (`external`): every client names it on the thread.
     if let Some(by) = &task.started_by {
         row["startedBy"] = json!(by);
+    }
+    // The group chat it was started from: every client names it on the thread.
+    if let Some(group) = &task.group {
+        row["group"] = json!(group);
     }
     if let Some(pull) = &task.pull {
         row["pr"] = json!(pull);

@@ -253,8 +253,10 @@ const ROOM: &str = "Away from your chat: you answer one group chat, the user and
 session of your own for it. It doesn't see your own chat with the user: each turn tells you what was said there lately \
 and the work you have under way, which stays private. Each turn starts with [Group chat: ...] and the room's new \
 messages; your final reply is the one message the room sees, so write it for the room, and reply exactly \"(pass)\" \
-when you have nothing to add. send_message isn't available here, nor messaging bots, follow-ups or adding tasks: \
-@-mention a participant to bring them in, and say when something must wait for your own chat.";
+when you have nothing to add. send_message isn't available here, nor messaging bots or follow-ups: \
+@-mention a participant to bring them in, and say when something must wait for your own chat. When the room settles on \
+work that is yours to do, start it with add_task: it becomes one of your own tasks, your own chat sees it, and the room \
+gets a line when it starts and its result when it ends.";
 
 /// What a thread on another bot's request is told of where it is.
 const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
@@ -383,15 +385,17 @@ fn render_room(store: &Store, cfg: &BotConfig) -> String {
 fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     let as_bot = as_bot(cfg, source);
     let mut lines = if as_bot { identity(cfg) } else { Vec::new() };
-    lines.push(
+    // A plan thread plans with the user (`chat::work::plan`): told how, in place of a thread's own words.
+    let plan = crate::chat::work::plan::instructions(store, cfg);
+    lines.push(plan.clone().unwrap_or_else(|| {
         match source {
             Source::Bot => TASK,
             Source::User => USER,
             Source::Routine { .. } => ROUTINE,
             Source::Request { .. } => REQUEST,
         }
-        .to_owned(),
-    );
+        .to_owned()
+    }));
     if let Some(by) = crate::chat::work::external::of_thread(store, cfg) {
         lines.push(crate::chat::work::external::instructions(&by));
     }
@@ -405,8 +409,10 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         cfg.cwd,
         thread_origin(cfg)
     ));
-    lines.push(String::new());
-    lines.push(crate::dev_servers::BRIEF.to_owned());
+    if plan.is_none() {
+        lines.push(String::new());
+        lines.push(crate::dev_servers::BRIEF.to_owned());
+    }
     // The servers a run and a request keep (`Actor::mcp_servers`).
     if !source.own() {
         lines.push(String::new());

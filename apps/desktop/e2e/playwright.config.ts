@@ -17,8 +17,8 @@ export default defineConfig({
   // Assertions wait on the sandbox host, which starts a scripted agent's process for many of them: 5 s missed a
   // start under load on CI (work.spec.ts's `addWork`).
   expect: { timeout: 10_000 },
-  // Notes the sandbox's bots before the run and deletes the ones its specs left (leftover-bots.ts).
-  globalSetup: './leftover-bots.ts',
+  // Notes the sandbox's bots and login profiles before the run and deletes the ones its specs left (leftovers.ts).
+  globalSetup: './leftovers.ts',
   // Deletes the run's temporary folder, Playwright's trace recordings with it (run-tmp.ts).
   globalTeardown: './run-tmp.ts',
   reporter: [['list']],

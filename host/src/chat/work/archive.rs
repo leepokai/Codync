@@ -161,6 +161,7 @@ pub(super) fn forget(hub: &Hub, bot: &str) {
         }
     };
     super::plain::forget_folders(&old);
+    super::plan::forget(&old);
     for thread in hub.store.parked_of(bot).unwrap_or_default() {
         delete_parked(hub, &thread);
     }
@@ -200,8 +201,13 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     if old.is_empty() {
         return false;
     }
+    let old = keep_plans_for_work(hub, old);
+    if old.is_empty() {
+        return false;
+    }
     let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
     super::plain::forget_folders(&tasks);
+    super::plan::forget(&tasks);
     super::worktree::leave(Some(hub), &tasks);
     let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
     for thread in threads {
@@ -215,6 +221,31 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     let properties = json!({"count": count, "days": days, "default": chosen.is_none()});
     analytics::capture(hub, Event::ThreadsDeleted, properties.as_object().cloned().unwrap_or_default());
     true
+}
+
+/// Of `old`, the tasks to delete: a plan whose work still exists (in its bot's box or archive) goes back to the
+/// archive, kept as long as that work is.
+fn keep_plans_for_work(hub: &Hub, old: Vec<Archived>) -> Vec<Archived> {
+    let mut gone = Vec::new();
+    for archived in old {
+        let plan = read(&archived.data);
+        let exists = |id: &str| {
+            tasks::load(&hub.store, &archived.bot).iter().any(|t| t.id == id)
+                || task(&hub.store, &archived.bot, id).is_some()
+        };
+        match plan.filter(|t| super::plan::kept_for_work(t, exists)) {
+            Some(plan) => {
+                let row =
+                    (plan.id.clone(), plan.thread.clone(), plan.ended_at.unwrap_or_else(now_ms), archived.data.clone());
+                if let Err(error) = hub.store.archive_tasks(&archived.bot, &[row]) {
+                    tracing::warn!(task = plan.id, error = format!("{error:#}"), "couldn't keep a plan for its work");
+                    gone.push(archived);
+                }
+            }
+            None => gone.push(archived),
+        }
+    }
+    gone
 }
 
 /// `olderThreads`: the ended threads of `only` bot, or of every bot on the computer, that ended before `before` (none:
@@ -270,7 +301,11 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let runs_on = on.as_ref().map(|on| on.agent.clone());
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            if let Some(fields) = row.as_object_mut() {
+                fields.extend(plan);
+            }
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
             // once it works again, back in its bot's `work`.
             if let Some(on) = on {

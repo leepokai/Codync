@@ -64,11 +64,11 @@ class CloudClientTest {
         val server = MockWebServer()
         server.start()
         try {
-            server.enqueue(MockResponse().setBody("""{"link":"codync://pair?v=3"}"""))
+            server.enqueue(MockResponse().setBody("""{"link":"codync://pair?v=4"}"""))
             server.enqueue(MockResponse().setResponseCode(404)
                 .setBody("""{"error":{"code":"notFound","message":"That code expired or was used. Show a new one on the computer."}}"""))
             val client = CloudClient(server.url("/").toString(), identity, { "session" }, OkHttpClient(), 1, Unit)
-            assertEquals("codync://pair?v=3", client.pairingLink("QRTX-4821"))
+            assertEquals("codync://pair?v=4", client.pairingLink("QRTX-4821"))
             val request = server.takeRequest()
             assertEquals("GET", request.method)
             assertEquals("/v1/pairing-codes/QRTX-4821", request.path)

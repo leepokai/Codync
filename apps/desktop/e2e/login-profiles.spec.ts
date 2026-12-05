@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { addAccount, api, attach, dropLoginProfile, loginProfilesOf, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
+import { addAccount, api, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, loginProfilesOf, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
 
 // Both tests run on the stand-in Devin CLI of an e2e sandbox (`npm run dev -- --cdp`,
 // docs/guides/test-stack.md#stand-in-agents): its sign-in and its agent are that script, so nothing here starts a
@@ -49,10 +49,13 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     // Add account opens the new login profile's sign-in in a terminal on the computer; leaving it signs nothing in.
     await addAccount(page, agent, (id) => (profileId = id))
     // The pencil names it; the default login profile, the login the computer already has, is named the same way.
-    await logins.locator('.login-profile', { hasText: 'New login profile' }).getByRole('button', { name: 'Rename login profile' }).click()
+    if (!profileId) return
+    const work = loginProfileRow(page, profileId)
+    await work.getByRole('button', { name: 'Rename login profile' }).click()
     await page.getByRole('textbox', { name: 'Login profile name' }).fill(WORK)
     await page.getByRole('textbox', { name: 'Login profile name' }).press('Enter')
-    await expect(logins.locator('.login-profile', { hasText: WORK })).toContainText('Not signed in')
+    await expect(work).toContainText(WORK)
+    await expect(work).toContainText('Not signed in')
     const own = logins.locator('.login-profile').first()
     await expect(own).toContainText('Default')
     await own.getByRole('button', { name: 'Rename login profile' }).click()
@@ -63,11 +66,8 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     expect((await api<{ signedIn: boolean }>(page, 'agentAuth', { backend: agent.id, loginProfile: profileId })).signedIn).toBe(false)
 
     // Its row opens the sign-in again. Finished in the terminal, the login profile is signed in.
-    const work = logins.locator('.login-profile', { hasText: WORK })
     await work.getByRole('button', { name: 'Sign in' }).click()
-    await expect(page.locator('.setup-terminal-surface')).toContainText('press Enter to sign in')
-    await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Done' }).click()
+    await finishStandInSignIn(page)
     await expect(work).toContainText('Signed in')
     await expect(work.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
 
@@ -166,7 +166,9 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     await expect(page.locator('.agent-switch-carried')).toContainText(`Devin stand-in on ${profileId}, signed in`)
 
     // Login profiles lists it and removes it, now that no bot runs on it.
-    const row = (await openLoginProfiles(page, agent)).locator('.login-profile', { hasText: WORK })
+    await openLoginProfiles(page, agent)
+    const row = loginProfileRow(page, profileId)
+    await expect(row).toContainText(WORK)
     await expect(row).toContainText('Signed in')
     await row.getByRole('button', { name: 'Remove login profile' }).click()
     await expect(row).toHaveCount(0)
@@ -233,7 +235,7 @@ test('an API key login profile gets its keys from its sign-in card and its key f
     await page.getByRole('textbox', { name: 'Variable name' }).last().fill(KEY_NAME)
     await page.locator('.login-profile-key').last().getByLabel('Value').fill('made-up-e2e-value')
     await header.getByRole('button', { name: 'Save' }).click()
-    await expect(page.locator('.login-profile', { hasText: KEY_NAME })).toContainText(`API key · ${KEY_NAME}`)
+    await expect(loginProfileRow(page, profileId)).toContainText(`API key · ${KEY_NAME}`)
     expect((await profilesOf()).find((p) => p.id === profileId)?.vars).toEqual([KEY_NAME])
     await page.reload()
     await page.locator('.roster-row', { hasText: name }).click()
@@ -242,7 +244,8 @@ test('an API key login profile gets its keys from its sign-in card and its key f
     botId = undefined
 
     // Edit keys opens the form again, on the saved variable (its value stays on the computer).
-    const row = (await openLoginProfiles(page, agent)).locator('.login-profile', { hasText: KEY_NAME })
+    await openLoginProfiles(page, agent)
+    const row = loginProfileRow(page, profileId)
     await row.getByRole('button', { name: 'Edit keys' }).click()
     await expect(page.locator('.login-profile-key', { hasText: KEY_NAME }).getByLabel('Value')).toHaveAttribute('placeholder', 'Saved (type to replace)')
 

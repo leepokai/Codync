@@ -13,8 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Names Codync's own `/` list takes first: Fast mode, side questions, a new session, and the terminal's dev servers.
-const BUILT_IN: [&str; 4] = ["fast", "side", "new", "servers"];
+/// Names kept off the agent's list: Codync's own side questions, new session, plan threads and the terminal's dev
+/// servers take them first, and `fast` is Fast mode, which Codync sets per bot (its run options, the bot's settings)
+/// so the agent's own `/fast` would switch it behind Codync's back.
+const BUILT_IN: [&str; 5] = ["fast", "side", "new", "servers", "plan"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +32,41 @@ pub struct AgentCommand {
     /// message too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skill: bool,
+    /// Where the command comes from, for the icon its row and capsule show (docs/design/visual-language.md, "Slash
+    /// commands"). Worked out from `name` and `skill` each time the list is served ([`CommandSource::of`]), so a
+    /// list an older host saved shows right too.
+    #[serde(default)]
+    pub source: CommandSource,
+}
+
+/// Where one of the agent's commands comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandSource {
+    /// The agent's own command (`compact`, `model`), or a skill it brings whose file Codync doesn't know.
+    #[default]
+    Command,
+    /// One of the agent's skills Codync found the `SKILL.md` of (the user's or the project's).
+    Skill,
+    /// A plugin's skill or command, listed as `<plugin>:<name>`.
+    Plugin,
+    /// An MCP server's prompt, listed as `mcp:<server>:<prompt>`.
+    Mcp,
+}
+
+impl CommandSource {
+    /// The source of the command `name`; `skill`: Codync found its skill file.
+    fn of(name: &str, skill: bool) -> Self {
+        if name.starts_with("mcp:") {
+            Self::Mcp
+        } else if name.contains(':') {
+            Self::Plugin
+        } else if skill {
+            Self::Skill
+        } else {
+            Self::Command
+        }
+    }
 }
 
 /// The list as an agent last sent it.
@@ -55,11 +92,15 @@ fn parse(commands: &[Command], is_skill: impl Fn(&str) -> bool) -> Vec<AgentComm
         .filter_map(|c| {
             let name = c.name.trim().trim_start_matches('/');
             let typable = !name.is_empty() && !name.contains(char::is_whitespace);
-            (typable && seen.insert(name.to_owned())).then(|| AgentCommand {
-                name: name.to_owned(),
-                description: c.description.as_deref().unwrap_or_default().trim().to_owned(),
-                hint: c.hint.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned),
-                skill: is_skill(name),
+            (typable && seen.insert(name.to_owned())).then(|| {
+                let skill = is_skill(name);
+                AgentCommand {
+                    name: name.to_owned(),
+                    description: c.description.as_deref().unwrap_or_default().trim().to_owned(),
+                    hint: c.hint.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned),
+                    skill,
+                    source: CommandSource::of(name, skill),
+                }
             })
         })
         .collect()
@@ -78,6 +119,7 @@ pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> 
         .commands
         .into_iter()
         .filter(|c| !BUILT_IN.contains(&c.name.as_str()) && !cfg.skills.contains(&c.name))
+        .map(|c| AgentCommand { source: CommandSource::of(&c.name, c.skill), ..c })
         .collect()
 }
 
@@ -258,12 +300,14 @@ mod tests {
                     description: "Review the changes".into(),
                     hint: Some("what to look at".into()),
                     skill: true,
+                    source: CommandSource::Skill,
                 },
                 AgentCommand {
                     name: "compact".into(),
                     description: "Summarize the conversation".into(),
                     hint: None,
-                    skill: false
+                    skill: false,
+                    source: CommandSource::Command,
                 },
             ]
         );
@@ -282,6 +326,7 @@ mod tests {
             description: String::new(),
             hint: None,
             skill: false,
+            source: CommandSource::Command,
         });
         let saved = Listed { agent: "claude".into(), commands: commands.to_vec() };
         store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
@@ -300,7 +345,13 @@ mod tests {
         std::fs::write(&file, "---\nname: tidy\n---\n").unwrap();
         let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());
         hub.store.save_bot(&cfg).unwrap();
-        let tidy = AgentCommand { name: "tidy".into(), description: String::new(), hint: None, skill: true };
+        let tidy = AgentCommand {
+            name: "tidy".into(),
+            description: String::new(),
+            hint: None,
+            skill: true,
+            source: CommandSource::Skill,
+        };
         let saved = Listed { agent: "codex".into(), commands: vec![tidy] };
         hub.store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
         assert_eq!(
@@ -386,5 +437,33 @@ mod tests {
         let skills: Vec<_> = saved.commands.into_iter().filter(|c| c.skill).map(|c| c.name).collect();
         assert_eq!(skills, ["tools:lint"]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn each_command_is_served_with_where_it_comes_from_even_from_a_list_saved_without_it() {
+        let path = std::env::temp_dir().join(format!("codync-agent-sources-{}.db", uuid::Uuid::new_v4()));
+        let store = Store::open(&path).expect("temp store");
+        let cfg: BotConfig =
+            serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "claude", "cwd": "/tmp"}))
+                .expect("valid bot");
+        // As an older host saved it: no `source`.
+        let old = json!({"agent": "claude", "commands": [
+            {"name": "compact"}, {"name": "gstack", "skill": true}, {"name": "vercel:deploy"},
+            {"name": "figma:figma-use", "skill": true}, {"name": "mcp:github:issue_to_fix_workflow"}, {"name": "fast"},
+        ]});
+        store.kv_set(&key("b"), &old.to_string()).unwrap();
+        let sources: Vec<_> = listed(&store, &cfg, "claude").into_iter().map(|c| (c.name, c.source)).collect();
+        assert_eq!(
+            sources,
+            [
+                ("compact".to_owned(), CommandSource::Command),
+                ("gstack".to_owned(), CommandSource::Skill),
+                ("vercel:deploy".to_owned(), CommandSource::Plugin),
+                ("figma:figma-use".to_owned(), CommandSource::Plugin),
+                ("mcp:github:issue_to_fix_workflow".to_owned(), CommandSource::Mcp),
+            ],
+            "and the agent's own `fast` stays off the list"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 }

@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 91] = [
+const HELP: [(&str, &str, &str); 94] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -53,6 +53,7 @@ const HELP: [(&str, &str, &str); 91] = [
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
     ("CHAT", "↵", "picking a bot message: open its conversation"),
+    ("CHAT", "↵", "picking a plan's notice: open the plan thread"),
     ("CHAT", "/  ^f", "find in the chat: ↵ ↓ next · ↑ previous · esc closes"),
     ("CHAT", "esc", "cancel the reply"),
     ("TYPE", "↵", "send"),
@@ -63,7 +64,7 @@ const HELP: [(&str, &str, &str); 91] = [
     ("TYPE", "alt b / f", "word left / right"),
     ("TYPE", "^w ^u", "delete word / line"),
     ("TYPE", "@name", "group: ask just that bot"),
-    ("TYPE", "/", "commands: /fast, /servers, skills"),
+    ("TYPE", "/", "commands: /servers, /side, /plan, skills"),
     ("BOTS", "n", "new bot"),
     ("BOTS", "m", "new group chat"),
     ("BOTS", "e", "settings, or edit a group"),
@@ -86,6 +87,8 @@ const HELP: [(&str, &str, &str); 91] = [
     ("BOTS", "i S D", "a task's thread: write to it / send now / take back"),
     ("BOTS", "tab ↵", "a task's thread: pick what it put in the chat / show it there"),
     ("BOTS", "b F", "on a fallback: switch back; a pinned thread: follow the bot"),
+    ("BOTS", "P ← →", "a plan thread: its plan / older and newer versions"),
+    ("BOTS", "l ↵", "a thread's links (plan, working threads): pick one / open it"),
     ("BOTS", "O", "computer: where it runs, use the computer"),
     ("BOTS", "L", "library: artifacts and files; open, save, rename"),
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),

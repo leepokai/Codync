@@ -238,7 +238,7 @@ impl Default for HookAsk<'_> {
 /// `networkHook`: what `kind`'s session `id` is told — that letters wait, until it confirms it told
 /// them — as the text its agent reads; nothing for a session its MCP server never registered.
 /// Asked by its agent's hook (`codync-host network hook`, the turn tier) or by its own MCP server
-/// (`mcp::push`, the push tier, which waits and is held to `WAKES_PER_HOUR`).
+/// (`mcp::push`, the push tier, which waits and is held to the computer's wake limit when on).
 pub(crate) async fn hook(hub: &Hub, kind: AgentKind, id: &str, ask: HookAsk<'_>) -> Result<Value> {
     let key = crate::network::sessions::session_key(kind, id);
     let sessions = &hub.network.sessions;
@@ -276,7 +276,12 @@ pub(crate) async fn hook(hub: &Hub, kind: AgentKind, id: &str, ask: HookAsk<'_>)
             crate::network::emit(hub);
         }
         if let Some(letter) = hooked.newest {
-            let wake = if ask.tier == Tier::Push { sessions.may_wake(&key, &letter) } else { Wake::Allowed };
+            let wake = if ask.tier == Tier::Push {
+                let limit = crate::network::sessions::wake_limit(&hub.store);
+                sessions.may_wake(&key, &letter, limit.count())
+            } else {
+                Wake::Allowed
+            };
             match wake {
                 Wake::Allowed => {
                     let n = hooked.unread;

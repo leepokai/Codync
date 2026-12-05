@@ -46,7 +46,8 @@ pub use cmd::{Cmd, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
-    NamedSkills, listed as agent_commands, listed_skills as agent_skills, remark_saved as remark_agent_skills,
+    CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
+    remark_saved as remark_agent_skills,
 };
 pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
@@ -132,6 +133,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_call: None,
         turn_memory_revision: String::new(),
         told: None,
+        group_notes: 0,
         turn_reminders: 0,
         turn_context_bytes: 0,
         announce: None,
@@ -163,6 +165,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
+        plan_mode_left: false,
+        plan_mode: None,
         stopped_for_message: false,
         cancel_deadline: None,
         exit_tail: None,
@@ -350,6 +354,8 @@ struct Actor {
     turn_memory_revision: String,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
+    /// How many notes of work it started from groups this turn's prompt carried, cleared once the turn went through.
+    group_notes: usize,
     /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
     turn_reminders: usize,
     turn_context_bytes: usize,
@@ -410,6 +416,11 @@ struct Actor {
     /// The chat's choice card whose call stopped waiting: the user's press or next message still answers it.
     open_card: Option<String>,
     stop_requested: bool,
+    /// A plan thread's agent left its read-only mode mid-turn: it is put back before its next request is answered
+    /// (`modes::hold_plan_mode`) and before its next turn.
+    plan_mode_left: bool,
+    /// The mode a plan thread's session is held in (its agent's id), once set.
+    plan_mode: Option<String>,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
     /// line drawn under it.
     stopped_for_message: bool,

@@ -304,7 +304,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
             let sample = match serde_json::from_value(msg["params"].clone()) {
                 Ok(sample) => sample,
                 Err(error) => {
-                    tracing::warn!(session, %error, "bad stats from the screen helper");
+                    tracing::warn!(session, error = format!("{error:#}"), "bad stats from the screen helper");
                     return false;
                 }
             };

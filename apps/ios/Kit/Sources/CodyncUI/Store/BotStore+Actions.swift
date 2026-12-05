@@ -78,7 +78,7 @@ extension BotStore {
     }
 
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
-    public func newSession(_ botId: String) { perform { try await $0.newSession(botId) } }
+    public func newSession(_ botId: String, via: NewSessionVia = .menu) { perform { try await $0.newSession(botId, via: via) } }
 
     /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
     public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
@@ -373,7 +373,7 @@ extension BotStore {
         answer(entry, "handoff") { try await $0.keepConversation(entryId: entry.id) }
     }
 
-    /// Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update
+    /// Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update
     /// drops the button.
     public func continueChain(_ entry: Entry) {
         answer(entry, "continue") { try await $0.continueChain(entryId: entry.id) }

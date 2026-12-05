@@ -13,11 +13,11 @@ const installed = [
 test('a slash later in the text offers only the skills', () => {
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'offered', agentCommands: [{ name: 'review', description: '' }] })
   const all = slashCommands(bot, '', installed)
-  assert.deepEqual(offeredAt(all, 'wholeDraft').map((c) => c.name), ['fast', 'side', 'pdf', 'review'])
+  assert.deepEqual(offeredAt(all, 'wholeDraft').map((c) => c.name), ['fast', 'side', 'new', 'pdf', 'review'])
   assert.deepEqual(offeredAt(all, 'midText').map((c) => c.name), ['pdf'])
   assert.deepEqual(offeredAt(all, 'midText', '2.57.1').map((c) => c.name), ['pdf'])
   assert.deepEqual(offeredAt(all, 'midText', '2.56.2'), [], 'an older host reads a skill only at the start')
-  assert.equal(offeredAt(all, 'wholeDraft', '2.56.2').length, 4)
+  assert.equal(offeredAt(all, 'wholeDraft', '2.56.2').length, 5)
 })
 
 test('each skill on shows as a chip with its name and description, on a host that reads skills mid-text', () => {
@@ -38,26 +38,26 @@ test('the agent\'s own skills the host hands over by file are offered later in t
 
 test('built-in commands come first, then only the bot\'s own skills, by name or title', () => {
   const bot = normalizeBot({ id: 'b', skills: ['pdf', 'code-review'], fastModeSupport: 'offered' })
-  assert.deepEqual(slashCommands(bot, '', installed).map((c) => c.name), ['fast', 'side', 'pdf', 'code-review'])
+  assert.deepEqual(slashCommands(bot, '', installed).map((c) => c.name), ['fast', 'side', 'new', 'pdf', 'code-review'])
   assert.deepEqual(slashCommands(bot, 'review', installed).map((c) => c.name), ['code-review'])
-  assert.deepEqual(slashCommands(bot, 'new', installed), [], 'a new session is in the bot\'s menu')
+  assert.deepEqual(slashCommands(bot, 'new', installed).map((c) => c.name), ['new'], 'the bot menu\'s New session, typed')
   assert.deepEqual(slashCommands(normalizeBot({ id: 'b', skills: ['pdf'] }), 'xl', installed), [])
-  assert.deepEqual(slashCommands(normalizeBot({ id: 'b' }), '', []).map((c) => c.name), ['fast', 'side'], 'offered until the agent says otherwise')
-  assert.deepEqual(slashCommands(normalizeBot({ id: 'b', fastModeSupport: 'unsupported' }), '', []).map((c) => c.name), ['side'], 'no Fast mode on offer')
+  assert.deepEqual(slashCommands(normalizeBot({ id: 'b' }), '', []).map((c) => c.name), ['fast', 'side', 'new'], 'offered until the agent says otherwise')
+  assert.deepEqual(slashCommands(normalizeBot({ id: 'b', fastModeSupport: 'unsupported' }), '', []).map((c) => c.name), ['side', 'new'], 'no Fast mode on offer')
 })
 
 test('a bot\'s agent commands follow its skills, matched by name, and fill in like a skill', () => {
   const agentCommands = [{ name: 'review', description: 'Review the changes' }, { name: 'compact', description: '', hint: 'what to keep' }]
   const bot = normalizeBot({ id: 'b', backend: 'claude', skills: ['pdf'], fastModeSupport: 'unsupported', agentCommands })
   const listed = slashCommands(bot, '', installed)
-  assert.deepEqual(listed.map((c) => c.name), ['side', 'pdf', 'review', 'compact'])
-  assert.deepEqual(listed[2].action, { kind: 'agent', agent: 'claude', skill: false })
-  assert.equal(listed[3].detail, 'what to keep', 'the hint stands in for a missing description')
+  assert.deepEqual(listed.map((c) => c.name), ['side', 'new', 'pdf', 'review', 'compact'])
+  assert.deepEqual(listed[3].action, { kind: 'agent', agent: 'claude', skill: false })
+  assert.equal(listed[4].detail, 'what to keep', 'the hint stands in for a missing description')
   assert.deepEqual(slashCommands(bot, 'rev', installed).map((c) => c.name), ['review'])
   const onFallback = normalizeBot({ ...bot, agentStep: { step: 1, agent: 'codex', model: null, since: 0, reason: null } })
   assert.deepEqual(slashCommands(onFallback, 'rev', installed)[0].action, { kind: 'agent', agent: 'codex', skill: false }, 'the agent answering now')
-  assert.equal(returnRuns(listed[2], 'rev'), true)
-  assert.equal(returnRuns(listed[2], 'review'), false, 'typed out, Return sends it')
+  assert.equal(returnRuns(listed[3], 'rev'), true)
+  assert.equal(returnRuns(listed[3], 'review'), false, 'typed out, Return sends it')
   const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'], agentCommands })
   assert.deepEqual(slashCommands(group, '', installed, [bot]).map((c) => c.name), ['pdf'], 'a group has no agent of its own')
 })
@@ -85,7 +85,8 @@ test('a group lists its bots\' commands: Fast mode for all of them, then every s
 test('sending just a built-in command runs it; anything else is a message', () => {
   const bot = normalizeBot({ id: 'b', fastModeSupport: 'offered' })
   assert.equal(builtInCommand(bot, '/fast ')?.action.kind, 'fast')
-  assert.equal(builtInCommand(bot, '/new'), null, 'reaches the agent as typed')
+  assert.equal(builtInCommand(bot, '/new')?.action.kind, 'new', 'a bare /new starts a new session, with no confirm')
+  assert.equal(builtInCommand(normalizeBot({ id: 'g', kind: 'group' }), '/new'), null, 'a group has no session of its own')
   assert.equal(builtInCommand(bot, '/fast please'), null)
   assert.equal(builtInCommand(normalizeBot({ id: 'b', fastModeSupport: 'unsupported' }), '/fast'), null, 'without Fast mode it reaches the agent')
 })
@@ -111,4 +112,11 @@ test('side question is listed in a bot chat, not in a group, and fills the draft
   assert.equal(slashCommands(bot, 'side', installed, [], '2.54.0').length, 0, 'an older host would run it as a turn')
   assert.equal(builtInCommand(bot, '/side', [], '2.54.0'), null)
   assert.equal(builtInCommand(bot, '/side', [], '2.55.0')?.action.kind, 'side')
+})
+
+test('/new is listed only on a host that draws its divider', () => {
+  const bot = normalizeBot({ id: 'b' })
+  assert.equal(builtInCommand(bot, '/new', [], '2.57.3')?.action.kind, 'new')
+  assert.equal(builtInCommand(bot, '/new', [], '2.57.2'), null, 'an older host shows nothing for it: the menu, with its confirm')
+  assert.equal(slashCommands(bot, 'new', installed, [], '2.57.2').find((c) => c.name === 'new'), undefined)
 })

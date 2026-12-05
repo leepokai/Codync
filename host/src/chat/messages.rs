@@ -37,7 +37,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     if !cfg.is_thread()
         && let Err(error) = hub.mark_read(&cfg.id)
     {
-        tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after send");
+        tracing::warn!(error = format!("{error:#}"), bot = %cfg.id, "couldn't mark bot read after send");
     }
     Ok(e)
 }

@@ -138,8 +138,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const hostVersion = store.hostVersion?.version
   const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion)
   const skills = chipSkills(allCommands, hostVersion)
-  // Fast mode is the bot's own, set from its chat.
-  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || (c.action.kind !== 'fast' && c.action.kind !== 'side'))
+  // Fast mode, a side question and a new session are the bot's own, run from its chat: a thread offers skills and its agent's commands.
+  const commands = trigger === null ? [] : offeredAt(matching(allCommands, trigger.query), trigger.place, hostVersion).filter((c) => !thread || c.action.kind === 'skill' || c.action.kind === 'agent')
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -156,6 +156,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
         break
       case 'side':
         setDraft('/side ')
+        break
+      case 'new':
+        store.newSession(bot.id, 'command')
+        setDraft('')
         break
       case 'skill':
       case 'agent':

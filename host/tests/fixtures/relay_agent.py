@@ -5,6 +5,7 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 (ACP's -32000); while `<name>.revoked` exists, only a process started before it does (it holds the sign-in that file
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
+While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
@@ -85,6 +86,10 @@ for line in sys.stdin:
         elif os.path.exists(f"{NAME}.error.json"):
             with open(f"{NAME}.error.json", encoding="utf-8") as f:
                 send({"id": message["id"], "error": json.load(f)})
+        elif os.path.exists(f"{NAME}.quota"):
+            for text in ["Usage Limit Reached", "\nYou have reached your current quota for this period."]:
+                update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+            send({"id": message["id"], "result": {"stopReason": "refusal"}})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()

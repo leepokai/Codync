@@ -198,9 +198,20 @@ pub struct BotConfig {
     #[serde(default)]
     pub worktree_mode: WorktreeMode,
     /// Near its agent's usage limit the bot runs one thread at a time (`slowNearLimit`, see `chat::work::dispatch`):
-    /// off unless the user turns it on; off, it runs up to `max_threads` near the limit too.
+    /// off unless the user turns it on; off, it runs up to `max_threads` near the limit too. One of the bot's usage
+    /// brakes ([`BRAKE_PERCENTS`]).
     #[serde(default)]
     pub slow_near_limit: bool,
+    /// The usage (percent of a plan window) past which [`Self::slow_near_limit`] slows the bot down.
+    #[serde(default = "default_slow_percent")]
+    pub slow_near_limit_percent: u8,
+    /// Work bots hand each other without the user pauses for a Continue once an agent of the bot's is near its usage
+    /// limit (`pauseNearLimit`, see `chat::team::limit`): off unless the user turns it on.
+    #[serde(default)]
+    pub pause_near_limit: bool,
+    /// The usage (percent of a plan window) past which [`Self::pause_near_limit`] pauses.
+    #[serde(default = "default_pause_percent")]
+    pub pause_near_limit_percent: u8,
     #[serde(default)]
     pub created_at: i64,
 }
@@ -239,6 +250,25 @@ impl WorktreeMode {
 pub const MAX_THREADS: u8 = 6;
 /// The threads a bot runs at once unless the user changed it.
 pub const DEFAULT_THREADS: u8 = 3;
+
+/// The usage percents a usage brake (`slowNearLimitPercent`, `pauseNearLimitPercent`) may be set to, in steps of
+/// [`BRAKE_STEP`].
+pub const BRAKE_PERCENTS: std::ops::RangeInclusive<u8> = 50..=95;
+/// A usage brake's percent is a multiple of this: the apps step by it.
+pub const BRAKE_STEP: u8 = 5;
+/// Where Slow down near usage limit starts unless the user moved it.
+pub const DEFAULT_SLOW_PERCENT: u8 = 75;
+/// Where Pause bot-to-bot work near usage limit starts unless the user moved it: later than the slowing, since a
+/// weekly window can sit past 75% for days.
+pub const DEFAULT_PAUSE_PERCENT: u8 = 90;
+
+fn default_slow_percent() -> u8 {
+    DEFAULT_SLOW_PERCENT
+}
+
+fn default_pause_percent() -> u8 {
+    DEFAULT_PAUSE_PERCENT
+}
 
 #[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
 fn default_max_threads() -> Option<u8> {

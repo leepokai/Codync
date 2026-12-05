@@ -255,7 +255,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
         Standing::Wait(Wait::Usage) => {
             return Some(format!(
                 "It would start now, but the agent is near its usage limit: {}",
-                dispatch::usage_guard_note()
+                dispatch::usage_guard_note(&cfg)
             ));
         }
         Standing::Wait(Wait::After) => FOLLOWS,

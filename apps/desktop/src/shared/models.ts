@@ -3,7 +3,7 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type WorkTask } from './work.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -108,12 +108,21 @@ export interface Bot {
   work: WorkTask[]
   /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
   maxThreads: MaxThreads
+  /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+   * box and its seats. None from a host before them. */
+  replyThreads: ReplyThread[]
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
-  /** Over 75% of its agent's usage limit it runs one thread at a time (waiting tasks say `wait.kind` usage); off, up
-   * to `maxThreads`. Null from a host before the setting. */
+  /** Usage limits, the bot's usage brakes (off by default). Past `slowNearLimitPercent` of its agent's usage limit it
+   * runs one thread at a time (waiting tasks say `wait.kind` usage); off, up to `maxThreads`. Null from a host before
+   * the setting. */
   slowNearLimit: boolean | null
+  slowNearLimitPercent: number | null
+  /** Past `pauseNearLimitPercent` of an agent's usage limit, work bots hand each other without the user pauses for a
+   * Continue. Null from a host before the setting. */
+  pauseNearLimit: boolean | null
+  pauseNearLimitPercent: number | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -209,8 +218,12 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
+    replyThreads: normalizeReplyThreads(raw.replyThreads),
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
+    slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
+    pauseNearLimit: raw.pauseNearLimit ?? null,
+    pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -266,6 +279,8 @@ export interface AgentStep {
   modelOptions?: Record<string, string>
   /** The bot's own login rests no more: its next message goes back to it. Absent from an older host. */
   headBack?: boolean
+  /** How the bot's own agent rests: its login, or its own model on it; null once it doesn't. Absent from an older host. */
+  headRest?: { until: number; reason: FallbackReason } | null
   since: number
   reason: FallbackReason | null
 }
@@ -507,7 +522,9 @@ export interface EntryData {
   modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
-  /** notice: a bot chain stopped at its handoff limit; Continue (`continueChain`) lets it go on, once. */
+  /** notice: the user started a new session here (the bot's menu or `/new`); drawn as a divider, and nothing above it reaches the agent. */
+  newSession?: boolean
+  /** notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once. */
   continueChain?: boolean
   /** notice (info): offers the bot's default project's agent settings (this path); answered with `setProjectSettings`. */
   projectSettings?: string
@@ -1038,8 +1055,11 @@ export interface BotDraft {
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
-  /** Left out for a host before the setting. */
+  /** Left out for a host before the setting, as are the other usage brakes'. */
   slowNearLimit?: boolean
+  slowNearLimitPercent?: number
+  pauseNearLimit?: boolean
+  pauseNearLimitPercent?: number
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -1078,6 +1098,9 @@ export function draftOf(bot: Bot): BotDraft {
     compaction: bot.compaction ?? undefined,
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
+    slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,
+    pauseNearLimit: bot.pauseNearLimit ?? undefined,
+    pauseNearLimitPercent: bot.pauseNearLimitPercent ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

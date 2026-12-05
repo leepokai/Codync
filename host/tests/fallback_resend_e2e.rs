@@ -43,6 +43,13 @@ fn prompts(host: &Host, bot: &str, name: &str) -> Vec<String> {
     prompts.iter().map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt is text").to_owned()).collect()
 }
 
+/// Bot `bot` as the snapshot has it.
+async fn bot_of(host: &Host, bot: &str) -> Value {
+    let snapshot = host.snapshot().await;
+    let bots = snapshot["bots"].as_array().expect("a snapshot lists its bots");
+    bots.iter().find(|b| b["id"] == bot).cloned().expect("the bot is in the snapshot")
+}
+
 async fn relay_bot(host: &Host, fallbacks: Value) -> String {
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": fallbacks});
@@ -257,6 +264,49 @@ async fn a_models_own_limit_hands_the_turn_to_the_next_model_on_the_same_login()
     assert_eq!(models.last().unwrap()["params"]["modelId"], "opus", "{models:?}");
     let lines = entries(&host, &bot).await.into_iter().filter(|e| e["data"]["modelFallback"].is_object()).count();
     assert_eq!(lines, 1);
+}
+
+#[tokio::test]
+async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_passes_the_login_when_it_fails() {
+    let host = Host::start().await;
+    let fallbacks = json!([{"backend": "custom", "command": agent("primary"), "model": "small"},
+        {"backend": "codex", "command": agent("standin")}]);
+    let bot = json!({"name": "Models", "backend": "custom", "command": agent("primary"), "model": "big",
+        "fallbacks": fallbacks, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let saved = bot_of(&host, &bot).await;
+    assert_eq!(saved["fallbacks"].as_array().map(Vec::len), Some(2), "the same login on another model stays: {saved}");
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit.big"), "").unwrap();
+
+    // The big model's limit, which the agent doesn't say is the model's or the login's: the small one on the same login
+    // carries on, in the same session.
+    host.reply(&bot, "Fix the build").await;
+    // Not a weekly limit: the line goes as text alone, which the apps show as it is.
+    let line = wait_for(&host, &bot, "the model line", |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.starts_with("big ") && t.contains("; small carries on"))
+    })
+    .await;
+    assert!(line["data"]["modelFallback"].is_null(), "{line}");
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
+    let opened = requests(&host, &bot, "primary", "session/new").len();
+    assert_eq!(opened, 1, "the session stays");
+    let loaded = requests(&host, &bot, "primary", "session/load");
+    assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
+    let on = bot_of(&host, &bot).await;
+    assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");
+    assert_eq!(on["agentStep"]["headRest"]["reason"], "usageLimit", "the head's own model rests: {on}");
+    let rests = on["resting"].as_array().unwrap();
+    assert!(rests.iter().any(|r| r["model"] == "big") && rests.iter().all(|r| r["model"].is_string()), "{rests:?}");
+
+    // Now the whole login is out: the next turn passes every step on it and goes to Codex.
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.reply(&bot, "And the tests").await;
+    wait_for(&host, &bot, "the fallback's reply", |e| e["data"]["text"] == "standin answered").await;
+    let on = bot_of(&host, &bot).await;
+    assert_eq!(on["agentStep"]["agent"], "codex", "{on}");
+    assert!(on["resting"].as_array().unwrap().iter().any(|r| r["model"].is_null()), "the login rests: {on}");
 }
 
 #[tokio::test]

@@ -53,6 +53,6 @@ private func shown(_ question: Binding<WorkQuestion?>, _ kind: WorkQuestion.Kind
 /// A working task in the cut-in dialog: its title, what it does, how long.
 private func cutInChoice(_ task: WorkTask) -> String {
     let elapsed = task.startedAt.map { Duration.seconds(max(0, Date.now.timeIntervalSince(Date(milliseconds: $0)))).formatted(.time(pattern: .minuteSecond)) }
-    return [task.title, task.status == .needsYou || !task.activity.isEmpty ? task.what() : nil, elapsed]
+    return [task.title, task.status == .needsYou || !task.activity.isEmpty || task.phaseWords != nil ? task.what() : nil, elapsed]
         .compactMap(\.self).joined(separator: " · ")
 }

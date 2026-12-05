@@ -56,7 +56,7 @@ export function FindBar({ focusKey, onClose }: { focusKey: number; onClose: () =
 
 /**
  * Escape closes the bar wherever focus is (its field, the composer, the chat), once nothing else took the key: a dialog
- * or menu opened over it (`useEscape` stops the key; the account panel and the composer's reply and `/` list prevent
+ * or menu opened over it (Base UI prevents the key's default; the account panel and the composer's reply and `/` list prevent
  * its default), an input method's candidate, or a modal that made the page under the bar inert.
  */
 function useEscapeLast(bar: React.RefObject<HTMLElement | null>, onEscape: () => void) {

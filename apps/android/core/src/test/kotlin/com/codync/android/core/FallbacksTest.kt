@@ -230,15 +230,25 @@ class FallbacksTest {
         assertEquals(Fallback("claude", loginProfile = "a1"), claude.stepOn(taken))
         val own = Fallback("claude", model = "opus", modelOptions = mapOf("effort" to "high"), loginProfile = "a2")
         assertEquals(own, claude.stepOn(taken, own))
-        // Unless another step has its login now.
-        assertEquals("a1", claude.stepOn(taken + own.login, own).loginProfile)
-        // Its signed-out login stays a choice, and so does its agent.
-        assertEquals(listOf("a1", "a2"), claude.stepLogins(own.login, taken))
-        val full = taken + Login("claude", "a1")
-        assertEquals(emptyList<AgentBackend>(), listOf(claude, codex).usable(full))
-        assertEquals(listOf("claude"), listOf(claude, codex).usable(full, listOf(own.login)).map { it.id })
-        // Its remembered login is gone once another step has it and no other is free: picking that agent would land on the bot's own login.
-        assertEquals(emptyList<AgentBackend>(), listOf(claude, codex).usable(full + own.login, listOf(own.login)))
+        // A login the chain has comes again on another model: an agent with every login taken lands on its first.
+        assertEquals(Fallback("codex"), codex.stepOn(taken))
+        // Its signed-out login stays a choice, and so do the ones the chain has.
+        assertEquals(listOf(null, "a1", "a2"), claude.stepLogins(own.login))
+    }
+
+    @Test fun `one login comes again in the chain on another model`() {
+        val opus = Fallback("claude", model = "opus"); val sonnet = Fallback("claude", model = "sonnet")
+        assertFalse(opus.sameStep(sonnet))
+        assertTrue("default is no model", Fallback("claude").sameStep(Fallback("claude", model = "default")))
+        val chain = listOf(sonnet, Fallback("claude"), Fallback("codex"))
+        assertEquals(chain, chain.behind(opus))
+        assertEquals(listOf(Fallback("claude"), Fallback("codex")), chain.behind(sonnet))
+        assertEquals(emptyList<Fallback>(), listOf(Fallback("codex", model = "o3")).behind(Fallback("codex")))
+        // Two models of one login name their models, and the host says how the head's own model rests.
+        val bot = Bot("b", "Scout", backend = "claude", model = "opus",
+            agentStep = AgentStep(step = 1, agent = "claude", model = "sonnet", headRest = ThreadFallback.Rest(5000, "usageLimit")))
+        val phrase = bot.stepBannerPhrase({ login, _ -> login.backend }, { "3:00 PM" }, now = 1000)!!
+        assertEquals("Using claude · sonnet: claude · opus reached its usage limit, resets 3:00 PM", fill(phrase.key, phrase.values))
     }
 
     @Test fun `switching agent drops only the step on that agent's own login`() {

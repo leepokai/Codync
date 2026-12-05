@@ -1,5 +1,5 @@
 // The composer's `/` commands. While the draft is just `/partial`, all of them: Fast mode runs here
-// through the host's `updateBot` (a new session is in the bot's menu); a skill fills in `/<id> `, and the host turns that message into "read this skill first"
+// through the host's `updateBot`, `/new` through `newSession` (the bot menu's New session, without its confirm); a skill fills in `/<id> `, and the host turns that message into "read this skill first"
 // (host/src/market/skills.rs `expand_command`). A group lists its members' commands: Fast mode
 // for all of them, and every skill one of them has. A bot's own chat then lists its agent's commands (`agentCommands`),
 // which fill in `/<name> ` and reach the agent as typed. A `/` later in the text (skill-chips.ts `slashTrigger`) offers
@@ -11,7 +11,7 @@ import { runningAgent } from '../../../shared/fallbacks.ts'
 import type { Bot } from '../../../shared/models.ts'
 import type { ChipSkill, SlashPlace } from './skill-chips.ts'
 
-export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
+export type SlashAction = { kind: 'fast' } | { kind: 'side' } | { kind: 'new' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
 
 export interface SlashCommand {
   /** What follows the `/`. */
@@ -34,6 +34,9 @@ const SIDE_HOST = '2.55.0'
 /** The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it. */
 const MID_TEXT_SKILL_HOST = '2.57.1'
 
+/** The first host that draws `/new`'s New session divider; with an older one only the bot menu's confirmed New session shows. */
+const NEW_SESSION_HOST = '2.57.3'
+
 /** Whether the computer's host reads a skill named later in a message (an unknown version is taken as current). */
 function readsMidText(hostVersion: string | undefined): boolean {
   return !hostVersion || !isBelow(hostVersion, MID_TEXT_SKILL_HOST)
@@ -46,7 +49,10 @@ function builtIn(bot: Bot, members: Bot[], hostVersion: string | undefined): Sla
   // `/side` is a host command: one read-only question from the chat so far. Only a bot's own chat, never a group.
   const side = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, SIDE_HOST))
   const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: 'Ask one question about the chat so far, without tools or a new turn (Claude Code bots)', warning: false, action: { kind: 'side' as const } }] : []
-  return [...fastCommand, ...sideCommand]
+  // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
+  const newSession = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, NEW_SESSION_HOST))
+  const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', warning: false, action: { kind: 'new' as const } }] : []
+  return [...fastCommand, ...sideCommand, ...newCommand]
 }
 
 /** A bot's own Fast mode, while it shows it. */
@@ -116,5 +122,5 @@ export function chipSkills(commands: SlashCommand[], hostVersion?: string): Map<
  * whose name is already typed out, which sends.
  */
 export function returnRuns(picked: SlashCommand, query: string): boolean {
-  return picked.action.kind === 'fast' || picked.action.kind === 'side' || query !== picked.name
+  return picked.action.kind === 'fast' || picked.action.kind === 'side' || picked.action.kind === 'new' || query !== picked.name
 }

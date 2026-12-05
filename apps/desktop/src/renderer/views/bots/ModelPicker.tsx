@@ -2,7 +2,7 @@ import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Menu'
+import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -127,7 +127,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>
       )}
-      <AnchoredMenu open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
           <div className="model-picker-status">
             <HStack gap={8} align="flex-start">
@@ -239,7 +239,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
             ) : null}
           </div>
         ) : null}
-      </AnchoredMenu>
+      </AnchoredPanel>
       {/* Outside the panel, which closes first: a dialog would sit under it. */}
       {compaction?.sizes ? (
         <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />

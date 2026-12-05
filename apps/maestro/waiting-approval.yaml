@@ -37,8 +37,9 @@ onFlowComplete:
 - assertVisible: ".*1 unread.*"
 # Answered, with the reply read in its open chat, it leaves the badge.
 - tapOn: "${output.bot.name}.*"
-- tapOn: "Deny"
-- assertVisible: "Denied"
+- tapOn: "Reject"
+- assertNotVisible: "Allow"
+- assertVisible: "Reject"
 - extendedWaitUntil:
     visible: "Done: .*"
     timeout: 20000

@@ -76,6 +76,10 @@ class ReadingTest {
         assertEquals(null, withSeenThreads(listOf(threadOf(NotificationDot.Failed)), seen)[0].work[0].dot)
         assertEquals(NotificationDot.NeedsYou, withSeenThreads(listOf(threadOf(NotificationDot.NeedsYou)), seen)[0].work[0].dot)
         assertEquals(NotificationDot.Unread, withSeenThreads(listOf(threadOf(NotificationDot.Unread)), emptySet())[0].work[0].dot)
+        // A task with no thread beside a seen one: AppStore's ConcurrentHashMap key set throws on a null lookup.
+        val keySet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply { add("thread-1") }
+        val unthreaded = Bot("bot", work = listOf(WorkTask("u", status = WorkStatus.Done, thread = null, dot = NotificationDot.Unread)))
+        assertEquals(NotificationDot.Unread, withSeenThreads(listOf(unthreaded), keySet)[0].work[0].dot)
     }
 
     @Test fun aThreadInAHiddenTabKeepsItsTranscriptButIsNotRead() {

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { IconButton } from '../../components/Controls'
-import { AnchoredMenu, type MenuItem } from '../../components/Overlay'
+import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { usePref } from '../../lib/prefs'

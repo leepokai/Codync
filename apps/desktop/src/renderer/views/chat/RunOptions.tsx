@@ -140,8 +140,8 @@ function restNote(resting: Resting[], login: Login, now: number, tr: (text: stri
 
 /** The panel's status row on a fallback (`fallbackPhrase`), with Switch back to the head of its chain, then `more`. */
 function fallbackStatus(state: FallbackState, name: (login: Login, own: boolean) => string, now: number, tr: (text: string) => string, switchBack: () => void, more: PickerStatus['actions'] = []): PickerStatus {
-  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name).own }), action: switchBack }
-  const phrase = fallbackPhrase(state, name, now)
+  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name, tr('Default')).own }), action: switchBack }
+  const phrase = fallbackPhrase(state, name, now, tr('Default'))
   return { fallback: true, back: state.headBack, line: fill(tr(phrase.key), phrase.values), actions: [back, ...more] }
 }
 

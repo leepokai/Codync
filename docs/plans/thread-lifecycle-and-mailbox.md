@@ -1,8 +1,27 @@
 # Thread lifecycle and mailbox
 
-**Status: proposed** (2026-12-04), nothing built. The owner asked for a design of a thread's lifecycle and of its
-inbox and outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
+**Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
+dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
+outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
 [open questions](#open-questions).
+
+**What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
+differs from §1 below, which stays as the design for the rest:
+
+- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | resend)` | `settling`, with `Next`
+  (whose move). Only `settling` is saved (`Task::settling`); the rest is derived from the thread's runtime each time
+  it is read, as `needsYou` already was. `awaiting(chat)` lasts only while the `ask_chat` call waits (270 s): durable
+  questions are part of the mailbox.
+- Settling is entered without the mailbox: a turn that ends with nothing to report, background work that ended with
+  no turn of the agent's own within a minute (or was stopped), detached work that ended, or the idle stop finding no
+  phase. One request (`prompts::settle`), a 15-minute deadline while no turn runs (the watchdog, for every source),
+  then `failed` (`NoReport`). It applies to every source but routine runs.
+- `work::hold`, `Task::held`, `ask_idle_report` and the three nudges are gone; detached work is a `background` entry
+  the actor polls, so a turn that leaves it no longer fails the task. `Failure::Background` stays only so boxes that
+  hold it still read.
+- "See above" reports: until the outbox, a short report the host asked for (settling) after a longer progress message
+  of the round starts with it (`Task::progress`).
+- The watchdog never flags `background` or `awaiting` (it never did, since it looked at running turns only).
 
 Sources of truth this builds on (read them first; this page only says what changes):
 [work: tasks and threads](../features/work.md), [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work),
@@ -32,7 +51,7 @@ The fix is to model both axes and to make what a thread says a durable item with
 
 - **Task status**: the box's, saved, on the wire (`waiting` / `working` / `needsYou` / `done` / `failed` /
   `stopped`). Unchanged by this plan except where named.
-- **Phase**: what the thread's agent is doing for a working or ended task (below). Saved on the task, so a host
+- **Phase**: what the thread's worker is doing for a working or ended task (below). Saved on the task, so a host
   restart and the sweep read it instead of guessing.
 - **Mailbox**: the thread's **inbox** (what the chat, the user and the host send it) and **outbox** (what it sends
   the chat). One row per item in a new `mail` table, pointing at the transcript entry it is (no second copy of the
@@ -251,7 +270,7 @@ and writes it back with one `kv_set`, with no transaction across tables; stage 1
 
 ### Outbox: what a thread says
 
-Two tools on a thread's `chat` server, the mirror of the coordinator's:
+Two tools on a worker's `chat` server, the mirror of the coordinator's:
 
 - **`tell_chat {text, replyTo?}`**: progress, or the answer to an `ask_thread` (`replyTo`). Doesn't end anything.
 - **`report_task {text, outcome: done | failed}`**: the final report, **self-contained**: the tool's description says

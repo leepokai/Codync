@@ -155,6 +155,9 @@ pub struct Hub {
     /// Held across "mutate store + broadcast" so events leave in rev order. A bot's config is also settled and
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
+    /// Held while a bot is marked deleted and its actor stopped, and while an actor is started from a saved row
+    /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
+    actors: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
@@ -237,6 +240,7 @@ impl Hub {
             port,
             events,
             emit_lock: Mutex::new(()),
+            actors: Mutex::new(()),
             bots: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
@@ -499,6 +503,12 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// The runtimes of the bots whose id `keep` picks, with their ids.
+    pub fn runtimes(&self, keep: impl Fn(&str) -> bool) -> Vec<(String, Runtime)> {
+        let map = self.runtime.locked();
+        map.iter().filter(|(id, _)| keep(id)).map(|(id, rt)| (id.clone(), rt.clone())).collect()
     }
 
     /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).

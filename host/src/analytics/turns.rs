@@ -3,7 +3,6 @@
 use super::{Event, capture};
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use codync_agent::models_chain::Family;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -52,12 +51,16 @@ pub struct TurnEnd<'a> {
     /// How many paragraphs its instructions predate the prompt told (`chat::context::Missing`): told again
     /// after a turn that went through is the bug fixed in 2.57.1, where they came with every message.
     pub reminders: usize,
+    /// A refusal that stayed one though its opening text names a usage or rate limit
+    /// (`codync_agent::acp::refusal::mentions_limit`): a limit notice the host doesn't recognize yet.
+    pub refusal_mentions_limit: bool,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
 /// rule held it to and, for a thread's turn, where its task came from; never its text or the error's.
 pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
-    let TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders } = turn;
+    let TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders, refusal_mentions_limit } =
+        turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
     // ACP's stop reasons plus ours; anything else an adapter invents is just `other`.
@@ -85,6 +88,9 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
     if bot.in_box() {
         p["work"] = work.into();
     }
+    if refusal_mentions_limit {
+        p["refusal_mentions_limit"] = true.into();
+    }
     if let Some((kind, rpc)) = failure {
         p["error"] = kind.into();
         if let Some(rpc) = rpc {
@@ -108,15 +114,32 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
 }
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
-/// `login_profile`: the step it left or the one taking over runs on a login profile (never which).
-pub fn agent_fell_back(hub: &Hub, agent: &str, login_profile: bool, reason: crate::agent::fallback::Reason) {
-    let p = on_login_profile(json!({"agent": agent, "reason": reason}), login_profile);
+/// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
+/// the next step is another model on the same login or another login.
+pub fn agent_fell_back(
+    hub: &Hub,
+    agent: &str,
+    login_profile: bool,
+    reason: crate::agent::fallback::Reason,
+    step: StepKind,
+) {
+    let p = on_login_profile(json!({"agent": agent, "reason": reason, "step": step}), login_profile);
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
 pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
     capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+}
+
+/// What the step a turn fell back to changes (`agent_fell_back`'s `step`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepKind {
+    /// Another model on the same login, in the same session.
+    Model,
+    /// Another login: another agent, or another login profile of it.
+    Login,
 }
 
 /// How a conversation went back to the agent heading its chain.
@@ -142,8 +165,9 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
-/// `model_fell_back`: model family `from`'s own limit moved a turn to `to` on the same login of `agent`.
-pub fn model_fell_back(hub: &Hub, agent: &str, from: Family, to: Family) {
+/// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
+/// Code's model family, or the model's id (`fallback::rest::model_key`).
+pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
     capture(hub, Event::ModelFellBack, obj(json!({"agent": agent, "from": from, "to": to})));
 }
 
@@ -293,14 +317,18 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `thread_idle_report`: a thread's agent came to its idle stop while its task still worked, and was asked for its
-/// report (`background`: minutes since its last reported background work ended, if any did).
-pub fn thread_idle_report(hub: &Hub, agent: &str, background: Option<u64>) {
-    let mut p = json!({"agent": agent});
-    if let Some(minutes) = background {
-        p["background"] = json!(minutes);
-    }
-    capture(hub, Event::ThreadIdleReport, p.as_object().cloned().unwrap_or_default());
+/// `opencode_logins_imported`: the registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s
+/// new logins again ([`Reimport`](codync_agent::opencode::Reimport)), or couldn't look
+/// ([`ReimportFailure`](codync_agent::opencode::ReimportFailure)).
+pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `thread_phase_invalid`: a working task's thread was found in no phase (`found_by`: `idle`, `sweep`, `watchdog`).
+pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
+    let p = json!({"agent": agent, "found_by": found_by});
+    capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
@@ -426,6 +454,19 @@ fn reason_of(message: &str) -> &'static str {
     REASONS.iter().find(|(_, patterns)| patterns.iter().any(|w| says(w))).map_or("unknown", |(reason, _)| reason)
 }
 
+/// `agent_skills_remarked`: as the host started, saved agent command lists in `bots` chats had their skills marked
+/// wrong and were marked again. `marked` counts commands saved unmarked (the bug: a leading agent skill wasn't a chip
+/// until the bot's agent started again); `unmarked` those whose skill file went since, which is normal.
+pub fn agent_skills_remarked(hub: &Hub, bots: usize, marked: usize, unmarked: usize) {
+    capture(hub, Event::AgentSkillsRemarked, obj(json!({"bots": bots, "marked": marked, "unmarked": unmarked})));
+}
+
+/// `plugin_skills_checked`: as the host started, how many plugins' `<plugin>:<name>` commands in saved lists are
+/// skills (chips), commands, or `unknown`: found neither where the plugin is installed, the failure.
+pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown: usize) {
+    capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,6 +503,22 @@ mod tests {
     }
 
     #[test]
+    fn a_fall_back_says_whether_it_changed_model_or_login() {
+        use crate::LockExt as _;
+        use crate::agent::fallback::Reason;
+        use crate::chat::calls::context::tests::hub;
+        let hub = hub();
+        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model);
+        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login);
+        let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
+        let mut steps = Vec::new();
+        while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
+            steps.push(event["properties"]["step"].clone());
+        }
+        assert_eq!(steps, [json!("model"), json!("login")]);
+    }
+
+    #[test]
     fn a_threads_turn_says_where_its_task_came_from() {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
@@ -478,6 +535,7 @@ mod tests {
             ms: 0,
             context_bytes: 0,
             reminders: 0,
+            refusal_mentions_limit: false,
         };
         for cfg in [&own, &thread] {
             turn_finished(&hub, cfg, turn);

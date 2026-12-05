@@ -280,7 +280,7 @@ public extension View {
     }
 }
 
-/// A quiet "Beta" pill beside a feature still in beta (Network, Codync Cloud).
+/// A quiet "Beta" pill beside a feature still in beta.
 public struct BetaTag: View {
     public init() {}
 

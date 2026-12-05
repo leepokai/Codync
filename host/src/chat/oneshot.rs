@@ -56,7 +56,7 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
     let (env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
     let candidates = crate::agent::bot::launch_commands(cfg)?;
     let workspace = cwd.as_str();
-    let mut conn = crate::agent::bot::start_first(candidates, &env, |candidate, mut env, _| async move {
+    let mut conn = crate::agent::bot::start_first(hub, candidates, &env, |candidate, mut env, _| async move {
         let mut command = [candidate.resolve(|_| {}).await?.acp()];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         crate::agent::bot::start_agent(
@@ -107,9 +107,9 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);
         let mut out = String::new();
-        loop {
+        let answer = loop {
             tokio::select! {
-                r = &mut prompt => { r.and_then(acp::codebuddy::prompt_result)?; break }
+                r = &mut prompt => break r,
                 inc = conn.rx.recv() => {
                     if !collect(inc, &mut out) {
                         bail!("the background job's agent exited");
@@ -117,11 +117,12 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
                 }
                 () = &mut deadline => bail!("the background job timed out"),
             }
-        }
+        };
+        // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &mut out);
         }
-        Ok(out)
+        reply(answer, out)
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
@@ -147,6 +148,13 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
     }
 }
 
+/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error
+/// or streamed a limit notice (`acp::refusal`).
+fn reply(answer: Result<serde_json::Value>, out: String) -> Result<String> {
+    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| acp::refusal::prompt_result(result, &out))?;
+    Ok(out)
+}
+
 /// Keeps reply text; refuses anything the agent asks of us (a request dropped unanswered refuses itself). False once
 /// the agent is gone.
 fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
@@ -157,5 +165,26 @@ fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
             true
         }
         Some(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codync_agent::acp::RpcError;
+
+    #[test]
+    fn a_quota_notice_in_a_refusal_fails_the_job_as_a_usage_limit() {
+        let refusal = json!({"stopReason": "refusal"});
+        let error = reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into())
+            .expect_err("a usage limit");
+        let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
+        assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
+        assert_eq!(
+            reply(Ok(refusal), "I can't help with that.".into()).ok().as_deref(),
+            Some("I can't help with that.")
+        );
+        let done = json!({"stopReason": "end_turn"});
+        assert_eq!(reply(Ok(done), "Usage Limit Reached".into()).ok().as_deref(), Some("Usage Limit Reached"));
     }
 }

@@ -35,10 +35,11 @@ pub use observe::{answered, failed, observe_call};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
-    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, TurnEnd, TurnOutcome, TurnSource,
-    agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_switched_by_user, chat_model_picked,
-    context_compacted, fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, resend, skill_command_sent, thread_idle_report, turn_finished,
+    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome,
+    TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,
+    agent_switched_by_user, chat_model_picked, context_compacted, fallback_flapped, handoff_carried, memory_notice,
+    message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, resend,
+    skill_command_sent, thread_phase_invalid, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -481,19 +482,25 @@ pub(crate) mod tests {
 
     /// The events `report` queued on a throwaway host.
     pub(crate) fn queued(report: impl FnOnce(&Hub)) -> Vec<Value> {
-        use crate::LockExt as _;
         let dir = std::env::temp_dir().join(format!("codync-analytics-event-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
         report(&hub);
+        let sent = drained(&hub);
+        std::fs::remove_dir_all(&dir).unwrap();
+        sent
+    }
+
+    /// The events `hub` queued so far; once per hub (the queue is taken).
+    pub(crate) fn drained(hub: &Hub) -> Vec<Value> {
+        use crate::LockExt as _;
         let mut rx = hub.analytics.rx.locked().take().unwrap();
         let mut sent = Vec::new();
         while let Ok(Msg::Event(event)) = rx.try_recv() {
             sent.push(event);
         }
-        std::fs::remove_dir_all(&dir).unwrap();
         sent
     }
 

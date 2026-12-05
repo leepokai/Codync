@@ -10,8 +10,9 @@ choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the t
 one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
-turn while that command still runs: asked by the host to wait for what it left running, it waits for `detached-done`
-and reports, or ends at once again with `AGAIN` in its brief. `WORKFLOW:<name>` (to a host that asked for
+turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
+in its brief) answers only "Still waiting for it". `SILENT` ends its turn without a word, then reports when the host
+asks for it, or (`MUTE`) says nothing again. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
@@ -311,6 +312,9 @@ def work(text, session):
         notes.append("joined " + " + ".join(joined))
     if AGENT:
         notes.append("on " + AGENT)
+    if "SILENT" in brief:
+        left.update(title=title, silent=True, mute="MUTE" in brief)
+        return ""
     return f"Report {title}: " + "; ".join(notes)
 
 
@@ -396,23 +400,27 @@ def chat_answer(text):
     return "(pass)"
 
 
-def waited():
-    """The host asked it to wait for what it left running: it does and reports, or (`AGAIN`) ends at once again."""
+def settled(text):
+    """The host asked for its report (`settling`): what it says, by why it was asked."""
+    if "was stopped before it finished" in text:
+        return "Report after the stop"
+    if "Nothing of yours runs" in text:
+        return "Report at the idle stop"
+    if "has ended" in text and "The work you ran in the background" in text:
+        return "Report after the work ended"
+    if left.get("mute"):
+        return ""
     if left.get("again"):
         return "Still waiting for it"
-    while left.get("detached") and not pathlib.Path("detached-done").exists() and not cancel.wait(0.05):
-        pass
+    if left.get("silent"):
+        return f"Report {left.get('title')}: asked, so here it is"
     return f"Report {left.get('title')}: it finished, all green"
 
 
 def answer(text, session):
     """What this turn replies."""
-    if "[Codync: you ended your turn while" in text:
-        return waited()
-    if "[Codync: your background work" in text:
-        return "Report after the stop"
-    if "[Codync: nothing you started in the background" in text:
-        return "Report at the idle stop"
+    if "the chat is waiting for your report" in text:
+        return settled(text)
     if ASKED in text:
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + text.split("\n\n" + ASKED, 1)[0].strip().splitlines()[-1]

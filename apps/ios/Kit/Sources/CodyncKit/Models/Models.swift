@@ -523,6 +523,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var threadWorktrees: Bool?
     /// Nil where the host has no such setting, so it isn't sent.
     public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -573,6 +576,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
         maxThreads = bot.maxThreads
         threadWorktrees = bot.threadWorktrees
         slowNearLimit = bot.slowNearLimit
+        slowNearLimitPercent = bot.slowNearLimitPercent
+        pauseNearLimit = bot.pauseNearLimit
+        pauseNearLimitPercent = bot.pauseNearLimitPercent
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -638,7 +644,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         return draft
     }

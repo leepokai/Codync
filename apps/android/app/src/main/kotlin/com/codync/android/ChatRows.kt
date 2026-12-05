@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -166,6 +167,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 reply = { store.sendText(entry.botId, it) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
+        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
+            SessionDivider(entry.text ?: "New session")
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
             // A switch the user made is a divider of its own.
@@ -473,11 +476,22 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
     }
 }
 
+/** Where the user started a new session: the messages above it stay in sight, but the agent heard none of them (iOS
+ *  `SessionDivider`). */
+@Composable private fun SessionDivider(text: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+        Text(tr(text), style = Type.footnote, color = Palette.tertiary)
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+    }
+}
+
 /** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
 internal class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on. A notice whose own row was too large to decode keeps its stub's
+ *  chain paused near its usage limit, lets it go on. A notice whose own row was too large to decode keeps its stub's
  *  sentence as its line and opens the stored message when tapped, like every other stub. A turn waiting for a usage
  *  limit to reset says when it goes out again, with Cancel ([resendCancel]), and after that whether it did. */
 @Composable internal fun NoticeRow(

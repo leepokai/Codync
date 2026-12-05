@@ -111,7 +111,7 @@ pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Optio
     match tokio::time::timeout(Duration::from_secs(15), run).await {
         Ok(Ok(out)) => Some(out),
         Ok(Err(e)) => {
-            tracing::info!(backend = h.id, args, error = %e, "the agent's CLI didn't run");
+            tracing::info!(backend = h.id, args, error = format!("{e:#}"), "the agent's CLI didn't run");
             None
         }
         Err(_) => None,

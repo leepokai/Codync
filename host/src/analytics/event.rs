@@ -21,6 +21,8 @@ pub enum Event {
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
+    BotActorMissing,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -49,6 +51,8 @@ pub enum Event {
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
+    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group reply thread).
+    OutsideThreadOpened,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -60,6 +64,12 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
+    /// file came or went since), so they were marked again (`agent::bot::commands::remark_saved`).
+    AgentSkillsRemarked,
+    /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
+    /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
+    PluginSkillsChecked,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -99,6 +109,9 @@ pub enum Event {
     HandoffCarried,
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
+    /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
+    /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
+    OpencodeLoginsImported,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
@@ -134,10 +147,13 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
-    /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
-    ChainLimitReached,
-    /// The user continued a chain stopped at the handoff limit (`continueChain`).
+    /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
+    /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
+    ChainPaused,
+    /// The user continued a paused chain (`continueChain`).
     ChainContinued,
+    /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
+    BotMessageSent,
     /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
     /// already left behind (#725), and was refused (`agent`).
     BotMessageAfterTurn,
@@ -202,21 +218,22 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
-    /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
-    WorkHeld,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
-    /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
-    /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
+    /// Work a thread's agent reported running in the background, or its turn left running detached (`other`), began or
+    /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
+    /// `stopped`).
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A thread's agent came to its idle stop while its task still worked, so the thread was asked for its report
-    /// instead of its agent stopping under the task (`agent`, `background`: how long ago its last background work
-    /// ended, in minutes, or none if it reported none).
-    ThreadIdleReport,
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
+    /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
+    ThreadSettled,
+    /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
+    /// `sweep`, `watchdog`).
+    ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
     WorkTold,
     /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
@@ -395,6 +412,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::BotActorMissing => "bot_actor_missing",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",
@@ -419,6 +437,7 @@ impl Event {
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
+            Self::OutsideThreadOpened => "outside_thread_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",
@@ -428,6 +447,8 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::AgentSkillsRemarked => "agent_skills_remarked",
+            Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::SideAsked => "side_asked",
@@ -446,6 +467,7 @@ impl Event {
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
+            Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
@@ -468,8 +490,9 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
-            Self::ChainLimitReached => "chain_limit_reached",
+            Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageSent => "bot_message_sent",
             Self::BotMessageAfterTurn => "bot_message_after_turn",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
@@ -497,11 +520,11 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
-            Self::WorkHeld => "work_held",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
-            Self::ThreadIdleReport => "thread_idle_report",
+            Self::ThreadSettled => "thread_settled",
+            Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
             Self::TaskAsked => "task_asked",
             Self::ChatAsked => "chat_asked",

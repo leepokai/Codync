@@ -52,10 +52,11 @@ struct Attempt {
 pub(super) struct Relay {
     /// The turn, to start again elsewhere; `None` for a hidden turn (a compaction, a resume).
     attempt: Option<Attempt>,
-    /// Agents (their `login::of`) this turn already failed on.
+    /// Agents this turn already failed on: their login (`login::of`), or a step on it (`fallback::step_key`) when the
+    /// failure was its model's alone (`model_scoped`).
     tried: Vec<String>,
-    /// Agents (their `login::of`) that can't run their step as set up (no such model or mode): skipped, and the
-    /// turn moves on, without resting them.
+    /// Agents that can't run their step as set up (no such model: that step, `fallback::step_key`; no such mode: the
+    /// login): skipped, and the turn moves on, without resting them.
     skipped: Vec<String>,
     /// Agents this turn left signed out, in order, whose sign-in cards are in the chat. When no agent can answer, the
     /// first one's card holds the turn's messages.
@@ -104,7 +105,7 @@ impl Relay {
 
 /// The bot as it runs on `current`'s agent with `base`'s settings, also when that agent is no longer in its chain.
 pub(super) fn running(base: &BotConfig, current: &BotConfig) -> BotConfig {
-    match fallback::step_of(base, &fallback::login::of(current)) {
+    match fallback::step_of(base, &fallback::key_of(current)) {
         Some(step) => fallback::effective(base, step),
         None => fallback::on(base, &fallback::chain::own_step(current)),
     }
@@ -117,7 +118,8 @@ pub(super) fn keep_settled_model(old: &BotConfig, base: &BotConfig, current: &Bo
     if fallback::login::of(next) != login {
         return;
     }
-    let (Some(was), Some(is)) = (fallback::step_of(old, &login), fallback::step_of(base, &login)) else { return };
+    let key = fallback::key_of(current);
+    let (Some(was), Some(is)) = (fallback::step_of(old, &key), fallback::step_of(base, &key)) else { return };
     let (was, is) = (fallback::effective(old, was), fallback::effective(base, is));
     if was.model == is.model && was.model_options == is.model_options {
         next.model.clone_from(&current.model);
@@ -128,14 +130,25 @@ pub(super) fn keep_settled_model(old: &BotConfig, base: &BotConfig, current: &Bo
 impl Actor {
     /// The step of the agent the bot is on (its own: 0).
     pub(super) fn step(&self) -> Option<usize> {
-        fallback::step_of(&self.base, &fallback::login::of(&self.cfg))
+        fallback::step_of(&self.base, &fallback::key_of(&self.cfg))
+    }
+
+    /// Whether this turn passed over `key`, a login or a step on one (`fallback::step_key`).
+    fn passed(&self, key: &str) -> bool {
+        self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == key)
+    }
+
+    /// Whether this turn passed over step `step`, by its login or by the model it runs.
+    fn passed_step(&self, step: usize, now: i64) -> bool {
+        let login = fallback::login(&self.base, step);
+        let model = fallback::model_for(&self.hub.store, &self.base, step, now);
+        self.passed(&login) || self.passed(&fallback::step_key(&login, model.as_deref()))
     }
 
     /// The first step, in order, whose agent this turn hasn't failed on and that isn't resting. A signed-out agent
     /// rests too: the sign-in state an app last checked can be stale.
     fn next_step(&self, now: i64) -> Option<usize> {
-        let passed = |login: &str| self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == login);
-        fallback::first_step(&self.hub.store, &self.base, now, passed)
+        fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
@@ -159,12 +172,13 @@ impl Actor {
         if fallback::login(&self.base, target) != fallback::login::of(&from) {
             self.switch_to(target).await;
             self.relay.line = self.tell_switch(&from, target);
-            // Back up the chain, its rest over: the agent heading it, or one nearer it.
-            if was.is_some_and(|w| target < w) {
-                crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Auto);
-            }
         }
-        self.settle_model(now).await;
+        // Another step on the same login is another model in the same session.
+        self.settle_model(target, now).await;
+        // Back up the chain, its rest over: the agent heading it, or one nearer it.
+        if was.is_some_and(|w| target < w) {
+            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Auto);
+        }
     }
 
     /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn hasn't
@@ -179,7 +193,8 @@ impl Actor {
             let on = fallback::effective(&self.base, step);
             let profile = Login::of(&self.hub.store, &on).profile;
             // The model it would run: another model's own limit doesn't hold the login back.
-            let family = Family::of(&on.backend, self.model_for(&on, now).as_deref());
+            let model = fallback::model_for(&self.hub.store, &self.base, step, now);
+            let family = Family::of(&on.backend, model.as_deref());
             let resets = rest::reset_time(&self.hub.usage.locked(), &on.backend, profile.as_deref(), family, now);
             let Some(resets) = resets else {
                 rest::note_return(&self.hub.store, &login, now);
@@ -193,12 +208,9 @@ impl Actor {
 
     /// Of the steps this turn hasn't failed on, the one whose rest ends first (the bot's own agent when none is left).
     fn earliest_step(&self, now: i64) -> usize {
-        let passed = |login: &str| self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == login);
         (0..fallback::steps(&self.base))
-            .filter(|&s| !passed(&fallback::login(&self.base, s)))
-            .min_by_key(|&s| {
-                rest::get(&self.hub.store, &fallback::login(&self.base, s), now).map_or(i64::MAX, |r| r.until)
-            })
+            .filter(|&s| !self.passed_step(s, now))
+            .min_by_key(|&s| fallback::step_rest(&self.hub.store, &self.base, s, now).map_or(i64::MAX, |r| r.until))
             .unwrap_or(0)
     }
 
@@ -268,9 +280,16 @@ impl Actor {
     }
 
     /// What the chat calls the agent `cfg` runs: its name, with the login profile it runs on ("Claude Code
-    /// (Work)"), which is what tells two steps on one agent apart.
+    /// (Work)"), and its model when the chain has another step on that login ("Claude Code · Opus"): what tells two
+    /// steps on one agent apart.
     fn called(&self, cfg: &BotConfig) -> String {
-        self.named(&cfg.backend, cfg.login_profile.as_deref())
+        let name = self.named(&cfg.backend, cfg.login_profile.as_deref());
+        let login = fallback::login::of(cfg);
+        let shared = (0..fallback::steps(&self.base)).filter(|&s| fallback::login(&self.base, s) == login).count() > 1;
+        match cfg.model.as_deref().filter(|_| shared) {
+            Some(model) => format!("{name} · {}", Family::of(&cfg.backend, Some(model)).map_or(model, |f| f.name())),
+            None => name,
+        }
     }
 
     /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none).
@@ -284,9 +303,9 @@ impl Actor {
         let to = self.cfg.backend.clone();
         let from_login = fallback::login::of(from);
         let (from_name, to_name) = (self.called(from), self.called(&self.cfg));
-        let from = from.backend.as_str();
         // Toward the bot's own agent, or away from one it no longer uses.
-        let back = fallback::step_of(&self.base, &from_login).is_none_or(|s| target < s);
+        let back = fallback::step_of(&self.base, &fallback::key_of(from)).is_none_or(|s| target < s);
+        let from = from.backend.as_str();
         let (reason, until) = self
             .relay
             .stopped
@@ -499,17 +518,17 @@ impl Actor {
             if reason == Reason::SignedOut {
                 self.note_signed_out(&login);
             }
-            // A model's own limit (Fable's weekly one, the login's others left): the same login goes on with its next
-            // model (`settle_model`), the login itself doesn't rest.
-            let on_model = reason == Reason::UsageLimit && self.rest_model(now);
-            let rest = if on_model { None } else { self.rest_failed(reason, &login, now) };
+            // A model's own limit (Fable's weekly one, the login's others left; or one the chain has another model on
+            // this login for): the same login goes on with its next model (`settle_model`), the login itself doesn't
+            // rest.
+            let on_model = self.model_scoped(reason, now);
+            let rest = if on_model { self.rest_model(reason, now) } else { self.rest_failed(reason, &login, now) };
+            let passed = if on_model { fallback::key_of(&self.cfg) } else { key };
             if matches!(reason, Reason::ModelMissing | Reason::ModeMissing) {
-                self.relay.skipped.push(key.clone());
+                self.relay.skipped.push(passed.clone());
             }
-            if !on_model {
-                self.relay.tried.push(key);
-                self.keep_tried(&attempt.entries);
-            }
+            self.relay.tried.push(passed);
+            self.keep_tried(&attempt.entries);
             let failed = start_error.as_ref().unwrap_or(error);
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
@@ -535,7 +554,12 @@ impl Actor {
             self.report_turn(false, Some(failed), "error");
             let to = Login::of(&self.hub.store, &fallback::effective(&self.base, next));
             let on_profile = login.profile.is_some() || to.profile.is_some();
-            crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason);
+            let kind = if fallback::login(&self.base, next) == fallback::login::of(&self.cfg) {
+                crate::analytics::StepKind::Model
+            } else {
+                crate::analytics::StepKind::Login
+            };
+            crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind);
             let done = self.so_far();
             self.relay.failed.push(carry::Failed { agent: self.called(&self.cfg), reason, done });
             self.relay.stopped = Some((reason, rest.map(|r| r.until)));
@@ -559,7 +583,14 @@ impl Actor {
     /// ran); every bot on it shows that. Its rest, unless the reason doesn't rest it.
     fn rest_failed(&self, reason: Reason, login: &Login, now: i64) -> Option<rest::Rest> {
         let key = fallback::login::of(&self.cfg);
-        let family = Family::of(&self.cfg.backend, self.cfg.model.as_deref());
+        // With another model of the chain on this login, the login rests until its own windows reset, and the model's
+        // own used-up window (Opus's weekly one) rests that model alone: the next model there comes back first.
+        let shared = self.step().is_some_and(|s| fallback::shares_login(&self.base, s));
+        let model_reset = if shared { self.model_window_reset() } else { None };
+        if let Some(until) = model_reset {
+            self.record_model_rest(reason, now, Some(until));
+        }
+        let family = if shared { None } else { Family::of(&self.cfg.backend, self.cfg.model.as_deref()) };
         let usage = self.hub.usage.locked();
         let resets = rest::reset_time(&usage, &self.cfg.backend, login.profile.as_deref(), family, now);
         drop(usage);
@@ -650,7 +681,7 @@ impl Actor {
         let parts: Vec<String> = (0..fallback::steps(&self.base))
             .map(|s| {
                 let agent = self.called(&fallback::effective(&self.base, s));
-                match rest::get(&self.hub.store, &fallback::login(&self.base, s), now) {
+                match fallback::step_rest(&self.hub.store, &self.base, s, now) {
                     Some(r) => {
                         let when = if r.reason == Reason::UsageLimit { "resets" } else { "back" };
                         let wait = carry::in_words(r.until - now);
@@ -681,14 +712,19 @@ impl Actor {
         fallback::end_rest(&self.hub, &own);
         // Its own model's limit too: the user asked for it.
         self.clear_own_model();
-        if self.turn.is_none() && self.step() == Some(0) {
-            self.settle_model(now_ms()).await;
+        if self.turn.is_some() {
+            return;
         }
-        if self.turn.is_none() && fallback::login::of(&self.cfg) != own {
+        let was = self.step();
+        if fallback::login::of(&self.cfg) != own {
             let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
             self.tell_switch(&from, 0);
+        }
+        // Another model on its own login, a step of the chain or the one its own model's limit put it on.
+        self.settle_model(0, now_ms()).await;
+        if was != Some(0) {
             crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Manual);
         }
     }

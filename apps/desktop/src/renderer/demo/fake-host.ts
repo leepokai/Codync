@@ -24,7 +24,7 @@ export class FakeHost {
   private nextReply = new Map<string, number>()
   /** Already chosen, so the demo never asks for consent. */
   private analytics = true
-  private threadKeepDays = 0
+  private threadKeepDays = 30
   private botThreadStatus = false
   private autoResend = true
 
@@ -35,7 +35,7 @@ export class FakeHost {
   ) {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
+      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -264,8 +264,13 @@ export class FakeHost {
         this.settle(id)
         return {}
       }
-      case 'newSession':
+      case 'newSession': {
+        const id = str('botId')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        this.settle(id)
+        this.add({ botId: id, kind: 'notice', data: { text: 'New session', newSession: true } })
         return {}
+      }
       // The demo's bots keep no folder versions: only the chat goes back.
       case 'rewindPoint':
         return { folder: false }
@@ -403,8 +408,13 @@ export class FakeHost {
     const maxThreads = 'members' in draft ? undefined
       : draft.maxThreads !== undefined ? draft.maxThreads
       : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
-    const slowNearLimit = 'members' in draft ? undefined : draft.slowNearLimit ?? existing?.slowNearLimit ?? false
-    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, slowNearLimit })
+    const brakes = 'members' in draft ? {} : {
+      slowNearLimit: draft.slowNearLimit ?? existing?.slowNearLimit ?? false,
+      slowNearLimitPercent: draft.slowNearLimitPercent ?? existing?.slowNearLimitPercent ?? 75,
+      pauseNearLimit: draft.pauseNearLimit ?? existing?.pauseNearLimit ?? false,
+      pauseNearLimitPercent: draft.pauseNearLimitPercent ?? existing?.pauseNearLimitPercent ?? 90,
+    }
+    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, ...brakes })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
     this.bots.set(saved.id, saved)

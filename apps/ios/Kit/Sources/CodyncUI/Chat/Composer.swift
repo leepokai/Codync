@@ -444,6 +444,9 @@ struct Composer: View {
             draft = ""
         case .side:
             fill("side")
+        case .newSession:
+            model.newSession(bot.id, via: .command)
+            draft = ""
         case .skill(let id), .agent(let id, _, _):
             fill(id)
         }

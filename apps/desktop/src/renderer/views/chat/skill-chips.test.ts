@@ -41,6 +41,9 @@ test('a skill the bot has on becomes a chip wherever it stands as a word, and th
   assert.deepEqual(draftPieces('fix /tidy with /pdf', skills).filter((p) => p.kind === 'skill').map((p) => p.id), ['tidy', 'pdf'], 'the agent\'s skill later in the text')
   assert.deepEqual(draftPieces('/tidy this with /pdf', skills), [{ kind: 'skill', id: 'tidy', text: '/tidy' }, { kind: 'text', text: ' this with /pdf' }], 'starting it, the agent\'s skill is a chip that goes as typed, so nothing after it asks')
   assert.deepEqual(draftPieces('/tidy', skills), [{ kind: 'skill', id: 'tidy', text: '/tidy' }], 'typed in full')
+  const plugin = chipsOf([], ['eli5:eli5'])
+  assert.deepEqual(draftPieces('/eli5:eli5 this', plugin), [{ kind: 'skill', id: 'eli5:eli5', text: '/eli5:eli5' }, { kind: 'text', text: ' this' }], 'a plugin\'s skill leads as one chip')
+  assert.equal(sentPieces('/eli5:eli5 this', plugin, false).filter((p) => p.kind === 'skill').length, 1, 'and in the sent bubble')
 })
 
 test('a sent message from the host or an outside app reads only a leading skill', () => {

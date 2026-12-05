@@ -1,9 +1,10 @@
 //! The bot form's Fallbacks field: the logins that carry on, in order, when the bot's own can't answer
 //! (`agent::fallback`). A login is an agent on one of its login profiles or (none) on its default one, the bot's own agent
-//! on another login profile included; the chain has each once. ←/→ picks a fallback or the "+ add" slot after them; space
-//! adds the next free login on the slot (the bot's own agent's first, suggested: the same session carries on) and cycles
-//! a fallback's model; `a` gives a fallback the next agent with a free login; `c` its agent's next free login profile;
-//! `[`/`]` move it; `x` removes it. `A` on a failure notice that offers a fallback opens the field.
+//! on another login profile included; a login comes again on another model (the host keeps each login and model once).
+//! ←/→ picks a fallback or the "+ add" slot after them; space adds the next step on the slot (the bot's own agent on a
+//! login the chain doesn't have first, suggested: the same session carries on) and cycles a fallback's model; `a` gives a
+//! fallback the next agent; `c` its agent's next login; `[`/`]` move it; `x` removes it. `A` on a failure notice that
+//! offers a fallback opens the field.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -49,21 +50,16 @@ impl App {
                 let mut agents = self.step_agents();
                 let i = agents.iter().position(|a| *a == own);
                 agents.rotate_left(i.map_or(0, |i| i + 1));
-                let other = agents.into_iter().filter(|a| *a != own);
-                if let Some(step) = other.into_iter().find_map(|a| self.free_step(f, a)) {
+                let other = agents.into_iter().find(|a| *a != own);
+                if let Some(step) = other.map(|a| self.free_step(f, a)) {
                     self.want_models(&step.backend, step.login_profile.as_deref());
                     chain_mut(f)[at] = step;
                 }
             }
             KeyCode::Char('c') if at < len => {
-                // Its own login, among the free ones in their order.
+                // Its agent's next login: one the chain has comes again on another model.
                 let step = &chain(f)[at];
-                let free = self.free_logins(f, &step.backend);
-                let logins: Vec<Option<String>> = self
-                    .logins(&step.backend)
-                    .into_iter()
-                    .filter(|l| *l == step.login_profile || free.contains(l))
-                    .collect();
+                let logins = self.logins(&step.backend);
                 let i = logins.iter().position(|l| *l == step.login_profile).unwrap_or(0);
                 chain_mut(f)[at].login_profile.clone_from(&logins[cycle(i, 1, logins.len())]);
                 let backend = chain(f)[at].backend.clone();
@@ -116,7 +112,8 @@ impl App {
         }
         let i = agents.iter().position(|a| *a == agent.backend).unwrap_or(0);
         let backend = agents[cycle(i, d, agents.len())].clone();
-        f.thread_fallbacks.retain(|x| x.backend != backend || x.login_profile.is_some());
+        let head = Fallback { backend: backend.clone(), ..Fallback::default() };
+        f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&backend, None);
         f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
     }
@@ -138,24 +135,30 @@ impl App {
         let logins = self.logins(&agent.backend);
         let i = logins.iter().position(|l| *l == agent.login_profile).unwrap_or(0);
         agent.login_profile.clone_from(&logins[cycle(i, 1, logins.len())]);
-        let head = (agent.backend.clone(), agent.login_profile.clone());
-        f.thread_fallbacks.retain(|x| (&x.backend, &x.login_profile) != (&head.0, &head.1));
-        self.want_models(&head.0, head.1.as_deref());
+        let head = agent.clone();
+        f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
+        self.want_models(&head.backend, head.login_profile.as_deref());
     }
 
-    /// The step "+ add" adds: the chain's own agent on another free login first, which resumes the same session with
-    /// nothing lost, then the next agent with a free login.
+    /// The step "+ add" adds, on the agent's default model: the chain's own agent on a login the chain doesn't have
+    /// first, which resumes the same session with nothing lost, then the next agent with such a login, else the chain's
+    /// own agent again (space then picks another model on it).
     fn next_step(&self, f: &Form) -> Option<Fallback> {
         let own = head(f).0;
         let mut agents = self.step_agents();
         agents.sort_by_key(|a| a != own);
-        agents.into_iter().find_map(|a| self.free_step(f, a))
+        let unused = agents.iter().find_map(|a| self.unused_logins(f, a).into_iter().next().map(|l| (a.clone(), l)));
+        let (backend, login_profile) =
+            unused.or_else(|| Some((agents.first()?.clone(), head(f).1.map(str::to_owned))))?;
+        Some(Fallback { backend, login_profile, ..Fallback::default() })
     }
 
     /// What "+ add" on the focused chain suggests: the chain's own agent on another of its logins ("suggested · same
-    /// session"); none when that agent has no free login.
+    /// session"); none when that agent has no login the chain doesn't have.
     pub(in crate::tui) fn suggested_step(&self, f: &Form) -> Option<Fallback> {
-        self.next_step(f).filter(|step| step.backend == head(f).0)
+        let own = head(f).0;
+        let login = self.unused_logins(f, own).into_iter().next()?;
+        Some(Fallback { backend: own.to_owned(), login_profile: login, ..Fallback::default() })
     }
 
     /// Runnable agents a step can be on, in the pickers' order.
@@ -171,9 +174,8 @@ impl App {
             .collect()
     }
 
-    /// The logins of agent `backend` a step can still take: the ones the focused chain, its first agent's included,
-    /// doesn't have.
-    fn free_logins(&self, f: &Form, backend: &str) -> Vec<Option<String>> {
+    /// The logins of agent `backend` the focused chain, its first agent's included, doesn't have.
+    fn unused_logins(&self, f: &Form, backend: &str) -> Vec<Option<String>> {
         let (own, own_login) = head(f);
         let taken = |l: &Option<String>| {
             (own == backend && own_login == l.as_deref())
@@ -182,10 +184,10 @@ impl App {
         self.logins(backend).into_iter().filter(|l| !taken(l)).collect()
     }
 
-    /// A step on agent `backend`'s first free login; `None` when the chain has them all.
-    fn free_step(&self, f: &Form, backend: String) -> Option<Fallback> {
-        let login_profile = self.free_logins(f, &backend).into_iter().next()?;
-        Some(Fallback { backend, login_profile, ..Fallback::default() })
+    /// A step on agent `backend`, on its default model: on its first login the chain doesn't have, else its first.
+    fn free_step(&self, f: &Form, backend: String) -> Fallback {
+        let login_profile = self.unused_logins(f, &backend).into_iter().next().unwrap_or_default();
+        Fallback { backend, login_profile, ..Fallback::default() }
     }
 }
 
@@ -286,7 +288,7 @@ mod tests {
             json!({"id": "codex", "name": "Codex", "available": true, "installed": true}),
         ];
         let bot = json!({"id": "b", "name": "Lead", "backend": "claude", "loginProfile": "a1",
-            "agentStep": {"agent": "claude", "loginProfile": "a2"},
+            "agentStep": {"agent": "claude", "loginProfile": "a2", "step": 2},
             "resting": [{"agent": "claude", "loginProfile": "a1", "until": i64::MAX, "reason": "usageLimit"}]});
         app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
         app.selected = Some("b".into());
@@ -300,23 +302,44 @@ mod tests {
         app.fallback_key(&mut f, key(' '));
         assert_eq!(steps(&f), [claude(None)], "its own agent, on the first login it isn't on");
         app.fallback_key(&mut f, key('c'));
-        assert_eq!(steps(&f), [claude(Some("a2"))], "then the signed-in login profiles the chain doesn't have");
+        assert_eq!(
+            steps(&f),
+            [claude(Some("a1"))],
+            "then its signed-in login profiles, the bot's own on another model"
+        );
         app.fallback_key(&mut f, key('c'));
-        assert_eq!(steps(&f), [claude(None)], "never the bot's own or a signed-out one");
+        app.fallback_key(&mut f, key('c'));
+        assert_eq!(steps(&f), [claude(None)], "never a signed-out one");
         f.sub = 1;
         app.fallback_key(&mut f, key(' '));
         f.sub = 2;
         app.fallback_key(&mut f, key(' '));
-        assert_eq!(steps(&f), [claude(None), claude(Some("a2")), codex.clone()], "each login once");
+        assert_eq!(steps(&f), [claude(None), claude(Some("a2")), codex.clone()], "logins the chain doesn't have first");
         f.sub = 0;
-        app.fallback_key(&mut f, key('c'));
         app.fallback_key(&mut f, key('a'));
-        assert_eq!(steps(&f)[0], claude(None), "no other agent or login profile is free");
+        assert_eq!(steps(&f)[0], codex.clone(), "another agent, on its first login: space picks another model there");
+        f.fallbacks.truncate(1);
+        f.fallbacks[0] = Fallback { backend: "claude".into(), login_profile: Some("a1".into()), ..Fallback::default() };
+        let cfg = |f: &Form| {
+            let mut cfg: crate::store::BotConfig = serde_json::from_value(
+                json!({"id": "b", "name": "B", "backend": "claude", "loginProfile": "a1", "model": "opus"}),
+            )
+            .expect("a bot");
+            cfg.fallbacks.clone_from(&f.fallbacks);
+            cfg
+        };
+        crate::agent::init_runtime();
+        crate::agent::fallback::check(&cfg(&f)).expect("the bot's own login, on the agent's default model");
+        f.fallbacks[0].model = Some("opus".into());
+        assert!(crate::agent::fallback::check(&cfg(&f)).is_err(), "the bot's own step again");
+        f.fallbacks =
+            vec![Fallback { backend: "claude".into(), login_profile: Some("a2".into()), ..Fallback::default() }; 2];
+        f.fallbacks[1].model = Some("haiku".into());
 
         let bot = app.bots.get("b");
         let shown = |i: usize| crate::tui::view::step_item(&app, bot, i, &f.fallbacks[i], true);
-        assert_eq!(shown(0), "1 Claude Code · default");
-        assert_eq!(shown(1), "2 Claude Code (New login profile) · default (in use)", "in use by login, not by agent");
+        assert_eq!(shown(0), "1 Claude Code (New login profile) · default");
+        assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (in use)", "in use by its place, not by login");
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", Some("a1")).is_some());
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", None).is_none(), "resting by login");
     }

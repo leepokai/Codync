@@ -32,6 +32,7 @@ mod inflight;
 mod launch;
 mod lifecycle;
 mod modes;
+mod opencode_logins;
 mod queue;
 mod rewind;
 mod session;
@@ -41,10 +42,12 @@ mod tool_entry;
 mod turn;
 mod updates;
 
-pub use cmd::Cmd;
+pub use cmd::{Cmd, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
-pub use commands::{NamedSkills, listed as agent_commands, listed_skills as agent_skills};
+pub use commands::{
+    NamedSkills, listed as agent_commands, listed_skills as agent_skills, remark_saved as remark_agent_skills,
+};
 pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
@@ -114,6 +117,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         routine_timed_out: false,
         routine_completion: None,
         session_fresh: false,
+        model_moved: false,
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
@@ -163,12 +167,15 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         cancel_deadline: None,
         exit_tail: None,
         agent_error: None,
+        agent_text: String::new(),
+        refusal_mentions_limit: false,
         restart_before_turn: false,
         restart_when_free: false,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
-        background_ended_at: None,
+        own_turn_due: None,
+        detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
         rewinding: None,
@@ -312,6 +319,9 @@ struct Actor {
     routine_completion: Option<RoutineCompletion>,
     /// True until the first prompt of a new ACP session has been sent.
     session_fresh: bool,
+    /// The chain moved the bot to another model on its login (`settle_model`): the session it reopens next is set to
+    /// that model even when the agent's answer lists none.
+    model_moved: bool,
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     unfiled: codex_section::Unfiled,
     /// Sessions that compacted away the `<bot-profile>` their first message carried; their next prompt carries
@@ -409,6 +419,11 @@ struct Actor {
     exit_tail: Option<String>,
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
     agent_error: Option<String>,
+    /// The opening of the text the agent streamed this turn (`updates::AGENT_TEXT_KEPT`), so a refusal that opens
+    /// with a limit notice can be told from a real one.
+    agent_text: String,
+    /// The turn ended in a refusal that stayed one though its text names a limit (`turn_finished`).
+    refusal_mentions_limit: bool,
     /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
     /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     restart_before_turn: bool,
@@ -421,9 +436,11 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
-    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
-    /// idle clock), for `thread_idle_report`'s `background` minutes.
-    background_ended_at: Option<Instant>,
+    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
+    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
+    own_turn_due: Option<Instant>,
+    /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
+    detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
@@ -447,6 +464,7 @@ impl Actor {
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         // Updates sent before the prompt response are already queued; apply them first.
+        // That includes the text the refusal check below reads (`chat::oneshot` does the same).
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
                 // No agent ends a turn it waits on: a request queued here is for work after it.
@@ -459,6 +477,11 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
+        let text = std::mem::take(&mut self.agent_text);
+        let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
+        self.refusal_mentions_limit =
+            done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         if let Err(error) = &done
@@ -469,7 +492,7 @@ impl Actor {
         let (session, routine) = (self.turn_session.clone(), self.active_routine.is_some());
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left) {
+        if self.finish_turn(&done, left.as_ref()) {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
             return self.next_in_queue(done_tx).await;
         }
@@ -534,6 +557,8 @@ impl Actor {
                         self.cancel_deadline = None;
                         self.kill_agent().await;
                     }
+                    self.tend_own_turn();
+                    self.tend_detached().await;
                     self.release_idle().await;
                     // The idle check may have queued a compaction.
                     if self.turn.is_none() && !self.queue.is_empty() {

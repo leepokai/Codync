@@ -305,7 +305,8 @@ internal fun readAfter(events: List<MirrorEvent>, chats: List<String>): List<Str
 /** [bots] with the rows of the [seen] threads without their white or red dot; an amber one stays until answered. */
 internal fun withSeenThreads(bots: List<Bot>, seen: Set<String>): List<Bot> {
     if (seen.isEmpty()) return bots
-    fun cleared(task: WorkTask) = task.thread in seen && task.dot?.clearsOnOpen == true
+    // A task without a thread is never seen: `null in seen` throws on the ConcurrentHashMap key set AppStore keeps.
+    fun cleared(task: WorkTask) = task.thread?.let { it in seen } == true && task.dot?.clearsOnOpen == true
     return bots.map { bot ->
         if (bot.work.none(::cleared)) bot else bot.copy(work = bot.work.map { if (cleared(it)) it.copy(dot = null) else it })
     }
@@ -594,7 +595,7 @@ internal fun withRemovals(entries: List<Entry>, pending: Map<String, Long>): Lis
 /** Carries on with the bot's current conversation instead of the handoff. */
 internal fun AppStore.keepConversation(entry: Entry) = command("keepConversation", body("entryId" to entry.id), "handoff:" + entry.id)
 
-/** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+/** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
 internal fun AppStore.continueChain(entry: Entry) = command("continueChain", body("entryId" to entry.id), "continue:" + entry.id)
 
 /** Saves the user's version of a handoff that hasn't been sent; whether it did (its error shows). */

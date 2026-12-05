@@ -232,10 +232,11 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
 function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const pending = p.outcome === null;
+  // Each option reads as the agent named it, and a settled card shows the chosen one's name.
   const options = [
-    { label: "Allow once", outcome: "Allowed once", strong: true, color: palette.text },
-    { label: "Always allow", outcome: "Always allowed", strong: false, color: palette.text },
-    { label: "Deny", outcome: "Denied", strong: false, color: palette.danger },
+    { label: "Yes", strong: true, color: palette.text },
+    { label: "Yes, allow all edits during this session", strong: false, color: palette.text },
+    { label: "No", strong: false, color: palette.danger },
   ];
   return (
     <div className="mr-[40px] flex flex-col gap-[10px] rounded-[22px] p-[16px]" style={{ background: palette.bubbleAgent }}>
@@ -292,17 +293,17 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
               key={o.label}
               type="button"
               disabled={p.answering !== null}
-              onClick={() => respond(o.outcome)}
+              onClick={() => respond(o.label)}
               className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-black/[0.04]`}
               style={{
                 color: o.color,
                 fontWeight: o.strong ? 600 : 400,
                 borderTop: i ? `0.5px solid ${palette.border}` : undefined,
-                opacity: p.answering === null || p.answering === o.outcome ? 1 : 0.4,
+                opacity: p.answering === null || p.answering === o.label ? 1 : 0.4,
               }}
             >
               <span className="flex-1">{o.label}</span>
-              {p.answering === o.outcome && (
+              {p.answering === o.label && (
                 <Orb color={palette.secondary} size={14} />
               )}
             </button>

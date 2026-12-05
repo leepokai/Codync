@@ -175,7 +175,9 @@ impl KeepAwake {
                         .stderr(Stdio::null())
                         .spawn()
                 };
-                self.0 = child.map_err(|error| tracing::warn!(%error, "can't keep the machine awake")).ok();
+                self.0 = child
+                    .map_err(|error| tracing::warn!(error = format!("{error:#}"), "can't keep the machine awake"))
+                    .ok();
             }
             (false, true) => {
                 if let Some(mut c) = self.0.take() {

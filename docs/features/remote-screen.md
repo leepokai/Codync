@@ -5,8 +5,8 @@ Remote screen lets an authorized phone, or the desktop app, view and control a c
 ## Connection path
 
 1. The phone calls `screenPrepare {relay, trickle: true}`. `relay` asks for TURN: when the host channel uses Cloudflare, and by the computer's Connection choice when an attempt fails (`ScreenRoute`, both phones): **Auto** goes direct, then through TURN; **Cloudflare first** the other way round; **Wi-Fi or Tailscale only** never asks. Direct LAN/Tailscale connections do not contact a STUN/TURN provider. A computer in no account has no TURN: its phones go direct only.
-2. The host checks the `screen` scope and that screen access is enabled. For relay connections it signs `POST /v1/host/screen-ice {deviceKey}`. The Worker requires a registered, active computer belonging to an active account. The host attests the device's local authorization, so account grants and local QR pairing both work on a claimed computer.
-3. The Worker issues Cloudflare Realtime credentials with a one-hour TTL, tags usage with `computerId:deviceFingerprint` (the fingerprint is the base64url encoding of the first 16 bytes of SHA-256 of the device public key; the resulting 45-character tag fits Cloudflare’s 64-character limit), and returns `Cache-Control: no-store`. Permanent TURN keys stay in Worker secrets.
+2. The host checks the `screen` scope and that screen access is enabled. For relay connections it signs `POST /v1/host/screen-ice {deviceKey}`. The Cloudflare Worker requires a registered, active computer belonging to an active account. The host attests the device's local authorization, so account grants and local QR pairing both work on a claimed computer.
+3. The Cloudflare Worker issues Cloudflare Realtime credentials with a one-hour TTL, tags usage with `computerId:deviceFingerprint` (the fingerprint is the base64url encoding of the first 16 bytes of SHA-256 of the device public key; the resulting 45-character tag fits Cloudflare’s 64-character limit), and returns `Cache-Control: no-store`. Permanent TURN keys stay in Cloudflare Worker secrets.
 4. The host reserves a random session ID bound to the calling device and helper connection, and keeps the exact ICE configuration in memory. It returns `trickle: true` only when the phone requests it and the helper advertises support. The negotiated mode stays with that session. Clients cannot supply arbitrary ICE servers to the host.
 5. For trickle sessions, the phone opens a private `screenCandidates {session}` subscription on its encrypted channel and waits for `ready` before sending `screenOffer {session, sdp, display?}`. Both peers send their original candidate-free SDP after installing their local description, while gathering continues concurrently. The helper's candidates arrive on that subscription; the phone uploads its candidates through `screenCandidate {session, candidate}` after installing the answer, one acknowledged request at a time. Late TURN TCP/TLS candidates remain available. Older phones, hosts or helpers use complete SDP and gather for up to ten seconds. ICE prefers direct candidates and uses TURN when necessary, with UDP, TCP and TLS on port 443 available.
 6. The phone reconnects with fresh credentials five minutes before expiry. The host checks active sessions every five seconds and closes expired sessions, revoked devices and expired account leases. A prepared session must start within one minute.
@@ -144,7 +144,7 @@ them root. Computers made before this have no desktop until they are made again.
 
 ## Cloud setup
 
-Create a separate Cloudflare Realtime TURN key for each environment. Save its key ID as `TURN_KEY_ID` and its credential-issuing API token as `TURN_KEY_API_TOKEN`, both Worker secrets. Every environment needs the `TURN_LIMITER` binding in `cloud/wrangler.toml`.
+Create a separate Cloudflare Realtime TURN key for each environment. Save its key ID as `TURN_KEY_ID` and its credential-issuing API token as `TURN_KEY_API_TOKEN`, both Cloudflare Worker secrets. Every environment needs the `TURN_LIMITER` binding in `cloud/wrangler.toml`.
 
 From `cloud/`, for development:
 
@@ -164,7 +164,7 @@ Run cloud tests/type checking, host formatting/Clippy/tests, desktop `npm run ty
 
 The phones' keyboard layout runs without Codync Screen: `apps/maestro/remote-screen.yaml` (tag `remote-screen`) opens the viewer in control against a sandbox host with `apps/desktop/e2e/screen-helper-stand-in.mjs` on its `screen.sock` (a WebRTC answer from werift and an ffmpeg test pattern), raises the keyboard and takes the `remote-screen-keyboard` (portrait) and `remote-screen-keyboard-landscape` screenshots. It asserts the key row only on Android (iOS keeps it in a horizontal `ScrollView` Maestro doesn't list); where the row sits is judged from the screenshots: on the keyboard, the screen fitting above it in portrait and overlaid in landscape. The layer's padding math (`FadeLayer.overhang`) has its unit test in `apps/ios/Kit/Tests/CodyncUITests/FadeLayerTests.swift`.
 
-Live acceptance requires the configured Worker and fresh host/helper/phone builds:
+Live acceptance requires the configured Cloudflare Worker and fresh host/helper/phone builds:
 
 - Check screen-recording and input permissions, capture, click/type/scroll, clipboard, display changes and closing the viewer.
 - Run the checks below on an Android phone too, including a hardware keyboard and IME composition (Zhuyin, Pinyin).

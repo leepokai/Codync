@@ -568,9 +568,10 @@ public extension HostClient {
         return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
     }
 
-    /// The bot's agent starts over with a fresh context; the chat stays.
-    func newSession(_ botId: String) async throws {
-        let _: Empty = try await call("newSession", ["botId": botId])
+    /// The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. `via`: where the
+    /// user started it, for analytics.
+    func newSession(_ botId: String, via: NewSessionVia) async throws {
+        let _: Empty = try await call("newSession", ["botId": botId, "via": via.rawValue])
     }
 
     /// A queued message, now: into the running turn when the agent can take it, else as the next one (host 2.39.0).

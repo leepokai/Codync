@@ -180,6 +180,23 @@ pub fn port_server(port: u16) -> String {
     fixture_command("port_server.py", &port.to_string())
 }
 
+/// Claude Code's status line reports `five_hour` percent of its 5-hour window used, resetting in an hour.
+pub async fn claude_statusline(base: &str, token: &str, five_hour: f64) {
+    let resets_at =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is past 1970").as_secs()
+            + 3600;
+    let response = reqwest::Client::new()
+        .post(format!("{base}/ingest/statusline"))
+        .bearer_auth(token)
+        .json(
+            &serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": five_hour, "resets_at": resets_at}}}),
+        )
+        .send()
+        .await
+        .expect("the request reaches the server");
+    assert!(response.status().is_success());
+}
+
 /// What a client holds after the event stream's catch-up: `{"rev", "bots": [...], "entries": [...]}`,
 /// the newest row per id. Reads until the stream goes quiet.
 pub async fn snapshot(base: &str, token: &str) -> serde_json::Value {

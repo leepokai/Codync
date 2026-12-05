@@ -6,9 +6,9 @@ use serde_json::Value;
 use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, s, theme, u};
 
 use crate::tui::l10n::{fill, tr};
-use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
+use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Outline, Page, WorkAct};
 use crate::tui::md::truncate;
-use crate::tui::view::{when_future, work_row};
+use crate::tui::view::{reply_row, when_future, work_row};
 
 /// What the page draws, top to bottom, and the rows it takes.
 enum Part<'a> {
@@ -70,8 +70,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
     let title = name_of(app, &l.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Details);
-    let (work, max_threads) = app.box_of(&l.bot);
-    let sections = l.sections(work, max_threads);
+    let sections = l.sections(app.box_of(&l.bot));
     let parts = parts(l, &sections);
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
     let room = usize::from(inner.height.saturating_sub(2));
@@ -94,7 +93,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             Part::Gap => {}
             Part::Heading(section) => {
                 let x = put(buf, inner.x, at, inner.width, &tr(section.title), t.bold.patch(t.panel));
-                put(buf, x + 2, at, inner.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
+                let x = put(buf, x + 2, at, inner.right().saturating_sub(x + 2), &section.count, t.dim.patch(t.panel));
+                // What runs outside the bot's seats: a dashed rule to the edge, as the apps dash its card.
+                if section.outline == Outline::Dashed && inner.right() > x + 1 {
+                    let room = inner.right() - x - 1;
+                    put(buf, x + 1, at, room, &"┄".repeat(usize::from(room)), t.dim.patch(t.panel));
+                }
             }
             Part::Free => {
                 put(buf, inner.x, at, inner.width, &format!("· {}", tr("Free")), t.dim.patch(t.panel));
@@ -104,6 +108,11 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
             Part::Row(i, DetailRow::FollowUp(follow_up)) => follow_up_row(buf, inner, at, *i == l.cursor, follow_up),
             Part::Row(i, DetailRow::Routine(it)) => routine_row(buf, inner, at, *i == l.cursor, it, &l.runs),
+            Part::Row(i, DetailRow::Reply(reply)) => {
+                let selected = *i == l.cursor;
+                let base = row(buf, inner, at, selected);
+                reply_row(buf, inner, at, (selected, base), app, reply);
+            }
             Part::Row(i, item) => {
                 let selected = *i == l.cursor;
                 let base = row(buf, inner, at, selected);

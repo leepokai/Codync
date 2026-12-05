@@ -29,6 +29,7 @@ pub mod codebuddy;
 pub(crate) mod exit;
 pub mod first_session;
 pub mod models;
+pub mod refusal;
 mod request;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};

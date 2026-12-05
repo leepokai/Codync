@@ -104,7 +104,8 @@ private sealed interface DetailsPage {
                         Box(Modifier.fillMaxWidth().padding(top = 20.dp)) {
                             when (tab) {
                                 DetailsTab.Details -> {
-                                    WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings }) { thread = it.id }
+                                    WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
+                                        openChat = { group -> dismiss(); store.openBot(group) }) { thread = it.id }
                                     LaunchedEffect(Unit) { routineId = null }
                                 }
                                 DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }

@@ -32,7 +32,7 @@ pub async fn refresh_default() {
     };
     match tokio::task::spawn_blocking(read).await {
         Ok(found) => *DEFAULT.locked() = found,
-        Err(error) => tracing::warn!(%error, "couldn't read who the agents are signed in as"),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read who the agents are signed in as"),
     }
 }
 

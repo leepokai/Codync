@@ -56,13 +56,13 @@ pub enum Wait {
     LimitReset { at: i64 },
 }
 
-/// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
-pub(super) fn usage_guard_note() -> String {
+/// Why `cfg`'s work waits near the usage limit and what the user can do about it, for the bot to pass on.
+pub(super) fn usage_guard_note(cfg: &BotConfig) -> String {
     format!(
         "over {}% of a plan window, so the bot runs one thread at a time. Tell the user that is why work waits: they \
          can start a task anyway from its row, or turn off Slow down near usage limit in your Settings to run up to \
          Threads at once.",
-        crate::usage::HEADROOM_PERCENT
+        cfg.slow_near_limit_percent
     )
 }
 
@@ -193,7 +193,8 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     let chat_free = over == Some(cfg.id.as_str())
         || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
-    let near_limit = cfg.slow_near_limit && crate::usage::near_limit(hub, &starts_on(hub, cfg));
+    let near_limit =
+        cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
 }
 
@@ -745,6 +746,8 @@ mod tests {
         assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit, "off unless turned on");
         let slows = BotConfig { slow_near_limit: true, ..full_speed };
         assert!(super::capacity(&hub, &slows, &[], None).near_limit);
+        let later = BotConfig { slow_near_limit_percent: 95, ..slows };
+        assert!(!super::capacity(&hub, &later, &[], None).near_limit, "the user's percent, not 75");
     }
 
     #[test]

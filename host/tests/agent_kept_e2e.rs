@@ -94,6 +94,28 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     idle(&host, &bot).await;
 }
 
+/// A quota notice streamed before the restart still makes the taken-over turn's refusal a usage limit, not a plain
+/// "declined" (#639).
+#[tokio::test]
+async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "quota"})).await;
+    wait_for(&host, &bot, "the quota notice", says("Usage Limit Reached")).await;
+
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    let end = wait_for(&host, &bot, "the turn's end", |e| e["kind"] == "notice").await;
+    assert!(end["data"]["text"].as_str().is_some_and(|t| t.contains("Usage Limit Reached")), "{end}");
+    common::eventually("the turn fails", Duration::from_mins(1), async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "failed"
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     if common::python_missing() {

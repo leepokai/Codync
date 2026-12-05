@@ -9,13 +9,18 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.57.3
 ### zh-Hant
-- 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
+- 只送 /new 就開新會話；上方訊息 agent 不再讀。進行中的 thread 會顯示等待原因；背景工作不算卡住，閒置的會立刻要報告。
+- 備援可改同帳號的另一個模型。下載存到「下載」的 Codync 資料夾，卡片顯示已存；長按可分享，大圖也有分享。
 - 很長的訊息改顯示短佔位，點一下看前段。Mac 或 Linux 更新時 bot 不斷線。連接器起不來不再卡住聊天。
-- 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
+- 開頭的技能（如 /ego-browser）也變膠囊，仍照打的送出。舊 thread 預設 30 天後刪；選過永久保留的也要到「電腦」再改才留。
+- 核准選項顯示 agent 自己的文字。網路不再標「測試版」。送出的訊息會浮現，往上捲時也回到最新。
+- Bot 接力不再 8 步就停。設定新增「用量上限」：放慢與暫停，預設關閉、比例可調。詳細資料用虛線框列出不佔名額的 thread 和群組回覆。
 ### en-US
-- Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
-- A long message shows a short placeholder; tap it for the start. A Mac or Linux update keeps bots connected. A connector that cannot start does not stall chat.
-- An agent's skill at the start (/ego-browser) shows as a capsule too, and still goes as typed.
+- /new: new session; agent stops above. Threads show their wait; background work isn't stuck.
+- Same-account fallback. Downloads/Codync; hold to Share. Skill: capsule.
+- Long messages: short placeholder, tap for the start. Mac/Linux updates keep bots up. A stuck connector does not stall.
+- Old threads: 30 days unless kept. Approvals use the agent's words. Network leaves beta.
+- Send returns to latest. Chains don't stop at 8. Brakes slow or pause, off by default. Outside-limit threads listed.
 
 ## 2.57.2
 ### zh-Hant

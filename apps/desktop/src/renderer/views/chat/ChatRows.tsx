@@ -82,6 +82,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
+      if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
         const change = entry.data.agentSwitch
@@ -191,6 +192,16 @@ export function Bubble({ className, items, reactions, children }: { className: s
 export function TimeSeparator({ date }: { date: number }) {
   const tr = useTr()
   return <Text as="div" size="footnote" tone="tertiary" className="time-separator">{relativeTime.separator(date, tr)}</Text>
+}
+
+/** Where the user started a new session: the messages above it stay in sight, but the agent heard none of them. */
+function SessionDivider({ text }: { text: string }) {
+  const tr = useTr()
+  return (
+    <HStack gap={10} className="session-divider" role="separator">
+      <Text size="footnote" tone="tertiary">{tr(text)}</Text>
+    </HStack>
+  )
 }
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -323,7 +334,7 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
   }
 }
 
-/** A chain stopped at its handoff limit, with Continue to let it go on. */
+/** A chain paused near its usage limit, with Continue to let it go on. */
 function ContinueChainNotice({ entry, text }: { entry: Entry; text: string }) {
   const tr = useTr()
   const store = useLiveStore()

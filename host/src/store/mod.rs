@@ -11,6 +11,7 @@ mod devices;
 mod entries;
 mod memory;
 mod model;
+mod plans;
 mod schema;
 mod workspaces;
 
@@ -23,6 +24,7 @@ pub use model::{
     EntryKind, Fallback, Lane, MAX_THREADS, ProjectChoice, ROOM_PREFIX, THREAD_PREFIX, WorktreeMode, is_room_id,
     is_thread_id, message_text, run_session_key,
 };
+pub use plans::Plan;
 pub use schema::SCHEMA;
 
 use crate::LockExt;

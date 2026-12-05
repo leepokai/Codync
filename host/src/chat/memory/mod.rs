@@ -17,6 +17,7 @@ pub use api::call;
 pub use dates::ymd;
 pub use dream::{DreamEvent, spawn_dreamer};
 pub use import::{add_facts, import_old_memory};
+pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, call as tool_call, tools};
 
 use crate::hub::Hub;

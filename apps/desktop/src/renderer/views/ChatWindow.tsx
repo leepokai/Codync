@@ -28,7 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenThread, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -315,6 +315,11 @@ function ChatSplitView() {
     if (ref && task) setPicked({ ref, taskId: task.id })
     setPage('threads')
   }
+  /** Task `taskId` of the bot `ref` names, on the Threads page. */
+  const openTask = useCallback((ref: BotRef, taskId: string) => {
+    setPicked({ ref, taskId })
+    setPage('threads')
+  }, [])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -611,6 +616,7 @@ function ChatSplitView() {
   return (
     <OpenExtensions.Provider value={openExtensions}>
     <OpenBot.Provider value={openBot}>
+    <OpenThread.Provider value={openTask}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -775,6 +781,7 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenThread.Provider>
     </OpenBot.Provider>
     </OpenExtensions.Provider>
   )

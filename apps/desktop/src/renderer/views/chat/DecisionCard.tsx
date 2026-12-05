@@ -12,7 +12,8 @@ import './permission-card.css'
  *  marked), a last row for the user's own words, and what was picked. A press goes back as the bot's answer
  *  (`respondDecision`); own words go as an ordinary message, which the computer takes as the answer. A thread's card
  *  says which task it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
- *  a press answers the thread. */
+ *  a press answers the thread. A plan thread's start card (`planStart`) lives in that thread, whose message box answers
+ *  it in words. */
 export function DecisionCard({ entry, answering, respond, reply }: {
   entry: Entry
   answering: string | null
@@ -57,7 +58,8 @@ export function DecisionCard({ entry, answering, respond, reply }: {
                 {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
               </button>
             ))}
-            {d.thread || d.ownWords === false ? null : <OwnAnswer disabled={answering !== null} reply={reply} />}
+            {/* A plan's start card is answered in words by the plan thread's own message box. */}
+            {d.thread || d.planStart || d.ownWords === false ? null : <OwnAnswer disabled={answering !== null} reply={reply} />}
           </VStack>
         ) : (
           <HStack gap={6}>

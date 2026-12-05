@@ -10,8 +10,8 @@ public enum ThreadGrouping: String, CaseIterable, Sendable {
     public static let noBotGroup = "bot:plain"
 }
 
-/// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
-/// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
+/// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the plan
+/// threads (`plans`, whatever the grouping; one whose start card waits is under Needs you), then the groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
 /// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
 /// bot in one; or one per computer, in the order the computers come; by status, `byStatus` instead), then the rest. Newest first inside each, or by when each last moved.
 public struct ThreadSections<Row> {
@@ -76,6 +76,8 @@ public struct ThreadSections<Row> {
     /// How it was grouped: by status, its headings count their rows.
     public let grouping: ThreadGrouping
     public let needsYou: [Item]
+    /// The plan threads that don't need the user, left out of every other part.
+    public let plans: [Item]
     public let groups: [Group]
     /// Grouped by status: each status group below Needs you that has rows, in `StatusGroup`'s order.
     public let byStatus: [(group: StatusGroup, rows: [Item])]
@@ -106,7 +108,8 @@ public struct ThreadSections<Row> {
         var found: [String: Group] = [:]
         var order: [String] = []
         var recent: [Item] = []
-        let rest = newest(rows.filter { !asks($0) })
+        plans = newest(rows.filter { !asks($0) && $0.task.isPlan })
+        let rest = newest(rows.filter { !asks($0) && !$0.task.isPlan })
         byStatus = grouping != .status ? [] : StatusGroup.allCases.compactMap { group in
             let rows = rest.filter { $0.statusGroup == group }
             return rows.isEmpty ? nil : (group, rows)

@@ -49,6 +49,11 @@ turn does its work and then fails, asking to sign in or the way Claude's adapter
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
 
+In a plan thread, words `PLAN:<step>` run steps in order: `write` asks to edit a file, `ls` and `rm` ask to run
+`ls -la` / `rm -rf src` (each answer, the option picked, in its reply), `memory` tries `edit_memory`, `add` tries
+`add_task`, `save` saves a plan (`save_plan`), `propose` proposes starting work (`propose_start_work`). Its reply:
+`Plan: <notes>`.
+
 `modes`: its sessions list Claude's modes (`default`, `auto`, `bypassPermissions`), opening in `auto`; each switch is
 logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermissions` a `PERMISSION` brief asks
 nothing (its report says `bypassed`), as Claude Code doesn't.
@@ -96,6 +101,8 @@ LONG_COMMAND = (
     "agentctl wait 3f2a9c1e-7b44-4d1a-9e0f-0a1b2c3d4e5f --until idle --timeout 3600"
     " --workspace /home/example/.codync/bots/0bcd2c28-ac38-4db8-b932-4ec2da5be7a3/workspace"
 )
+plan_answered = threading.Event()
+plan_answers = {}
 # What the thread's task left running in the background (`DETACH`), for the host's ask to wait for it.
 left = {}
 output_lock = threading.Lock()
@@ -417,8 +424,47 @@ def settled(text):
     return f"Report {left.get('title')}: it finished, all green"
 
 
+def plan_ask(session, n, kind, title, command=None):
+    """Asks permission for a call of `kind`; the option the host picked (or `cancelled`)."""
+    plan_answered.clear()
+    send({"id": f"plan-perm-{n}", "method": "session/request_permission", "params": {
+        "sessionId": session, "toolCall": {"toolCallId": f"plan-{n}", "title": title, "kind": kind,
+                                          "rawInput": {"command": command} if command else {}},
+        "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "reject", "name": "Reject", "kind": "reject_once"}],
+    }})
+    while not cancel.is_set() and not plan_answered.wait(0.01):
+        pass
+    outcome = plan_answers.get(f"plan-perm-{n}", {})
+    return outcome.get("optionId") or outcome.get("outcome", "none")
+
+
+def plan(text, session):
+    """A plan thread's turn: the `PLAN:<step>` words in it, in order."""
+    notes = []
+    for n, step in enumerate(re.findall(r"PLAN:(\w+)", text)):
+        if step == "write":
+            notes.append("write " + plan_ask(session, n, "edit", "Write made.txt"))
+        elif step == "ls":
+            notes.append("ls " + plan_ask(session, n, "execute", "ls -la", "ls -la"))
+        elif step == "rm":
+            notes.append("rm " + plan_ask(session, n, "execute", "rm -rf src", "rm -rf src"))
+        elif step == "memory":
+            arguments = {"file": "MEMORY.md", "append": "- Plans at night"}
+            notes.append(said(server_tool("memory", "edit_memory", arguments), "Remembered: ")[:50])
+        elif step == "add":
+            notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Added: ")[:50])
+        elif step == "save":
+            notes.append(said(chat_tool("save_plan", {"text": "# Fix the login\n\n1. Read the form"}), "Saved: "))
+        elif step == "propose":
+            notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
+    return "Plan: " + "; ".join(notes)
+
+
 def answer(text, session):
     """What this turn replies."""
+    if "PLAN:" in text:
+        return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text)
     if ASKED in text:
@@ -583,5 +629,8 @@ for line in sys.stdin:
         cancel.set()
     elif message.get("id") == "permission" and method is None:
         permission.set()
+    elif str(message.get("id", "")).startswith("plan-perm-") and method is None:
+        plan_answers[message["id"]] = message.get("result", {}).get("outcome", {})
+        plan_answered.set()
     elif "id" in message and method:
         send({"id": message["id"], "error": {"code": -32601, "message": "not supported"}})

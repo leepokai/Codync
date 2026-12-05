@@ -139,6 +139,7 @@ const map: Record<string, IconNode> = {
   link: L.Link,
   'list.bullet': L.List,
   'list.bullet.rectangle': L.ScrollText,
+  lock: L.Lock,
   'lock.display': L.MonitorDot,
   'lock.shield': L.ShieldCheck,
   shield: L.Shield,

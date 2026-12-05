@@ -74,6 +74,22 @@ pub enum Event {
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
+    PlanOpened,
+    /// A plan thread wasn't opened (`reason`).
+    PlanOpenRefused,
+    /// A plan thread saved a version of its plan (`version`, `size`).
+    PlanSaved,
+    /// The read-only gate answered a plan thread's permission request (`kind`, `verdict`, `reason`).
+    PlanRequestGated,
+    /// A plan thread's agent left its read-only mode mid-session and was put back (`agent`).
+    PlanModeRestored,
+    /// A plan thread's agent proposed starting work (`version`, `parts`).
+    PlanWorkProposed,
+    /// A start card ended (`outcome`).
+    PlanWorkAnswered,
+    /// Work started from a plan (`via`, `threads`, `version`).
+    PlanWorkStarted,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
@@ -451,6 +467,14 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::PlanOpened => "plan_opened",
+            Self::PlanOpenRefused => "plan_open_refused",
+            Self::PlanSaved => "plan_saved",
+            Self::PlanRequestGated => "plan_request_gated",
+            Self::PlanModeRestored => "plan_mode_restored",
+            Self::PlanWorkProposed => "plan_work_proposed",
+            Self::PlanWorkAnswered => "plan_work_answered",
+            Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::CodexSessionFiled => "codex_session_filed",

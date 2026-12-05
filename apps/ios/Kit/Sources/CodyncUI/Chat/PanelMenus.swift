@@ -2,18 +2,20 @@ import CodyncKit
 import SwiftUI
 
 /// A model panel's bottom row (the desktop's footer): when the chat is summarized in the middle (`CompactionPicker`)
-/// and the permissions at the right end (`ModeMenu`), each where this place can change it. Only the permissions'
-/// label gives way on a narrow screen.
+/// and the permissions at the right end (`ModeMenu`), each where this place can change it; a plan thread's permissions
+/// read Read only, not a choice. Only the permissions' label gives way on a narrow screen.
 struct PanelMenus: View {
     var compaction: Binding<CompactionThreshold>?
     /// The saved bot: its window's sizes and the size its agent compacts at by the user's settings.
     var bot: Bot?
     var mode: Binding<String?>?
+    /// A plan thread's: Read only in the menu's place.
+    var readOnly = false
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
 
     var body: some View {
-        if compaction != nil || mode != nil {
+        if compaction != nil || mode != nil || readOnly {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if let compaction {
@@ -21,7 +23,18 @@ struct PanelMenus: View {
                         .fixedSize()
                     Spacer(minLength: 0)
                 }
-                if let mode { ModeMenu(mode: mode, catalog: catalog) }
+                if readOnly {
+                    Label(L10n.tr("Read only"), systemImage: "lock")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(minHeight: 32)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(L10n.tr("Permissions"))
+                        .accessibilityValue(L10n.tr("Read only"))
+                        .accessibilityIdentifier("plan-permissions")
+                } else if let mode {
+                    ModeMenu(mode: mode, catalog: catalog)
+                }
             }
         }
     }

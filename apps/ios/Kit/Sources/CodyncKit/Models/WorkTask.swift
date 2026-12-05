@@ -297,6 +297,18 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public enum Awaiting: String, Codable, Hashable, Sendable {
         case user, chat, resend
     }
+    /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
+    public var kind: Kind
+    /// A plan's latest saved version; nil before its first save, and for work.
+    public var planDoc: PlanVersion?
+    /// A plan's working threads started from it (task ids), in the order they started.
+    public var started: [String]
+    /// A working task started from a plan: that plan and the version.
+    public var fromPlan: FromPlan?
+    /// What keeps a plan read only; nil for work, and where the host didn't say.
+    public var hold: PlanHold?
+    /// A plan's start card is open (its status then reads `needsYou`).
+    public var startCard: Bool
 
     /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
     public var fallbackRun: FallbackRun? {
@@ -322,7 +334,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
-                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil) {
+                fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
+                startCard: Bool = false) {
         self.id = id
         self.title = title
         self.status = status
@@ -355,6 +369,12 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.fallback = fallback
         self.phase = phase
         self.awaiting = awaiting
+        self.kind = kind
+        self.planDoc = planDoc
+        self.started = started
+        self.fromPlan = fromPlan
+        self.hold = hold
+        self.startCard = startCard
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -398,6 +418,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
         phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil
         awaiting = (try? c.decodeIfPresent(Awaiting.self, forKey: .awaiting)) ?? nil
+        // A kind this app doesn't know (a newer host's) is ordinary work.
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)).flatMap { $0 } ?? .work
+        planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
+        started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
+        fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,

@@ -3,7 +3,7 @@
 use super::{App, Buffer, Rect, centered, footer, frame_box, put, row, theme, u};
 use crate::tui::app::counts;
 use crate::tui::l10n::tr;
-use crate::tui::manage::{AllWork, AllWorkRow, Offers, WorkAct};
+use crate::tui::manage::{AllWork, AllWorkRow, DetailRow, Offers, WorkAct};
 use crate::tui::md::truncate;
 use crate::tui::view::work_row;
 
@@ -47,7 +47,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
                 put(buf, x + 2, y, inner.right().saturating_sub(x + 2), &counts(&bot.work), t.dim.patch(base));
             }
             AllWorkRow::Task(bot, task) => {
-                let under = Rect::new(inner.x + 2, inner.y, inner.width.saturating_sub(2), inner.height);
+                // A plan says so before its row: here it isn't under a Plans heading.
+                let mut x = inner.x + 2;
+                if matches!(task, DetailRow::Plan(_)) {
+                    x = put(buf, x, y, inner.width.saturating_sub(2), &tr("Plan"), t.dim.patch(base)) + 1;
+                }
+                let under = Rect::new(x, inner.y, inner.right().saturating_sub(x), inner.height);
                 work_row(buf, under, y, (selected, base), app, &bot.id, task);
             }
         }

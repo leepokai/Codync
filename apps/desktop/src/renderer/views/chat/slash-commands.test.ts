@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupFastMode } from '../../../shared/fast-mode.ts'
 import { normalizeBot } from '../../../shared/models.ts'
-import { builtInCommand, chipSkills, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
+import { builtInCommand, chipSkills, isChatCommand, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -119,4 +119,18 @@ test('/new is listed only on a host that draws its divider', () => {
   assert.equal(builtInCommand(bot, '/new', [], '2.57.3')?.action.kind, 'new')
   assert.equal(builtInCommand(bot, '/new', [], '2.57.2'), null, 'an older host shows nothing for it: the menu, with its confirm')
   assert.equal(slashCommands(bot, 'new', installed, [], '2.57.2').find((c) => c.name === 'new'), undefined)
+})
+
+test('plan is listed beside side only on a host with plan threads, in a bot chat, and fills the draft', () => {
+  const bot = normalizeBot({ id: 'b', fastModeSupport: 'unsupported' })
+  assert.deepEqual(slashCommands(bot, '', [], [], undefined, true).map((c) => c.name), ['side', 'new', 'plan'])
+  assert.equal(slashCommands(bot, 'plan', [], []).length, 0, 'an older host has no plan threads')
+  const plan = slashCommands(bot, 'plan', [], [], undefined, true)[0]!
+  assert.equal(plan.action.kind, 'plan')
+  assert.equal(isChatCommand(plan), true, 'kept out of a thread')
+  assert.equal(returnRuns(plan, 'plan'), true, 'a bare /plan fills in the topic')
+  const group = normalizeBot({ id: 'g', kind: 'group', members: ['b'] })
+  assert.equal(slashCommands(group, 'plan', [], [], undefined, true).length, 0)
+  assert.equal(builtInCommand(bot, '/plan', [], undefined, true)?.action.kind, 'plan')
+  assert.equal(builtInCommand(bot, '/plan'), null)
 })

@@ -177,6 +177,18 @@ data class WorkTask(
     val phase: ThreadPhase? = null,
     /** Whom its thread waits on while [phase] is [ThreadPhase.Awaiting]. */
     val awaiting: ThreadAwaiting? = null,
+    /** Work, or a plan thread's plan ([TaskKind]); work from an older host. */
+    val kind: TaskKind = TaskKind.Work,
+    /** A plan's latest saved version; null before its first save, and for work. */
+    val planDoc: PlanDoc? = null,
+    /** A plan's working threads started from it (task ids), in the order they started. */
+    val started: List<String> = emptyList(),
+    /** The plan a working thread was started from; null for any other. */
+    val fromPlan: FromPlan? = null,
+    /** What keeps a plan thread read only; null for work, and before its thread started. */
+    val hold: PlanHold? = null,
+    /** A plan's start card is open in its thread (its status then reads Needs you). */
+    val startCard: Boolean = false,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -324,15 +336,25 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
             val phase = ThreadPhase.of((fields["phase"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val awaiting = ThreadAwaiting.of((fields["awaiting"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            // A plan's fields, each read on its own: one this app can't read is none, never a lost row.
+            val kind = TaskKind.of((fields["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
+            val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting")) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase, awaiting = awaiting)
+                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
+                    awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard)
         }
     }
 }
+
+/** A plan's row fields, which [WorkSerializer] reads leniently on their own. */
+private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "hold", "startCard")
 
 /** One of a task's `background` items; one without an id is unreadable. */
 private fun backgroundTask(item: JsonElement): BackgroundTask? {
@@ -444,9 +466,10 @@ const val NO_BOT_GROUP = "bot:plain"
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
 
-/** The Threads list's parts; [byStatus], grouped by status: each [StatusGroup] below Needs you that has rows, in order. */
+/** The Threads list's parts; [plans], under Needs you whatever the grouping: the plan threads that don't need the user,
+ *  left out of every part after it; [byStatus], grouped by status: each [StatusGroup] below Plans that has rows, in order. */
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
-    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
+    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList(), val plans: List<ThreadRow<T>> = emptyList())
 
 /** Where a task's thread works: its folder, else its worktree's. */
 val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
@@ -459,7 +482,8 @@ private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
  * [byActivity], else by when it was added): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group; by status: [ThreadSections.byStatus]), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
- * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. Plan
+ * threads list under Plans ([ThreadSections.plans]), right under Needs you.
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
@@ -468,12 +492,15 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
     val order = compareByDescending<ThreadRow<T>> { time(it.task) }
     val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
     // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
-    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
+    val (needsYou, unplanned) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
+    // Plans list on their own, under Needs you (a plan's open start card keeps it there), whatever the grouping.
+    val (plans, rest) = unplanned.partition { it.task.kind == TaskKind.Plan }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     if (grouping == ThreadGrouping.Status) {
         val byStatus = rest.sortedWith(order).groupBy { it.statusGroup() }
-        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } })
+        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } },
+            plans.sortedWith(order))
     }
     for (row in rest.sortedWith(order)) {
         val (of, task) = row
@@ -497,7 +524,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
     }
-    return ThreadSections(needsYou.sortedWith(order), ordered, recent)
+    return ThreadSections(needsYou.sortedWith(order), ordered, recent, plans = plans.sortedWith(order))
 }
 
 /**

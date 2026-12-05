@@ -199,10 +199,10 @@ for line in sys.stdin:
         servers = request["params"]["mcpServers"]
         answer = {"id": request["id"], "result": {"sessionId": str(uuid.uuid4())}}
         if "--slow-new" in sys.argv and not pathlib.Path("slowed").exists():
-            # The first session ever opens 4 s late (its tools starting), and is logged as it does, unless the agent
-            # is stopped first.
+            # The first session ever opens 12 s late (its tools starting), and is logged as it does, unless the
+            # agent is stopped first. A retry that starts the agent again has to fit in a shorter limit.
             pathlib.Path("slowed").touch()
-            late = threading.Timer(4, answer_late, args=(answer,))
+            late = threading.Timer(12, answer_late, args=(answer,))
             late.daemon = True
             late.start()
         elif "--hang-new" not in sys.argv:  # an agent stuck starting never answers

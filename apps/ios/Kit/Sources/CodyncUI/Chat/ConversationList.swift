@@ -112,6 +112,8 @@ private struct ConversationCollection: UIViewRepresentable {
             view.showsHorizontalScrollIndicator = false
             view.alwaysBounceVertical = true
             view.keyboardDismissMode = .interactive
+            // A tap on the status bar (or the title beside it) never throws the reader back to the oldest message.
+            view.scrollsToTop = false
             view.allowsSelection = false
             view.delegate = self
             if #available(iOS 26, *) { view.topEdgeEffect.style = .soft }
@@ -292,16 +294,6 @@ private struct ConversationCollection: UIViewRepresentable {
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             settle()
-        }
-
-        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-            view.cancelScrollingToEnd()
-            setFollowing(false)
-            return true
-        }
-
-        func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
-            parent?.nearTop?()
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {

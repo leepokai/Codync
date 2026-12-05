@@ -22,6 +22,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
 - Bot 設定新增「用量上限」區塊，收進兩個接近用量上限時的剎車：「接近用量上限時放慢」（一次只跑一個 thread）和「接近用量上限時暫停 bot 之間的工作」。兩者預設都關閉，打開後可用「起始於」調整觸發的用量比例（50% 到 95%）。
 - 遠端螢幕和語音通話的 WebRTC 連線改用後量子加密（DTLS 1.3 + X25519MLKEM768），今天被錄下的畫面和通話內容，未來的量子電腦也解不開。
+- 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 ### en-US
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
 - New plan threads: type /plan and a topic in a bot's chat (or pick Plan from the + menu, or turn on Plan first on the new-thread page), and the bot plans the work with you in a thread of its own. It only reads, never changes your files, and keeps the plan in Codync: the button at the top of the thread shows every version. When the plan is ready it asks whether to start, and only your Start working opens a thread that carries it out; /start in the plan thread starts it too.
@@ -37,6 +38,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
 - Bot settings have a new Usage limits section with the two brakes near the usage limit: Slow down near usage limit (one thread at a time) and Pause bot-to-bot work near usage limit. Both are off by default; turned on, Starts at sets the usage percent they act at (50% to 95%).
 - Remote screen and voice call WebRTC connections now use post-quantum encryption (DTLS 1.3 with X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
+- Tapping the top of the screen in a chat (the status bar, or near the chat's title) no longer jumps back to the oldest message: the chat stays where you are.
 
 ## 2.57.2
 ### zh-Hant

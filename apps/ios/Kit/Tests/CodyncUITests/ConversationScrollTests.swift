@@ -1,4 +1,5 @@
 import Testing
+import SwiftUI
 import UIKit
 @testable import CodyncUI
 
@@ -145,4 +146,20 @@ func bottomPinningPreservesNativeOverscrollDuringInteraction(_ phase: String) {
 @MainActor private final class ShortConversationLayout: UICollectionViewLayout {
     override var collectionViewContentSize: CGSize { CGSize(width: 320, height: 200) }
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? { [] }
+}
+
+/// A status bar tap (the system's scroll to top) never throws a chat back to its oldest message.
+@MainActor @Test func aConversationIgnoresTheStatusBarScrollToTop() {
+    let host = UIHostingController(rootView: ConversationList(rows: [ConversationRow("a") { Text("Hi") }], following: .constant(true)))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    host.view.layoutIfNeeded()
+    func lists(in view: UIView) -> [UICollectionView] {
+        (view as? UICollectionView).map { [$0] } ?? view.subviews.flatMap(lists)
+    }
+    let found = lists(in: host.view)
+    #expect(!found.isEmpty)
+    #expect(found.allSatisfy { !$0.scrollsToTop })
 }

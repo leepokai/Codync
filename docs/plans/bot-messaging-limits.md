@@ -120,14 +120,14 @@ question, and leads that work overnight (each report leading to the next task) s
   `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
   recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
   later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that
-  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Usage limits
+  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Limits
   section, as every brake is ([usage brakes](../features/usage-limits.md#usage-brakes)). The user's own turn (hop 0)
   always goes.
 - **Continue** keeps its notice and button (`continueChain`), with new words ("This work paused because its agent
   is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past the
   percent the round after pauses again.
 - **Known ceiling**: an agent whose plan Codync doesn't read (a custom agent, a stale reading) never brakes, so a
-  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the 16 / 64 waiting requests. No loop
+  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the bot's **Limit waiting requests to bots** when the user turns it on (the host-wide 64 is gone). No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
 - **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);

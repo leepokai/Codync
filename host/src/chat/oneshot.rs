@@ -80,25 +80,17 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
     let mut opened = None;
     let result = async {
         let mut params = json!({"cwd": cwd, "mcpServers": []});
-        let mut gateway = false;
-        let text = match conn.instructions() {
+        let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
-                let (hub, bot) = (hub.clone(), cfg.clone());
-                let settings = tokio::task::spawn_blocking(move || {
-                    let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
-                    home.map(|home| home.job_settings()).unwrap_or_default()
-                })
-                .await?;
-                gateway = behind_gateway(&settings.env, &env);
-                let model = job_model(gateway, settings.model, cfg.model.as_deref());
-                params["_meta"] = claude_meta(system, settings.env, model);
-                user.to_owned()
+                let (meta, gateway) = claude_job(hub, cfg, system, &env).await?;
+                params["_meta"] = meta;
+                (user.to_owned(), gateway)
             }
             Instructions::SystemPrompt => {
                 params["systemPrompt"] = crate::agent::bot::system_prompt(system);
-                user.to_owned()
+                (user.to_owned(), false)
             }
-            Instructions::FirstMessage => format!("{system}\n\n---\n\n{user}"),
+            Instructions::FirstMessage => (format!("{system}\n\n---\n\n{user}"), false),
         };
         let res = acp.request("session/new", params).await?;
         let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
@@ -143,38 +135,40 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
 /// Set in Claude Code's environment, it sends the requests to a gateway instead of Anthropic.
 const BASE_URL: &str = "ANTHROPIC_BASE_URL";
 
+/// Claude's job: its `_meta`, with the env of the login's `settings.json` (#772), and whether its requests go to a
+/// gateway, where the job runs on the bot's model rather than `haiku`.
+async fn claude_job(
+    hub: &Arc<Hub>,
+    cfg: &BotConfig,
+    system: &str,
+    launch_env: &[(String, String)],
+) -> Result<(serde_json::Value, bool)> {
+    let (hub, bot) = (hub.clone(), cfg.clone());
+    let settings = tokio::task::spawn_blocking(move || {
+        let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
+        home.map(|home| home.job_settings()).unwrap_or_default()
+    })
+    .await?;
+    let gateway = behind_gateway(&settings.env, launch_env);
+    let model = job_model(gateway, settings.model, cfg.model.as_deref());
+    Ok((acp::claude::job_meta(system, settings.env, model), gateway))
+}
+
 /// Whether Claude's requests go to a gateway, which may serve no `haiku` (#772): the login's settings or the launch
 /// environment set [`BASE_URL`]. Codync's own keeper doesn't count: its upstream is Anthropic.
 fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, launch_env: &[(String, String)]) -> bool {
-    let keeper = launch_env.iter().any(|(_, value)| value == crate::keeper::PLACEHOLDER);
-    settings_env.contains_key(BASE_URL) || (!keeper && launch_env.iter().any(|(name, _)| name == BASE_URL))
+    settings_env.contains_key(BASE_URL)
+        || (launch_env.iter().any(|(name, _)| name == BASE_URL)
+            && !crate::agent::auth::through_keeper(launch_env, BASE_URL))
 }
 
 /// The model Claude's job runs on: `haiku`, or behind a gateway the bot's (`None`: `select_model` picks it), else
-/// the one the login's settings name.
+/// the one the login's settings name (an empty `bot_model` names none, as for `select_model`).
 fn job_model(gateway: bool, settings_model: Option<String>, bot_model: Option<&str>) -> Option<String> {
     if !gateway {
         return Some("haiku".into());
     }
-    settings_model.filter(|_| bot_model.is_none())
-}
-
-/// Claude's throwaway session: `system` as its prompt, no tools, no saved session and none of the user's settings
-/// but their `env` (`settings_env`), where a gateway's address and token may be (#772), on `model` (`haiku`, or
-/// behind a gateway, which may not serve it, the one the user's settings pick; `None`: the bot's or Claude Code's).
-fn claude_meta(
-    system: &str,
-    settings_env: serde_json::Map<String, serde_json::Value>,
-    model: Option<String>,
-) -> serde_json::Value {
-    let mut options = json!({"tools": [], "persistSession": false, "settingSources": []});
-    if let Some(model) = model {
-        options["model"] = json!(model);
-    }
-    if !settings_env.is_empty() {
-        options["env"] = serde_json::Value::Object(settings_env);
-    }
-    json!({"systemPrompt": system, "claudeCode": {"options": options}})
+    settings_model.filter(|_| bot_model.is_none_or(str::is_empty))
 }
 
 /// Deletes the job's session from the agent's saved history; the job's result stands either way.
@@ -229,23 +223,11 @@ mod tests {
         std::fs::remove_dir_all(dir).expect("cleanup");
         let gateway = behind_gateway(&job.env, &[]);
         assert!(gateway);
-        let model = job_model(gateway, job.model.clone(), None);
-        assert_eq!(model.as_deref(), Some("gw-model"), "the bot names none: the settings' model");
+        assert_eq!(job_model(gateway, job.model.clone(), None).as_deref(), Some("gw-model"), "the settings' model");
         assert_eq!(job_model(gateway, job.model, Some("opus")), None, "the bot's, through select_model");
-        let meta = claude_meta("sys", job.env, model);
-        let options = &meta["claudeCode"]["options"];
-        assert_eq!(options["env"], settings["env"]);
-        assert_eq!(options["settingSources"], json!([]));
-        assert_eq!(options["tools"], json!([]));
-        assert_eq!(options["model"], "gw-model");
-        // Without a gateway: the user's settings stay out and the job runs on haiku.
-        let none = serde_json::Map::new();
-        assert!(!behind_gateway(&none, &[]));
-        let plain = claude_meta("sys", none, job_model(false, Some("gw-model".into()), Some("opus")));
-        assert_eq!(
-            plain["claudeCode"]["options"],
-            json!({"tools": [], "persistSession": false, "settingSources": [], "model": "haiku"})
-        );
+        assert_eq!(job_model(gateway, Some("gw-model".into()), Some("")).as_deref(), Some("gw-model"), "none named");
+        assert!(!behind_gateway(&serde_json::Map::new(), &[]));
+        assert_eq!(job_model(false, Some("gw-model".into()), Some("opus")).as_deref(), Some("haiku"));
     }
 
     #[test]
@@ -256,7 +238,9 @@ mod tests {
         assert!(behind_gateway(&none, &gateway));
         let keeper = [var("ANTHROPIC_API_KEY", crate::keeper::PLACEHOLDER), var(BASE_URL, "http://127.0.0.1/grant")];
         assert!(!behind_gateway(&none, &keeper));
-        assert_eq!(job_model(false, None, Some("opus")).as_deref(), Some("haiku"));
+        // Another provider's key on the keeper leaves Anthropic's own gateway counted.
+        let other = [var("OPENAI_API_KEY", crate::keeper::PLACEHOLDER), gateway[0].clone(), gateway[1].clone()];
+        assert!(behind_gateway(&none, &other));
     }
 
     #[test]

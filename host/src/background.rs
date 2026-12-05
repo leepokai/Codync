@@ -47,12 +47,14 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
 }
 
 /// Ends the running agent CLI checks: the host leaves with `process::exit`, which never drops a task's child process,
-/// and a `claude -p /usage` left behind holds on to its memory for as long as it runs.
-// ponytail: a check an API call started (`usage`, `refreshBackends`) can still outlive the host; track those too if one
-// shows up in practice.
+/// and a `claude -p /usage` left behind holds on to its memory for as long as it runs. A sign-in check another task
+/// started (an API call's, a bot start's) ends too.
+// ponytail: a usage reading an API call started (`usage`) can still outlive the host; track those too if one shows up
+// in practice.
 pub async fn stop_agent_checks(mut tasks: JoinSet<()>) {
     // A slow shutdown must not hold up the exit.
     let _ = tokio::time::timeout(Duration::from_secs(1), tasks.shutdown()).await;
+    codync_agent::backends::end_checks(Duration::from_secs(1)).await;
 }
 
 /// Marks the agent skills in saved command lists again, and tells the apps about the chats whose list changed.

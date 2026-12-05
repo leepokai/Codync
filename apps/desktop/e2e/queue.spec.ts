@@ -178,9 +178,12 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     await expect(row).toHaveCount(1)
     const refusal = page.getByRole('alertdialog')
     await expect(refusal).toContainText('changed underneath you')
-    await refusal.getByRole('button', { name: 'OK', exact: true }).click()
-    // The refused clear-time did not close the sheet over the sheet's own words.
+    // The refusal dialog takes focus, and Escape closes that dialog rather than the sheet under it.
+    await expect(refusal.getByRole('button', { name: 'OK', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(refusal).toBeHidden()
     await expect(sheet).toBeVisible()
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.schedule-sheet'))).toBe(true)
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
 
     // A refused Save keeps the sheet, and the words in it: a stale revision is corrected, not thrown away.
@@ -234,6 +237,64 @@ test('a delivered schedule moves behind the chat written after it was scheduled'
     expect(scheduled.seq).toBeGreaterThan(ordinary.seq)
     expect(scheduled.createdAt).toBeGreaterThanOrEqual(ordinary.createdAt)
     expect(entries.filter((e) => e.kind === 'user').at(-1)?.id).toBe(scheduled.id)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('the schedule clock opens a named sheet, keeps tab inside it, and returns focus as it closes', async () => {
+  const { browser, page } = await attach()
+  const name = `Schedule clock e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await echoBot(page, name)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
+    await box.fill('hello later')
+    const clock = page.locator('.composer-schedule')
+    await clock.click()
+    const sheet = page.locator('.schedule-sheet')
+    const dialog = page.getByRole('dialog', { name: 'Schedule send…', exact: true })
+    await expect(dialog).toBeVisible()
+    await expect(sheet.locator('.schedule-time')).toBeFocused()
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => {
+        const open = document.querySelector('[role="dialog"]')
+        return !!open && open.contains(document.activeElement)
+      })).toBe(true)
+    }
+    await page.evaluate(() => {
+      const mark = { saw: false }
+      ;(window as unknown as { __scheduleEnding: { saw: boolean } }).__scheduleEnding = mark
+      const obs = new MutationObserver((records) => {
+        for (const record of records) {
+          const target = record.target
+          if (record.attributeName === 'data-ending-style' && target instanceof Element && target.classList.contains('modal-content')) mark.saw = true
+        }
+      })
+      obs.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-ending-style'] })
+    })
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(sheet).toBeHidden()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __scheduleEnding?: { saw: boolean } }).__scheduleEnding?.saw === true)).toBe(true)
+    await expect(clock).toBeFocused()
+
+    await clock.click()
+    await expect(dialog).toBeVisible()
+    await sheet.locator('.schedule-time').fill('2027-06-15T09:30')
+    await sheet.getByRole('button', { name: 'Schedule send', exact: true }).click()
+    await expect(sheet).toBeHidden()
+    await expect(box).toBeFocused()
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries.some((e) => e.data.text === 'hello later' && e.data.status === 'scheduled')
+    }).toBe(true)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

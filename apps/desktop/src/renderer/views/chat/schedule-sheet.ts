@@ -49,6 +49,45 @@ export function scheduleRowConflict(
   return { notice: 'Already scheduled with different words', baseRev: entry.rev }
 }
 
+/** Each opening, and a different message while the sheet is already up, starts a new form and nonce. */
+export function nextSheetGeneration(
+  open: boolean,
+  wasOpen: boolean,
+  entryId: string | null,
+  wasEntryId: string | null,
+  generation: number,
+): number {
+  return open && (!wasOpen || entryId !== wasEntryId) ? generation + 1 : generation
+}
+
+/** The sheet stays in the tree after it closes, so Base UI can play the exit transition. */
+export function sheetStaysMounted(open: boolean, held: boolean): boolean {
+  return open || held
+}
+
+/** The dialog's accessible name. `ModalHeader` puts this on the title `Sheet` points at with `aria-labelledby`. */
+export function sheetDialogTitle(held: boolean): 'Edit schedule' | 'Schedule send…' {
+  return held ? 'Edit schedule' : 'Schedule send…'
+}
+
+/**
+ * A schedule that landed from the composer returns focus to the message field once the exit
+ * transition ends. Cancel and Escape return to the control that opened the sheet.
+ */
+export function scheduleCloseFocus(accepted: boolean, hasField: boolean): 'field' | 'opener' {
+  return accepted && hasField ? 'field' : 'opener'
+}
+
+/**
+ * Escape while a refusal dialog is up belongs to that dialog. Escape while the host still has
+ * the action leaves the sheet open. Otherwise the sheet closes.
+ */
+export function sheetEscapeAction(busy: boolean, refusalOpen: boolean): 'close-refusal' | 'refuse' | 'close-sheet' {
+  if (refusalOpen) return 'close-refusal'
+  if (!sheetDismiss(busy)) return 'refuse'
+  return 'close-sheet'
+}
+
 /**
  * The clock during dictation. The sheet copies the draft when it opens, so a click while words are still
  * on their way finishes dictation first and opens on the render that holds them (`openAfterRender`). An

@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { scheduleClick, scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce } from './schedule-sheet.ts'
+import {
+  nextSheetGeneration,
+  scheduleClick,
+  scheduleCloseFocus,
+  scheduleRowConflict,
+  sheetAfter,
+  sheetDialogTitle,
+  sheetDismiss,
+  sheetEscapeAction,
+  sheetInputsLocked,
+  sheetNonce,
+  sheetStaysMounted,
+} from './schedule-sheet.ts'
 
 test('a schedule sheet closes only once the host accepted the action', () => {
   assert.equal(sheetAfter({ pending: true, accepted: null }), 'busy', 'with the host: the buttons rest')
@@ -93,6 +105,35 @@ test('a clock click with dictation idle opens without finishing', () => {
   const order: string[] = []
   scheduleClick(false, true, () => order.push('finish'), () => order.push('after'), () => order.push('open'))
   assert.deepEqual(order, ['open'])
+})
+
+test('a clock click opens a fresh sheet, and the dialog keeps its name', () => {
+  assert.equal(nextSheetGeneration(true, false, null, null, 0), 1, 'the first open starts a form and a nonce')
+  assert.equal(nextSheetGeneration(true, true, null, null, 1), 1, 'typing in the open sheet does not reset it')
+  assert.equal(nextSheetGeneration(false, true, null, null, 1), 1, 'closing keeps the draft through the exit transition')
+  assert.equal(nextSheetGeneration(true, false, null, null, 1), 2, 'the next open starts again')
+  assert.equal(nextSheetGeneration(true, true, 'row-2', 'row-1', 2), 3, 'a different message starts again too')
+  assert.equal(sheetDialogTitle(false), 'Schedule send…')
+  assert.equal(sheetDialogTitle(true), 'Edit schedule')
+})
+
+test('the sheet stays mounted across close so its exit transition can run', () => {
+  assert.equal(sheetStaysMounted(true, false), true, 'open')
+  assert.equal(sheetStaysMounted(false, true), true, 'closed, still in the tree')
+  assert.equal(sheetStaysMounted(false, false), false, 'never opened')
+})
+
+test('escape refuses while busy, and a nested refusal dialog takes escape instead', () => {
+  assert.equal(sheetEscapeAction(true, false), 'refuse', 'the host still has the action')
+  assert.equal(sheetEscapeAction(false, true), 'close-refusal', 'the refusal dialog is the layer escape closes')
+  assert.equal(sheetEscapeAction(true, true), 'close-refusal', 'the refusal dialog stays in front of a busy sheet')
+  assert.equal(sheetEscapeAction(false, false), 'close-sheet', 'an idle sheet closes')
+})
+
+test('focus returns to the composer field after a landed schedule, and to the opener otherwise', () => {
+  assert.equal(scheduleCloseFocus(true, true), 'field')
+  assert.equal(scheduleCloseFocus(true, false), 'opener', 'a tray edit has no composer field to take')
+  assert.equal(scheduleCloseFocus(false, true), 'opener', 'cancel and escape return to the clock')
 })
 
 test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {

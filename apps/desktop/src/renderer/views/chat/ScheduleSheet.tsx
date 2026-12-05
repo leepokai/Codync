@@ -1,10 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Sheet } from '../../components/Overlay'
+import { useMemo, useRef, useState, type RefObject } from 'react'
+import { ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { scheduleRowConflict, sheetAfter, sheetDismiss, sheetInputsLocked, sheetNonce, type SheetAnswer } from './schedule-sheet'
+import {
+  nextSheetGeneration,
+  scheduleCloseFocus,
+  scheduleRowConflict,
+  sheetAfter,
+  sheetDialogTitle,
+  sheetEscapeAction,
+  sheetInputsLocked,
+  sheetNonce,
+  type SheetAnswer,
+} from './schedule-sheet'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -14,14 +24,18 @@ import type { Entry, ReplyQuote } from '@shared/models'
  * least half a minute out — anything closer is a send, not a schedule.
  */
 export function ScheduleSheet({
+  open,
   botId,
   entry = null,
   draft = '',
   replyTo = null,
   pasted = [],
+  returnFocus,
   onClose,
   onScheduled,
 }: {
+  /** False keeps the sheet mounted so Base UI can run the exit transition. */
+  open: boolean
   botId: string
   /** A message that hasn't gone out: one waiting in the live queue (a time holds it), or one already held. */
   entry?: Entry | null
@@ -31,13 +45,72 @@ export function ScheduleSheet({
   replyTo?: ReplyQuote | null
   /** New schedule: text the composer already marked as pasted, plus what is pasted in this sheet. */
   pasted?: string[]
+  /** Composer only: the message field to focus once a schedule lands and the exit transition ends. */
+  returnFocus?: RefObject<HTMLElement | null>
   onClose: () => void
   /** New schedule only: the composer's cleanup once the message is scheduled. */
   onScheduled?: () => void
 }) {
+  const entryId = entry?.id ?? null
+  const [tracked, setTracked] = useState({ open, id: entryId, generation: 0 })
+  const generation = nextSheetGeneration(open, tracked.open, entryId, tracked.id, tracked.generation)
+  const acceptClose = useRef(false)
+  const busyRef = useRef(false)
+  if (generation !== tracked.generation || open !== tracked.open || entryId !== tracked.id) {
+    if (generation !== tracked.generation) acceptClose.current = false
+    setTracked({ open, id: entryId, generation })
+  }
+  return (
+    <Sheet
+      open={open}
+      onClose={() => {
+        // A refusal dialog is its own layer, so Escape reaches this sheet only when that dialog is not the one open.
+        if (sheetEscapeAction(busyRef.current, false) === 'close-sheet') onClose()
+      }}
+      finalFocus={() => {
+        const field = returnFocus?.current ?? null
+        return scheduleCloseFocus(acceptClose.current, field !== null) === 'field' ? field : null
+      }}
+    >
+      <ScheduleForm
+        key={generation}
+        botId={botId}
+        entry={entry}
+        draft={draft}
+        replyTo={replyTo}
+        pasted={pasted}
+        busyRef={busyRef}
+        onClose={onClose}
+        onScheduled={onScheduled}
+        onAccepted={() => { acceptClose.current = true }}
+      />
+    </Sheet>
+  )
+}
+
+function ScheduleForm({
+  botId,
+  entry,
+  draft,
+  replyTo,
+  pasted,
+  busyRef,
+  onClose,
+  onScheduled,
+  onAccepted,
+}: {
+  botId: string
+  entry: Entry | null
+  draft: string
+  replyTo: ReplyQuote | null
+  pasted: string[]
+  busyRef: { current: boolean }
+  onClose: () => void
+  onScheduled?: () => void
+  onAccepted: () => void
+}) {
   const store = useStore()
   const tr = useTr()
-  const ref = useRef<HTMLInputElement>(null)
   const pastedRef = useRef<string[]>(pasted)
   // One new Schedule send, including a press after the link dropped. An edit names the row instead.
   const attemptNonce = useRef<string | null>(null)
@@ -53,6 +126,7 @@ export function ScheduleSheet({
   // leaves the sheet and its words where they are instead of closing over them.
   const [answer, setAnswer] = useState<SheetAnswer>({ pending: false, accepted: null })
   const busy = sheetInputsLocked(answer)
+  busyRef.current = busy
   const invalid = useMemo(() => {
     const at = parseLocal(time)
     if (at === null) return tr('Pick a time')
@@ -60,9 +134,6 @@ export function ScheduleSheet({
     return null
   }, [time, tr])
   const ready = text.trim().length > 0 && touched && invalid === null && !store.answering.has(entry?.id ?? '')
-  useEffect(() => {
-    ref.current?.focus()
-  }, [])
   /** Hands `action` to the host: the sheet closes only once the host took it, and stays - words intact - when
    *  it refused (a stale revision, the link down). */
   const settle = (action: Promise<boolean>) => {
@@ -70,14 +141,15 @@ export function ScheduleSheet({
     void action.then((accepted) => {
       setAnswer({ pending: false, accepted })
       if (sheetAfter({ pending: false, accepted }) !== 'close') return
+      onAccepted()
       onScheduled?.()
       onClose()
     })
   }
   return (
-    <Sheet open onClose={() => { if (sheetDismiss(busy)) onClose() }}>
-      <VStack gap={3} className="schedule-sheet">
-        <Text size="headline">{held ? tr('Edit schedule') : tr('Schedule send…')}</Text>
+    <SheetPage className="schedule-sheet">
+      <ModalHeader title={tr(sheetDialogTitle(held))} />
+      <VStack gap={3} className="card-form-content">
         <textarea
           className="schedule-text"
           value={text}
@@ -92,7 +164,6 @@ export function ScheduleSheet({
           }}
         />
         <input
-          ref={ref}
           className="schedule-time"
           type="datetime-local"
           data-autofocus
@@ -155,7 +226,7 @@ export function ScheduleSheet({
           </button>
         </div>
       </VStack>
-    </Sheet>
+    </SheetPage>
   )
 }
 

@@ -15,7 +15,7 @@ import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
 import { analytics } from '../../store/analytics'
 import { canSchedule } from './queued-messages'
-import { scheduleClick } from './schedule-sheet'
+import { scheduleClick, sheetStaysMounted } from './schedule-sheet'
 import { ComposerField } from './ComposerField'
 import { replaceOffsets } from './chip-editor'
 import { ScheduleSheet } from './ScheduleSheet'
@@ -108,13 +108,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const [scheduling, setScheduling] = useState(false)
   const canScheduleHere =
     !!bot && !thread && !isGroup(bot) && canSchedule(store.hello) && store.connection.kind === 'online'
-  const scheduled = (clear: () => void) => {
-    clear()
-    setScheduling(false)
-    // The sheet hands focus back to its opener (the clock button) as it closes; take it for the field
-    // once that restore has run, so typing goes where the user expects.
-    setTimeout(() => field.current?.focus(), 0)
-  }
+  // Mounted whenever this chat can schedule, so the first open is a close-to-open transition.
+  // After it has opened, a connection drop during Cancel must not unmount the exit transition.
+  const scheduleSheetHeld = useRef(false)
+  if (scheduling) scheduleSheetHeld.current = true
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 
@@ -330,20 +327,20 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
       <Sheet open={voiceSettings} onClose={() => setVoiceSettings(false)}>
         <VoiceChatSettingsView />
       </Sheet>
-      {scheduling ? (
+      {sheetStaysMounted(scheduling, canScheduleHere || scheduleSheetHeld.current) ? (
         <ScheduleSheet
+          open={scheduling}
           botId={botId}
           draft={draft}
           replyTo={reply ?? (about && artifactQuote(about))}
           pasted={pasted.current}
+          returnFocus={field}
           onClose={() => setScheduling(false)}
-          onScheduled={() =>
-            scheduled(() => {
-              setDraft('')
-              pasted.current = []
-              cancelReply?.()
-            })
-          }
+          onScheduled={() => {
+            setDraft('')
+            pasted.current = []
+            cancelReply?.()
+          }}
         />
       ) : null}
     </VStack>

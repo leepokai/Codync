@@ -12,6 +12,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
 import { canSchedule, canSteer, heldOutside, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
+import { sheetStaysMounted } from './schedule-sheet'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
 import './schedule-sheet.css'
@@ -39,12 +40,19 @@ export function QueuedMessages({ botId }: { botId: string }) {
   const actions = canSteer(store.hostVersion?.version)
   const scheduling = canSchedule(store.hello)
   const [editing, setEditing] = useState<Entry | null>(null)
-  const place = scheduleSheetMount(tray.mounted, editing !== null)
-  if (place === 'hidden') return null
-  const sheet = editing ? (
+  // The row the sheet was opened on. Closing sets `editing` back to null, and the sheet stays mounted on this
+  // copy so its exit transition still has the draft it was showing.
+  const retained = useRef<Entry | null>(null)
+  if (editing) retained.current = editing
+  const sheetOpen = editing !== null
+  const place = scheduleSheetMount(tray.mounted, sheetOpen)
+  const keepSheet = sheetStaysMounted(sheetOpen, retained.current !== null)
+  if (place === 'hidden' && !keepSheet) return null
+  const sheet = retained.current ? (
     <ScheduleSheet
+      open={sheetOpen}
       botId={botId}
-      entry={editing}
+      entry={retained.current}
       onClose={() => setEditing(null)}
     />
   ) : null

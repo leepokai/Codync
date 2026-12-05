@@ -395,3 +395,13 @@ async fn an_agent_behind_a_socks_proxy_reaches_its_loopback_helper_direct() {
     acp.kill().await;
     assert_eq!(session.unwrap()["sessionId"], "s1");
 }
+
+#[test]
+fn an_agent_that_isnt_set_up_is_never_asked_to_sign_in() {
+    let missing = Failure::error(
+        FailureKind::NotSetUp,
+        "Claude Code isn't set up on this computer. Install Claude Code and run `claude auth login`.",
+    );
+    assert!(!needs_sign_in(&missing), "installing it comes before signing in");
+    assert!(needs_sign_in(&anyhow::anyhow!("Authentication required")));
+}

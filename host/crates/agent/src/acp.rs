@@ -175,8 +175,12 @@ impl std::error::Error for RpcError {}
 
 /// Whether an agent's error asks for signing in: ACP's code, the category of an adapter that names one, or the
 /// words of one that names none. A named category is believed: `CodeBuddy`'s `custom_model_auth` (a bad key in
-/// `models.json`) says "Authentication failed" but signing in doesn't fix it.
+/// `models.json`) says "Authentication failed" but signing in doesn't fix it. An agent that isn't set up never does,
+/// though its setup hint names the sign-in command (`claude auth login`): installing it comes first.
 pub fn needs_sign_in(e: &anyhow::Error) -> bool {
+    if e.chain().filter_map(|c| c.downcast_ref::<Failure>()).any(|f| f.kind == FailureKind::NotSetUp) {
+        return false;
+    }
     let says_auth = |text: &str| text.to_lowercase().contains("auth");
     match e.chain().find_map(|c| c.downcast_ref::<RpcError>()) {
         Some(r) if r.kind.is_some() => signed_out(r),

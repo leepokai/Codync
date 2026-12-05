@@ -284,7 +284,7 @@ extension BotStore {
         guard let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         // The same clientNonce: if the computer got it after all, it won't run twice (the host
-        // skips a nonce it has). Every seal still takes a fresh ephemeral key (§6.4).
+        // skips a nonce it has). Every seal still takes a fresh encapsulation (§6.4).
         send(text, to: entry.botId, replyTo: entry.data.replyTo, nonce: entry.data.clientNonce ?? UUID().uuidString,
              files: files, pasted: entry.data.pasted ?? [], call: entry.data.call)
     }

@@ -137,7 +137,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
  *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
     openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
-    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null) {
+    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
+    openGroupTask: ((GroupTask) -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
@@ -148,7 +149,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) AuthorLabel(entry.data.text("author"), state)
-            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote)
+            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -324,12 +325,13 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
 }
 
 @Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, openTrace: (() -> Unit)?, reply: (() -> Unit)?,
-    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?) {
+    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?, openGroupTask: ((GroupTask) -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val files = entry.files
     val artifact = entry.artifact
     val voiceNote = entry.voiceNote
+    val groupTask = entry.groupTask
     val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
     val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
     Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -356,11 +358,29 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
         // Each card holds its own menu: a picture's copies the picture.
         else if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (file in files) FileDownloadCard(entry, file, menu, state, store)
+        } else if (openGroupTask != null && groupTask != null) {
+            val (head, summary) = groupTaskLines(groupTask, translator())
+            Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+                .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); openGroupTask(groupTask) },
+                    preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
+                GroupTaskMessage(head, summary)
+            }
         } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
             AgentText(entry.text, selectable = false)
         }
         WorkThreadLine(entry, Modifier.padding(start = 4.dp))
+    }
+}
+
+/** A member's line in a group about a task it started there ([GroupTask]): how the task stands, and what it reported under it. */
+@Composable private fun GroupTaskMessage(head: String, summary: String?) {
+    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("checklist", size = 15.dp, tint = Palette.text)
+            Text(head, style = Type.body, color = Palette.text)
+        }
+        if (summary != null) Text(summary, style = Type.body, color = Palette.secondary)
     }
 }
 

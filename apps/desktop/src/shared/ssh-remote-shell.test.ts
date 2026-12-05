@@ -30,7 +30,7 @@ test('a host that answers nothing is asked for its identity as a POSIX host', ()
 })
 
 test('the probe runs over the same hardened ssh options as the identity command', () => {
-  const args = probeArguments(profile, '/Users/me', '/Users/me/.codync')
+  const args = probeArguments(profile, '/Users/me', null, '/Users/me/.codync')
   assert.deepEqual(args.slice(-3), ['--', 'alexpc', REMOTE_PROBE])
   for (const option of ['BatchMode=yes', 'ForwardAgent=no', 'StrictHostKeyChecking=yes']) assert.ok(args.includes(option), option)
   // Nothing of the remote shell's own syntax: the same string has to survive cmd.exe, PowerShell and sh.
@@ -72,12 +72,12 @@ test('development on Windows uses only its own host and data folder', () => {
 
 test('a Mac or Linux host keeps the login shell command it always had', () => {
   assert.match(remoteInfoCommand(19222, '.codync', 'posix'), /^sh -lc 'PATH=/)
-  assert.equal(infoArguments(profile, '/Users/me').at(-1), remoteInfoCommand(19222))
-  assert.equal(infoArguments(profile, '/Users/me', '.codync', undefined, 'cmd').at(-1), remoteInfoCommand(19222, '.codync', 'cmd'))
+  assert.equal(infoArguments(profile, '/Users/me', null).at(-1), remoteInfoCommand(19222))
+  assert.equal(infoArguments(profile, '/Users/me', null, '.codync', undefined, 'cmd').at(-1), remoteInfoCommand(19222, '.codync', 'cmd'))
 })
 
 test('the tunnel to a Windows host is the same port forward as to any other', () => {
-  const args = tunnelArguments(profile, 19333, '/Users/me', '/Users/me/.codync')
+  const args = tunnelArguments(profile, 19333, '/Users/me', null, '/Users/me/.codync')
   // No remote command runs in the tunnel, so no remote shell is involved: the forward is ssh's own work.
   assert.deepEqual(args.slice(-2), ['--', 'alexpc'])
   assert.ok(args.includes('-L') && args.includes('127.0.0.1:19333:127.0.0.1:19222'))
@@ -96,7 +96,7 @@ test('a probe cancelled by an edit or removal leaves no shell behind', async () 
   let answer = (_: { status: number; stdout: string }) => {}
   const shells = new RemoteShells(() => new Promise((resolve) => (answer = resolve)))
   const token = { cancelled: false }
-  const asked = shells.of(profile, token)
+  const asked = shells.of(profile, token, null)
   // save() and remove() cancel the attach and forget the shell while the probe is still out.
   token.cancelled = true
   shells.forget(profile.id)
@@ -109,10 +109,10 @@ test('the shell a profile answered with is probed once, until it is forgotten', 
   let probes = 0
   const shells = new RemoteShells(async () => (probes++, { status: 0, stdout: answers.cmd }))
   const token = { cancelled: false }
-  assert.equal(await shells.of(profile, token), 'cmd')
-  assert.equal(await shells.of(profile, token), 'cmd')
+  assert.equal(await shells.of(profile, token, null), 'cmd')
+  assert.equal(await shells.of(profile, token, null), 'cmd')
   assert.equal(probes, 1)
   shells.forget(profile.id)
-  await shells.of(profile, token)
+  await shells.of(profile, token, null)
   assert.equal(probes, 2)
 })

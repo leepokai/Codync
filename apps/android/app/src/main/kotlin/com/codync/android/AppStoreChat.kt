@@ -321,9 +321,11 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         if (withContext(Dispatchers.IO) { requireNotNull(database).hasNonce(send.botId, send.nonce) }) return
         savePending(send)
         val active = channel
-        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty()) {
+        // The mailbox seals to the key the computer's own hello pinned: without one, nothing can wait in the relay.
+        val boxKey = state.value.computer.pinnedBoxKey
+        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty() && boxKey != null) {
             savePending(send.copy(status = SendStatus.Waiting))
-            try { active.enqueue(send); ReviewPrompt.promptSent(application, send); return }
+            try { active.enqueue(send, boxKey); ReviewPrompt.promptSent(application, send); return }
             catch (error: IOException) {
                 if (error.message != "hostOnline") throw error
                 // Relay presence can lag; use the same nonce after the channel becomes ready.
@@ -382,7 +384,7 @@ internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): 
 /** Can't reach a computer with no relay: text waits on this phone until it can (iOS `BotStore.holdsOnPhone`). */
 internal fun holdsOnPhone(cloud: String?, link: LinkState): Boolean = cloud == null && when (link) {
     LinkState.Connecting -> true
-    is LinkState.Failed -> link.status !in listOf(403, 426)
+    is LinkState.Failed -> !link.isTerminal
     else -> false
 }
 

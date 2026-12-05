@@ -18,11 +18,13 @@ import Testing
         "updatedAt": 2, "rev": 3}], "used": 4, "cap": 400},
      "bot": {"entries": [], "used": 0, "cap": 1200},
      "dreams": [{"id": 7, "bot": "b", "at": 5, "undone": false, "added": [{"id": 1, "text": "Lives in Taipei"}], "archived": []}],
+     "dreamFailure": {"at": 5, "error": "Not logged in", "failures": 3},
      "projectMemory": null, "memoryRev": 9}
     """
     let view = try JSONDecoder().decode(MemoryView.self, from: Data(json.utf8))
     #expect(view.yours.entries.first?.text == "Lives in Taipei")
     #expect(view.dreams.first?.added.count == 1)
+    #expect(view.dreamFailure == DreamFailure(at: 5, error: "Not logged in", failures: 3))
     #expect(view.projectMemory == nil)
 }
 

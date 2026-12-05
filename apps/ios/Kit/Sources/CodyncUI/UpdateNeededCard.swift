@@ -120,8 +120,12 @@ public enum UpdateNeededText {
             return L10n.fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
                              ["minimum": minimum])
         case let .updateHost(version, minimum):
-            let needs = L10n.fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
-                                  ["host": host, "version": version, "minimum": minimum])
+            let needs = if let version {
+                L10n.fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                          ["host": host, "version": version, "minimum": minimum])
+            } else {
+                L10n.fill(translate("{host} needs Codync {version} or newer."), ["host": host, "version": minimum])
+            }
             return instructions ? "\(needs) \(translate(how(os: os)))" : needs
         }
     }

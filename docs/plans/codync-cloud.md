@@ -406,7 +406,7 @@ the cloud; apps ask the host to catch up). Not adopted: the soft update above st
 
 ### Encryption
 
-- **In transit**: already end to end (X25519, ChaCha20-Poly1305): the relay sees ciphertext only.
+- **In transit**: already end to end (X-Wing: ML-KEM-768 + X25519, ChaCha20-Poly1305): the relay sees ciphertext only.
 - **At rest, to add**: keep `~/.codync` (transcripts, identity key) and the agent sign-in folders (`~/.claude`,
   `~/.codex`, …) in an encrypted folder (fscrypt or gocryptfs) whose key is never on the disk. The Cloudflare Worker keeps one
   key per machine (sealed with a Cloudflare Worker secret) and writes it to `/tmp` through Boat's files API on every start or

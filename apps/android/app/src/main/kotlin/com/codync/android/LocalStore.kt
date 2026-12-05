@@ -7,9 +7,11 @@ import android.util.AtomicFile
 import com.codync.android.core.Computer
 import com.codync.android.core.DeviceIdentity
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -24,29 +26,36 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
     internal val directory = File(context.noBackupFilesDir, scopeId).apply { mkdirs() }
     private val alias = "codync.identity.$scopeId"
     private val json = Json { ignoreUnknownKeys = true }
+    // AppStore, PushService, PushDelivery and WidgetRefreshWorker each construct a LocalStore for the same scope.
+    private val identityLock get() = identityLocks.computeIfAbsent(directory.canonicalPath) { Any() }
 
-    @Synchronized
-    fun identity(): DeviceIdentity {
-        val seeds = openSeeds() ?: ByteArray(64).also(SecureRandom()::nextBytes).also(::sealSeeds)
+    fun identity(): DeviceIdentity = synchronized(identityLock) {
+        val seeds = openSeeds() ?: IdentityRecord.fresh().also(::sealSeeds)
         try {
-            require(seeds.size == 64)
-            return DeviceIdentity(seeds.copyOfRange(0, 32), seeds.copyOfRange(32, 64))
+            DeviceIdentity(IdentityRecord.signing(seeds), IdentityRecord.push(seeds))
         } finally { seeds.fill(0) }
     }
 
-    /** The device's key seeds, opened with this scope's Keystore key; null before the first [identity]. */
-    private fun openSeeds(): ByteArray? {
+    /**
+     * The device's key seeds as an [IdentityRecord], opened with this scope's Keystore key; null before the first
+     * [identity]. A record from before X-Wing push keys is upgraded in place.
+     */
+    private fun openSeeds(): ByteArray? = synchronized(identityLock) {
         val file = AtomicFile(File(directory, "identity"))
-        if (!file.baseFile.exists()) return null
-        val sealed = file.readFully()
-        require(sealed.size == 12 + 64 + 16) { "Device identity is damaged. Start over to pair again." }
+        val sealed = try { file.readFully() } catch (_: FileNotFoundException) { return null }
+        require(IdentityRecord.isSealedSize(sealed.size)) { IdentityRecord.DAMAGED }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, sealed.copyOf(12)))
         cipher.updateAAD(scopeId.toByteArray())
-        return cipher.doFinal(sealed.copyOfRange(12, sealed.size))
+        val opened = cipher.doFinal(sealed.copyOfRange(12, sealed.size))
+        if (opened.size == IdentityRecord.SIZE) return opened
+        try {
+            return IdentityRecord.upgraded(opened).also(::sealSeeds)
+        } finally { opened.fill(0) }
     }
 
-    private fun sealSeeds(seeds: ByteArray) {
+    private fun sealSeeds(seeds: ByteArray) = synchronized(identityLock) {
+        require(seeds.size == IdentityRecord.SIZE)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
         cipher.updateAAD(scopeId.toByteArray())
@@ -64,8 +73,7 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
      * gains, and those computers ask to be paired again. Null when there was nothing to move; a failure to merge leaves
      * [from] as it was. Run before this context's stores and identity load.
      */
-    @Synchronized
-    internal fun adopt(from: LocalStore): Adoption? {
+    internal fun adopt(from: LocalStore): Adoption? = synchronized(identityLock) {
         val moving = from.computers()
         if (moving.isEmpty() && !from.hasIdentity()) return null
         val own = computers()
@@ -124,7 +132,8 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
     fun computers(): List<Computer> {
         val file = AtomicFile(File(directory, "computers.json"))
         if (!file.baseFile.exists()) return emptyList()
-        val computers = json.decodeFromString<List<Computer>>(file.readFully().toString(Charsets.UTF_8))
+        // A box key from before X-Wing is dropped, not the computer: its next hello pins the new one.
+        val computers = json.decodeFromString<List<Computer>>(file.readFully().toString(Charsets.UTF_8)).map(Computer::withoutStaleBoxKey)
         computers.forEach(Computer::validate)
         return computers
     }
@@ -151,7 +160,9 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
         write(AtomicFile(File(directory, "share-recipients.json")), json.encodeToString(recipients).toByteArray())
 
     fun setupComplete(): Boolean = File(directory, "setup-complete").exists()
-    fun hasIdentity(): Boolean = File(directory, "identity").exists()
+    fun hasIdentity(): Boolean = synchronized(identityLock) {
+        File(directory, "identity").exists() || File(directory, "identity.bak").exists()
+    }
     fun completeSetup() = write(AtomicFile(File(directory, "setup-complete")), byteArrayOf(1))
 
     fun erase() {
@@ -162,6 +173,8 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
     }
 
     companion object {
+        private val identityLocks = ConcurrentHashMap<String, Any>()
+
         private fun write(file: AtomicFile, bytes: ByteArray) {
             val output = file.startWrite()
             try { output.write(bytes); file.finishWrite(output) }

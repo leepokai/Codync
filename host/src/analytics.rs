@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod dream;
 pub mod errors;
 mod event;
 mod lifecycle;
@@ -24,11 +25,12 @@ mod session;
 mod side;
 mod turns;
 
+pub use dream::dream_failed;
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
-    cloud_sleep_asked, device_paired, discovery_failed, host_started, join_from_phone_answered, login_path_checked,
-    phone_connected, remote_screen_finished,
+    cloud_sleep_asked, device_paired, discovery_failed, handshake_failed, host_started, join_from_phone_answered,
+    login_path_checked, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};

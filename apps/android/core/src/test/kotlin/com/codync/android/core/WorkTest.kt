@@ -46,6 +46,24 @@ class WorkTest {
         assertEquals(listOf("Cursor", null), work.map { it.startedBy?.label })
     }
 
+    @Test fun `a task started from a group names it, and a group that doesn't read never loses the task`() {
+        val work = work("""[{"id":"a","status":"working","group":{"id":"g","name":"Crew"}},{"id":"b","status":"working","group":"Crew"},
+            {"id":"c","status":"working","group":{"id":"g","name":""}},{"id":"d","status":"working"}]""")
+        assertEquals(listOf("a", "b", "c", "d"), work.map { it.id })
+        assertEquals(listOf(FromGroup("g", "Crew"), null, null, null), work.map { it.group })
+    }
+
+    @Test fun `a member's line about its task in a group reads, and one that doesn't is its text`() {
+        fun entry(data: String) = Entry("e", 1, "g", 1, "agent", data = Json.parseToJsonElement(data).jsonObject)
+        assertEquals(GroupTask("m1", "t1", "Fix login", GroupTaskStatus.Done, "Patched auth.rs"),
+            entry("""{"text":"Finished: Fix login","groupTask":{"bot":"m1","task":"t1","title":"Fix login","status":"done","summary":"Patched auth.rs"}}""").groupTask)
+        assertEquals(GroupTaskStatus.Started, entry("""{"groupTask":{"bot":"m1","task":"t1","title":"x","status":"started"}}""").groupTask?.status)
+        assertNull("a status this app doesn't know", entry("""{"groupTask":{"bot":"m1","task":"t1","status":"paused"}}""").groupTask)
+        assertNull("no bot", entry("""{"groupTask":{"task":"t1","status":"done"}}""").groupTask)
+        assertNull(entry("""{"groupTask":"nope"}""").groupTask)
+        assertNull(entry("""{"text":"Hi"}""").groupTask)
+    }
+
     @Test fun `a host from before the box has no work and no ceiling`() {
         assertEquals(emptyList<WorkTask>(), bot().work)
         assertNull(bot().maxThreads)

@@ -663,6 +663,13 @@ extension BotStore {
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
     }
 
+    /// Sets the computer's limit on a session's wakes by push at once; put back when the host refuses it.
+    public func setSessionWakes(_ limit: Limit) async {
+        let before = network?.sessionWakes
+        network?.sessionWakes = limit
+        await attempt(undo: { self.network?.sessionWakes = before }) { try await $0.setSessionWakes(limit) }
+    }
+
     /// Renames one of the account's cloud assistants; the network is read again.
     public func renameAssistant(_ clientId: String, name: String) async {
         await attempt { client in

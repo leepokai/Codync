@@ -109,6 +109,40 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(copy.startedBy?.label == "Cursor", "it survives this app's own copy")
     }
 
+    @Test func aTaskStartedFromAGroupNamesIt() throws {
+        let work = try bot(#","work":[{"id":"a","status":"working","group":{"id":"g","name":"Crew"}},{"id":"b","status":"working","group":"Crew"},{"id":"c","status":"working","group":{"id":"g","name":""}},{"id":"d","status":"working"}]"#).work
+        #expect(work.map(\.id) == ["a", "b", "c", "d"], "a group that doesn't read never loses the task")
+        #expect(work.map(\.group?.name) == ["Crew", nil, nil, nil])
+        #expect(work[0].groupLine(english) == "From group Crew")
+        #expect(work[0].groupLine(traditional)?.contains("Crew") == true)
+        #expect(work[3].groupLine(english) == nil, "a task not from a group says nothing")
+        let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(work[0]))
+        #expect(copy.group == WorkTask.FromGroup(id: "g", name: "Crew"), "it survives this app's own copy")
+    }
+
+    @Test func aGroupsLineAboutAMembersTaskIsWordedFromItsStatus() throws {
+        func line(_ marker: String) throws -> GroupTask? {
+            try card("e", #"{"text":"Started: Fix login","final":true,"author":"m1","groupTask":\#(marker)}"#, kind: "agent").data.groupTask
+        }
+        let started = try line(#"{"bot":"m1","task":"t1","title":"Fix {title} login","status":"started"}"#)
+        #expect(started?.lines(english)?.head == "Started: Fix {title} login", "the title is filled in once, as it is")
+        #expect(started?.lines(english)?.summary == nil)
+        let done = try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"done","summary":"Patched auth.rs"}"#)
+        #expect(done?.lines(english)?.head == "Finished: Fix login")
+        #expect(done?.lines(english)?.summary == "Patched auth.rs")
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"failed"}"#)?.lines(english)?.head == "Couldn't finish: Fix login")
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"stopped"}"#)?.lines(english)?.head == "Stopped: Fix login")
+        #expect(done?.lines(traditional)?.head.hasSuffix("Fix login") == true)
+        #expect(done?.lines(traditional)?.head != "Finished: Fix login", "the template is translated")
+        // What doesn't read leaves the message as its text, never fails it.
+        #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"paused"}"#)?.lines(english) == nil)
+        #expect(try line(#"{"task":"t1","status":"done"}"#)?.lines(english) == nil)
+        let odd = try card("e", #"{"text":"Started: Fix login","groupTask":"nope"}"#, kind: "agent")
+        #expect(odd.data.text == "Started: Fix login")
+        #expect(odd.data.groupTask?.lines(english) == nil)
+        #expect(try card("e", #"{"text":"Hi"}"#, kind: "agent").data.groupTask == nil)
+    }
+
     @Test func aTaskSaysWhetherItWorksInItsOwnFolder() throws {
         let owner = try bot(#","work":[{"id":"o","status":"working","folder":"/h/.codync/threads/1","ownFolder":true},{"id":"p","status":"working","folder":"/h/p"}]"#)
         #expect(owner.work.map(\.ownFolder) == [true, false], "an older host sends no flag")
@@ -196,33 +230,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     @Test func aThreadEntryThatDoesNotReadIsPassedOver() {
         // Never a rewind: thread entries are not in the catch-up.
         #expect(HostClient.parseEvent(Data(#"{"type":"threadEntry","rev":7,"thread":"thread-1"}"#.utf8)) == nil)
-    }
-
-    /// Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-    @Test func aHostBeforeThreadsIsReadUnderItsOldNames() throws {
-        let old = try bot(#","maxAgents":4,"taskWorktrees":true,"work":[{"id":"i1","status":"working","task":"task-1"}]"#)
-        #expect(old.maxThreads == 4 && old.threadWorktrees == true)
-        #expect(old.work.map(\.thread) == ["task-1"])
-
-        let event = #"{"type":"taskEntry","rev":7,"task":"task-1","entry":{"id":"e1","seq":3,"botId":"task-1","rev":7,"kind":"tool","turn":1,"data":{"title":"Read file"},"createdAt":1,"updatedAt":1}}"#
-        guard case let .threadEntry(thread, entry)? = HostClient.parseEvent(Data(event.utf8)) else {
-            Issue.record("not a thread entry")
-            return
-        }
-        #expect(thread == "task-1" && entry.id == "e1")
-
-        // `task` as an object is the thread, `item` the task.
-        let asked = try card("p1", #"{"status":"pending","task":{"id":"task-1","title":"Fix login"},"item":"i1"}"#)
-        #expect(asked.data.thread?.id == "task-1" && asked.data.thread?.title == "Fix login")
-        #expect(asked.data.task?.id == "i1")
-        #expect(asked.data.isFromThread)
-        #expect(try card("p2", #"{"status":"pending","item":"i2"}"#).data.task?.id == "i2")
-        #expect([asked].card(for: task("i1", .needsYou, thread: "task-1"))?.id == "p1")
-        // What the app keeps of it reads the same again, and the new shape is left as it is.
-        let kept = try JSONDecoder().decode(Entry.self, from: JSONEncoder().encode(asked))
-        #expect(kept == asked)
-        let new = try card("p3", #"{"status":"pending","thread":{"id":"thread-1","title":"Docs"},"task":"i3"}"#)
-        #expect(new.data.thread?.title == "Docs" && new.data.task?.id == "i3")
     }
 
     // MARK: the sections
@@ -728,6 +735,31 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(unsent?["pauseNearLimit"] == nil && unsent?["pauseNearLimitPercent"] == nil)
     }
 
+    @Test func aBotsLimitsAreReadSavedWholeAndRebasedLimitByLimit() throws {
+        #expect(try bot("").limits == nil, "an older host: no Limits rows")
+        let read = try bot(#","limits":{"waitingTasks":{"on":false,"at":20},"groupRounds":{"on":true,"at":3},"newer":{"x":1}}"#)
+        #expect(read.limits == ["waitingTasks": Limit(on: false, at: 20), "groupRounds": Limit(on: true, at: 3)])
+        let base = BotDraft(read)
+        var draft = base
+        draft.limits?["waitingTasks"] = Limit(on: true, at: 25)
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: draft))) as? [String: Any]
+        let limits = sent?["limits"] as? [String: [String: Any]]
+        #expect(limits?["waitingTasks"]?["on"] as? Bool == true && limits?["waitingTasks"]?["at"] as? Int == 25)
+        let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(""))))) as? [String: Any]
+        #expect(unsent?["limits"] == nil)
+        // Another device turned groupRounds off meanwhile: the save keeps that and this form's own change.
+        var fresh = base
+        fresh.limits?["groupRounds"] = Limit(on: false, at: 3)
+        let saved = draft.rebased(from: base, onto: fresh)
+        #expect(saved.limits?["groupRounds"]?.on == false && saved.limits?["waitingTasks"]?.at == 25)
+        for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
+            for key in Limit.Key.allCases {
+                #expect(L10n.tr(key.title, preference: language) != key.title, "\(key.title) in \(language)")
+                #expect(L10n.tr(key.detail, preference: language) != key.detail, "\(key) in \(language)")
+            }
+        }
+    }
+
     // MARK: outside the chat
 
     @Test func aBotSaysHowItStandsOutsideItsChatAndAnOlderHostsBotStandsAsItsChat() throws {
@@ -1000,4 +1032,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     let started = ThreadSetup.plain(AgentLogin(backend: "codex"), home: nil, model: "gpt-5", options: [:], approval: setup.approval)
     #expect(started.approval == setup.approval, "its approvals go with it")
     #expect(ThreadPick(last: try JSONDecoder().decode(ThreadSetup.self, from: Data(#"{"model":{"id":"x"}}"#.utf8))) == nil)
+}
+
+@Test func aGroupTaskLineOpensItsThreadElseTheMembersChatAndNothingWithoutTheMember() {
+    let found = task("t1", .done)
+    #expect(GroupTask.target(found: found, memberKnown: true) == .thread(found))
+    #expect(GroupTask.target(found: nil, memberKnown: true) == .chat)
+    #expect(GroupTask.target(found: nil, memberKnown: false) == nil)
 }

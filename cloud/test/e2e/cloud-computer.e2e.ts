@@ -116,6 +116,7 @@ async function main() {
   const ch = await waitFor("relay socket", () => phone.relay(cloud.url, computerId, signKey).catch(() => undefined), 30_000);
   const hello = await ch.call("hello", {});
   check(hello.computerId === computerId, `connected through the relay ${Date.now() - started} ms after create`);
+  check(ref.unb64url(hello.boxKey ?? "").length === ref.XWING_PUBLIC, "its inner hello gives a 1216-byte X-Wing boxKey");
   // Approvals on `auto`, as new bots start: a bot waiting for the owner's answer counts as working and keeps the
   // computer awake.
   const bot = (await ch.call("createBot", { name: "Sleeper", backend: "custom", command: "python3 /home/user/fake_agent.py", cwd: "/home/user", permission: "auto" })).bot.id as string;

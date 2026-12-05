@@ -15,6 +15,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
+    /// on the same port; once per host run.
+    LocalTokenRejected,
     /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
     /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).
     LoginPathUnreadable,
@@ -53,6 +56,8 @@ pub enum Event {
     QuoteOpened,
     /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group reply thread).
     OutsideThreadOpened,
+    /// A member's line in a group about a task it started there was opened.
+    GroupTaskOpened,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -94,6 +99,8 @@ pub enum Event {
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
     SideAnswered,
+    /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
+    DreamFailed,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -234,6 +241,16 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
+    /// A phone or desktop app's `hello` got no `welcome` (`reason`: `unsupported_version`, an app from before the
+    /// X-Wing handshake; `malformed`; `bad_signature`; `platform`), once per device and reason per UTC day.
+    ChannelHandshakeFailed,
+    /// A push's sealed text was over its budget, so part of it was left out (`cut`: `faces`, or `body` when even
+    /// without the faces it was too long).
+    PushTrimmed,
+    /// A computer refused this app's encrypted channel for a version (`needs`: `host`, a computer from before the
+    /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
+    /// and by iOS and Android themselves.
+    ChannelVersionRefused,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
@@ -250,10 +267,11 @@ pub enum Event {
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
-    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
-    TaskAsked,
+    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
+    /// chat, answered but not delivered there, or its task ended first.
+    ThreadReplied,
     /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
     ChatAsked,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
@@ -284,6 +302,11 @@ pub enum Event {
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
+    /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
+    GroupTurnLimited,
+    /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
+    /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
+    BackgroundWaited,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -426,6 +449,7 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::BotActorMissing => "bot_actor_missing",
@@ -454,6 +478,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::GroupTaskOpened => "group_task_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",
@@ -477,6 +502,7 @@ impl Event {
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::DreamFailed => "dream_failed",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -544,13 +570,16 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
+            Self::ChannelHandshakeFailed => "channel_handshake_failed",
+            Self::PushTrimmed => "push_trimmed",
+            Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::TaskAsked => "task_asked",
+            Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
@@ -567,6 +596,8 @@ impl Event {
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
+            Self::GroupTurnLimited => "group_turn_limited",
+            Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",

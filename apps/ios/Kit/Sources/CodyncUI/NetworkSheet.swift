@@ -8,7 +8,7 @@ extension Image {
 
 /// A computer's networks of the user's other computers, read-only: who is in each, whether each one
 /// answers and which bots it offers, who may message this computer's bots there, and whether cloud
-/// assistants may reach them.
+/// assistants may reach them. The one setting here is the computer's limit on its sessions' wakes.
 /// Changes are made at a computer. The computer is the `BotStore` in the environment.
 public struct NetworkSheet: View {
     @Environment(BotStore.self) private var store
@@ -59,6 +59,17 @@ public struct NetworkSheet: View {
                             }
                             .accessibilityIdentifier("network.olderSessions")
                         }
+                    }
+                }
+                if let wakes = store.network?.sessionWakes {
+                    // The computer's, not a bot's: these sessions belong to no bot.
+                    CardSection("Limits") {
+                        LimitControl(
+                            title: "Limit session wake-ups",
+                            detail: "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
+                            label: "Per hour", unit: .count, id: "limit-sessionWakes",
+                            range: Limit.sessionWakesRange, step: Limit.sessionWakesStep,
+                            limit: Binding(get: { wakes }, set: { limit in Task { await store.setSessionWakes(limit) } }))
                     }
                 }
                 if let assistants = store.network?.cloudAssistants, !assistants.isEmpty {

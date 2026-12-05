@@ -36,8 +36,9 @@ public struct ChatView: View {
     @State var findReveal = 0
     /// The card last brought into view from the bot's details, or the message a tapped quote quotes.
     @State var revealed: ConversationReveal?
-    /// The plan thread a `Planning · …` notice pushed over the chat.
-    @State var planThread: WorkTask?
+    /// The thread pushed over the chat: a plan thread a `Planning · …` notice opened, or a group member's task its line
+    /// in the group opened.
+    @State var pushedThread: PushedThread?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var bot: Bot? { model.bots[botId] }
@@ -181,8 +182,8 @@ public struct ChatView: View {
                 if let bot { GroupEditorView(group: bot) }
             }
             // The stack's root carries no store: the pushed thread gets this chat's.
-            .navigationDestination(item: $planThread) {
-                ThreadChatView(botId: botId, task: $0)
+            .navigationDestination(item: $pushedThread) {
+                ThreadChatView(botId: $0.botId, task: $0.task)
                     .environment(model)
                     .toolbar(.hidden, for: .tabBar)
             }
@@ -211,6 +212,21 @@ public struct ChatView: View {
         let shown = rowId(of: id)
         Analytics.shared.capture(.quoteOpened(found: shown != nil))
         if let shown { reveal(shown) }
+    }
+
+    /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
+    /// member's chat once the task left its work.
+    private func openGroupTask(_ link: GroupTask) {
+        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bots[link.bot] != nil)
+        guard let target else { return }
+        switch target {
+        case .thread(let task):
+            Analytics.shared.capture(.groupTaskOpened(found: true))
+            pushedThread = PushedThread(botId: link.bot, task: task)
+        case .chat:
+            Analytics.shared.capture(.groupTaskOpened(found: false))
+            model.selection = link.bot
+        }
     }
 
     /// The chat's row that shows the entry `id`.
@@ -257,7 +273,8 @@ public struct ChatView: View {
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
-                        openPlanThread: { planThread = model.task($0, of: botId) })
+                        openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
+                        openGroupTask: { openGroupTask($0) })
                     .equatable()
             }
         }
@@ -329,6 +346,7 @@ public struct ChatView: View {
         if model.isAsleep { return "Sleeping · wakes when you message" }
         switch model.shownConnection {
         case .connecting: return "Connecting"
+        case .offline where model.mismatch != nil: return "Needs update"
         case .computerOffline, .offline: return "Offline"
         case .unauthorized: return "No access"
         case .unpaired: return "Not paired"

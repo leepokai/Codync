@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage } from './sandbox.ts'
+import { api, attach, openPage, withUsageShown } from './sandbox.ts'
 
 type Usage = { providers: { id: string }[]; services: { id: string; name: string; shown: boolean }[] }
 
@@ -14,9 +14,8 @@ test('The Usage page chooses which agents show, and the host keeps the choice', 
   const { services } = await usage()
   const service = services.find((s) => s.id === 'cursor') ?? services[0]
   test.skip(!service, 'no agent on this computer can report its usage')
-  const shownAtStart = service.shown
+  const restore = await withUsageShown(page, service.id, false)
   try {
-    await api(page, 'setUsageShown', { id: service.id, shown: false })
     await openChooser(page)
     const row = page.locator('.settings-usage-chooser').getByRole('switch', { name: service.name })
     await expect(row).toHaveAttribute('aria-checked', 'false')
@@ -31,7 +30,7 @@ test('The Usage page chooses which agents show, and the host keeps the choice', 
     expect(after.services.find((s) => s.id === service.id)?.shown).toBe(false)
     expect(after.providers.some((p) => p.id === service.id)).toBe(false)
   } finally {
-    await api(page, 'setUsageShown', { id: service.id, shown: shownAtStart }).catch(() => {})
+    await restore().catch(() => {})
     await page.reload().catch(() => {}) // Closes Settings, which would cover the next spec's window.
     await browser.close()
   }

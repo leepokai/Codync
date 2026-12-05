@@ -241,14 +241,15 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // A task's report is news the user still wants.
-                Queued::TaskReport(report) => self.queue.push_back(Queued::TaskReport(report)),
+                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
+                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
+                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
                     }
                 }
                 _ => {}

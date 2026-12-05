@@ -95,6 +95,7 @@ pub fn withdraw(hub: &Hub, runs: &[String]) {
 impl Routines {
     /// `retryRoutineRun`: does a failed run's work again, with the event it had.
     pub fn retry(&self, hub: &Hub, bot: &str, run_id: &str) -> Result<Value> {
+        let cap = super::queue_cap(&hub.store, bot);
         let run = self.change(&hub.store, |s| {
             let old = s
                 .runs
@@ -109,7 +110,7 @@ impl Routines {
             if !may_run(routine, &s.runs[old].event) {
                 bail!(Refused::Paused);
             }
-            if busy(s, &routine.id) {
+            if busy(s, &routine.id, cap) {
                 bail!(Refused::Busy);
             }
             let run = new_run(routine, std::mem::take(&mut s.runs[old].event), None);
@@ -204,7 +205,8 @@ mod tests {
         let mut running = new_run(&s.routines[0], Value::Null, None);
         running.status = Status::Running;
         s.runs.push(running);
-        for _ in 0..super::super::MAX_QUEUED {
+        super::super::tests::limit_queue(&hub.store, 16);
+        for _ in 0..16 {
             s.runs.push(new_run(&s.routines[0], Value::Null, None));
         }
         hub.routines

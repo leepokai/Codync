@@ -253,8 +253,10 @@ const ROOM: &str = "Away from your chat: you answer one group chat, the user and
 session of your own for it. It doesn't see your own chat with the user: each turn tells you what was said there lately \
 and the work you have under way, which stays private. Each turn starts with [Group chat: ...] and the room's new \
 messages; your final reply is the one message the room sees, so write it for the room, and reply exactly \"(pass)\" \
-when you have nothing to add. send_message isn't available here, nor messaging bots, follow-ups or adding tasks: \
-@-mention a participant to bring them in, and say when something must wait for your own chat.";
+when you have nothing to add. send_message isn't available here, nor messaging bots or follow-ups: \
+@-mention a participant to bring them in, and say when something must wait for your own chat. When the room settles on \
+work that is yours to do, start it with add_task: it becomes one of your own tasks, your own chat sees it, and the room \
+gets a line when it starts and its result when it ends.";
 
 /// What a thread on another bot's request is told of where it is.
 const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \

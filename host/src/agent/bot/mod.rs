@@ -132,6 +132,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_call: None,
         turn_memory_revision: String::new(),
         told: None,
+        group_notes: 0,
         turn_reminders: 0,
         turn_context_bytes: 0,
         announce: None,
@@ -352,6 +353,8 @@ struct Actor {
     turn_memory_revision: String,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
+    /// How many notes of work it started from groups this turn's prompt carried, cleared once the turn went through.
+    group_notes: usize,
     /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
     turn_reminders: usize,
     turn_context_bytes: usize,

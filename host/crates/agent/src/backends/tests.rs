@@ -133,3 +133,23 @@ fn an_outdated_cli_is_told_to_update() {
     assert_eq!(exit_reason("kiro", "profile acp does not exist").as_deref(), Some("profile acp does not exist"));
     assert_eq!(exit_reason("dsh", "Error: no API key").as_deref(), Some("Error: no API key"));
 }
+
+#[test]
+fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
+    let dir = TempDir::new();
+    for name in ["claude", "codex"] {
+        write_cli(&dir.0, name);
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": [{"id": "claude-acp"}, {"id": "codex-acp"}]})));
+    let found = ["claude", "codex"].map(|id| (id, launch_candidates(id)));
+    registry::set_cache(None);
+    for (id, candidates) in found {
+        let candidates = candidates.expect("an installed CLI can start");
+        assert!(
+            matches!(&candidates[..], [registry::Candidate::Ready(cmd)]
+                if cmd.args.starts_with(&format!("agent-native {id} ")) && cmd.args.contains(id)),
+            "{id}: Codync's adapter on the installed CLI, and no registry adapter"
+        );
+    }
+}

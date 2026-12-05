@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+// Runs the Maestro flows of some tags on this worktree's phones, set up the way the flows need
+// (docs/guides/test-stack.md#phones-maestro):
+//
+//   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
+//   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
+//
+// - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
+//   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
+//   run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
+// - Flows that clear the app's state (`clearState: true`: welcome, continue-without-account, sign-in-cancel, …) sign the
+//   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
+// - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
+//   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
+// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`, `PAIRING_URL`) run without it
+//   (they sit out, as their header says) unless it is in the environment.
+// - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
+//
+// Exits non-zero when a run fails; prints each run's command first.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, userInfo } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+
+const root = resolve(import.meta.dirname, '..')
+const flowsDir = join(root, 'apps/maestro')
+
+/**
+ * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
+ * the app's state and whether it runs alone (`# maestro-run: alone`).
+ */
+export function readFlow(text) {
+  const [header] = text.split(/^---$/m)
+  const tags = []
+  let inTags = false
+  for (const line of header.split('\n')) {
+    if (/^tags:\s*$/.test(line)) inTags = true
+    else if (inTags && /^\s+-\s+(\S+)/.test(line)) tags.push(line.match(/^\s+-\s+(\S+)/)[1])
+    else if (inTags && line.trim() && !line.startsWith('#')) inTags = false
+  }
+  const env = {}
+  for (const [, key, value] of header.matchAll(/-e ([A-Z][A-Z0-9_]*)=("[^"]*"|\S+)/g)) {
+    if (key === 'HOST_PORT' || key === 'HOST_TOKEN') continue
+    const path = value.match(/^"\$PWD\/([^"]+)"$/)
+    env[key] = path ? join(root, path[1]) : null
+  }
+  const clearsState = text.split('\n').some((line) => /^\s*clearState:\s*true\b/.test(line))
+  const alone = /^# maestro-run: alone\b/m.test(header)
+  return { tags, env, clearsState, alone }
+}
+
+/**
+ * The runs `flows` need, in order: flows that keep the app's state, split so no two in one run name a variable for
+ * different values; then each flow that runs alone (`alone`: one phone at a time); then those that clear the state.
+ */
+export function planRuns(flows) {
+  const runs = []
+  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false })
+  for (const flow of flows.filter((f) => !f.clearsState && !f.alone)) {
+    const fits = (run) => Object.entries(flow.env).every(([k, v]) => v === null || run.env[k] === undefined || run.env[k] === v)
+    let run = runs.find(fits)
+    if (!run) runs.push((run = shared()))
+    run.flows.push(flow)
+    for (const [k, v] of Object.entries(flow.env)) if (v !== null) run.env[k] = v
+  }
+  for (const flow of flows.filter((f) => f.alone && !f.clearsState)) {
+    const env = Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
+    runs.push({ flows: [flow], env, clearsState: false, alone: true })
+  }
+  const clearing = flows.filter((f) => f.clearsState)
+  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false })
+  return runs
+}
+
+/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`. */
+function flowsWith(tags, files) {
+  return readdirSync(flowsDir).filter((f) => f.endsWith('.yaml')).sort().map((file) => ({ file, ...readFlow(readFileSync(join(flowsDir, file), 'utf8')) }))
+    .filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
+}
+
+/** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
+function sandbox() {
+  const name = basename(root).replace(/[^A-Za-z0-9._-]+/g, '-')
+  const home = join(homedir(), `.codync-dev-${name}`)
+  const file = join(home, 'sandbox.json')
+  if (!existsSync(file)) throw new Error(`No sandbox at ${home}: start it with \`npm run dev -- --cdp\` in apps/desktop.`)
+  const { port } = JSON.parse(readFileSync(file, 'utf8'))
+  return { name, port, token: readFileSync(join(home, 'token'), 'utf8').trim() }
+}
+
+/** The worktree's booted simulator `Codync <name>` and the running emulator, as Maestro's `--device`. */
+function devices(name) {
+  const sims = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { encoding: 'utf8' })).devices
+  const sim = Object.values(sims).flat().find((d) => d.name === `Codync ${name}`)
+  const emulator = execFileSync('adb', ['devices'], { encoding: 'utf8' }).split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
+  return [sim?.udid, emulator?.[0]].filter(Boolean)
+}
+
+/** Whether process `pid` still runs. */
+function running(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/**
+ * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
+ * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
+ * hour old. Returns its release, which removes the lock only while it is still this run's.
+ */
+function lock() {
+  const dir = `/private/tmp/claude-${userInfo().uid}/maestro.lock`
+  mkdirSync(resolve(dir, '..'), { recursive: true })
+  if (existsSync(dir)) {
+    const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
+    const pid = existsSync(join(dir, 'pid')) ? Number(readFileSync(join(dir, 'pid'), 'utf8')) : 0
+    const alive = pid > 0 ? running(pid) : Date.now() - statSync(dir).mtimeMs <= 3_600_000
+    const stale = (owner && !existsSync(owner)) || !alive
+    if (!stale) throw new Error(`Another Maestro run holds ${dir} (${owner || 'no owner'}): wait for it.`)
+    rmSync(dir, { recursive: true, force: true })
+  }
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'owner'), root)
+  writeFileSync(join(dir, 'pid'), String(process.pid))
+  const pidFile = join(dir, 'pid')
+  return () => {
+    if (existsSync(pidFile) && readFileSync(pidFile, 'utf8') === String(process.pid)) rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function main() {
+  const { values } = parseArgs({ options: { tags: { type: 'string' }, flows: { type: 'string' }, devices: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
+  const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
+  const tags = list(values.tags)
+  const files = list(values.flows)
+  if (!tags.length && !files.length) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] [--devices "<udid>,<serial>"] [--dry-run]')
+  const flows = flowsWith(tags, files)
+  const missing = files.filter((file) => !flows.some((flow) => flow.file === file))
+  if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
+  if (!flows.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
+  const box = sandbox()
+  const ids = values.devices ? values.devices.split(',') : devices(box.name)
+  if (!ids.length) throw new Error(`No booted simulator "Codync ${box.name}" and no emulator: boot them first (docs/guides/dev-app.md#worktree-sandboxes).`)
+  const runs = planRuns(flows)
+  const release = values['dry-run'] ? () => {} : lock()
+  let failed = 0
+  try {
+    for (const [i, run] of runs.entries()) {
+      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env }
+      for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
+      const files = run.flows.map((f) => join(flowsDir, f.file))
+      const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
+      // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
+      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs, ...files])
+        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs, ...files]]
+      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : ''
+      console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
+      for (const args of commands) {
+        console.log(`maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
+        if (values['dry-run']) continue
+        if (spawnSync('maestro', args, { stdio: 'inherit' }).status !== 0) failed += 1
+      }
+    }
+  } finally {
+    release()
+  }
+  if (failed) {
+    console.error(`\n${failed} Maestro run(s) failed.`)
+    process.exit(1)
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  }
+}

@@ -7,7 +7,7 @@ use super::launch::{self, Start};
 use super::process::{Out, Process};
 use super::{Reader, tool_call};
 use crate::acp::AUTH_REQUIRED;
-use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, TurnEnd, TurnOutcome};
+use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RESOURCE_NOT_FOUND, RpcError};
 use crate::native::to_acp;
 use anyhow::Result;
@@ -396,6 +396,9 @@ impl Session {
         let id = request["tool_use_id"].as_str().unwrap_or_default();
         let mut call = tool_call(id, tool, Some(input), "pending", None);
         call.parent = request["agent_id"].as_str().map(str::to_owned);
+        if tool == "Write" {
+            call.content = write_preview(input).await.map(|diff| vec![diff]);
+        }
         let mut tool_call = to_acp::update(&Event::ToolUpdated(Box::new(call))).unwrap_or_default();
         if let Some(fields) = tool_call.as_object_mut() {
             fields.remove("sessionUpdate");
@@ -479,6 +482,21 @@ fn usage(usage: &Value) -> Option<Value> {
     );
     Some(json!({"inputTokens": input, "cachedReadTokens": read, "cachedWriteTokens": write,
         "outputTokens": output, "totalTokens": input + read + write + output}))
+}
+
+/// The diff a `Write` waiting for permission would make: the file as it is now (none if it doesn't exist) against the
+/// new text. None for a file too large to preview or that can't be read, so an overwrite never reads as a new file.
+async fn write_preview(input: &Value) -> Option<ToolContent> {
+    const LARGEST: u64 = 1 << 20;
+    let path = input["file_path"].as_str()?;
+    let new_text = input["content"].as_str()?.to_owned();
+    let old_text = match tokio::fs::metadata(path).await {
+        Ok(meta) if meta.len() > LARGEST => return None,
+        Ok(_) => tokio::fs::read_to_string(path).await.ok()?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    Some(ToolContent::Diff { path: path.to_owned(), old_text, new_text })
 }
 
 /// Whether Claude Code may offer `bypassPermissions`: it refuses it to root.

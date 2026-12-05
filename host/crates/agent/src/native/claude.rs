@@ -255,7 +255,9 @@ fn user(line: &Value, parent: Option<&str>) -> Vec<Event> {
                 let Some(id) = text(&block["tool_use_id"]) else { continue };
                 let failed = block["is_error"].as_bool().unwrap_or(false);
                 let mut call = status_update(&id, if failed { "failed" } else { "completed" });
-                call.content = Some(vec![ToolContent::Text(result_text(&block["content"]))]);
+                let mut content = vec![ToolContent::Text(result_text(&block["content"]))];
+                content.extend(written(&line["tool_use_result"]));
+                call.content = Some(content);
                 call.parent = parent.map(str::to_owned);
                 // Claude Code reports what an `Agent` call's subagent did beside the result.
                 call.subagent = Some(&line["tool_use_result"])
@@ -287,8 +289,8 @@ fn tool_call(id: &str, name: &str, input: Option<&Value>, status: &str, parent: 
     }
 }
 
-/// What a file-editing call changes, as diffs a client previews: a `Write`'s whole new text, an `Edit`'s or each of a
-/// `MultiEdit`'s replacements.
+/// What a file-editing call changes, as diffs a client previews: an `Edit`'s or each of a `MultiEdit`'s replacements.
+/// A `Write`'s diff needs the file as it was, which its result carries ([`written`]).
 fn edits(name: &str, input: &Value) -> Option<Vec<ToolContent>> {
     let path = text(&input["file_path"])?;
     let diff = |edit: &Value, old: &str, new: &str| ToolContent::Diff {
@@ -297,12 +299,24 @@ fn edits(name: &str, input: &Value) -> Option<Vec<ToolContent>> {
         new_text: edit[new].as_str().unwrap_or_default().to_owned(),
     };
     let diffs: Vec<ToolContent> = match name {
-        "Write" => vec![diff(input, "", "content")],
         "Edit" => vec![diff(input, "old_string", "new_string")],
         "MultiEdit" => input["edits"].as_array()?.iter().map(|e| diff(e, "old_string", "new_string")).collect(),
         _ => return None,
     };
     Some(diffs).filter(|d| !d.is_empty())
+}
+
+/// The diff a `Write`'s result reports: the file as it was (none for a new file) and as written. None when Claude
+/// Code left the old text out (too large to include), so an overwrite never reads as a new file.
+fn written(result: &Value) -> Option<ToolContent> {
+    let path = text(&result["filePath"])?;
+    let new_text = result["content"].as_str()?.to_owned();
+    let old_text = match (result["type"].as_str()?, result["originalFile"].as_str()) {
+        ("create", _) => String::new(),
+        ("update", Some(old)) => old.to_owned(),
+        _ => return None,
+    };
+    Some(ToolContent::Diff { path, old_text, new_text })
 }
 
 /// The file a call works on.

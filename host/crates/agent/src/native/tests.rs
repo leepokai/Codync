@@ -339,3 +339,24 @@ fn a_codex_file_change_carries_its_files_and_diff() {
         ])
     );
 }
+
+#[test]
+fn a_claude_write_diffs_against_the_file_it_overwrote() {
+    let mut reader = claude::Reader::new();
+    let result = |kind: &str, original: Value| {
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "w1", "content": "ok"}]},
+            "tool_use_result": {"type": kind, "filePath": "/w/a.md", "content": "new", "originalFile": original}})
+    };
+    let diffs = |events: Vec<Event>| tool(&events[0]).content.clone().unwrap_or_default()[1..].to_vec();
+    let diff = |old: &str| ToolContent::Diff {
+        path: "/w/a.md".to_owned(),
+        old_text: old.to_owned(),
+        new_text: "new".to_owned(),
+    };
+    assert_eq!(diffs(reader.read(result("update", json!("old"))).events), [diff("old")]);
+    assert_eq!(diffs(reader.read(result("create", Value::Null)).events), [diff("")]);
+    assert!(
+        diffs(reader.read(result("update", Value::Null)).events).is_empty(),
+        "too large: no diff, never a new file"
+    );
+}

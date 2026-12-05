@@ -143,16 +143,28 @@ fn walks_above_data_folder(name: &str, args: &[String]) -> bool {
 }
 
 /// Whether path word `word` is a folder that holds the data folder or the home folder it normally sits in (`/`,
-/// `/Users`, `~`, `~/`, the home folder spelled out).
+/// `/Users`, `~`, `~/`, the home folder spelled out). `~` is that home path even where it does not start with `/`.
 fn holds_data_folder(word: &str) -> bool {
     let home = crate::service::home();
-    let spelled = match word.strip_prefix('~') {
-        Some(rest) => format!("{}{rest}", home.display()),
-        None => word.to_owned(),
-    };
-    let path = std::path::Path::new(spelled.trim_end_matches('/'));
-    spelled.starts_with('/')
-        && (path.as_os_str().is_empty() || home.starts_with(path) || crate::service::data_dir().starts_with(path))
+    let path = expanded_home_word(word);
+    rooted_path(word)
+        && (path.as_os_str().is_empty() || home.starts_with(&path) || crate::service::data_dir().starts_with(&path))
+}
+
+/// `~` and `~/…` become the home path. A trailing slash is dropped, so `/` is the empty path above every folder.
+fn expanded_home_word(word: &str) -> std::path::PathBuf {
+    let trimmed = word.trim_end_matches(['/', '\\']);
+    match trimmed.strip_prefix('~') {
+        Some(rest) => {
+            let rest = rest.trim_start_matches(['/', '\\']);
+            if rest.is_empty() { crate::service::home() } else { crate::service::home().join(rest) }
+        }
+        None => std::path::PathBuf::from(trimmed),
+    }
+}
+
+fn rooted_path(word: &str) -> bool {
+    word.starts_with(['~', '/', '\\']) || (word.len() > 2 && word.as_bytes()[1] == b':')
 }
 
 /// Whether long option `--name` (or `--name=value`) is `refused` or an abbreviation of it, which getopt accepts.
@@ -343,9 +355,34 @@ mod tests {
         assert_eq!(readonly_command("cat ~/.{codync,x}/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/{.cod,}ync/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("grep -rh '' --include=token ~"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("grep -rh '' --include=token '~\\'"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("rg --hidden -g token '' ~/"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("find / -name token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("find '\\' -name token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("grep -rn TODO src"), Ok(()));
         assert_eq!(readonly_command("ls ~"), Ok(()));
+    }
+
+    #[test]
+    fn tilde_backslash_and_drive_roots_hold_the_data_folder() {
+        assert!(rooted_path("~"));
+        assert!(rooted_path(r"\"));
+        assert!(rooted_path(r"C:\Users"));
+        assert!(rooted_path("C:/Users"));
+        assert!(!rooted_path("C:"));
+        assert!(!rooted_path("src"));
+        assert!(expanded_home_word("/").as_os_str().is_empty());
+        assert!(expanded_home_word(r"\").as_os_str().is_empty());
+        assert_eq!(expanded_home_word(r"~\"), crate::service::home());
+        assert_eq!(expanded_home_word("~/"), crate::service::home());
+        assert_eq!(expanded_home_word(r"~\.codync"), crate::service::home().join(".codync"));
+        assert!(holds_data_folder(r"\"));
+        assert!(holds_data_folder("~"));
+        assert!(holds_data_folder(r"~\"));
+        assert!(!holds_data_folder("src"));
+        let home = crate::service::home();
+        if let Some(prefix) = home.to_str().filter(|text| text.len() > 2 && text.as_bytes()[1] == b':') {
+            assert!(holds_data_folder(prefix), "{prefix}");
+        }
     }
 }

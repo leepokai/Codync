@@ -138,13 +138,15 @@ fn agent_events(host: &Host, bot: &str, kind: &str) -> usize {
 #[tokio::test]
 async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     let host = Host::start().await;
-    let (bot, id) = routine(&host, "slow", "--slow-new", "slow start", 2).await;
+    // Eight seconds is enough for the retry to start the agent again. The first session opens at twelve, so this
+    // run is still cut off during setup.
+    let (bot, id) = routine(&host, "slow", "--slow-new", "slow start", 8).await;
     host.works_in_chat(&bot).await;
     deliver(&host, &bot, &id, "payload").await;
     let failed = run(&host, &bot, &id, "failed").await;
     assert!(failed["detail"].as_str().unwrap().contains("setup timed out"), "{failed}");
     // Past the moment the agent would have opened it.
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(13)).await;
     assert_eq!(agent_events(&host, &bot, "late"), 0, "the agent opened a session the host never learned of");
     let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
     assert_eq!(run(&host, &bot, &id, "succeeded").await["id"], retried["run"]["id"]);

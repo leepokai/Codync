@@ -150,8 +150,8 @@ type Pending = Arc<std::sync::Mutex<HashMap<i64, oneshot::Sender<Result<Value, V
 pub struct RpcError {
     pub code: i64,
     pub message: String,
-    /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …; `CodeBuddy`'s
-    /// `data.category`: `auth`, `custom_model_auth`, …; codex-acp's `data.codexErrorInfo` as `usage_limit_exceeded`;
+    /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …, Codex's
+    /// `usage_limit_exceeded`, …; `CodeBuddy`'s `data.category`: `auth`, `custom_model_auth`, …;
     /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, as the same),
     /// kept only when it's an identifier, as it can go to usage analytics.
     pub kind: Option<String>,
@@ -285,32 +285,17 @@ fn rpc_error(e: &Value) -> RpcError {
         .as_str()
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
-        .or_else(|| codex_kind(&e["data"]["codexErrorInfo"]))
         .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
         .or_else(|| vibe_kind(e));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }
 
 /// Mistral Vibe names no category for an exhausted allowance, only its words or its code with `data.reason`
-/// (docs/upstream-agents/mistral-vibe.md): `usage_limit_exceeded`, as codex-acp's.
+/// (docs/upstream-agents/mistral-vibe.md): `usage_limit_exceeded`, as Codex's.
 fn vibe_kind(e: &Value) -> Option<String> {
     let exhausted = e["message"] == "Vibe budget exhausted."
         || (e["code"].as_i64() == Some(VIBE_RATE_LIMITED) && e["data"]["reason"] == "usage_limit");
     exhausted.then(|| "usage_limit_exceeded".to_owned())
-}
-
-/// codex-acp's category (`data.codexErrorInfo`: `"usageLimitExceeded"`, or `{"httpConnectionFailed": {…}}`) in the
-/// same form as Claude's `errorKind`: `usage_limit_exceeded`.
-fn codex_kind(info: &Value) -> Option<String> {
-    let name = info.as_str().or_else(|| info.as_object().and_then(|o| o.keys().next()).map(String::as_str))?;
-    let mut kind = String::with_capacity(name.len() + 4);
-    for c in name.chars() {
-        if c.is_ascii_uppercase() {
-            kind.push('_');
-        }
-        kind.push(c.to_ascii_lowercase());
-    }
-    Some(kind)
 }
 
 /// What holds the agent's process tree.

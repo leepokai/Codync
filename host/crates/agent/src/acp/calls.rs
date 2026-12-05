@@ -1,8 +1,7 @@
 //! What an agent said about a tool call before, put back where a later message leaves it out. In ACP a field a tool
-//! call's update or a permission request's `toolCall` leaves out is unchanged, and agents do leave them out:
-//! claude-agent-acp in the form that reports background work
-//! ([`background_tasks_meta`](super::claude::background_tasks_meta)) sends a tool call's `_meta.claudeCode` keys only
-//! when they change, and a permission request's `toolCall` with only its id, title and input. Filled in here, every
+//! call's update or a permission request's `toolCall` leaves out is unchanged, and agents do leave them out: an update
+//! that only moves a call on (Codync's own adapters send a status or new output alone) or a permission request's
+//! `toolCall` with only its id, title and input. Filled in here, every
 //! message says it whole, so the events need no state.
 
 use serde_json::{Map, Value};

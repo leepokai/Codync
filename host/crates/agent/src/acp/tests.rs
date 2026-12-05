@@ -195,11 +195,6 @@ async fn an_error_keeps_the_adapters_category_only_when_it_is_an_identifier() {
     assert_eq!(kind(json!({"errorKind": "Usage: /Users/me"})).await, None);
     assert_eq!(kind(json!({"errorKind": ""})).await, None);
     assert_eq!(kind(json!("details")).await, None);
-    assert_eq!(kind(json!({"codexErrorInfo": "usageLimitExceeded"})).await.as_deref(), Some("usage_limit_exceeded"));
-    assert_eq!(
-        kind(json!({"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 502}}})).await.as_deref(),
-        Some("http_connection_failed")
-    );
 }
 
 #[cfg(unix)]

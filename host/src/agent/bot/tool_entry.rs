@@ -84,14 +84,12 @@ fn diff_summary(path: &str, old: &str, new: &str) -> Value {
 }
 
 /// A call of Codync's MCP server `server` (a tool starting with `tool`), by the name the agent titles it with:
-/// Claude's and pi's `mcp__chat__send_message`, codex-acp's `mcp.chat.send_message` (older ones
-/// `chat.send_message`), the server under the name Codex or pi knows it by (`codync-chat` when the user's config
+/// Claude's and pi's `mcp__chat__send_message`, Codex's `chat.send_message`, the server under the name Codex or pi knows it by (`codync-chat` when the user's config
 /// has its own `chat`, which pi titles `mcp__codync_chat__…`).
 fn calls(title: &str, renamed: &Renamed, server: &str, tool: &str) -> bool {
     let name = name_of(renamed, server);
-    let codex = title.strip_prefix("mcp.").unwrap_or(title);
     title.starts_with(&format!("mcp__{}__{tool}", name.replace('-', "_")))
-        || codex.starts_with(&format!("{name}.{tool}"))
+        || title.starts_with(&format!("{name}.{tool}"))
 }
 
 /// Composing the bot's message: the `chat` MCP server's `send_message`.
@@ -172,8 +170,6 @@ mod tests {
             json!({"title": "chat.send_message"}),
             json!({"title": "mcp__memory__edit_memory"}),
             json!({"title": "memory.search_memory"}),
-            json!({"title": "mcp.chat.send_message"}),
-            json!({"title": "mcp.memory.edit_memory"}),
             json!({"title": "Write", "locations": [{"path": note}]}),
             json!({"title": "Edit", "diffs": [{"path": note}]}),
         ] {
@@ -195,9 +191,9 @@ mod tests {
 
     #[test]
     fn a_renamed_server_is_ours_and_the_users_own_is_not() {
-        assert_eq!(marked_renamed(json!({"title": "mcp.codync-memory.edit_memory"}))["bookkeeping"], true);
-        assert_eq!(marked_renamed(json!({"title": "mcp.memory.create_entities"}))["bookkeeping"], false);
-        assert_eq!(marked_renamed(json!({"title": "mcp.chat.send_message"}))["bookkeeping"], true);
+        assert_eq!(marked_renamed(json!({"title": "codync-memory.edit_memory"}))["bookkeeping"], true);
+        assert_eq!(marked_renamed(json!({"title": "memory.create_entities"}))["bookkeeping"], false);
+        assert_eq!(marked_renamed(json!({"title": "chat.send_message"}))["bookkeeping"], true);
         assert_eq!(marked_renamed(json!({"title": "mcp__codync_memory__edit_memory"}))["bookkeeping"], true);
         assert_eq!(marked_renamed(json!({"title": "mcp__memory__create_entities"}))["bookkeeping"], false);
     }

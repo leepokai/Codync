@@ -54,13 +54,26 @@ pub struct TurnEnd<'a> {
     /// A refusal that stayed one though its opening text names a usage or rate limit
     /// (`codync_agent::acp::refusal::mentions_limit`): a limit notice the host doesn't recognize yet.
     pub refusal_mentions_limit: bool,
+    /// The adapter's name (`agentInfo.name`): Codync's own for Claude Code and Codex (`codync-claude`,
+    /// `codync-codex`), so their failures read apart from any other adapter's.
+    pub adapter: Option<&'a str>,
 }
 
 /// `turn_finished`: the bot's agent, how the turn ended, why it failed, how long it ran, the ceiling a network
 /// rule held it to and, for a thread's turn, where its task came from; never its text or the error's.
 pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
-    let TurnEnd { outcome, stop_reason, failure, source, work, ms, context_bytes, reminders, refusal_mentions_limit } =
-        turn;
+    let TurnEnd {
+        outcome,
+        stop_reason,
+        failure,
+        source,
+        work,
+        ms,
+        context_bytes,
+        reminders,
+        refusal_mentions_limit,
+        adapter,
+    } = turn;
     let failure = failure.map(failure_kind);
     let outcome = outcome_name(outcome, failure.map(|(kind, _)| kind));
     // ACP's stop reasons plus ours; anything else an adapter invents is just `other`.
@@ -90,6 +103,9 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
     }
     if refusal_mentions_limit {
         p["refusal_mentions_limit"] = true.into();
+    }
+    if let Some(adapter) = adapter {
+        p["adapter"] = adapter.into();
     }
     if let Some((kind, rpc)) = failure {
         p["error"] = kind.into();
@@ -536,6 +552,7 @@ mod tests {
             context_bytes: 0,
             reminders: 0,
             refusal_mentions_limit: false,
+            adapter: Some("codync-claude"),
         };
         for cfg in [&own, &thread] {
             turn_finished(&hub, cfg, turn);
@@ -543,6 +560,7 @@ mod tests {
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut work = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
+            assert_eq!(event["properties"]["adapter"], "codync-claude");
             work.push(event["properties"]["work"].clone());
         }
         assert_eq!(work, [Value::Null, json!("routine")], "the bot's own turn in its chat has none");

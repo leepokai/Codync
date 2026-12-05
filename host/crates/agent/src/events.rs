@@ -7,7 +7,7 @@
 use crate::acp::content_text;
 use serde_json::Value;
 
-mod claude;
+pub(crate) mod claude;
 mod task;
 pub use claude::Subagent;
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
@@ -55,8 +55,17 @@ pub enum Event {
     ModeChanged { mode: Option<String> },
     /// The `/` commands the agent offers (`available_commands_update`).
     Commands(Vec<Command>),
-    /// Work the agent runs apart from its turn began, moved on or ended (`async_task_*`, Claude's adapter).
+    /// Work the agent runs apart from its turn began, moved on or ended (`async_task_*`, Claude's adapter;
+    /// `system/task_*` from Claude Code itself).
     Task(Task),
+    /// Output a running tool call printed, to append to what it showed so far (Codex's command output). ACP has no
+    /// such update: an adapter resends the whole content in a `tool_call_update`.
+    ToolOutput { id: String, delta: String },
+    /// The model the agent says the session runs on (its own report, never the request echoed back).
+    Model { model: String },
+    /// The agent's own report that a turn ended (Claude Code's `result`, Codex's `turn/completed`). Over ACP the
+    /// answer to `session/prompt` says it instead, so no ACP update reads as this.
+    TurnEnded(TurnEnd),
     /// An update this crate doesn't know: as sent.
     Other(Value),
 }
@@ -102,6 +111,9 @@ impl Event {
 #[non_exhaustive]
 pub struct ToolCall {
     pub id: String,
+    /// The tool's own name (`Bash`, `Agent`, a Codex item type), where the agent names it: Claude's adapter in
+    /// `_meta.claudeCode.toolName`, the native readers always.
+    pub name: Option<String>,
     pub title: Option<String>,
     /// ACP's tool kind: `read`, `edit`, `execute`, …
     pub kind: Option<String>,
@@ -115,6 +127,8 @@ pub struct ToolCall {
     pub parent: Option<String>,
     /// What this call, a subagent's launch, says about its subagent (Claude's adapter only).
     pub subagent: Option<Subagent>,
+    /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
+    pub input: Option<Value>,
 }
 
 impl ToolCall {
@@ -123,6 +137,7 @@ impl ToolCall {
         let text = |key: &str| u[key].as_str().map(str::to_owned);
         Self {
             id: u["toolCallId"].as_str().unwrap_or_default().to_owned(),
+            name: u["_meta"]["claudeCode"]["toolName"].as_str().map(str::to_owned),
             title: text("title"),
             kind: text("kind"),
             status: text("status"),
@@ -130,8 +145,31 @@ impl ToolCall {
             locations: Some(&u["locations"]).filter(|l| !l.is_null()).cloned(),
             parent: claude::parent(u),
             subagent: claude::subagent(u),
+            input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
         }
     }
+}
+
+/// How a turn ended, in the agent's own report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TurnEnd {
+    pub outcome: TurnOutcome,
+    /// The agent's own words for it (Claude Code's `stop_reason` or `terminal_reason`, Codex's turn `status`).
+    pub reason: Option<String>,
+    /// What went wrong, for a failed turn, when the agent says.
+    pub error: Option<String>,
+    /// The agent's category for that failure (Claude Code's `authentication_failed`, `rate_limit`, …).
+    pub category: Option<String>,
+}
+
+/// What became of a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnOutcome {
+    Completed,
+    /// Stopped before it finished (an interrupt).
+    Interrupted,
+    Failed,
 }
 
 /// One item of a tool call's content.

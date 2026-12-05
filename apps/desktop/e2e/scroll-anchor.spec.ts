@@ -199,7 +199,7 @@ test('a paste first, then PageUp through the history, keeps the row the reader w
     // the rows' top.
     const boxBefore = await composerHeight(page)
     const draft = Array.from({ length: 60 }, (_, i) => `line ${i + 1} of a long pasted message`).join('\n')
-    await page.locator('.composer:not(.thread-chat .composer) textarea').fill(draft)
+    await page.locator('.composer:not(.thread-chat .composer) .composer-input').fill(draft)
     await expect.poll(async () => composerHeight(page), { timeout: 10_000 }).toBeGreaterThan(boxBefore + 40)
     const pasted = await place(page)
     expect(pasted.top, 'the paste did not throw the rows to their top').toBeGreaterThan(2)
@@ -330,8 +330,14 @@ test('a view that shrinks under a reader in the history keeps their row where it
 
     // Step 1: the window shrinks, as a docked laptop or a dragged corner does. The rows do not move; the view's room
     // does. The row the reader was on stays exactly where it was.
+    // The runner's screen is about 1024x768, smaller than the 1100x760 window the sandbox opens, and resizeTo
+    // cannot put that taller window back. The tall height is the one a size the screen can keep actually lands at.
+    const opened = await page.evaluate(() => ({ w: window.outerWidth, h: window.outerHeight }))
+    await resizeWindow(page, 1000, 674)
     const tall = await viewHeight(page)
-    was = await resizeWindow(page, 1000, 560)
+    const fitted = await page.evaluate(() => ({ w: window.outerWidth, h: window.outerHeight }))
+    was = opened
+    await resizeWindow(page, 1000, 560)
     const short = await viewHeight(page)
     expect(short, 'the view got shorter').toBeLessThan(tall)
     const shrunk = await place(page)
@@ -353,7 +359,7 @@ test('a view that shrinks under a reader in the history keeps their row where it
     expect(now, 'the row the reader was on is still shown after paging').not.toBeNull()
 
     // Step 3: the window comes back, as the laptop is undocked. That must not move the reader either.
-    await page.evaluate(([w, h]) => window.resizeTo(w, h), [was.w, was.h] as [number, number])
+    await page.evaluate(([w, h]) => window.resizeTo(w, h), [fitted.w, fitted.h] as [number, number])
     // eslint-disable-next-line no-restricted-syntax -- the OS window resize lands before the restored height is read
     await page.waitForTimeout(600)
     await expect.poll(async () => await viewHeight(page), { timeout: 10_000 }).toBe(tall)
@@ -409,7 +415,7 @@ test('the page fetched from the computer keeps the row the reader was on', async
 
     // Step 1: the large paste, as in the report: the box grows and the rows' bottom padding with it.
     const boxBefore = await composerHeight(page)
-    await page.locator('.composer:not(.thread-chat .composer) textarea').fill(Array.from({ length: 60 }, (_, i) => `line ${i + 1} of a long pasted message`).join('\n'))
+    await page.locator('.composer:not(.thread-chat .composer) .composer-input').fill(Array.from({ length: 60 }, (_, i) => `line ${i + 1} of a long pasted message`).join('\n'))
     await expect.poll(async () => composerHeight(page), { timeout: 10_000 }).toBeGreaterThan(boxBefore + 40)
     expect((await place(page)).top, 'the paste did not throw the rows to their top').toBeGreaterThan(2)
 

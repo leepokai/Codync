@@ -16,6 +16,8 @@ public struct NetworkView: Codable, Hashable, Sendable {
     public var cloudAssistants: [CloudAssistant]?
     /// Who may reach this computer's bots and how far, as one table; hosts before it send none.
     public var accessRules: AccessRules?
+    /// The computer's limit on a session's wakes by push, off by default; hosts before it send none.
+    public var sessionWakes: Limit?
 
     /// One of the account's cloud assistant apps, with its address on the account.
     public struct CloudAssistant: Codable, Hashable, Sendable, Identifiable {

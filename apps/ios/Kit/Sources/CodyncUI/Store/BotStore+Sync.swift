@@ -107,8 +107,6 @@ extension BotStore {
     }
 
     private func noteHostVersion(_ new: HostVersion) {
-        // Which names calls go out under (`HostClient+OldHosts.swift`).
-        client?.hostVersion = new.version
         if let hostVersion, hostVersion.version != new.version {
             // Another host: its update is done, and what the last one sent no longer says anything.
             rewound = false

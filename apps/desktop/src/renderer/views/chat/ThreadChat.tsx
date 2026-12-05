@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, groupLine, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
@@ -16,6 +16,7 @@ import { useScreenViewed } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { BotTemplateView } from '../bots/BotTemplateView'
+import { InThread } from './CommandText'
 import { ArtifactView } from '../library/ArtifactView'
 import { WindowBarSlots } from '../WindowBar'
 import { closeView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
@@ -187,12 +188,14 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
+  const fromGroup = groupLine(task, tr)
   const status = (
     <HStack as="span" gap={6} className="window-bar-status">
       <WorkDot mark={WORK_MARK[task.status]} />
       <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
       {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
       {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
+      {fromGroup ? <Text size="caption" tone="tertiary">{fromGroup}</Text> : null}
       {pr ? <PullChip pr={pr} /> : null}
       {task.plan ? <UsageRing plan={task.plan} context={task.context} /> : null}
       {plan && task.planDoc ? (
@@ -205,6 +208,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   )
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation" ref={root} inert={covered}>
@@ -314,5 +318,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
+    </InThread.Provider>
   )
 }

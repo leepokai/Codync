@@ -15,7 +15,7 @@ pub const HARNESSES: &[Harness] = &[
         id: "claude",
         name: "Claude Code",
         bins: &["claude"],
-        local: None,
+        local: Some("{codync} agent-native claude {bin}"),
         registry: Some("claude-acp"),
         setup: "Install Claude Code and run `claude auth login`.",
         install: Some(Install::Scripts {
@@ -29,7 +29,7 @@ pub const HARNESSES: &[Harness] = &[
         id: "codex",
         name: "Codex",
         bins: &["codex"],
-        local: None,
+        local: Some("{codync} agent-native codex {bin}"),
         registry: Some("codex-acp"),
         setup: "Install Codex CLI and run `codex login --device-auth`.",
         install: Some(Install::Scripts {

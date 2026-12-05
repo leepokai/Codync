@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { addAccount, agents, attach, dropLoginProfile } from './sandbox.ts'
+import { addAccount, agents, attach, dropLoginProfile, loginProfileRow } from './sandbox.ts'
 
 // Opens a real agent's own sign-in on this computer: only when the maintainer asks for a real login test
 // (docs/guides/test-stack.md#real-login-tests), never part of the suite. Repeated automated sign-ins can get an
@@ -14,8 +14,7 @@ test("Add account opens a real agent's sign-in in a terminal, and leaving it sig
     const agent = (await agents(page)).find((b) => b.installed && ['claude', 'codex'].includes(b.id))
     test.skip(!agent, 'Needs Claude Code or Codex installed on this computer.')
     if (!agent) return
-    await addAccount(page, agent, (id) => (profileId = id))
-    const added = page.locator('.login-profile', { hasText: 'New login profile' })
+    const added = loginProfileRow(page, await addAccount(page, agent, (id) => (profileId = id)))
     await added.getByRole('button', { name: 'Remove login profile' }).click()
     await expect(added).toHaveCount(0)
     profileId = undefined

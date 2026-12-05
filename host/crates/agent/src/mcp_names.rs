@@ -1,6 +1,6 @@
-//! Agents that leave out a requested MCP server whose name their own config already uses. codex-acp does it for
-//! Codex's config ("Codex uses its own entry, or no server if that entry is disabled") and says so only in a notice
-//! before the first turn; pi does it for its `mcp.json`. A server named like one of the user's own (`notion`) then
+//! Agents that leave out a requested MCP server whose name their own config already uses. Codex does it for its
+//! config (its own entry wins, or no server if that entry is disabled; Codync's adapter hands servers over as
+//! `mcp_servers.<name>` overrides, which would merge into the user's entry of that name); pi does it for its `mcp.json`. A server named like one of the user's own (`notion`) then
 //! never reaches the session, so [`avoid_clashes`] gives it a free name, and [`name_of`] says what the agent calls
 //! it in its tool calls.
 
@@ -15,7 +15,7 @@ pub type Renamed = BTreeMap<String, String>;
 /// An agent whose own MCP config hides a requested server of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
-    /// codex-acp: Codex's `config.toml` files.
+    /// Codex: its `config.toml` files.
     Codex,
     /// pi (through pi-acp or [`crate::pi`]): its `mcp.json` files.
     Pi,
@@ -109,7 +109,7 @@ fn config_files(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> Vec<PathBuf>
     }
 }
 
-/// Every `[mcp_servers.<name>]` in `files`, disabled ones too: codex-acp skips those as well.
+/// Every `[mcp_servers.<name>]` in `files`, disabled ones too: Codex skips those as well.
 fn codex_taken(files: &[PathBuf]) -> HashSet<String> {
     let mut names = HashSet::new();
     for text in files.iter().filter_map(|file| std::fs::read_to_string(file).ok()) {

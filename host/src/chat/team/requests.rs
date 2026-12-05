@@ -2,35 +2,22 @@
 
 use crate::LockExt;
 use anyhow::{Result, bail};
-use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-/// Requests between this computer's bots that wait for their recipients to start them, host-wide.
-const MAX_PENDING_MESSAGES: usize = 64;
-pub(super) const MAX_PENDING_MESSAGES_PER_SENDER: usize = 16;
-
-/// Which queue a refused message found full: the `queue` of `bot_message_queue_full`. Only requests that wait to
-/// start fill them: a recipient taking one gives its place back (`MessageLifetime::start`).
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Full {
-    Sender,
-    Host,
-}
+/// A request refused because its sender has as many waiting to start as its `limits.waitingRequests` allows (the
+/// `bot_message_queue_full` event). Only requests that wait to start count: a recipient taking one gives its place
+/// back (`MessageLifetime::start`).
+#[derive(Clone, Copy, Debug)]
+pub struct Full(pub usize);
 
 impl std::fmt::Display for Full {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Sender => write!(
-                f,
-                "{MAX_PENDING_MESSAGES_PER_SENDER} of your requests already wait for their recipients to start them: send more once some start (each one's reply comes back to you as a turn)"
-            ),
-            Self::Host => write!(
-                f,
-                "{MAX_PENDING_MESSAGES} bot requests already wait to start on this computer: try again once some start"
-            ),
-        }
+        write!(
+            f,
+            "{} of your requests already wait for their recipients to start them, your limit in the bot's settings: send more once some start (each one's reply comes back to you as a turn)",
+            self.0
+        )
     }
 }
 
@@ -64,21 +51,19 @@ pub(super) struct RequestState {
 
 impl Requests {
     #[cfg(test)]
-    pub(super) fn reserve_message(&self, from: &str) -> Result<u8> {
-        self.reserve_message_in(from, from)
+    pub(super) fn reserve_message(&self, from: &str, cap: Option<usize>) -> Result<u8> {
+        self.reserve_message_in(from, from, cap)
     }
 
     /// Takes one of `from`'s places for a message it sends from `turn`'s running turn: its own, or that of a thread of
-    /// its that acts as it. The chain's hops so far are that turn's.
-    pub(super) fn reserve_message_in(&self, from: &str, turn: &str) -> Result<u8> {
+    /// its that acts as it, past none of `cap` (the sender's `limits.waitingRequests`, when on). The chain's hops so
+    /// far are that turn's.
+    pub(super) fn reserve_message_in(&self, from: &str, turn: &str, cap: Option<usize>) -> Result<u8> {
         let mut state = self.0.locked();
         let hops = state.next_hop(turn)?;
-        if state.messages >= MAX_PENDING_MESSAGES {
-            return Err(Full::Host.into());
-        }
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
-        if *count >= MAX_PENDING_MESSAGES_PER_SENDER {
-            return Err(Full::Sender.into());
+        if let Some(cap) = cap.filter(|cap| *count >= *cap) {
+            return Err(Full(cap).into());
         }
         *count += 1;
         state.messages += 1;
@@ -172,9 +157,13 @@ mod tests {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(40));
         assert_eq!(requests.chain_hops("a"), Some(40));
-        assert_eq!(requests.reserve_message("a").unwrap(), 41);
+        assert_eq!(requests.reserve_message("a", None).unwrap(), 41);
         requests.start_turn("a", Turn::Chat(u8::MAX));
-        assert_eq!(requests.reserve_message("a").unwrap(), u8::MAX, "the count stops at its top, the chain doesn't");
+        assert_eq!(
+            requests.reserve_message("a", None).unwrap(),
+            u8::MAX,
+            "the count stops at its top, the chain doesn't"
+        );
         requests.start_turn("a", Turn::Request);
         assert_eq!(requests.chain_hops("a"), None);
     }
@@ -183,26 +172,32 @@ mod tests {
     fn a_bot_answering_a_request_cannot_send() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Request);
-        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("answering another bot's request"));
+        assert!(
+            requests.reserve_message("a", None).unwrap_err().to_string().contains("answering another bot's request")
+        );
         assert_eq!(requests.0.locked().messages, 0);
     }
 
     #[test]
     fn a_bot_outside_a_turn_cannot_send() {
         let requests = Requests::default();
-        assert!(requests.reserve_message("a").unwrap_err().to_string().contains("works only while your turn runs"));
+        assert!(
+            requests.reserve_message("a", None).unwrap_err().to_string().contains("works only while your turn runs")
+        );
         requests.start_turn("a", Turn::Chat(0));
         requests.end_turn("a");
-        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        let refusal = requests.reserve_message("a", None).unwrap_err().to_string();
         assert!(!refusal.contains("already gone back as the reply"), "no request was answered: {refusal}");
         requests.start_turn("a", Turn::Request);
         requests.end_turn("a");
         assert!(requests.replied("a"));
-        let refusal = requests.reserve_message("a").unwrap_err().to_string();
+        let refusal = requests.reserve_message("a", None).unwrap_err().to_string();
         assert!(refusal.contains("already gone back as the reply"), "{refusal}");
         requests.start_turn("a", Turn::Chat(0));
         assert!(!requests.replied("a"), "a new turn clears it");
     }
+
+    const CAP: Option<usize> = Some(16);
 
     #[test]
     fn sender_quota_leaves_capacity_for_other_bots() {
@@ -210,16 +205,18 @@ mod tests {
         for bot in ["a", "b"] {
             requests.start_turn(bot, Turn::Chat(0));
         }
-        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
-            requests.reserve_message("a").unwrap();
+        for _ in 0..16 {
+            requests.reserve_message("a", CAP).unwrap();
         }
-        let result = requests.reserve_message("a");
-        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Sender)));
-        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES_PER_SENDER);
-        requests.reserve_message("b").unwrap();
+        let result = requests.reserve_message("a", CAP);
+        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
+        assert_eq!(requests.0.locked().messages, 16);
+        requests.reserve_message("a", None).unwrap();
         requests.release_message("a");
-        requests.reserve_message("a").unwrap();
-        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+        requests.reserve_message("b", CAP).unwrap();
+        requests.release_message("a");
+        requests.reserve_message("a", CAP).unwrap();
+        for _ in 0..16 {
             requests.release_message("a");
         }
         requests.release_message("b");
@@ -229,41 +226,22 @@ mod tests {
     }
 
     #[test]
-    fn global_capacity_still_bounds_messages_from_multiple_senders() {
-        let requests = Requests::default();
-        for bot in ["a", "b", "c", "d"] {
-            requests.start_turn(bot, Turn::Chat(0));
-            for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
-                requests.reserve_message(bot).unwrap();
-            }
-        }
-        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES);
-        requests.start_turn("e", Turn::Chat(0));
-        let result = requests.reserve_message("e");
-        assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full::Host)));
-        assert!(!requests.0.locked().messages_by_sender.contains_key("e"));
-        requests.release_message("a");
-        requests.reserve_message("e").unwrap();
-        assert_eq!(requests.0.locked().messages, MAX_PENDING_MESSAGES);
-    }
-
-    #[test]
     fn concurrent_reservations_cannot_exceed_the_sender_quota() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(0));
-        let barrier = std::sync::Barrier::new(MAX_PENDING_MESSAGES);
+        let barrier = std::sync::Barrier::new(64);
         let admitted = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..MAX_PENDING_MESSAGES)
+            let handles: Vec<_> = (0..64)
                 .map(|_| {
                     scope.spawn(|| {
                         barrier.wait();
-                        requests.reserve_message("a").is_ok()
+                        requests.reserve_message("a", CAP).is_ok()
                     })
                 })
                 .collect();
             handles.into_iter().map(|handle| handle.join().unwrap()).filter(|admitted| *admitted).count()
         });
-        assert_eq!(admitted, MAX_PENDING_MESSAGES_PER_SENDER);
+        assert_eq!(admitted, 16);
         assert_eq!(requests.0.locked().messages, admitted);
         for _ in 0..admitted {
             requests.release_message("a");

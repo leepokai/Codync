@@ -174,6 +174,7 @@ dependencies {
     implementation(libs.vosk) { exclude(group = "net.java.dev.jna", module = "jna") }
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     coreLibraryDesugaring(libs.desugar)
+    implementation(libs.conscrypt)
     implementation(libs.commonmark)
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)

@@ -53,7 +53,10 @@ public enum HostConnector {
             return (computer, try signed.map { try JSONSerialization.data(withJSONObject: $0) })
         } catch {
             await transport.shutdown()
-            throw await transport.needsUpgrade ? HostError.upgradeRequired : error
+            if await transport.needsUpgrade { throw HostError.upgradeRequired }
+            // A computer too old for this app: what its old pairing code would have said.
+            if case HostError.versionRefused(.updateHost) = error { throw Pairing.Problem.outdatedHost }
+            throw error
         }
     }
 }

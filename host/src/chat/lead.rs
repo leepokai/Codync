@@ -77,11 +77,17 @@ pub fn call_started(hub: &Hub, bot: &str, call: Option<&str>) -> Result<()> {
 }
 
 /// Whether a run of `routine` (of `bot`'s), started by `event`, waits for the next one: a scheduled check-in does
-/// while the lead's plan is nearly used up, since it's the lead's own idea and the user's work needs that usage more.
+/// while the lead's plan is past its background brake (`limits.backgroundNearLimit`, when on), since it's the lead's
+/// own idea and the user's work needs that usage more.
 pub fn check_in_waits(hub: &Hub, routine: &str, bot: &str, event: &Value) -> bool {
-    event["source"] == "schedule"
+    let waits = event["source"] == "schedule"
         && hub.store.kv_get(CHECK_IN_KEY).as_deref() == Some(routine)
-        && hub.store.bot(bot).ok().flatten().is_some_and(|r| crate::usage::near_limit(hub, &r.config))
+        && hub.store.bot(bot).ok().flatten().is_some_and(|r| crate::usage::background_waits(hub, &r.config));
+    if waits {
+        let properties = serde_json::Map::from_iter([("work".into(), "check_in".into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
+    }
+    waits
 }
 
 #[cfg(test)]

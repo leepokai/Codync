@@ -42,7 +42,10 @@ export const updateNeededText = {
       return fill(trNow('The app on this computer needs to be {minimum} or newer ({host} requires it).'), { host, minimum: m.minimum })
     }
     if (cloud) return fill(trNow('Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done.'), { minimum: m.minimum })
-    const needs = fill(trNow('Codync on {host} is {version}; that computer needs Codync {minimum} or newer.'), { host, version: m.version, minimum: m.minimum })
+    // A computer that never said its version (it turned the channel down) is named without one.
+    const needs = m.version === null
+      ? fill(trNow('{host} needs Codync {version} or newer.'), { host, version: m.minimum })
+      : fill(trNow('Codync on {host} is {version}; that computer needs Codync {minimum} or newer.'), { host, version: m.version, minimum: m.minimum })
     return instructions ? `${needs} ${updateNeededText.how(os)}` : needs
   },
   /** How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself. */

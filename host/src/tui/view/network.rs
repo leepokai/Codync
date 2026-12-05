@@ -166,7 +166,13 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
     // The cloud switch keeps a gap, its line and one of its note's.
     let switch = n.says("assistantsAvailable");
     let apps = u16::from(!n.cloud_assistants().is_empty()) * 2;
-    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps, n);
+    let wakes = n.session_wakes();
+    let wake_rows = if wakes.is_some() { 3 } else { 0 };
+    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps + wake_rows, n);
+    if let Some(l) = wakes {
+        session_wakes(buf, body, y + 1, l);
+        y += wake_rows;
+    }
     if apps > 0 {
         y += 1;
         network_assistants::summary(buf, body, y + 1, n);
@@ -271,6 +277,25 @@ fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, below: u16, n: &NetworkShe
         );
     }
     y
+}
+
+/// The computer's limit on a session's wakes by push: off, or how many an hour; then what it does.
+fn session_wakes(buf: &mut Buffer, body: Rect, mut y: u16, l: crate::store::Limit) {
+    let t = theme();
+    if y >= body.bottom() {
+        return;
+    }
+    put(buf, body.x, y, body.width, &tr("Limit session wake-ups"), t.text.patch(t.panel));
+    let keys = if l.on { "  u · - +" } else { "  u" };
+    let x = rput(buf, body.right(), y, keys, t.dim.patch(t.panel));
+    let state =
+        if l.on { format!("◉ {} · {} {}", tr("On"), tr("Per hour"), l.at) } else { format!("○ {}", tr("Off")) };
+    rput(buf, x, y, &state, if l.on { t.text } else { t.secondary }.patch(t.panel));
+    y += 1;
+    let about = tr(
+        "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
+    );
+    wrapped(buf, body, &mut y, &about, t.secondary);
 }
 
 /// The cloud assistants switch, for a computer in a Codync account (only there can they reach it).

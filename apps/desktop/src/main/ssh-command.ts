@@ -113,6 +113,29 @@ export const hostKeyOptions = (h: string, dir?: string) => [
   '-o', 'StrictHostKeyChecking=yes',
 ]
 
+/** OpenSSH's hybrid ML-KEM key exchange (9.9+): a session recorded today stays sealed against a future quantum computer. */
+export const PQ_KEX = 'mlkem768x25519-sha256'
+
+/** Whether `ssh -Q kex` lists ML-KEM. Windows' built-in OpenSSH and older Linux ones don't, and reject a name they don't know. */
+export const listsPqKex = (stdout: string) => stdout.split(/\r?\n/).some((line) => line.trim() === PQ_KEX)
+
+const PQ_FIRST = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com']
+
+/**
+ * The `KexAlgorithms` to sign in with when this ssh has ML-KEM (`pq`), else null: the post-quantum key exchanges
+ * first (on macOS `/etc/ssh/crypto.conf` puts classical P-256 first, and the client's order decides), then the list
+ * `ssh -G` resolved for the host. A command-line option replaces the config's own list, so that list is carried in
+ * whole: a key exchange the user's config enables for an older server stays. `^` only when nothing was resolved.
+ */
+export function pqKexAlgorithms(pq: boolean, resolved: string | null): string | null {
+  if (!pq) return null
+  if (!resolved) return `^${PQ_FIRST.join(',')}`
+  return [...PQ_FIRST, ...resolved.split(',').filter((k) => !PQ_FIRST.includes(k))].join(',')
+}
+
+/** Null keeps ssh's own choice (an ssh without ML-KEM rejects a name it doesn't know). */
+export const kexOptions = (kex: string | null) => kex ? ['-o', `KexAlgorithms=${kex}`] : []
+
 function targetOptions(p: SSHProfile) {
   const args: string[] = []
   if (p.port !== null) args.push('-p', String(p.port))
@@ -146,27 +169,28 @@ export function resolveArguments(p: SSHProfile) {
 }
 
 /** One fixed remote command; only the validated port number goes into it. */
-const commandArguments = (p: SSHProfile, h: string, dir: string | undefined, command: string) => [
+const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: string | undefined, command: string) => [
   '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
-  ...hostKeyOptions(h, dir), ...targetOptions(p),
+  ...kexOptions(kex), ...hostKeyOptions(h, dir), ...targetOptions(p),
   '--', p.host, command,
 ]
 
-export const probeArguments = (p: SSHProfile, h: string, dir?: string) => commandArguments(p, h, dir, REMOTE_PROBE)
+/** `kex`: `pqKexAlgorithms` for the host, required so no sign-in misses the post-quantum key exchange. */
+export const probeArguments = (p: SSHProfile, h: string, kex: string | null, dir?: string) => commandArguments(p, h, kex, dir, REMOTE_PROBE)
 
-export const infoArguments = (p: SSHProfile, h: string, folder = '.codync', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
-  commandArguments(p, h, dir, remoteInfoCommand(p.remotePort, folder, shell))
+export const infoArguments = (p: SSHProfile, h: string, kex: string | null, folder = '.codync', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
+  commandArguments(p, h, kex, dir, remoteInfoCommand(p.remotePort, folder, shell))
 
-export const installArguments = (p: SSHProfile, step: InstallStep, h: string, dir?: string) =>
-  commandArguments(p, h, dir, remoteInstallCommand(step, p.remotePort))
+export const installArguments = (p: SSHProfile, step: InstallStep, h: string, kex: string | null, dir?: string) =>
+  commandArguments(p, h, kex, dir, remoteInstallCommand(step, p.remotePort))
 
-export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, dir?: string) => [
+export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, kex: string | null, dir?: string) => [
   '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
   // A shared master owns the listener and lets this child exit. The app must own
   // its tunnel process to verify the listener and close the forward on disconnect.
   '-S', 'none',
   '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'BatchMode=yes',
-  ...hostKeyOptions(h, dir),
+  ...kexOptions(kex), ...hostKeyOptions(h, dir),
   '-L', `127.0.0.1:${localPort}:127.0.0.1:${p.remotePort}`,
   ...targetOptions(p), '--', p.host,
 ]

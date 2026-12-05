@@ -42,7 +42,8 @@ All three layers are built ([watchdog](../features/work.md#watchdog)).
   to the bot's own chat as a host turn, with the task and what shows it stuck (the repeated call, the failed calls,
   the minutes without a step); the bot reads its steps with `recall_task` and decides with the tools it
   has (`tell_thread` to nudge, `steer_task` to start again or stop) and answers `(pass)` when it is fine. Each thread
-  is looked at by the bot at most once an hour.
+  is looked at by the bot at most once a look (every 5 minutes), or as seldom as the bot's **Space out watchdog
+  wake-ups** says when the user turns it on ([usage brakes](../features/usage-limits.md#usage-brakes)).
 
 ## 2. The chat hands work on
 
@@ -105,7 +106,7 @@ me git diff" in the chat, its edit and shell cards refused:
   added, after a confused "refused" reply.
 - **Codex.** In its `read-only` mode, the mode that would hold it, Codync's own tools (`add_task`, `send_message`) each
   raise a card; in `auto` they don't. A refused card ends its turn, and a message steered into that turn was lost:
-  a Codex bug, now patched for every chat (a re-queue, [codex-acp](../upstream-agents/codex-acp.md)).
+  a Codex bug, now patched for every chat (a re-queue, [Codex](../upstream-agents/codex.md)).
 - **What the chat did is what `EACH_TURN` asks.** A two-call edit is "work of a few tool calls", which the chat may do
   itself; the failure that prompt was written for (2026-11-15: 90 seconds of reading in the chat's turn) is reading,
   which a lowered mode allows anyway.

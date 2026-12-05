@@ -1,4 +1,4 @@
-import type { CallError, RelayAbsence, RelayPresence } from '@shared/ipc'
+import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '@shared/ipc'
 import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
   normalizeBot,
@@ -18,7 +18,6 @@ import type { AgentModels } from '@shared/agent-models'
 import type { Artifact, ArtifactChunk, LibraryItem } from '@shared/artifacts'
 import { parseCallCue, type CallCue } from '@shared/calls'
 import type { NetworkView } from '@shared/network'
-import { fromOldAnswer, fromOldEvent, toHost } from '@shared/old-host'
 import { parseThreadEntry } from '@shared/threads'
 import { trNow } from '../lib/tr-now.ts'
 
@@ -32,6 +31,8 @@ export class HostError extends Error {
     /** The computer isn't connected to the relay (`RelayPresence`): asleep (the connection wakes a cloud computer) or
      * off, or a cloud computer the relay is waking. */
     readonly presence: RelayAbsence | null = null,
+    /** The computer turned the channel's handshake down for this app's version or its own (`CallError.versionRefusal`). */
+    readonly versionRefusal: VersionRefusal | null = null,
   ) {
     super(message)
   }
@@ -106,7 +107,7 @@ export class ChannelTransport implements HostTransport {
   }
 }
 
-const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e.presence ?? null)
+const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e.presence ?? null, e.versionRefusal ?? null)
 
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
@@ -155,8 +156,7 @@ export type HostEvent =
 export function parseEvent(line: string): HostEvent | null {
   let raw: Record<string, unknown>
   try {
-    // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-    raw = fromOldEvent(JSON.parse(line) as Record<string, unknown>)
+    raw = JSON.parse(line) as Record<string, unknown>
   } catch {
     return null
   }
@@ -275,13 +275,10 @@ export class HostClient {
     return this.call('renameArtifact', { botId, artifactId, title })
   }
 
-  /** `hostVersion`: the host's version, once `hello` said it; a new connection to the same computer starts from the last one's. */
-  constructor(readonly transport: HostTransport, private hostVersion?: string) {}
+  constructor(readonly transport: HostTransport) {}
 
   call<T>(method: string, body: unknown = {}, timeoutMs = 20_000): Promise<T> {
-    // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-    const [sent, sentBody] = toHost(this.hostVersion, method, body)
-    return this.transport.call(sent, sentBody, timeoutMs).then((answer) => fromOldAnswer(method, answer)) as Promise<T>
+    return this.transport.call(method, body, timeoutMs) as Promise<T>
   }
 
   /** Catch-up since `since`, then live updates. */
@@ -295,7 +292,6 @@ export class HostClient {
 
   hello() {
     return this.call<Hello>('hello').then((h) => {
-      this.hostVersion = h.version
       return {
         ...h,
         backends: h.backends ?? [],

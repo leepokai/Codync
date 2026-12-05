@@ -43,6 +43,13 @@ public struct DreamRun: Decodable, Identifiable, Hashable, Sendable {
     public var files: [FileNote]?
 }
 
+/// Dreaming's last failure, until a run goes through: when, why, and how many runs in a row failed.
+public struct DreamFailure: Decodable, Hashable, Sendable {
+    public var at: Int64
+    public var error: String
+    public var failures: Int
+}
+
 /// A bot's memory as its screen shows it.
 public struct MemoryView: Decodable, Hashable, Sendable {
     public struct Project: Decodable, Hashable, Sendable {
@@ -54,6 +61,8 @@ public struct MemoryView: Decodable, Hashable, Sendable {
     public var yours: MemoryLayer
     public var bot: MemoryLayer
     public var dreams: [DreamRun]
+    /// Set while dreaming keeps failing; an older host never sends it.
+    public var dreamFailure: DreamFailure?
     /// Claude Code's own notes for the bot's project folder, read-only.
     public var projectMemory: Project?
     /// The long-form files of both layers.

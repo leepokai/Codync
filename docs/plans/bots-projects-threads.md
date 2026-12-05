@@ -15,7 +15,7 @@ the separate "bot home and projects" and "thread profile" plans. Answers part of
 | [A task names its place](#a-task-names-its-place) (`add_task` `place`) | **Built** (stage 7) |
 | [Filling a new worktree](#filling-a-new-worktree) (`.worktreeinclude`, shared folders) | **Built** (stage 7) |
 | [Threads without a bot get a folder of their own](#5-threads-without-a-bot-get-a-folder-of-their-own) | **Built** (stage 7) |
-| [`ask_thread`](#8-the-bot-watching-its-threads): the bot asks a thread and gets an answer | **Built** (stage 7) |
+| [`tell_thread` with `reply`](#8-the-bot-watching-its-threads): the bot asks a thread, and the answer comes back later | **Built** (stage 7; `ask_thread` before 2.58) |
 
 ## Words
 
@@ -328,7 +328,7 @@ the **queue** and the bot's **view**.
 | Near the usage limit | One thread at a time, on a bot with Slow down near usage limit on (off unless turned on) | Unchanged |
 | Counts for side by side (worktrees) | Yes | Yes: two threads in one repository still need two folders |
 | In the bot's box summary, `work_status`, `recall_task` | Yes | **No** |
-| `steer_task` / `tell_thread` / `ask_thread` from the bot | Allowed | Refused: not the bot's |
+| `steer_task` / `tell_thread` from the bot | Allowed | Refused: not the bot's |
 | On the Threads page, steering, messages | As a thread | Unchanged |
 
 - `dispatch::standings`: a waiting `Source::User` task starts whenever it isn't `held` and the usage guard allows,
@@ -455,7 +455,7 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
 3. **Working.** The thread uses the agent's tools in its folder. A choice or approval shows as a card in the bot's
    chat (a user's thread: in the thread), and the thread waits on it, keeping its seat (until 2.55.0 it lent it to the next task).
 4. **Watched.** The bot reads it with `work_status` and `recall_task`, corrects it with `tell_thread`, asks with
-   `ask_thread`, restarts it with `steer_task replace` or ends it with `steer_task stop`. The user can
+   `tell_thread`'s `reply`, restarts it with `steer_task replace` or ends it with `steer_task stop`. The user can
    open the thread and write to it.
 5. **Reported.** Its turn ends: the last message is the report; the bot gets a turn with it and tells the user (a
    user's thread: it stays in the thread). Its worktree is removed or kept (§4).
@@ -505,12 +505,13 @@ What the bot has today (`chat` server; for its own tasks, routine runs and reque
 
 Missing: a question with an answer. `tell_thread`'s words are read, but the thread's answer comes only in its report.
 
-Built (stage 7): `ask_thread {thread, question}` → `{answer}`. The question goes into the thread's running turn as
-`tell_thread now` does, marked as the bot asking; the thread answers with one short message that goes back to the bot
-as the tool's result (not as the report) and goes on with its task. The bot's turn waits for the answer up to a time
-limit (60 s), then gets `no answer yet` and the answer arrives later as a turn of its own, as a `message_bot` reply
-does. Refused for an ended task, a user's thread, a routine's run and a request. Analytics: `task_asked` with
-`outcome: answered | late | refused`.
+Built (stage 7): `tell_thread {thread, text, reply: true}`. The question goes into the thread's running turn as
+`tell_thread`'s words do, marked as the bot asking; the thread answers with one short message (not its report) and
+goes on with its task. The bot's call returns at once and the answer arrives later as a turn of its own in its chat, as
+a `message_bot` reply does: nothing waits ([asynchronous by default](../architecture/conversation-runtime.md)). Before
+2.58 this was `ask_thread`, whose call waited up to 60 s for the answer and so held the bot's chat; that was the
+reason to fold it into `tell_thread`. Analytics: `work_told` with `reply`, `thread_replied` with
+`outcome: answered | undelivered | unanswered`.
 
 ## Decisions (owner, 2026-11-24)
 
@@ -555,15 +556,15 @@ Each stage ships on its own, in this order; host-only stages need no client rele
 6. **Migration** (§3). Needs 4 and 5. Built with 5 (`hub/projects/migrate.rs`). A routine stamped with the old folder
    always runs in a thread, so on a bot that uses the computer or manages the team (whose runs were turns in its chat)
    it loses those tools: that is the price of keeping the folder, kept as the plan says.
-7. **A task's place, filling a new worktree, threads without a bot's own folder, `ask_thread`** (§4, §5, §8). Host
+7. **A task's place, filling a new worktree, threads without a bot's own folder, asking a thread** (§4, §5, §8). Host
    and clients built, as [work](../features/work.md) says: the desktop's new-thread place menu (Here / New worktree)
    and Own folder, and the Shared folders editor under each git project on the desktop, iPhone, Android and TUI. Beyond the plan: the place is kept in the task's `setup`, so a task
    tried again or replaced keeps it, and `add_task` answers `placeNote` when the place can't apply; the folder of a
    thread without a bot is made as its task is added and goes when the task is deleted (dropped, or by Delete old threads:
    [older threads](../features/work.md#older-threads)), which is when its thread bot and transcript go; a shared folder is linked only into worktrees of its
    project's repository, at the project's place inside it, and the links Codync made don't keep an untouched
-   worktree (each link is listed in the repository's `info/exclude`, so a thread can't commit it); `ask_thread` takes one question at a time a task, and a task that ends before it answers counts as
-   `late`; a late answer is its own host turn (`Cmd::TaskAnswer`). `hello.threadPlace`, `hello.worktreeFill`,
+   worktree (each link is listed in the repository's `info/exclude`, so a thread can't commit it); a question to a thread (`tell_thread`'s `reply`, `ask_thread`
+   before 2.58) is one at a time a thread, and its answer is its own host turn (`Cmd::TaskAnswer`). `hello.threadPlace`, `hello.worktreeFill`,
    `hello.threadFolders` tell the clients.
 
 Docs in the same stages: `docs/features/work.md`, `docs/architecture/conversation-runtime.md` (Work), the user

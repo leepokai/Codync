@@ -92,16 +92,6 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
     onSaved()
 }
 
-/** `/fast`: a bot's own Fast mode, or a group's members' together (each member's own setting, so it holds in their chats too). */
-fun AppStore.toggleFastMode(bot: Bot) {
-    if (bot.kind != "group") return setFastMode(bot, !bot.fastMode)
-    val group = GroupFastMode(bot.memberBots(state.value.bots))
-    for (member in group.members) setFastMode(member, group.state == FastModeState.Off)
-}
-private fun AppStore.setFastMode(bot: Bot, on: Boolean) {
-    command("updateBot", buildJsonObject { put("id", bot.id); put("fastMode", on) }, "roster:" + bot.id)
-}
-
 /** Whether the bot's chat uses its default project's agent settings (`setProjectSettings`); [fromOffer]: answered on the chat's
  *  offer, which the host then marks answered. */
 fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
@@ -175,13 +165,8 @@ suspend fun AppStore.devServerLogs(botId: String, id: String): String =
 /** A host call for the screens that keep their own state (memory): waits for the connection first. */
 internal suspend fun AppStore.hostCall(method: String, body: JsonObject, timeoutMillis: Long = 240_000): JsonElement = callHost(method, body, timeoutMillis)
 
-/** Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0. The call in the names either host takes ([hostCallFor]). */
-internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement {
-    val active = ready()
-    // Read once the link is ready: a reconnect waited out above may have reached an updated host.
-    val (named, sent) = hostCallFor(state.value.hello?.text("version"), method, body)
-    return active.call(named, sent, timeoutMillis)
-}
+internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement =
+    ready().call(method, body, timeoutMillis)
 internal suspend fun AppStore.hostFiles(): HostFiles = HostFiles(ready())
 
 fun AppStore.loadRoutines(botId: String) = action("routines:$botId") { receiveRoutines(botId) }

@@ -150,8 +150,9 @@ fn holds_data_folder(word: &str) -> bool {
         Some(rest) => format!("{}{rest}", home.display()),
         None => word.to_owned(),
     };
-    let path = std::path::Path::new(spelled.trim_end_matches('/'));
-    spelled.starts_with('/')
+    let path = std::path::Path::new(spelled.trim_end_matches(['/', '\\']));
+    // `/…`, or on Windows the home folder `~` spells (`C:\Users\me`).
+    (spelled.starts_with('/') || path.is_absolute())
         && (path.as_os_str().is_empty() || home.starts_with(path) || crate::service::data_dir().starts_with(path))
 }
 

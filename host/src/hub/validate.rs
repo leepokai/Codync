@@ -7,6 +7,7 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     if cfg.name.trim().is_empty() {
         bail!("name is required");
     }
+    cfg.limits.check()?;
     if cfg.is_group() {
         return Ok(());
     }

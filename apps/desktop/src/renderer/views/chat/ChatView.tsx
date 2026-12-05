@@ -10,7 +10,7 @@ import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { connectedThrough } from '../../lib/relay-copy'
 import { useTr } from '../../lib/use-language'
-import { useScreenViewed } from '../../store/analytics'
+import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, type ChatItem } from './chat-items'
@@ -342,6 +342,7 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
     let current = true
     void (async () => {
       const entryId = (await store.cardOf(botId, reveal.taskId))?.id
+      analytics.track({ event: 'needs_you_opened', target: entryId ? 'card' : 'no_card' })
       if (current && entryId) setRevealed({ entryId })
     })()
     return () => {

@@ -10,8 +10,10 @@
 -dontwarn java.awt.**
 
 # libwebrtc's native code finds its Java classes, constructors and fields by name (JNI_OnLoad aborts without them):
-# OpenAI Realtime voice and the remote screen.
+# OpenAI Realtime voice and the remote screen. WebRTC 150+ also resolves JNI helpers under org.jni_zero.
 -keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.JniZeroJni
 
 # Crash reports (CrashReports.kt) send class, method, file and line names as they are and count
 # frames under com.codync as Codync's, with no mapping file: keep those readable, still shrunk and optimized.

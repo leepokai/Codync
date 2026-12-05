@@ -44,6 +44,17 @@ export interface CallError {
   message: string
   /** An account computer that isn't connected to the relay. */
   presence?: RelayAbsence
+  /** The computer turned this app's channel handshake down (`reject unsupportedVersion`, remote-relay.md §6.2). */
+  versionRefusal?: VersionRefusal
+}
+
+/**
+ * What a computer said turning this app's channel handshake down: its version and the oldest app it takes (hosts
+ * from 2.58.1), or nothing (a host before 2.58.1, which has no X-Wing: it needs updating).
+ */
+export interface VersionRefusal {
+  version: string | null
+  minApp: string | null
 }
 
 /** A menu image as PNG data URLs drawn for 1x and 2x screens; each screen shows its own. */

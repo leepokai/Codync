@@ -51,7 +51,7 @@ Remote activity content contains only `status`, empty `activity`, and `startedAt
 ## Registration and lifecycle
 
 1. iOS registers its APNs token with `POST /register` using `kind: alert` and its build environment.
-2. The Cloudflare Worker returns an AES-GCM ticket. The phone sends it with its X25519 push public key and account context to `registerDevice` on the host.
+2. The Cloudflare Worker returns an AES-GCM ticket. The phone sends it with its X-Wing push public key (post-quantum, [§6.7](../reference/remote-relay.md#67-推播封裝hostapns手機)) and account context to `registerDevice` on the host. An app updated to 2.58.1 makes that key itself and registers it on its next connection; a ticket still holding an older app's X25519 key gets only the generic text.
 3. Registration atomically replaces previous alert tickets for that device identity. Delivery also selects only the latest stored ticket per device, so existing duplicate rows cannot fan out before that phone reconnects. Randomized tickets must not accumulate, retain obsolete keys or generate duplicate notifications.
 4. Sending a task starts an ActivityKit activity with `pushType: .token` in the local Sending state (Waiting for your computer when it goes to the mailbox); bot updates that aren't work yet don't end it. The phone registers each activity token using `kind: liveactivity`, then calls `registerActivity` for the bot.
 5. Activity registration replaces the previous ticket for this device and bot. The app retries registration up to three times and reattaches token observers after reconnect/relaunch. Cancellation stops retries.

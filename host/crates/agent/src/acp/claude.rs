@@ -1,13 +1,28 @@
-//! claude-agent-acp's own `_meta`: what a session passes to the Claude Agent SDK, and the extension that reports the
-//! work Claude runs in the background.
+//! Claude's own `_meta`: what a session passes to Claude Code through Codync's adapter ([`crate::native`]), and the
+//! extension that reports the work Claude runs in the background.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// The `_meta` of a new or loaded session: `append` added to Claude Code's own system prompt, with the per-session
 /// parts of that prompt (working directory, git status) moved to the first message so every session shares one
 /// cached system prompt, and `options` for the SDK's query (`settings`, `extraArgs`).
 pub fn session_meta(append: &str, options: &Value) -> Value {
     json!({"systemPrompt": {"append": append, "excludeDynamicSections": true}, "claudeCode": {"options": options}})
+}
+
+/// The `_meta` of a throwaway job's session (dreaming, naming): `system` as its whole system prompt, no tools, no
+/// saved session and none of the user's settings but `env` (a login's `settings.json` env, which the adapter merges
+/// over its own environment: a gateway's address and token may be there), on `model` (`None`: Claude Code's default
+/// or the one picked after `session/new`).
+pub fn job_meta(system: &str, env: Map<String, Value>, model: Option<String>) -> Value {
+    let mut options = json!({"tools": [], "persistSession": false, "settingSources": []});
+    if let Some(model) = model {
+        options["model"] = json!(model);
+    }
+    if !env.is_empty() {
+        options["env"] = Value::Object(env);
+    }
+    json!({"systemPrompt": system, "claudeCode": {"options": options}})
 }
 
 /// Claude Code ignores an `autoCompactWindow` under this many tokens.
@@ -67,6 +82,19 @@ mod tests {
         let meta = session_meta("Be brief.", &json!({"settings": {}}));
         assert_eq!(meta["systemPrompt"], json!({"append": "Be brief.", "excludeDynamicSections": true}));
         assert_eq!(meta["claudeCode"]["options"], json!({"settings": {}}));
+    }
+
+    #[test]
+    fn a_job_gets_no_tools_settings_or_saved_session_but_the_env_it_is_given() {
+        let env = json!({"ANTHROPIC_BASE_URL": "http://gw"});
+        let meta = job_meta("sys", env.as_object().cloned().expect("an object"), Some("gw-model".into()));
+        assert_eq!(meta["systemPrompt"], "sys");
+        assert_eq!(
+            meta["claudeCode"]["options"],
+            json!({"tools": [], "persistSession": false, "settingSources": [], "model": "gw-model", "env": env})
+        );
+        let plain = job_meta("sys", Map::new(), None);
+        assert_eq!(plain["claudeCode"]["options"], json!({"tools": [], "persistSession": false, "settingSources": []}));
     }
 
     #[test]

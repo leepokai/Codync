@@ -70,14 +70,17 @@ instructions just say that coming back once is `follow_up`.
 
 ## Limits
 
-- **Ten waiting per bot.** The eleventh is refused until one is cancelled or happens.
+- **Waiting per bot.** With the bot's **Limit waiting follow-ups** on (`limits.waitingFollowUps`, off by default, 10
+  unless moved: [usage brakes](usage-limits.md#usage-brakes)), one past that many is refused until one is cancelled or
+  happens (`follow_up_set` `outcome: limit`).
 - **The note** is at most 500 tokens (counted as memory counts them) and passes memory's checks for hidden
   characters, prompt-carrying links, planted instructions and secrets (`routines/kept.rs`): the host puts it into
   a later prompt, so what a web page planted in one turn must not ride into the next. A refusal tells the bot why.
-- **25 in a row.** A follow-up set during a follow-up's own turn continues its chain: its `chain` is one more
-  than that follow-up's, and one set in any other turn starts at 0. Past `chain` 24 the tool refuses and tells the
-  bot to say where things stand and ask the user, so a watch that never ends can't spend the user's plan
-  unattended. A follow-up the bot sets after the user answers starts a new chain.
+- **In a row.** A follow-up set during a follow-up's own turn continues its chain: its `chain` is one more
+  than that follow-up's, and one set in any other turn starts at 0. With the bot's **Limit follow-ups in a row** on
+  (`limits.followUpChain`, off by default, 24 unless moved), the one past that many refuses and tells the bot to say
+  where things stand and ask the user, so a watch that never ends can't spend the user's plan unattended
+  (`follow_up_set` `outcome: chain`). A follow-up the bot sets after the user answers starts a new chain.
 
 ## When it is due
 

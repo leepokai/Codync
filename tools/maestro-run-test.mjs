@@ -1,0 +1,47 @@
+// Checks tools/maestro-run.mjs: what it reads from a flow's header, and how it splits flows into runs.
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { planRuns, readFlow } from './maestro-run.mjs'
+
+const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
+
+// A header's tags, the stand-ins it names (paths under the checkout) and the values only a person gives.
+const read = readFlow(`# Runs it:
+#   maestro test -e HOST_PORT=<port> -e HOST_TOKEN="$(cat t)" -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" \\
+#     -e LOGIN_PROFILE=<login profile> apps/maestro
+appId: x
+tags:
+  - tasks
+  - smoke
+---
+- launchApp:
+    clearState: true
+`)
+assert.deepEqual(read.tags, ['tasks', 'smoke'])
+assert.equal(read.clearsState, true)
+assert.equal(read.env.LOGIN_PROFILE, null)
+assert.match(read.env.TASK_AGENT, /host\/tests\/fixtures\/work_agent\.py$/)
+assert.equal('HOST_PORT' in read.env, false)
+// clearState named only in a comment doesn't clear.
+assert.equal(readFlow('# welcome, whose clearState undoes that\nappId: x\n---\n- launchApp\n').clearsState, false)
+
+// Flows naming one variable for different scripts go in runs of their own; those that clear state come last.
+const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')])
+assert.deepEqual(runs.map((r) => r.flows.map((f) => f.file)), [['a', 'c'], ['b'], ['w']])
+assert.deepEqual(runs[0].env, { FIXTURE_AGENT: '/a', TASK_AGENT: '/t' })
+assert.equal(runs.at(-1).clearsState, true)
+
+// A flow that runs alone gets a run of its own, after the shared runs and before those that clear state.
+assert.equal(readFlow('# maestro-run: alone. It reads the host\'s usage.\nappId: x\n---\n- launchApp\n').alone, true)
+const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)])
+assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
+assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
+
+// Every flow in apps/maestro reads, and the smoke flows are the ones that clear state.
+const dir = resolve(import.meta.dirname, '../apps/maestro')
+for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
+  const f = readFlow(readFileSync(join(dir, file), 'utf8'))
+  if (f.tags.includes('smoke')) assert.equal(f.clearsState, true, `${file}: a smoke flow that keeps the app's state would run beside the area flows`)
+}
+console.log('maestro-run: ok')

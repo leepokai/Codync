@@ -68,10 +68,12 @@ fun AppStore.connect() {
     connectionJob = contextScope.launch {
         previous?.cancelAndJoin()
         var backoff = 1_000L
+        var reportedRefusal: VersionRefusal? = null
         while (transportRequired) {
             var connected: EncryptedChannel? = null
             try {
-                showConnection(LinkState.Connecting)
+                // Keep showing the update notice while rechecking whether the computer (or cloud computer) finished updating.
+                if ((state.value.connection as? LinkState.Failed)?.refusal == null) showConnection(LinkState.Connecting)
                 val identity = withContext(Dispatchers.IO) { local.identity() }
                 val target = state.value.computer
                 // With no relay, a changed address can only be found on the network.
@@ -99,6 +101,7 @@ fun AppStore.connect() {
                                 reconcileMailbox(active)
                             }
                             if (link is LinkState.Ready) {
+                                reportedRefusal = null
                                 val fromHost = HostClient.hello(active, state.value.computer)
                                 val hello = active.call("hello").jsonObject
                                 // This phone's picks (color, route, push) may have changed during those calls.
@@ -119,22 +122,23 @@ fun AppStore.connect() {
                             }
                         }
                     }
-                    val end = active.state.first { it is LinkState.Failed } as LinkState.Failed
-                    val status = end.status
-                    if (status != null) throw HostError(status, end.message)
-                    throw IOException(end.message)
+                    throw (active.state.first { it is LinkState.Failed } as LinkState.Failed).error
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Sync failed: ${error.javaClass.simpleName}")
-                showConnection(LinkState.Failed(error.message ?: "Can't reach the computer.", (error as? HostError)?.status))
-                if (error is SecurityException || error is HostError && error.status in listOf(403, 426)) return@launch
+                showConnection(LinkState.Failed.of(error))
+                if (error is VersionRefused && error.refusal != reportedRefusal) {
+                    reportedRefusal = error.refusal
+                    Analytics.capture(AnalyticsEvent.ChannelVersionRefused.of(error.refusal))
+                }
+                if (error is SecurityException || (error is HostError && error !is VersionRefused && error.status in listOf(403, 426))) return@launch
             } finally {
                 connected?.close()
                 if (channel === connected) channel = null
             }
             delay(backoff)
-            backoff = minOf(backoff * 2, 20_000)
+            backoff = minOf(backoff * 2, 30_000)
         }
     }
 }

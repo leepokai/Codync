@@ -16,6 +16,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case signedOutPairingsMoved(computers: Int, keys: MovedKeys)
     case continuedWithoutAccount
     case computerFoundOnNetwork
+    /// A computer refused this app's channel handshake (`reject unsupportedVersion`, close 4400): which side must update.
+    case channelVersionRefused(needs: UpdateSide)
     case addToAccountAsked
     case addToAccountCompleted
     case addToAccountFailed(AddToAccountFailure)
@@ -117,6 +119,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
+    public enum UpdateSide: String, Sendable {
+        case host, app
+
+        public init(_ mismatch: VersionMismatch) {
+            if case .updateHost = mismatch { self = .host } else { self = .app }
+        }
+    }
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
@@ -277,7 +286,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
                 }
             case let host as HostError:
                 self = switch host {
-                case .upgradeRequired: .upgradeRequired
+                case .upgradeRequired, .versionRefused(.updateApp), .versionRefused(.appFloor): .upgradeRequired
+                case .versionRefused(.updateHost): .outdatedHost
                 case .unreachableDirectly: .unreachable
                 // The host turns down a pairing code that expired or was already used, and a phone it doesn't
                 // let in: another account's, one it can't confirm, or one its user declined.
@@ -305,6 +315,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .signedOutPairingsMoved: "signed_out_pairings_moved"
         case .continuedWithoutAccount: "continued_without_account"
         case .computerFoundOnNetwork: "computer_found_on_network"
+        case .channelVersionRefused: "channel_version_refused"
         case .addToAccountAsked: "add_to_account_asked"
         case .addToAccountCompleted: "add_to_account_completed"
         case .addToAccountFailed: "add_to_account_failed"
@@ -401,6 +412,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .cloudKeyRemoved(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .signedOutPairingsMoved(computers, keys): return ["computers": .int(computers), "keys": .string(keys.rawValue)]
         case let .pairingFailed(reason): return ["reason": .string(reason.rawValue)]
+        case let .channelVersionRefused(needs): return ["needs": .string(needs.rawValue)]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
         case let .accessRequestFailed(reason): return ["reason": .string(reason.rawValue)]

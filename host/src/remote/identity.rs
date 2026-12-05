@@ -1,21 +1,23 @@
 //! This computer's long-term keys (spec §3.1): an Ed25519 signing key (its
-//! identity; the computer id is derived from it) and an X25519 box key (mailbox).
+//! identity; the computer id is derived from it) and an X-Wing box key (mailbox).
 //!
 //! Kept in `identity.json` (0600) next to, never inside, the database: copying
 //! the database must not copy the identity. Blocking `std::fs`: load once at start.
 
-use crate::remote::crypto::{self, b64};
+use crate::remote::crypto::{self, KemSecret, b64};
 use anyhow::{Context, Result, bail};
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use x25519_dalek::StaticSecret;
 
 const FILE: &str = "identity.json";
+/// `identity.json`'s version: 2 holds an X-Wing box seed. A version 1 file (an X25519 box
+/// key) is upgraded in place with a new box key; its signing key, so the computer id, stays.
+const VERSION: u32 = 2;
 
 pub struct Identity {
     pub sign: SigningKey,
-    pub box_secret: StaticSecret,
+    pub box_secret: KemSecret,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -40,47 +42,54 @@ impl Identity {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("reading {}", p.display())),
         };
-        let parse = || -> Result<Self> {
+        let parse = || -> Result<(Self, bool)> {
             let f: File = serde_json::from_str(&text)?;
-            if f.v != 1 {
-                bail!("unsupported version {}", f.v);
+            let sign = SigningKey::from_bytes(&crypto::unb64_n(&f.sign)?);
+            match f.v {
+                VERSION => Ok((Self { sign, box_secret: KemSecret::from_seed(crypto::unb64_n(&f.box_key)?) }, false)),
+                1 => Ok((Self { sign, box_secret: KemSecret::generate() }, true)),
+                v => bail!("unsupported version {v}"),
             }
-            Ok(Self {
-                sign: SigningKey::from_bytes(&crypto::unb64_n(&f.sign)?),
-                box_secret: StaticSecret::from(crypto::unb64_n::<32>(&f.box_key)?),
-            })
         };
-        parse().map(Some).with_context(|| {
+        let (id, upgraded) = parse().with_context(|| {
             format!(
                 "{} is damaged; restore it, or delete it to become a new computer (every phone pairs again)",
                 p.display()
             )
-        })
+        })?;
+        if upgraded {
+            id.save(dir)?;
+            tracing::info!(computer_id = id.computer_id(), "gave this computer a post-quantum box key");
+        }
+        Ok(Some(id))
     }
 
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         if let Some(id) = Self::load(dir)? {
             return Ok(id);
         }
-        let id = Self {
-            sign: SigningKey::from_bytes(&crypto::random()),
-            box_secret: StaticSecret::from(crypto::random::<32>()),
-        };
-        let file = File { v: 1, sign: b64(id.sign.as_bytes()), box_key: b64(id.box_secret.as_bytes()) };
+        let id = Self { sign: SigningKey::from_bytes(&crypto::random()), box_secret: KemSecret::generate() };
+        id.save(dir)?;
+        tracing::info!(computer_id = id.computer_id(), "created this computer's identity");
+        Ok(id)
+    }
+
+    /// Writes `identity.json` (tmp + rename, so a crash never leaves half a file).
+    fn save(&self, dir: &Path) -> Result<()> {
+        let file = File { v: VERSION, sign: b64(self.sign.as_bytes()), box_key: b64(self.box_secret.seed()) };
         let p = path(dir);
         let tmp = dir.join(format!("{FILE}.tmp"));
         write_private(&tmp, serde_json::to_string(&file)?.as_bytes())?;
-        std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))?;
-        tracing::info!(computer_id = id.computer_id(), "created this computer's identity");
-        Ok(id)
+        std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))
     }
 
     pub fn sign_pub(&self) -> [u8; 32] {
         self.sign.verifying_key().to_bytes()
     }
 
-    pub fn box_pub(&self) -> [u8; 32] {
-        crypto::x25519_pub(&self.box_secret)
+    /// The X-Wing public key phones seal mailbox messages to (`boxKey`).
+    pub fn box_pub(&self) -> Vec<u8> {
+        self.box_secret.public()
     }
 
     pub fn sign_pub_b64(&self) -> String {
@@ -162,6 +171,21 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         assert!(!dir.join(format!("{FILE}.tmp")).exists());
+    }
+
+    #[test]
+    fn a_version_1_file_keeps_its_computer_and_gets_a_post_quantum_box_key() {
+        let dir = temp_dir();
+        let sign = b64(&[1u8; 32]);
+        std::fs::write(dir.join(FILE), format!("{{\"v\":1,\"sign\":\"{sign}\",\"box\":\"{}\"}}", b64(&[2u8; 32])))
+            .unwrap();
+        let a = Identity::load(&dir).unwrap().unwrap();
+        assert_eq!(b64(a.sign.as_bytes()), sign);
+        assert_eq!(a.box_pub().len(), crypto::KEM_PUB);
+        assert_ne!(a.box_secret.seed(), &[2u8; 32], "the classical box key is never reused");
+        let b = Identity::load(&dir).unwrap().unwrap();
+        assert_eq!((a.computer_id(), a.box_pub()), (b.computer_id(), b.box_pub()), "upgraded once, then stable");
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().starts_with("{\"v\":2,"));
     }
 
     #[test]

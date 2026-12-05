@@ -5,7 +5,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -110,8 +109,6 @@ data class Bot(
     @Serializable(with = WorkSerializer::class)
     val work: List<WorkTask> = emptyList(),
     /** The most threads it runs at once; null from a host before the box. */
-    // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-    @JsonNames("maxAgents")
     // Unlimited goes as null; none is left out, so the mirror's copy reads back as it was.
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(with = MaxThreadsSerializer::class)
@@ -121,8 +118,6 @@ data class Bot(
     @Serializable(with = ReplyThreadsSerializer::class)
     val replyThreads: List<ReplyThread> = emptyList(),
     /** A thread that starts while another of its threads works in the same repository gets a git worktree of its own; null from an older host. */
-    // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-    @JsonNames("taskWorktrees")
     val threadWorktrees: Boolean? = null,
     /** Usage limits, the bot's usage brakes (off by default). Past [slowNearLimitPercent] of its agent's usage limit it runs
      *  one thread at a time; off, up to [maxThreads]. Null from an older host: no setting to show. */

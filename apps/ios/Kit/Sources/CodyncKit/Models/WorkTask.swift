@@ -385,8 +385,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
         status = try c.decode(Status.self, forKey: .status)
         activity = (try? c.decodeIfPresent(String.self, forKey: .activity)) ?? ""
-        // Hosts before 2.51.0 (`task`): goes when minHost reaches 2.51.0.
-        thread = (try? c.decodeIfPresent(String.self, forKey: .thread)) ?? OldHostWire.value(String.self, "task", from: decoder)
+        thread = try? c.decodeIfPresent(String.self, forKey: .thread)
         wait = try? c.decodeIfPresent(Wait.self, forKey: .wait)
         cutIn = (try? c.decodeIfPresent(Bool.self, forKey: .cutIn)) ?? false
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0

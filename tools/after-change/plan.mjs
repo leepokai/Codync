@@ -34,7 +34,7 @@ export const RULES = [
   { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/src\/screen\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
   {
     area: 'wire',
-    test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|OldHostWire)\.kt$)/,
+    test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|RelayCrypto|XWing)\.kt$)/,
     full: 'protocol / wire',
     specs: 'all',
   },

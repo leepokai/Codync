@@ -70,9 +70,6 @@ struct BotUpdate: Encodable {
 
 public struct HostClient: Sendable {
     public let transport: any HostTransport
-    /// The host's version once its hello said it: which name a thread's transcript is asked for under
-    /// (`HostClient+OldHosts.swift`).
-    public var hostVersion: String?
 
     public init(transport: any HostTransport) {
         self.transport = transport
@@ -82,9 +79,7 @@ public struct HostClient: Sendable {
     static let encoder = JSONEncoder()
 
     public func call<T: Decodable>(_ method: String, _ body: some Encodable = Empty(), timeout: TimeInterval = 20) async throws -> T {
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        let request = OldHostWire.request(method, try Self.encoder.encode(body), speaksThreads: speaksThreads)
-        let data = try await transport.call(request.method, body: request.body, timeout: timeout)
+        let data = try await transport.call(method, body: try Self.encoder.encode(body), timeout: timeout)
         return try Self.decoder.decode(T.self, from: data)
     }
 
@@ -156,12 +151,10 @@ public struct HostClient: Sendable {
             return (try? d.decode(BotWrap.self, from: data)).map { .bot($0.bot) } ?? .undecodable(type: "bot")
         case "entry":
             return (try? d.decode(EntryWrap.self, from: data)).map { .entry($0.entry) } ?? .undecodable(type: "entry")
-        // Hosts before 2.51.0 (`taskEntry`, `task`): goes when minHost reaches 2.51.0.
-        case "threadEntry", "taskEntry":
+        case "threadEntry":
             // Not worth a rewind: the thread's page reads its transcript again.
-            struct ThreadEntryWrap: Decodable { var thread: String?; var task: String?; var entry: Entry }
-            guard let wrap = try? d.decode(ThreadEntryWrap.self, from: data), let thread = wrap.thread ?? wrap.task else { return nil }
-            return .threadEntry(thread: thread, wrap.entry)
+            struct ThreadEntryWrap: Decodable { var thread: String; var entry: Entry }
+            return (try? d.decode(ThreadEntryWrap.self, from: data)).map { .threadEntry(thread: $0.thread, $0.entry) }
         case "usage":
             return (try? d.decode(UsageWrap.self, from: data)).map { .usage($0.usage) }
         case "screen":

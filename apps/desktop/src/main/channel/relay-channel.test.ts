@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { createHash, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, sign } from 'node:crypto'
+import { createHash, hkdfSync, sign } from 'node:crypto'
 import { mock, test } from 'node:test'
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 import { b64url, computerIdRaw, FrameCodec, privateKey, rawPublic, unb64url } from './crypto.ts'
 import type { RelayPresence } from '../../shared/ipc'
 import { RelayChannel, type Socket } from './relay-channel.ts'
 
-const hostKey = privateKey('ed25519', Buffer.alloc(32, 1))
+const hostKey = privateKey(Buffer.alloc(32, 1))
 const hostPub = rawPublic(hostKey)
-const deviceKey = privateKey('ed25519', Buffer.alloc(32, 3))
+const deviceKey = privateKey(Buffer.alloc(32, 3))
 const device = { key: deviceKey, pub: rawPublic(deviceKey) }
 
 type Listener = (event: { data?: unknown; code?: number }) => void
@@ -18,6 +19,8 @@ class FakeRelay implements Socket {
   sent: Record<string, unknown>[] = []
   closedWith: number | null = null
   codec: FrameCodec | null = null
+  /** Off: a computer that turns the hello down; it only keeps it. */
+  answersHello = true
   private listeners = new Map<string, Listener[]>()
 
   addEventListener(type: string, listener: Listener) {
@@ -27,7 +30,7 @@ class FakeRelay implements Socket {
     // As the real WebSocket does.
     if (this.readyState === WebSocket.CONNECTING) throw new Error('InvalidStateError: still connecting')
     const wire = JSON.parse(text) as Record<string, unknown>
-    if (wire.t === 'hello') return this.welcome(wire as { dk: string; ek: string; n: string })
+    if (wire.t === 'hello' && this.answersHello) return this.welcome(wire as { v: number; dk: string; ek: string; n: string })
     this.sent.push(wire.t === 'f' && this.codec ? (this.codec.open(wire as { c: number; d: string }) as Record<string, unknown>) : wire)
   }
   close(code = 1000) {
@@ -46,19 +49,16 @@ class FakeRelay implements Socket {
   answer(inner: unknown) {
     for (const f of this.codec!.seal(inner)) this.push(f)
   }
-  private welcome(hello: { dk: string; ek: string; n: string }) {
-    const eph = generateKeyPairSync('x25519').privateKey
-    const ekH = rawPublic(eph)
-    const th = createHash('sha256').update(Buffer.concat([Buffer.from('codync/hs2/v1'), computerIdRaw(hostPub), unb64url(hello.dk), unb64url(hello.ek), unb64url(hello.n), ekH])).digest()
-    const ss = diffieHellman({ privateKey: eph, publicKey: publicX25519(unb64url(hello.ek)) })
+  private welcome(hello: { v: number; dk: string; ek: string; n: string }) {
+    assert.equal(hello.v, 2)
+    const { cipherText: ct, sharedSecret: ss } = xwing.encapsulate(unb64url(hello.ek))
+    const th = createHash('sha256').update(Buffer.concat([Buffer.from('codync/hs2/v2'), computerIdRaw(hostPub), unb64url(hello.dk), unb64url(hello.ek), unb64url(hello.n), ct])).digest()
     const key = (info: string) => Buffer.from(hkdfSync('sha256', ss, th, info, 32))
     // The computer seals with h2d and opens with d2h.
-    this.codec = new FrameCodec({ d2h: key('codync/h2d/v1'), h2d: key('codync/d2h/v1') })
-    this.push({ t: 'welcome', v: 1, ek: b64url(ekH), sig: b64url(sign(null, th, hostKey)) })
+    this.codec = new FrameCodec({ d2h: key('codync/h2d/v2'), h2d: key('codync/d2h/v2') })
+    this.push({ t: 'welcome', v: 2, ct: b64url(ct), sig: b64url(sign(null, th, hostKey)) })
   }
 }
-
-const publicX25519 = (raw: Buffer) => createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: b64url(raw) }, format: 'jwk' })
 
 function channel() {
   const relays: FakeRelay[] = []
@@ -140,6 +140,42 @@ test('a computer that turns this device away stops the channel for good', async 
   assert.equal(refused(), 1)
   await assert.rejects(ch.call('hello', {}, 5000), { status: 401 })
   assert.equal(relays.length, 1)
+})
+
+test('a computer that wants a newer app says so: the refusal carries its version and minApp', async () => {
+  const { ch, relays, refused } = channel()
+  const answer = ch.call('hello', {}, 5000)
+  relays[0]!.answersHello = false
+  relays[0]!.push({ t: 'presence', online: true })
+  // Hosts from 2.58.1 answer a hello they can't take (an older app's) with plaintext, then close 4400.
+  relays[0]!.push({ t: 'reject', code: 'unsupportedVersion', message: 'Update Codync', version: '2.60.0', minApp: '2.60.0' })
+  relays[0]!.close(4400)
+  await assert.rejects(answer, { status: 426, versionRefusal: { version: '2.60.0', minApp: '2.60.0' } })
+  assert.equal(refused(), 1)
+  assert.equal(relays.length, 1)
+})
+
+test('a computer too old for the X-Wing handshake refuses it without saying its version', async () => {
+  const { ch, relays } = channel()
+  const answer = ch.call('hello', {}, 5000)
+  relays[0]!.answersHello = false
+  relays[0]!.push({ t: 'presence', online: true })
+  relays[0]!.push({ t: 'reject', code: 'unsupportedVersion', message: 'Unsupported protocol version' })
+  await assert.rejects(answer, { status: 426, versionRefusal: { version: null, minApp: null } })
+  // No fallback to an older handshake: what went out is one v2 hello.
+  assert.deepEqual(relays[0]!.sent.map((m) => [m.t, m.v]), [['hello', 2]])
+  assert.equal(relays.length, 1)
+  await assert.rejects(ch.call('hello', {}, 5000), { status: 426 })
+})
+
+test('a close 4400 with no reject reads as a host too old to say its version', async () => {
+  const { ch, relays, refused } = channel()
+  const answer = ch.call('hello', {}, 5000)
+  relays[0]!.answersHello = false
+  relays[0]!.push({ t: 'presence', online: true })
+  relays[0]!.close(4400)
+  await assert.rejects(answer, { status: 426, versionRefusal: { version: null, minApp: null } })
+  assert.equal(refused(), 1)
 })
 
 test('nobody looking at the window closes the socket; calls wait until someone looks again', async () => {

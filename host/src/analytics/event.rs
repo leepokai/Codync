@@ -234,6 +234,16 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
+    /// A phone or desktop app's `hello` got no `welcome` (`reason`: `unsupported_version`, an app from before the
+    /// X-Wing handshake; `malformed`; `bad_signature`; `platform`), once per device and reason per UTC day.
+    ChannelHandshakeFailed,
+    /// A push's sealed text was over its budget, so part of it was left out (`cut`: `faces`, or `body` when even
+    /// without the faces it was too long).
+    PushTrimmed,
+    /// A computer refused this app's encrypted channel for a version (`needs`: `host`, a computer from before the
+    /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
+    /// and by iOS and Android themselves.
+    ChannelVersionRefused,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
@@ -544,6 +554,9 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
+            Self::ChannelHandshakeFailed => "channel_handshake_failed",
+            Self::PushTrimmed => "push_trimmed",
+            Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",

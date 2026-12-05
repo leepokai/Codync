@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "Annulla follow-up",
   "Follow-up cancelled": "Follow-up annullato",
   "A follow-up is the bot's own: x cancels it": "Un follow-up è del bot: x lo annulla",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "Avvia un computer cloud sul tuo account Boat o InstaBox, così i tuoi bot lavorano mentre il tuo computer è spento.",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "Collega un agente a più account o aggiungi chiavi API in «Profili di accesso», nella sua configurazione, poi scegli quale usa ogni bot.",
   "Stop this task?": "Interrompere questa attività?",
   "What it already changed stays.": "Le modifiche già fatte restano.",
   "No work": "Nessun lavoro",
@@ -2736,5 +2734,7 @@
   "P the plan": "P il piano",
   "l picks a link": "l sceglie un link",
   "It hasn't started yet": "Non è ancora iniziato",
-  "That thread is no longer here": "Quella thread non c'è più"
+  "That thread is no longer here": "Quella thread non c'è più",
+  "Post-quantum encryption": "Crittografia post-quantistica",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "Tutto ciò che passa tra i tuoi dispositivi e i tuoi computer, compresi i messaggi in attesa di un computer offline e il testo delle notifiche, ora è cifrato in modo che un futuro computer quantistico non possa aprirlo. Aggiorna Codync anche su ogni computer: le app e i computer precedenti a questa versione non possono connettersi."
 }

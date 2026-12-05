@@ -58,7 +58,7 @@ func aFailedRefreshEndsSetupsWait(status: Int, reported: Bool) async {
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [FailingCloudStub.self]
-    let cloud = CloudClient(baseURL: URL(string: "https://\(status).test")!, identity: DeviceIdentity(signing: .init(), push: .init()),
+    let cloud = CloudClient(baseURL: URL(string: "https://\(status).test")!, identity: DeviceIdentity(signing: .init(), push: try! .init()),
                             session: URLSession(configuration: config)) { "token" }
     let accounts = AccountStore(storage: SharedStore.Context(accountID: "account", suite: suite), cloud: cloud)
     defer { accounts.retire() }
@@ -82,7 +82,7 @@ func aFailedRefreshEndsSetupsWait(status: Int, reported: Bool) async {
     AccessCloudStub.commits.withLock { $0 = 0 }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [AccessCloudStub.self]
-    let identity = DeviceIdentity(signing: .init(), push: .init())
+    let identity = DeviceIdentity(signing: .init(), push: try! .init())
     let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity,
                             session: URLSession(configuration: config)) { "token" }
     let storage = SharedStore.Context(accountID: "account", suite: suite)

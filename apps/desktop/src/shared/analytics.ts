@@ -142,6 +142,8 @@ export type AnalyticsEvent =
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
+  | { event: 'channel_version_refused'; needs: 'host' | 'app' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

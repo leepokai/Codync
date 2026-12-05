@@ -249,6 +249,10 @@ pub enum Reported {
     BotDragRefused {
         grouped: bool,
     },
+    /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
+    ChannelVersionRefused {
+        needs: VersionNeeds,
+    },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
         open: bool,
@@ -734,6 +738,16 @@ pub enum OutsideThread {
     Other,
 }
 
+/// Which side has to update after a refused handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionNeeds {
+    Host,
+    App,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -962,6 +976,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (
+                json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
+                Event::ChannelVersionRefused,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),

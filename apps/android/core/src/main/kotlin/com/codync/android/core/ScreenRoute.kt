@@ -13,9 +13,7 @@ suspend fun waitForScreenRoute(current: () -> LinkState?) {
     while (true) {
         when (val link = current()) {
             is LinkState.Ready -> return
-            is LinkState.Failed -> if (link.status in screenTerminalStatuses) {
-                throw HostError(requireNotNull(link.status), link.message)
-            }
+            is LinkState.Failed -> if (link.status in screenTerminalStatuses) throw link.error
             else -> Unit
         }
         delay(100)

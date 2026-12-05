@@ -329,6 +329,7 @@ public struct ChatView: View {
         if model.isAsleep { return "Sleeping · wakes when you message" }
         switch model.shownConnection {
         case .connecting: return "Connecting"
+        case .offline where model.mismatch != nil: return "Needs update"
         case .computerOffline, .offline: return "Offline"
         case .unauthorized: return "No access"
         case .unpaired: return "Not paired"

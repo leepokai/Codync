@@ -67,7 +67,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-width = "0.2"
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4", "v7"] }
-x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
+x-wing = "0.1.1"
 
 zeroize = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

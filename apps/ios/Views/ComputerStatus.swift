@@ -15,6 +15,7 @@ extension BotStore {
         case .connecting: "Connecting…"
         case .computerOffline where cloudHosting?.state == .failed: "Cloud computer failed"
         case let .computerOffline(lastSeen, _): lastSeen.map { "Offline · seen \(RelativeTime.day($0))" } ?? "Offline"
+        case .offline where mismatch != nil: "Needs update"
         case .offline: "Can't reach"
         case let .unauthorized(message): message
         case .unpaired: "Not paired"

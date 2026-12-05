@@ -2112,8 +2112,6 @@
   "Cancel follow-up": "取消跟進",
   "Follow-up cancelled": "已取消跟進",
   "A follow-up is the bot's own: x cancels it": "跟進由 Bot 自己設定：按 x 取消",
-  "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.": "用你自己的 Boat 或 InstaBox 賬戶啟動一台雲端電腦，電腦關機時 Bot 也能繼續工作。",
-  "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.": "在智慧體設定頁的「登入設定」讓同一個智慧體登入多個賬戶或新增 API 金鑰，再選擇每個 Bot 要用哪一個。",
   "Stop this task?": "停止這個 task？",
   "What it already changed stays.": "已經改的內容會留著。",
   "No work": "沒有工作",
@@ -2736,5 +2734,7 @@
   "P the plan": "P 計劃",
   "l picks a link": "l 選擇連結",
   "It hasn't started yet": "還沒開始",
-  "That thread is no longer here": "那個 thread 已不在了"
+  "That thread is no longer here": "那個 thread 已不在了",
+  "Post-quantum encryption": "後量子加密",
+  "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.": "你的裝置與電腦之間的一切，包括等電腦上線的訊息和通知內容，現在都以未來的量子電腦也解不開的方式加密。也請更新每台電腦上的 Codync：這個版本以前的 App 和電腦無法再連線。"
 }

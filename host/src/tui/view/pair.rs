@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_whole_link_and_the_short_code_show() {
-        let url = format!("codync://pair?v=3&id={}&code=end", "x".repeat(120));
+        let url = format!("codync://pair?v=4&id={}&code=end", "x".repeat(120));
         for height in [60, 12] {
             let mut buf = Buffer::empty(Rect::new(0, 0, 100, height));
             let area = buf.area;

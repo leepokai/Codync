@@ -198,33 +198,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(HostClient.parseEvent(Data(#"{"type":"threadEntry","rev":7,"thread":"thread-1"}"#.utf8)) == nil)
     }
 
-    /// Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-    @Test func aHostBeforeThreadsIsReadUnderItsOldNames() throws {
-        let old = try bot(#","maxAgents":4,"taskWorktrees":true,"work":[{"id":"i1","status":"working","task":"task-1"}]"#)
-        #expect(old.maxThreads == 4 && old.threadWorktrees == true)
-        #expect(old.work.map(\.thread) == ["task-1"])
-
-        let event = #"{"type":"taskEntry","rev":7,"task":"task-1","entry":{"id":"e1","seq":3,"botId":"task-1","rev":7,"kind":"tool","turn":1,"data":{"title":"Read file"},"createdAt":1,"updatedAt":1}}"#
-        guard case let .threadEntry(thread, entry)? = HostClient.parseEvent(Data(event.utf8)) else {
-            Issue.record("not a thread entry")
-            return
-        }
-        #expect(thread == "task-1" && entry.id == "e1")
-
-        // `task` as an object is the thread, `item` the task.
-        let asked = try card("p1", #"{"status":"pending","task":{"id":"task-1","title":"Fix login"},"item":"i1"}"#)
-        #expect(asked.data.thread?.id == "task-1" && asked.data.thread?.title == "Fix login")
-        #expect(asked.data.task?.id == "i1")
-        #expect(asked.data.isFromThread)
-        #expect(try card("p2", #"{"status":"pending","item":"i2"}"#).data.task?.id == "i2")
-        #expect([asked].card(for: task("i1", .needsYou, thread: "task-1"))?.id == "p1")
-        // What the app keeps of it reads the same again, and the new shape is left as it is.
-        let kept = try JSONDecoder().decode(Entry.self, from: JSONEncoder().encode(asked))
-        #expect(kept == asked)
-        let new = try card("p3", #"{"status":"pending","thread":{"id":"thread-1","title":"Docs"},"task":"i3"}"#)
-        #expect(new.data.thread?.title == "Docs" && new.data.task?.id == "i3")
-    }
-
     // MARK: the sections
 
     @Test func tasksGroupIntoThreadsEventBoxAndRecentInTheHostsOrder() {

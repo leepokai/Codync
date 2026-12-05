@@ -311,8 +311,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
     override fun deserialize(decoder: Decoder): List<WorkTask> {
         val json = decoder as? JsonDecoder ?: return list.deserialize(decoder)
         return (json.decodeJsonElement() as? JsonArray).orEmpty().mapNotNull { task ->
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-            val fields = task.present()?.oldWorkRow() ?: return@mapNotNull null
+            val fields = task.present() ?: return@mapNotNull null
             val wait = fields["wait"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkWait.serializer(), JsonObject(it)) }.getOrNull() }
             val source = fields["source"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkSource.serializer(), JsonObject(it)) }.getOrNull() }
             val worktree = fields["worktree"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(Worktree.serializer(), JsonObject(it)) }.getOrNull() }

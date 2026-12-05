@@ -11,7 +11,7 @@ func aRestartedHostCatchesTheIPhoneUpOnlyOnWhatIsNew() async throws {
     let dir = try #require(restartDir)
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-    let identity = DeviceIdentity(signing: .init(), push: .init())
+    let identity = DeviceIdentity(signing: .init(), push: try! .init())
     // A debug host links for Codync Dev; the test bundle reads links as the app it stands for.
     var link = try #require(URLComponents(string: try await handoff(dir, "pairing")))
     link.scheme = AppEnvironment.current.urlScheme

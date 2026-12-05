@@ -23,7 +23,7 @@ internal interface ChannelSocket {
 
 class ChannelClosed(val code: Int) : IOException(when (code) {
     4001, 4003 -> "This device isn't allowed on the computer. Pair it again."
-    4400 -> "Update Codync to connect to this computer."
+    4400 -> "Update Codync on that computer."
     4410 -> "This pairing code expired. Show a new one on the computer."
     else -> "Connection to the computer ended."
 })

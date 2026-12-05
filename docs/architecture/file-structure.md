@@ -57,15 +57,15 @@ Codync/
 │   ├── screen-macos/          # macOS screen helper (Xcode Screen target)
 │   ├── screen-macos-tests/    # Swift package testing the helper's socket lifecycle and candidate rules
 │   └── screen-linux/          # Linux screen helper: portals or a plain X display, GStreamer
-├── cloud/                     # Account API + encrypted relay Worker and Durable Object
+├── cloud/                     # Account API + encrypted relay Cloudflare Worker and Durable Object
 │   ├── src/
 │   ├── migrations/            # D1 migrations
 │   └── test/                  # workerd tests; e2e/ runs against a real test host
 ├── private-relay/             # Single-process relay (the cloud WebSocket subset) for a person's own computers
-├── relay/                     # Separate APNs push Worker; src/ and test/
-├── discord/                   # Discord GitHub-role Worker (discord.codync.dev)
+├── relay/                     # Separate APNs push Cloudflare Worker; src/ and test/
+├── discord/                   # Discord GitHub-role Cloudflare Worker (discord.codync.dev)
 ├── docs/                      # Architecture, features, design, guides, reference, upstream agent bugs, plans, investigations, archive
-├── tools/                     # Release, App Store and Google Play submission (store_release.py: what both share), font scripts, xcodebuild.sh (shared compile cache), install-dev.sh (Codync Dev on this Mac, the iPhone and the Mac mini), after-change/ (the after-change tier plan), stop-port.mjs (stop by port, never `pkill -f`), hooks/ (Claude Code hooks: bash-guard.mjs), seed-worktree.py (clones build folders into a new worktree from `.githooks/post-checkout`; what it clones: the root `.worktreeinclude`, [build cache](../guides/build-cache.md))
+├── tools/                     # Release, App Store and Google Play submission (store_release.py: what both share), font scripts, xcodebuild.sh (shared compile cache), install-dev.sh (Codync Dev on this Mac, the iPhone and the Mac mini), ios-ota.sh (publishes the iOS Dev build for over-the-air install over the tailnet; called by install-dev.sh), after-change/ (the after-change tier plan), stop-port.mjs (stop by port, never `pkill -f`), hooks/ (Claude Code hooks: bash-guard.mjs, edit-guard.mjs), repo-lint.mjs (rules no language linter reaches) and commit-msg.mjs (the commit message check), seed-worktree.py (clones build folders into a new worktree from `.githooks/post-checkout`; what it clones: the root `.worktreeinclude`, [build cache](../guides/build-cache.md))
 ├── packaging/                 # Distribution templates
 ├── marketing/app-store-screenshots/ # App Store screenshot editor (bun dev; Export bundle → out/)
 ├── web/                       # Website (Next.js static export)
@@ -89,7 +89,7 @@ Codync/
 
 | Responsibility | Source entry points |
 |---|---|
-| CLI and background service | `host/src/main.rs`, `service/`, `watchdog.rs` (a host that stops answering is restarted); subcommands `cloud_cli.rs`, `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
+| CLI and background service | `host/src/main.rs`, `service/`, `watchdog.rs` (a host that stops answering is restarted), `logging.rs` (the default log filter and `host.log` rotation, [logging](../guides/logging.md)); subcommands `cloud_cli.rs`, `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
 | API, caller permissions, event ordering | `host/src/api/`, `hub.rs` |
 | Workflows (a graph on this computer, separate from a bot's routines) | `host/src/workflows/`; desktop `apps/desktop/src/renderer/views/workflows/`; iPhone `apps/ios/Kit/Sources/CodyncUI/Workflows/`; Android `apps/android/app/` workflow screens; terminal `host/src/tui/manage/workflows.rs`, `view/workflows.rs` |
 | SQLite transcript, bots, lanes and sessions | `host/src/store/` (`entries.rs`, `bots.rs`, `model.rs`, `devices.rs`, `schema.rs`) |
@@ -105,7 +105,7 @@ Codync/
 | Prompt snapshots and memory | `host/src/chat/context.rs` (`context/missing.rs` the paragraphs a frozen prompt predates, told once), `memory/` (`api.rs` the apps' read-only view, `tools.rs` and `file_tools.rs` the MCP tools, `files.rs` the folders and scan, `turns.rs` which bot's turn a found change is credited to, `file_api.rs`, `dream.rs`, `import.rs`); the rules in `host/crates/memory` (`codync-mem`: files and facts in `files/`, dreaming in `dream/`, tombstones in `store.rs`, the old entries in `legacy.rs`); harnesses' own memory turned off in `host/src/agent/own_memory.rs` (each harness's switch in `host/crates/agent/src/own_memory.rs`) |
 | Identity, encryption and direct channel | `host/src/remote/identity.rs`, `crypto.rs`, `channel.rs` |
 | Host cloud state and relay connection | `host/src/remote/cloud.rs`, `cloud_url.rs`, `relay.rs` |
-| Codync Cloud computers (host side: self-claim, sleep, cloud updates, its name; the keeper that holds its secrets) | `host/src/remote/claim.rs`, `managed.rs`; `host/src/keeper/` (`store.rs` sealed secrets, `socket.rs` control socket, `proxy.rs` the local proxy that adds keys, `unlock.rs` its key from the cloud, `update.rs`, `client.rs` the host's side, `protocol.rs` what they say); Worker `cloud/src/routes/cloud-computers.ts`, `cloud-keeper.ts`, `cloud-host.ts`, `cloud-setup.ts`, providers in `cloud/machines/` |
+| Codync Cloud computers (host side: self-claim, sleep, cloud updates, its name; the keeper that holds its secrets) | `host/src/remote/claim.rs`, `managed.rs`; `host/src/keeper/` (`store.rs` sealed secrets, `socket.rs` control socket, `proxy.rs` the local proxy that adds keys, `unlock.rs` its key from the cloud, `update.rs`, `client.rs` the host's side, `protocol.rs` what they say); Cloudflare Worker `cloud/src/routes/cloud-computers.ts`, `cloud-keeper.ts`, `cloud-host.ts`, `cloud-setup.ts`, providers in `cloud/machines/` |
 | The agents themselves, with no app in it (the `codync-agent` crate; the host calls `codync_agent::init` at start; every feature in [codync-agent](../features/codync-agent.md)) | `host/crates/agent/src/`: `setup.rs` what the host hands it (`init`), `backends.rs` (+ `backends/catalog.rs` the known harnesses, `backends/sign_in.rs`, `backends/search_path.rs`, `backends/install_info.rs` where an agent on this computer comes from, `backends/workbuddy.rs` the CLI inside the WorkBuddy app), `registry.rs`, `node.rs` Node.js for npm agents, `acp.rs` (+ `acp/capabilities.rs` what `initialize` says the agent can do, `acp/request.rs` the agent's requests, answered by themselves when dropped, `acp/session.rs` a session's prompt, cancel and steer, `acp/auth.rs` the sign-in methods it advertises, `acp/models.rs` its models and their settings, `acp/calls.rs` what it said of a tool call before, put back where a later message leaves it out, `acp/claude.rs` claude-agent-acp's `_meta`, `acp/first_session.rs` oh-my-pi's first starts taking turns, `acp/codebuddy.rs`, `acp/exit.rs`, `acp/shimmed.rs` an agent reached through its shim, `acp/unshimmed.rs` the same calls on Windows), `shim.rs` (+ `shim/serve.rs`) the shim that keeps an agent through an app restart ([agent-shim.md](agent-shim.md)), `events.rs` the typed `session/update` events (+ `events/claude.rs` what Claude's adapter adds in `_meta.claudeCode`: a call's subagent launch and what it reported; `events/task.rs` the background work it reports), `process.rs` (+ `process_unix.rs`, `process_windows.rs`) the tree an agent starts, `proxy.rs` (+ `proxy/macos.rs`) the proxy variables an agent starts with (loopback direct, the macOS system proxy passed on), `modes.rs`, `config.rs`, `shell.rs` the platform shell, `mcp_names.rs` MCP servers renamed where Codex's or pi's own config would hide them, `pi.rs` the launcher that hands pi its servers and reports a failed turn, `own_memory.rs` each harness's own memory switch, `accounts.rs` more than one login per agent (`accounts/agents.rs` how each agent keeps a login in a folder, `accounts/slot.rs` what the folder shares, `accounts/identity.rs` who it signs in), `codex_app.rs` Codex's own API (`codex app-server`), `usage.rs` each agent's plan limits (`usage` feature: `usage/<agent>.rs` one reader per agent, `usage/command.rs` running a CLI, `usage/acp_read.rs` an ACP slash command, `usage/reading.rs` one reading at a time and where one stopped) |
 | Agent sign-in, setup terminal, other logins | `host/src/agent/auth.rs` (+ `auth/agent.rs` starting an agent and its own sign-in, `auth/models.rs`, `auth/model_cache.rs` the lists kept per login; reading the advertised methods and models is `host/crates/agent/src/acp/auth.rs` and `acp/models.rs`), `login_profiles.rs` (an agent's other logins: `login_profiles/account.rs` the account kind's folder and sign-in, `login_profiles/keys.rs` the API key kind's variables), `term/mod.rs` (setup and bot terminals) + `term/setups.rs` (installs that run on without a client: `agentSetups`) |
 | Fast mode (session config option) | `host/crates/agent/src/config.rs`, `agent/bot/fast_mode.rs` |
@@ -141,12 +141,36 @@ Codync/
 - Each `BotStore` (Swift, and its TypeScript port in the desktop app) talks to one computer. `AccountStore` aggregates stores and routes by `BotReference`; bare bot IDs are not globally unique.
 - The host owns routing, reply quotes, permissions and group turn scheduling. Clients render these results; they do not reimplement host policy.
 - Android: `core` is plain JVM (no Android or Compose imports) and `design` holds no I/O; `app` uses both. Like the other clients it renders host state and sends intents, never product logic.
-- `cloud/` transports encrypted chat traffic and manages account metadata. `relay/` delivers APNs pushes. The two Workers have separate configuration and tests. `private-relay/` is a single-process subset of the cloud relay protocol for a person's own computers. It is not the APNs worker.
+- `cloud/` transports encrypted chat traffic and manages account metadata. `relay/` delivers APNs pushes. The two Cloudflare Workers have separate configuration and tests. `private-relay/` is a single-process subset of the cloud relay protocol for a person's own computers. It is not the APNs Cloudflare Worker.
 
 ## Names
 
 One thing has one word: on screen, in the user manual, in what a bot is told, in code and on the wire. The
 "Never" column lists the words that word replaces; a new name for something here is a change to this table first.
+
+**Chat, thread, coordinator, worker.** Two of these are conversations, two are the agents working in them:
+
+| | The conversation | The agent working in it |
+|---|---|---|
+| Main | **chat** | **coordinator** |
+| Away from the chat | **thread** | **worker** |
+
+- A bot owns one chat and the threads started for its tasks. The chat has one coordinator; each thread has one
+  worker. The coordinator hands work out (tasks in the event box), the workers do it and report back to it.
+- The conversation is what stays: its transcript, cards and library. The agent is what works in it right now: its
+  process and its **session**, what it remembers. A coordinator or worker can change session (a full context, a
+  reset) while its chat or thread goes on.
+- Coordinator and worker are roles, not a process or a session: a worker whose thread moves to a fallback agent or
+  login, gets a new session or is started again is still that thread's worker.
+- The apps and the user manual speak to the user of the chat and threads; coordinator and worker are the words of
+  `docs/`, designs and what agents are told. The manual may use them where it explains how the work runs.
+- A Cloudflare Worker (`cloud/`, `relay/`, `discord/`) is always written out as **Cloudflare Worker** in `docs/`, never
+  a bare *Worker*, so it is never read as the role. *Worker tools* are the thread, routine and workflow tools of MCP
+  access (`worker_capabilities`), not the role.
+- Say *the chat* or *the thread* for where something is said or shown, *the coordinator* or *the worker* for who
+  decides, acts, asks or reports. *The bot* stays right for the whole of it (its name, settings, memory).
+- In code a thread and its worker are one thread bot (`BotConfig::thread_of`, id `thread-<uuid>`, an actor of its
+  own); the chat and its coordinator are the bot's own row and actor (`thread_of` empty).
 
 | Term | Meaning | Never |
 |---|---|---|
@@ -154,15 +178,17 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | lead bot | The bot the user reaches first: calls, Siri and shortcuts without a bot go to it, and it manages the others | lead agent |
 | agent | A coding tool Codync composes into bots (Claude Code, Codex, …) and its ACP adapter. Code that picks and starts one says `backend` | harness |
 | `agent@computer` | A codync-network address: whoever can take a letter there, whether a bot, a bare agent session (Claude Code, Codex) or a person at a terminal | |
-| chat | Main, persistent conversation with a bot or group | conversation, main chat, coordinator; `Thread*` in code |
-| turn | One message to a chat or a thread, up to the end of the bot's answer to it | task |
+| chat | Main, persistent conversation with a bot or group. A bot's chat has its coordinator working in it; a group's has its members | conversation, main chat; `Thread*` in code |
+| coordinator | The agent working in a bot's chat: it talks with the user, answers short things itself, puts the rest in the event box as tasks, reads the workers' reports and tells the user what came of them. One per bot; in code the bot's own actor and agent (`agent/bot/`, `thread_of` empty) | main agent, the chat (for the agent) |
+| turn | One message to a chat or a thread, up to the end of its coordinator's or worker's answer to it | task |
 | work | Everything a bot does away from its chat: its tasks and the threads that do them. Uncountable; the Work page and the capsule above the composer show it | background (as a noun), "a work" |
 | task | One piece of work, handled on its own: `title`, `brief`, where it came from, a status (`waiting`, `working`, `needsYou`, `done`, `failed`, `stopped`) and, once done, its report. It exists from the moment it is put in the event box | item, job; task for a turn of the chat |
-| thread | Where the bot does tasks away from the chat, started for them. Like the chat, it has its own agent process, session and transcript. It does one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet | task (the old code name), agent, session |
+| thread | The conversation where a bot's task is done away from the chat, started for it. Like the chat, it has its own transcript, and a worker working in it. It holds one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet. In code a thread bot (`BotConfig::thread_of`, id `thread-<uuid>`) | task (the old code name), agent, worker (for the conversation), session |
+| worker | The agent working in a thread: it does the task from its brief, asks through the thread's cards and hands back the report. One per thread, with its own agent process; it can change session while the thread and its transcript stay. In code the thread bot's actor and agent | thread (for the agent), subagent |
 | event box | Where a bot's tasks wait until a thread takes them | box alone on screen, queue |
 | threads at once | How many threads one bot runs at the same time (`maxThreads`, 1 to 6 or Unlimited) | place, slot, agents at once |
-| brief | What a task's thread is told to do; written by the bot, a routine or another bot | prompt |
-| report | What a thread hands back when its task ends; the bot turns it into a message in the chat | result (the field inside a report keeps the name) |
+| brief | What a task's worker is told to do; written by the coordinator, a routine or another bot | prompt |
+| report | What a worker hands back when its task ends; the coordinator turns it into a message in the chat | result (the field inside a report keeps the name) |
 | reply | A user message answering an earlier message of its chat, with that message's quote | |
 | group | Chat with several bots and the user; no agent process of its own | group chat as a different thing, team |
 | section | A named part of the bot list | folder |
@@ -179,7 +205,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | needs you | The state of a bot or task that waits on the user: an approval, a choice or a sign-in | needs input |
 | computer / host | User-facing paired environment / the daemon that serves it (on screen only where it is installed or repaired) | machine |
 | device | A phone or computer that connects to a computer | |
-| cloud / relay | Account + E2E service / context-dependent transport or APNs Worker; always name the directory when ambiguous | |
+| cloud / relay | Account + E2E service / context-dependent transport or APNs Cloudflare Worker; always name the directory when ambiguous | |
 | cloud computer | A computer started through Codync Cloud | |
 | call | Talking to a bot by voice | |
 | remote screen / computer use | A person looks at and controls a computer / a bot uses its apps. Computer access is the settings page for both | |

@@ -17,7 +17,7 @@ pub(in crate::tui) fn enabled() -> bool {
 pub(in crate::tui) fn toggle() -> bool {
     let on = !ENABLED.fetch_xor(true, Ordering::Relaxed);
     if let Err(error) = super::choice::write(FILE, if on { "on" } else { "off" }) {
-        tracing::warn!(%error, "couldn't save the terminal's thinking details choice");
+        tracing::warn!(error = format!("{error:#}"), "couldn't save the terminal's thinking details choice");
     }
     on
 }

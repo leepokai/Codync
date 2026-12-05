@@ -91,7 +91,7 @@ internal class WebRtcPeer(private val context: Context) : RealtimePeer {
     }
 
     /** One SDP step as a suspending call: `create` results come back as the description, `set` as Unit. */
-    @Suppress("UNCHECKED_CAST")
+    @Suppress("UNCHECKED_CAST") // T is SessionDescription for a create step and Unit for a set step; each caller names the one its step gives.
     private suspend fun <T> sdp(step: (SdpObserver) -> Unit): T = suspendCancellableCoroutine { done ->
         step(object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription) { if (done.isActive) done.resume(description as T) }

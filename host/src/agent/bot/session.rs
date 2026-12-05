@@ -8,7 +8,7 @@ use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
 use crate::chat::{context, memory};
-use crate::store::run_session_key;
+use crate::store::{EntryKind, Lane, run_session_key};
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
@@ -261,7 +261,7 @@ impl Actor {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
-            let mut conn = start_first(candidates, &env, |candidate, env, fallback_left| {
+            let mut conn = start_first(&self.hub, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
                 self.start_candidate(candidate, env, budget, &progress)
@@ -291,6 +291,8 @@ impl Actor {
             (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid).await?),
             _ => None,
         };
+        // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
+        let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
         if let Some(sid) = current {
             let prompt_current =
@@ -322,15 +324,23 @@ impl Actor {
             match res {
                 Ok(res) => {
                     // A resumed session can come back on the agent's last-used model (Cursor
-                    // keeps one for all its sessions), so the bot's own is set again.
-                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() {
+                    // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
+                    // another model, that one, even when the answer lists none.
+                    let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) => {
                                 // The agent now holds a session the host doesn't track, and `session/resume` refuses
                                 // one it holds. Stopped, it takes the session again on the next message.
-                                if reopen == acp::Reopen::Resume {
+                                if reopen == acp::Reopen::Resume || moved {
                                     self.kill_agent().await;
+                                }
+                                if moved {
+                                    // It can't switch this session's model: a new one on it, told the conversation so
+                                    // far (the handoff `change_model` owes).
+                                    tracing::info!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't move the session to the chain's next model; starting fresh");
+                                    self.set_session(slot, None);
+                                    return Box::pin(self.ensure_session(slot)).await;
                                 }
                                 return Err(error);
                             }
@@ -445,6 +455,16 @@ impl Actor {
     /// Drops the main ACP session so the next turn starts a fresh one.
     pub(super) fn forget_session(&mut self) {
         self.set_session(None, None);
+    }
+
+    /// The *New session* divider in the bot's own chat: what is above it stays in sight but no agent hears it. In the
+    /// turn the chat is on, not the later ones its queued messages hold.
+    pub(super) fn new_session_line(&self) {
+        let bot = &self.base.id;
+        let data = json!({"text": "New session", "newSession": true});
+        if self.hub.add_entry(&Lane::main(bot), EntryKind::Notice, self.hub.store.live_turn(bot), &data).is_none() {
+            tracing::warn!(bot = %bot, "couldn't add the new session divider");
+        }
     }
 
     /// Whether the agent dropped Codync's MCP servers from its sessions (OpenCode 2.x once it has been idle a while,

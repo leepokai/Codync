@@ -3,7 +3,7 @@
 use super::sign_in::Held;
 use super::{
     Actor, Admitted, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, PAUSED_NOTICE, Queued, RESUME_PROMPT,
-    RoutineCompletion,
+    RoutineCompletion, StartedBy,
 };
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
@@ -126,15 +126,23 @@ impl Actor {
             Cmd::Stop => self.stop().await,
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
-            Cmd::NewSession => {
+            Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // routines still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
+                let drawn = by == StartedBy::User;
+                // Before the new start is marked, so no agent is ever told what came before the divider.
+                if drawn {
+                    self.new_session_line();
+                }
                 self.forget_parked();
+                // The queued messages run in the new session, so the chat shows them below its divider.
+                if drawn {
+                    self.requeue_below();
+                }
                 self.drop_handoff();
-                // Retain and summarize completed exchanges even when the user starts afresh. The chat shows no line
-                // for it: the user just confirmed it.
+                // Retain and summarize completed exchanges even when the user starts afresh.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Paused { paused, pause_epoch } => self.pause_changed(paused, pause_epoch, done_tx).await,
@@ -167,13 +175,12 @@ impl Actor {
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
                 // moved) until `settle_chain` moves it off one it no longer uses.
-                let mut cfg = if crate::agent::fallback::step_of(&old, &crate::agent::fallback::login::of(&self.cfg))
-                    == Some(0)
-                {
-                    crate::agent::fallback::effective(&self.base, 0)
-                } else {
-                    super::fallback::running(&self.base, &self.cfg)
-                };
+                let mut cfg =
+                    if crate::agent::fallback::step_of(&old, &crate::agent::fallback::key_of(&self.cfg)) == Some(0) {
+                        crate::agent::fallback::effective(&self.base, 0)
+                    } else {
+                        super::fallback::running(&self.base, &self.cfg)
+                    };
                 super::fallback::keep_settled_model(&old, &self.base, &self.cfg, &mut cfg);
                 // The harness reads its own memory's switch when it starts: an agent that can resume its session
                 // restarts into it, one that can't starts afresh.

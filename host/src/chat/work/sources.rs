@@ -137,7 +137,7 @@ pub(super) fn add_thread_by(
         if let Some(workflow) = &setup.workflow {
             ensure!(crate::workflows::exists(&hub.store, workflow)?, "unknown workflow");
         }
-        // As its thread will run it (`dispatch`): in Advisor mode on the threads' agent.
+        // As its thread will run it (`dispatch`): with Thread settings on on the threads' agent.
         let run = setup.over(&crate::agent::fallback::threads(cfg));
         let login = crate::agent::login_profiles::of_bot(&hub.store, &run.backend, &run);
         ensure!(run.login_profile.as_deref() == login, "unknown login profile");

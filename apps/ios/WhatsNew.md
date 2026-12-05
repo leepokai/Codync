@@ -6,9 +6,38 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.57.3
+### zh-Hant
+- 在聊天裡只送出 /new 就會開始新的 session（不載入之前的對話），和 bot 選單的「新會話」相同、不用再確認。聊天裡會出現一條「新會話」分隔線：上面的訊息都還在，但 agent 不會再讀到。
+- 進行中的 thread 會說明它在等什麼：「在背景執行」（等 build、CI）、「需要你」、「等待對話回覆」、「等待重新傳送」或「正在寫報告」。在背景跑的工作再久也不會被當成卡住或閒置停掉；thread 沒事做又還沒交報告時，Codync 會立刻請它交報告，15 分鐘內沒交就標為失敗。
+- 備援現在可以選同一個 agent、同一個帳號的另一個模型（例如 Claude Code 的 Opus 用完後改用同帳號的 Sonnet），適合按模型分開計算用量的方案：在備援列的 agent 選單選 bot 自己的 agent，再挑另一個模型。換模型時對話接在同一個 session 裡繼續；帳號本身登出或用量用完時，會直接跳到下一個帳號或 agent。
+- 在訊息開頭打 agent 自己的技能（例如 /ego-browser），不管是選的、打完整的或貼上的，現在也會變成輸入框裡的膠囊，送出的訊息也以技能標籤開頭；它仍照你打的交給 agent 執行。
+- 「刪除舊的 thread」現在預設為「30 天後」：沒有自己選過的電腦，最後結束超過 30 天的 thread 會在更新後刪除（電腦啟動時和每日清理時）。之前選過「永久保留」的電腦也算沒選過；想全部留著，請到「電腦」裡把「刪除舊的 thread」再改成「永久保留」。
+- 核准卡片的每個選項現在一律顯示 agent 自己的文字（例如「Always allow `create_issue`」），因為只有它說得出真正的範圍；回答後收合的那一行也顯示你選的那個選項。agent 沒給文字時才用「允許一次」、「始終允許」等通用說法。
+- 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
+- 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
+- Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「用量上限」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
+- Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
+- Bot 設定新增「用量上限」區塊，收進兩個接近用量上限時的剎車：「接近用量上限時放慢」（一次只跑一個 thread）和「接近用量上限時暫停 bot 之間的工作」。兩者預設都關閉，打開後可用「起始於」調整觸發的用量比例（50% 到 95%）。
+### en-US
+- Send /new alone in a chat to start a new session without the earlier conversation, the same as New session in the bot's menu but with no confirm. The chat shows a New session divider: the messages above it stay, but the agent no longer reads them.
+- A working thread now says what it is waiting on: In the background (a build or CI), Needs you, Waiting for the chat's answer, Waiting to resend, or Writing its report. Work running in the background is never taken for stuck or idle, however long it runs; a thread with nothing left to do and no report yet is asked for it right away, and fails if none comes within 15 minutes.
+- A fallback can now be the same agent and account on another model (Claude Code on Sonnet after Opus runs out, on the same account), for plans that count each model's usage apart: in a fallback row, pick the bot's own agent, then another model. The conversation carries on in the same session on the new model; when the account itself is signed out or out of usage, the bot goes straight to the next account or agent.
+- An agent's own skill at the start of a message (such as /ego-browser), picked, typed in full or pasted, now shows as a capsule in the box too, and the sent message leads with its chip; it still goes to the agent as typed.
+- Delete old threads now defaults to After 30 days: on a computer where you never picked a choice, threads that last finished more than 30 days ago are deleted after the update (when the computer starts and in its daily cleanup). A computer set to Keep forever before this version counts as never picked: to keep them all, set Delete old threads to Keep forever again under that computer in Computers.
+- Each answer on an approval card now reads as the agent words it (such as Always allow `create_issue`), since only its words say what it covers, and an answered card shows the answer you picked. Codync's own words (Allow once, Always allow…) show only when the agent gives none.
+- Network, which lets bots on your different computers message each other, is out of beta.
+- A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
+- Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Usage limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
+- A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
+
+- Bot settings have a new Usage limits section with the two brakes near the usage limit: Slow down near usage limit (one thread at a time) and Pause bot-to-bot work near usage limit. Both are off by default; turned on, Starts at sets the usage percent they act at (50% to 95%).
 ## 2.57.2
 ### zh-Hant
-- 選擇模型畫面的右下角、權限旁新增「摘要長對話」：可直接為這個 bot 設定對話在多大時摘要（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如「預設 · 400K」）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
+- 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。
+- 「壓縮對話」移到選擇模型畫面底部的正中間（快速模式和權限之間），bot 設定裡原本的那一列拿掉了，只剩這一個地方：可直接為這個 bot 設定對話在多大時壓縮（例如 500K）；沒有另外設定時會顯示你在 Claude Code 設定裡的大小（例如 400K）。設 100K 以上的大小時，Claude Code 或 Codex 本身也在這個大小自動壓縮，取代你在它們設定檔裡的值（包含 thread），所以也能設得比你原本的設定更大。
+- bot 設定裡的「顧問模式」改名為「Thread 設定」：打開後 thread 用自己的 agent、模型和備用執行，與聊天分開，功能不變。
+- 每週用量不用再找：「設定」分頁「顯示狀態」下方新增「用量上限」卡片，直接列出每個 agent 最緊的那個上限（多半是每週）和進度條，點一下看全部。所有面板左上角的關閉和右上角的動作按鈕改用 iOS 原生的玻璃按鈕。
 - bot 或 thread 因用量上限改用備援 agent 時，輸入框旁的模型按鈕會顯示正在用的 agent、帳號和模型並加上 ↪；點開會寫出原因（例如「正在用 Codex：Claude Code 已達用量上限，15:00 重置」）並有「切回 Claude Code」，原本的 agent 恢復時按鈕上會出現小圓點。在這裡選的 agent 或模型就成為 bot 的預設，原本的移到備援第一順位；Threads 列表也會標出在備援上的 thread，長按可切回。每個 agent 都用完時，訊息會在用量重置後自動重送（可取消，管理電腦裡可關閉）。新增備援時會先建議同一個 agent 的其他登入，對話不會中斷。
 - Threads 分頁裡，bot 自己開的 thread（例行工作、bot 給自己的任務、其他 bot 的請求）預設不再顯示進行中、需要你或失敗的標記，收合的群組標題也不再因為它們一直掛著珊瑚紅點。想看的話，在 Threads 的篩選選單打開「顯示 bot 開的 thread 狀態」；這個選擇存在電腦上，帳號裡每台裝置都一樣。
 - bot 的聊天又能使用預設專案自己的 agent 設定（.mcp.json、CLAUDE.md、.claude 的設定和技能、AGENTS.md、.codex/config.toml），從專案即時連結、不是複製：已有專案的 bot 會自動開啟，新 bot 會在聊天裡詢問。bot 資料夾裡自己的檔案優先；專案的 MCP server 啟動失敗會顯示在聊天裡。可在 bot 設定的「專案的代理設定」關閉並查看用到哪些檔案：檔案依 agent 和種類（指示、設定、MCP 伺服器、技能…）分組並可收合，顯示數量與狀態，需要注意的群組會自動展開，點 Claude Code、Codex 等 agent 名稱可把它整組收起成一行總數（這台裝置會記住），檔案多時還能篩選。
@@ -30,9 +59,17 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在訊息中間（空格後或一行開頭）打 / 也會列出這個 bot 的技能，選一個就會放在你打 / 的地方；在它結尾按刪除鍵會整個刪掉。
 - 確認對話框的「取消」和要執行的按鈕改為並排在同一列，各有自己的底色；按鈕文字太長放不下時才會上下排列。
 - 長按自己的訊息可「回溯到這裡」：這則訊息和之後的內容會從聊天中移除、文字回到輸入框，bot 從那裡接著聊；bot 的資料夾有當時的版本時，也可以連同資料夾一起還原。之後傳給其他 bot 的訊息、任務和例行工作會保留。
+- 遠端螢幕打開鍵盤時，⌘ ⌥ ⌃ ⇧ 與方向鍵那一列會貼在鍵盤正上方，不再浮在畫面中間（直向和橫向都是）；直向時電腦畫面會完整顯示在這一列上方。有輸入框的對話框（例如重新命名電腦）也會置中在鍵盤上方，不再被推到最上面。
+- 修正：bot 詳情在有開發伺服器開了很多埠時，整頁會比螢幕還寬（標題被切掉、停止按鈕看不到）；點「專案」旁的 + 會讓 app 卡住。
+- 不在家時（透過 Cloudflare、Tailscale 或直接經網路）看電腦螢幕更順：以最長邊 1600 像素傳送，網路很慢時降到 1280，畫面不再一頓一頓；捲動也不會再被遺失的封包卡住。在同一個 Wi-Fi 下照樣是全解析度。
+- 網路斷線時，bot 和 thread 不再改用備援 agent（斷線時每個 agent 都一樣連不上），而是顯示「這台電腦離線了」並等網路恢復；網路回來後訊息自動重送，從清單第一個 agent（bot 自己的）開始。改用的備援需要登入、而前面的 agent 只是暫時達上限時，也會等前面的 agent 恢復後自動重送，不再卡在「需要你登入」。
+- 隱藏的 bot 改放在 Bots 列表底部的「已隱藏」區段（預設收合，標示數量），不再藏在管理電腦裡；點一下照常打開聊天，長按選「取消隱藏」就回到列表。
 
 ### en-US
-- The model panel now has Summarize long chats at its bottom right, beside the permissions: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (Default · 400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
+- Typing / in the middle of a message now also lists the agent's own installed skills (such as the ones in ~/.claude/skills); a picked one shows as a capsule in the box and the bot reads that skill first. Skills show as capsules anywhere in the box, Backspace removes one whole, and input methods such as Zhuyin keep working.
+- Summarize long chats moved to the middle of the model panel's bottom row, between Fast mode and the permissions, and its row in bot settings is gone, so it has one place: set the size at which this bot's chat is summarized (500K, say) right there; without one it shows the size from your Claude Code settings (400K). A size of 100K or more is also where Claude Code or Codex compacts on its own, in place of your own setting for them (threads too), so it can also go above it.
+- Advisor mode in bot settings is now called Thread settings: turned on, threads run on an agent, model and fallbacks of their own, apart from the chat's. It works as before.
+- Weekly usage is easy to find: a Usage limits card under Show status on the Settings tab shows each agent's tightest limit (usually the weekly one) as a bar; tap it for every limit. Every sheet's Close (top left) and action buttons (top right) are now the native iOS glass buttons.
 - When a bot or thread carries on with a fallback agent, the model button by the message box shows the agent, login and model in use with ↪; it opens on why (for example "Using Codex: Claude Code reached its usage limit, resets 3:00 PM") with Switch back to Claude Code, and a small dot shows once Claude Code has recovered. An agent or model picked there becomes the bot's own, the one it ran on first among its fallbacks; Threads marks threads on a fallback, with Switch back on a long press. When every agent is out of usage, the message goes out again once a limit resets (cancellable, and a switch in Manage computers). Adding a fallback suggests your other logins of the same agent first, which keep the conversation going.
 - In Threads, threads your bots started (routine runs, tasks a bot gave itself, other bots' requests) no longer show working, needs-you or failed marks by default, and a folded group's heading no longer keeps a coral dot because of them. To see them, turn on Show bot threads' status in the Threads filter menu; your computer keeps the choice, so it's the same on every device of your account.
 - A bot's chat can use its default project's own agent settings again (.mcp.json, CLAUDE.md, .claude settings and skills, AGENTS.md, .codex/config.toml), linked live from the project, not copied: on for bots that already had a project, and new bots ask in their chat. The bot's own files come first, and a project MCP server that fails to start shows in the chat. Project agent settings in the bot's settings turns it off and lists the files, grouped by agent and kind (instructions, settings, MCP servers, skills…) in folding groups with a count and status; a group that needs a look opens by itself, tapping an agent (Claude Code, Codex) folds all its groups into one line of totals (remembered on this device), and a filter finds a file in a long list.
@@ -54,6 +91,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Typing / in the middle of a message (after a space or at the start of a line) now lists the bot's skills too, and the one you pick goes where you typed the /; Delete at its end removes it whole.
 - Confirmation dialogs put Cancel and the action side by side in one row, each on its own fill; they stack only when a label is too long to fit.
 - Long-press one of your messages and choose Rewind to here: it and everything after it leave the chat, its text comes back to the message box, and the bot carries on from there. When the bot's folder has a version from then, Rewind with folder brings that back too. Messages to other bots, tasks and routines started since stay.
+- In the remote screen, the ⌘ ⌥ ⌃ ⇧ and arrow key row now sits right above the keyboard instead of floating mid-screen, in portrait and landscape; in portrait the computer's screen shows in full above it. Dialogs with a text field (such as renaming a computer) now center above the keyboard instead of being pushed to the top.
+- Fixed: a bot's details page could get wider than the screen when one of its dev servers listened on many ports (headings cut off, Stop buttons out of reach), and tapping + next to Projects froze the app.
+- Remote screen is smoother away from home (through Cloudflare, over Tailscale or straight over the internet): it's sent at up to 1600 pixels on its longest side, 1280 on a very slow link, so it keeps moving instead of stuttering, and scrolling no longer waits behind a lost packet. On the same Wi-Fi it stays at full sharpness.
+- When your computer loses its network, a bot or thread no longer moves on to a fallback agent (every agent fails the same way offline): it says the computer is offline and waits, and once the network is back your messages go out again on the first agent of the list, the bot's own. A fallback that needs a sign-in while an agent above it only hit a limit no longer leaves the thread waiting on you: it goes back to that agent once it recovers.
+- Hidden bots now sit in a Hidden section at the bottom of the Bots list (folded, with a count) instead of Manage computers: tap one to open its chat, or touch and hold it and choose Unhide to bring it back.
 
 ## 2.56.0
 ### zh-Hant

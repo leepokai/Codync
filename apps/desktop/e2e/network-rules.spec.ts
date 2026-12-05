@@ -29,6 +29,9 @@ test('a network rule takes one of four levels, and an Ask rule reads as one', as
 
     await openPage(page, 'Network')
     const dialog = appPage(page)
+    // Network is out of beta: its header carries no Beta pill.
+    await expect(dialog.locator('.settings-section-header h3', { hasText: /^Network$/ })).toBeVisible()
+    await expect(dialog.locator('.beta-tag')).toHaveCount(0)
     await expect(dialog.getByText('A computer no rule matches gets Auto.', { exact: false })).toBeVisible()
     // The network's own card: the access rules' cards above it have an Add rule of their own.
     await dialog.locator('section', { hasText: 'Who may message bots here' }).getByRole('button', { name: 'Add rule' }).click()

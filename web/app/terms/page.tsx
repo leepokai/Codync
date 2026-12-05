@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EMAIL, GITHUB } from "../links";
+import { canonical } from "../site";
 
-export const metadata: Metadata = { title: "Terms of Use", alternates: { canonical: "/terms" } };
+export const metadata: Metadata = { title: "Terms of Use", description: "The terms for using Codync, the free, open-source (Apache 2.0) app for messaging the AI agents on your own computer, and its free services.", ...canonical("/terms") };
 
 export default function Terms() {
   return (

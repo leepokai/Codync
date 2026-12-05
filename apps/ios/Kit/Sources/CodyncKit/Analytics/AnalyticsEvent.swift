@@ -55,6 +55,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
     /// is the merged-list bug (Group by computer off): 0 since its fix.
     case botDragRefused(grouped: Bool)
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    case hiddenSectionToggled(open: Bool)
+    /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
+    case botUnhidden(UnhideSource)
     /// The message box took a picked skill out whole: its chip, or Backspace at a skill word's end. Where it stood; never
     /// which skill.
     case skillChipRemoved(ChipPlace)
@@ -93,6 +97,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
+    case outsideThreadOpened(OutsideThread)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -170,6 +176,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
+    public enum OutsideThread: String, Sendable { case thread, reply }
+    public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
@@ -318,6 +326,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
+        case .hiddenSectionToggled: "hidden_section_toggled"
+        case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
@@ -337,6 +347,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .outsideThreadOpened: "outside_thread_opened"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -358,6 +369,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
+        case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
             var p: [String: Analytics.Value] = ["action": .string(action.rawValue), "from": .string(from.rawValue)]
@@ -397,6 +409,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
+        case let .hiddenSectionToggled(open): return ["open": .bool(open)]
+        case let .botUnhidden(source): return ["source": .string(source.rawValue)]
         case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]

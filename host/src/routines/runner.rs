@@ -563,7 +563,7 @@ pub fn start(hub: &Arc<Hub>) {
 fn tick(hub: &Arc<Hub>) -> Result<()> {
     hub.update_keep_awake();
     if let Err(error) = hub.routines.publish(hub) {
-        tracing::error!(%error, "routine result publication will retry");
+        tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
     }
     let now = now_ms();
     hub.routines.schedule_due(&hub.store, now, &hub.pause, |bot| hub.paused(bot))?;

@@ -6,11 +6,12 @@
 //! lately and the work the bot has under way ([`snapshot`]).
 
 use crate::LockExt;
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, StartedBy};
 use crate::chat::work::as_thread;
-use crate::hub::Hub;
+use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Lane, ROOM_PREFIX, Store, now_ms};
 use anyhow::Result;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// Room turns one session of a reply thread takes; the next starts a new one, which reads more of the room.
@@ -36,8 +37,8 @@ pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String,
     let key = turns_key(&id);
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
     // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
-    if turns >= MAX_TURNS && hub.runtime(&id).status == crate::hub::BotStatus::Idle {
-        hub.send_cmd(&id, Cmd::NewSession)?;
+    if turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
+        hub.send_cmd(&id, Cmd::NewSession(StartedBy::Rollover))?;
         turns = 0;
     }
     hub.store.kv_set(&key, &(turns + 1).to_string())?;
@@ -99,6 +100,25 @@ pub fn all(store: &Store) -> Vec<BotConfig> {
         Vec::new()
     });
     rows.into_iter().map(|row| row.config).filter(BotConfig::is_room).collect()
+}
+
+/// `member`'s reply threads that work now (or wait on the user, a card in their group), oldest first: the bot's
+/// `replyThreads` on the wire, `{group, status, activity, startedAt}`. They take no seat under `maxThreads`, so the
+/// apps list them with the bot's other threads outside its seats. Their runtime changing goes out as the member's
+/// state (`Hub::emit_bot` of a thread bot), so this stays current.
+pub fn working(hub: &Hub, member: &str) -> Value {
+    let suffix = format!(".{member}");
+    let mut rows: Vec<(String, crate::hub::Runtime)> = hub
+        .runtimes(|id| id.starts_with(ROOM_PREFIX) && id.ends_with(&suffix))
+        .into_iter()
+        .filter(|(_, rt)| matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou))
+        .collect();
+    rows.sort_by_key(|(_, rt)| rt.started_at);
+    let rows = rows.into_iter().filter_map(|(id, rt)| {
+        let group = id.strip_prefix(ROOM_PREFIX)?.strip_suffix(&suffix)?.to_owned();
+        Some(json!({"group": group, "status": rt.status, "activity": rt.activity, "startedAt": rt.started_at}))
+    });
+    Value::Array(rows.collect())
 }
 
 /// `member` left `group` (or one of them was deleted): its reply thread there goes, session and all.

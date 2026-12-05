@@ -50,6 +50,13 @@ export function rosterGroups<T extends { bot: Placed }>(items: T[], folded: read
   })
 }
 
+/** A block's Hidden section: its bots (a computer's `hiddenBots`, or several computers' at once) by name, as the
+ * user's language sorts them; its rows are on screen only while it's `open`. */
+export function hiddenSection<T extends { bot: { name: string } }>(items: T[], open: boolean): { items: T[]; open: boolean; shown: T[] } {
+  const sorted = [...items].sort((a, b) => a.bot.name.localeCompare(b.bot.name))
+  return { items: sorted, open, shown: open ? sorted : [] }
+}
+
 /** The rows on screen, top to bottom: a folded section's rows are left out. */
 export function shownRows<T>(lines: RosterLine<T>[]): T[] {
   return lines.flatMap((line) => (line.kind === 'row' ? [line.item] : line.kind === 'label' || line.folded ? [] : line.items))

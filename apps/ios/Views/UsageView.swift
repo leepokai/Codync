@@ -2,7 +2,7 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// One computer's usage (opened from the State tab): its name, what its agents have used, and behind a button
+/// One computer's usage (the Usage sheet, from the Settings tab's Usage card): its name, what its agents have used, and behind a button
 /// which agents show and in what order. A `List` for the system's reordering, in edit mode only while arranging,
 /// which is what limits a drag to the handle.
 struct UsageView: View {
@@ -124,6 +124,36 @@ private struct Mascot: View {
 
     var body: some View {
         ProviderMascot(provider, size: 20, style: UsageIconStyle(rawValue: usageIconStyle) ?? .character)
+    }
+}
+
+/// The Settings tab's Usage card: each shown agent's tightest limit (the weekly one, most often) as a bar, so how much
+/// is left shows without opening anything; a tap opens the whole Usage sheet.
+struct UsageSummary: View {
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        let providers = model.usage.providers
+        VStack(alignment: .leading, spacing: 16) {
+            RowLabel("Usage limits", systemImage: "chart.bar.fill", chevron: true)
+            if providers.allSatisfy({ $0.tightest == nil }) {
+                Text(L10n.tr("No usage information yet."))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.secondary)
+            }
+            ForEach(providers) { provider in
+                if let window = provider.tightest {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Mascot(provider: provider)
+                            Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                        }
+                        WindowLimit(window: window, tint: provider.widgetTint)
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

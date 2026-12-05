@@ -111,6 +111,8 @@ export const prefs = {
   /** Folded roster sections, by name: on this device only. */
   rosterSectionOrder: pref<Record<string, string[]>>('rosterSectionOrder', {}),
   collapsedRosterSections: pref<string[]>('collapsedRosterSections', []),
+  /** Roster blocks whose Hidden section is unfolded (a computer's id, or the merged list's): on this device only; folded by default. */
+  openHiddenSections: pref<string[]>('openHiddenSections', []),
   /** Folded groups of the Threads list, by the group's key: on this device only. */
   foldedThreadSections: pref<string[]>('foldedThreadSections', []),
   /** Folded computers of the Workflows list, by computer id: on this device only. */

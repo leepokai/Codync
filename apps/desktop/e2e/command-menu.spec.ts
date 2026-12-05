@@ -20,12 +20,13 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
 
-    // Fast mode first, then Side question, then the bot's skill.
+    // Fast mode first, then Side question and New session, then the bot's skill.
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(4)
     await expect(rows.nth(0)).toContainText('Fast mode')
     await expect(rows.nth(1)).toContainText('Side question')
-    await expect(rows.nth(2)).toContainText('Checks the list')
+    await expect(rows.nth(2)).toContainText('New session')
+    await expect(rows.nth(3)).toContainText('Checks the list')
     // The outline every floating layer has.
     expect(await page.locator('.composer-menu').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth)).toBe('1px')
 
@@ -35,14 +36,15 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowDown')
     await field.press('ArrowDown')
+    await field.press('ArrowDown')
     await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
     await field.press('ArrowUp')
-    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'true')
 
     // Off the end of the draft, they move the caret and leave the highlight.
     await field.press('Home')
     await field.press('ArrowDown')
-    await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'true')
     await field.press('End')
 
     // Return fills in the skill and sends nothing.
@@ -67,13 +69,13 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
 
     // Escape hides the list and leaves the draft, until the draft changes.
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(4)
     await field.press('Escape')
     await expect(list).toHaveCount(0)
     await expect(field).toHaveAttribute('data-value', '/')
     await field.fill('')
     await field.fill('/')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(4)
 
     // Return runs Fast mode here: the box empties and the row now offers the opposite.
     await field.fill('/fa')

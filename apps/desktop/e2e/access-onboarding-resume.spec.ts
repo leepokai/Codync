@@ -16,7 +16,7 @@ test('computer access setup picks up after the app reopens, and forgets the page
     await page.reload()
     // Screen recording, or a later page once it is granted: never Codync Screen (1 / 4) again.
     await expect(setup.getByText(/^[234] \/ 4$/)).toBeVisible()
-    await setup.getByRole('radio', { name: 'GitHub Star' }).or(setup.getByRole('button', { name: 'GitHub Star' })).first().click()
+    await setup.getByRole('tab', { name: 'GitHub Star' }).click()
     await setup.getByRole('button', { name: /Get started/ }).click()
     await expect(setup).toHaveCount(0)
     expect(await page.evaluate(() => localStorage.getItem('accessOnboardingPage'))).toBe('null')

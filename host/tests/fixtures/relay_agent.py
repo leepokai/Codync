@@ -5,13 +5,18 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 (ACP's -32000); while `<name>.revoked` exists, only a process started before it does (it holds the sign-in that file
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
+While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
+While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
 the login's other windows with room) and fails with the usage-limit error. Every request goes to
-`<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in."""
+`<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
+While `<name>.unreachable` exists, every prompt fails the way Claude's adapter (0.114) reports an API it can't reach:
+the network down, or a firewall in the way. While `<name>.authtext` exists, every prompt fails with an internal error
+whose text alone says it's about signing in (no ACP code, no category)."""
 
 import json
 import os
@@ -26,6 +31,11 @@ LIMIT = {
     "code": -32603,
     "message": "Internal error: You've hit your limit · resets 3pm (Asia/Taipei)",
     "data": {"errorKind": "rate_limit"},
+}
+UNREACHABLE = {
+    "code": -32603,
+    "message": "Internal error: API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)",
+    "data": {"errorKind": "server_error"},
 }
 sessions = 0
 model = None
@@ -67,8 +77,19 @@ for line in sys.stdin:
     elif method == "session/prompt":
         sid = params["sessionId"]
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
-        if os.path.exists(f"{NAME}.signedout") or revoked:
+        if os.path.exists(f"{NAME}.unreachable"):
+            send({"id": message["id"], "error": UNREACHABLE})
+        elif os.path.exists(f"{NAME}.authtext"):
+            send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: Authentication failed"}})
+        elif os.path.exists(f"{NAME}.signedout") or revoked:
             send({"id": message["id"], "error": {"code": -32000, "message": "Authentication required"}})
+        elif os.path.exists(f"{NAME}.error.json"):
+            with open(f"{NAME}.error.json", encoding="utf-8") as f:
+                send({"id": message["id"], "error": json.load(f)})
+        elif os.path.exists(f"{NAME}.quota"):
+            for text in ["Usage Limit Reached", "\nYou have reached your current quota for this period."]:
+                update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+            send({"id": message["id"], "result": {"stopReason": "refusal"}})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()

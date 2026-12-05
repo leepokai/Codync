@@ -222,13 +222,23 @@ impl Actor {
     /// line: the chat shows the folder or model in the bot's settings, not as a step of its conversation. A handoff
     /// already owed carries it as it is; with no session and none owed there is no conversation to carry.
     pub(in crate::agent::bot) fn changed_in_place(&mut self, change: Change) {
+        self.owe_in_place(change, false);
+    }
+
+    /// The chain moved the bot to another model on its login (`settle_model`): the agent reopens its session on it,
+    /// and only when that fails is the recap told (`Owed::resume`).
+    pub(in crate::agent::bot) fn changed_model_in_place(&mut self) {
+        self.owe_in_place(Change::Model, true);
+    }
+
+    fn owe_in_place(&mut self, change: Change, resume: bool) {
         if self.owed().is_some() || (change == Change::Model && self.session_id.is_none()) {
             return;
         }
         self.owe_recap();
         let Some((from, session)) = self.relay.recap.clone() else { return };
         let login = Some(fallback::login::of(&self.cfg));
-        keep(&self.hub, &self.base.id, &Owed { line: None, change: Some(change), from, session, login, resume: false });
+        keep(&self.hub, &self.base.id, &Owed { line: None, change: Some(change), from, session, login, resume });
     }
 
     /// A rewind (`rewind`): the session was let go, so the next message carries a recap of the chat as it stands now,

@@ -57,7 +57,7 @@ pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
-pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
+pub use work::{CutIn, DetailRow, DetailSection, Offers, Outline, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
 pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
 pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};

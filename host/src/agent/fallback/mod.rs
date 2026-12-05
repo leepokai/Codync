@@ -1,12 +1,14 @@
 //! A bot's fallback chain: when its agent can't answer (out of usage, rate limited, signed out, won't start), the
 //! next agent in its list carries on in the same chat, and the bot goes back once its own agent rests enough.
-//! Step 0 is the bot's own agent; step `n` is `fallbacks[n - 1]`. What tells the steps apart is `login`; which
-//! failures move on is `reason`; how long a login rests is `rest`, shared by every bot on the computer; what the
-//! next agent is told is `carry`. The actor's side is `agent::bot::fallback`. Design: `docs/features/agent-fallback.md`.
+//! Step 0 is the bot's own agent; step `n` is `fallbacks[n - 1]`. What tells the steps apart is their login (`login`)
+//! and model (`step_key`): one login comes again with another model. Which failures move on is `reason`; how long a
+//! login, or one model on it, rests is `rest`, shared by every bot on the computer; what the next agent is told is
+//! `carry`. The actor's side is `agent::bot::fallback`. Design: `docs/features/agent-fallback.md`.
 
 pub mod carry;
 pub mod chain;
 pub mod login;
+pub mod network;
 pub mod reason;
 pub mod resend;
 pub mod rest;
@@ -16,6 +18,7 @@ pub use reason::Reason;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Result, bail};
+use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -55,7 +58,7 @@ pub fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
     }
 }
 
-/// The bot as its threads run it: in Advisor mode on its threads' agent (`thread_agent`) and their fallbacks, as a
+/// The bot as its threads run it: with Thread settings on on its threads' agent (`thread_agent`) and their fallbacks, as a
 /// step on that agent runs, everything else the bot's; otherwise the bot as it is. The picked mode carries as it is (an
 /// agent without it runs its stand-in, `Modes::stand_in`), and the chat's Fast mode (a model option) stays with it.
 pub fn threads(cfg: &BotConfig) -> BotConfig {
@@ -64,46 +67,108 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
     BotConfig { fast_mode: cfg.fast_mode && !other, fallbacks: cfg.thread_fallbacks.clone(), ..on(cfg, agent) }
 }
 
-/// Whether the agent heading `cfg`'s chain can answer again: its login and its model aren't resting, so a
-/// conversation on a fallback goes back to it on its next turn (`headBack` on the wire).
-pub fn head_back(store: &Store, cfg: &BotConfig) -> bool {
-    let (login, now) = (login(cfg, 0), crate::store::now_ms());
-    let model = codync_agent::models_chain::Family::of(&cfg.backend, cfg.model.as_deref());
-    rest::get(store, &login, now).is_none()
-        && model.is_none_or(|m| rest::model_resting(store, &login, m, now).is_none())
+/// The rest of the agent heading `cfg`'s chain at `now`: its login's, else its own model's on it. None: it can answer
+/// again, so a conversation on a fallback goes back to it on its next turn (`headBack` on the wire).
+pub fn head_rest(store: &Store, cfg: &BotConfig, now: i64) -> Option<rest::Rest> {
+    let (login, model) = (login(cfg, 0), rest::model_key(&cfg.backend, cfg.model.as_deref()));
+    rest::get(store, &login, now).or_else(|| rest::model_resting(store, &login, &model, now))
 }
 
-/// The first step, in order, whose login `passed` doesn't pass over and that isn't resting at `now`.
-pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
-    (0..steps(cfg)).find(|&s| {
-        let login = login(cfg, s);
-        !passed(&login) && rest::get(store, &login, now).is_none()
+/// The model step `step` runs at `now`: its own, unless its own limit is used up on its login (`rest::model_resting`)
+/// while no other step of the chain is on that login, then the first of the agent's next models that isn't
+/// (`Family::next`, Claude Code's). With another step on that login the user's chain says what comes next.
+pub fn model_for(store: &Store, cfg: &BotConfig, step: usize, now: i64) -> Option<String> {
+    let (login, backend, own) = (login(cfg, step), backend(cfg, step), model(cfg, step));
+    let resting = |m: Option<&str>| rest::model_resting(store, &login, &rest::model_key(backend, m), now).is_some();
+    if !resting(own) || shares_login(cfg, step) {
+        return own.map(str::to_owned);
+    }
+    let next = Family::of(backend, own).and_then(|f| f.next().iter().find(|n| !resting(Some(n.as_str()))).copied());
+    next.map_or_else(|| own.map(str::to_owned), |n| Some(n.as_str().to_owned()))
+}
+
+/// Whether another step of `cfg`'s chain runs on step `step`'s login.
+pub fn shares_login(cfg: &BotConfig, step: usize) -> bool {
+    let on = login(cfg, step);
+    (0..steps(cfg)).any(|s| s != step && login(cfg, s) == on)
+}
+
+/// Step `step`'s rest at `now`: its login's, else the one of the model it runs (`model_for`) on that login.
+pub fn step_rest(store: &Store, cfg: &BotConfig, step: usize, now: i64) -> Option<rest::Rest> {
+    let on = login(cfg, step);
+    rest::get(store, &on, now).or_else(|| {
+        let model = rest::model_key(backend(cfg, step), model_for(store, cfg, step, now).as_deref());
+        rest::model_resting(store, &on, &model, now)
     })
 }
 
-/// The bot as a new turn of its starts at `now`: on the first step whose login isn't resting (its own agent when
-/// every one is).
+/// The first step, in order, that `passed` doesn't pass over (by its login, or its `step_key` on the model it runs)
+/// and that isn't resting at `now` (`step_rest`).
+pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
+    (0..steps(cfg)).find(|&s| {
+        let on = login(cfg, s);
+        let key = step_key(&on, model_for(store, cfg, s, now).as_deref());
+        !passed(&on) && !passed(&key) && step_rest(store, cfg, s, now).is_none()
+    })
+}
+
+/// The bot as a new turn of its starts at `now`: on the first step that isn't resting (its own agent when every one
+/// is).
 pub fn starting(store: &Store, cfg: &BotConfig, now: i64) -> BotConfig {
     effective(cfg, first_step(store, cfg, now, |_| false).unwrap_or(0))
 }
 
-/// The step that runs on login `login`, if the chain has it.
-pub fn step_of(cfg: &BotConfig, login: &str) -> Option<usize> {
-    (0..steps(cfg)).find(|&s| self::login(cfg, s) == login)
+/// The step `key` names (a `step_key`, or a login alone): the one on its login and model, else the first on its login
+/// (a model `model_for` put it on, or a key kept before steps had models).
+pub fn step_of(cfg: &BotConfig, key: &str) -> Option<usize> {
+    let on = key.split_once('\n').map_or(key, |(login, _)| login);
+    (0..steps(cfg)).find(|&s| self::key(cfg, s) == key).or_else(|| (0..steps(cfg)).find(|&s| login(cfg, s) == on))
 }
 
-/// Drops fallbacks that repeat an earlier login (the bot's own included), as when the user makes a fallback the
-/// bot's own agent. The same agent on another of its login profiles is another login.
+/// What tells a step apart: its login (`login`) and its model, the agent's default (none, empty or `default`) one
+/// model. A login alone, without the line break, is the whole login: what a turn passes over when the login failed.
+pub fn step_key(login: &str, model: Option<&str>) -> String {
+    format!("{login}\n{}", same_model(model).unwrap_or_default())
+}
+
+/// A model as the chain compares it: none, empty and `default` are all the agent's default.
+fn same_model(model: Option<&str>) -> Option<&str> {
+    model.filter(|m| !m.is_empty() && *m != "default")
+}
+
+/// The `step_key` of the bot as it runs (`cfg`, on its agent and model now).
+pub fn key_of(cfg: &BotConfig) -> String {
+    step_key(&login::of(cfg), cfg.model.as_deref())
+}
+
+/// The `step_key` of step `step`.
+pub fn key(cfg: &BotConfig, step: usize) -> String {
+    step_key(&login(cfg, step), model(cfg, step))
+}
+
+/// The `step_key` of fallback `f`.
+fn fallback_key(f: &Fallback) -> String {
+    step_key(&step_login(f), f.model.as_deref())
+}
+
+/// The model of step `step`, as set up.
+pub fn model(cfg: &BotConfig, step: usize) -> Option<&str> {
+    fallback_at(cfg, step).map_or(cfg.model.as_deref(), |f| f.model.as_deref())
+}
+
+/// Drops fallbacks that repeat an earlier step, the bot's own included: the same login on the same model (as when the
+/// user makes a fallback the bot's own agent). The same agent on another of its login profiles is another login, and
+/// one login on another model another step.
 pub fn tidy(cfg: &mut BotConfig) {
-    let mut seen = HashSet::from([login::of(cfg)]);
-    cfg.fallbacks.retain(|f| seen.insert(step_login(f)));
-    // Advisor mode: the threads' chain starts at their own agent, and there is none without it.
-    let Some(threads) = cfg.thread_agent.as_ref().map(step_login) else {
+    let mut seen = HashSet::from([key(cfg, 0)]);
+    cfg.fallbacks.retain(|f| seen.insert(fallback_key(f)));
+    // Thread settings: the threads' chain starts at their own agent, and there is none without it.
+    let Some(threads) = cfg.thread_agent.as_ref().map(fallback_key) else {
         cfg.thread_fallbacks.clear();
         return;
     };
     let mut seen = HashSet::from([threads]);
-    cfg.thread_fallbacks.retain(|f| seen.insert(step_login(f)));
+    cfg.thread_fallbacks.retain(|f| seen.insert(fallback_key(f)));
 }
 
 /// The login step `f` runs on (`login`).
@@ -111,7 +176,7 @@ pub fn step_login(f: &Fallback) -> String {
     login::key(&f.backend, f.command.as_deref(), f.login_profile.as_deref())
 }
 
-/// The login step `step` runs on (`login`): what tells the chain's steps apart, and whose usage a rest is about.
+/// The login step `step` runs on (`login`): whose usage a rest is about, and where its session is parked.
 pub fn login(cfg: &BotConfig, step: usize) -> String {
     fallback_at(cfg, step).map_or_else(|| login::of(cfg), step_login)
 }
@@ -123,21 +188,21 @@ pub fn saved_steps<'a>(saved: &'a [Fallback], agents: &[&str]) -> Vec<Option<&'a
 }
 
 /// The agents of `cfg`'s chain that are resting at `now` (`resting` on the bot's wire shape), and the models resting
-/// on their logins (with `model`: the family, see `rest::record_model`).
+/// on their logins (with `model`: Claude Code's model family, or the model's id, see `rest::model_key`).
 pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     let mut out = Vec::new();
-    // Advisor mode's threads' chain as well, so its rows say so too.
+    // Thread settings' threads' chain as well, so its rows say so too.
     for cfg in chains(cfg) {
         for s in 0..steps(&cfg) {
             let on = login(&cfg, s);
             let profile = fallback_at(&cfg, s).map_or(cfg.login_profile.as_ref(), |f| f.login_profile.as_ref());
             let agent = backend(&cfg, s);
             let whole = rest::get(store, &on, now).map(|r| (None, r));
-            let models = rest::model_rests(store, &on, now).into_iter().map(|(family, r)| (Some(family), r));
+            let models = rest::model_rests(store, &on, now).into_iter().map(|(model, r)| (Some(model), r));
             for (model, r) in whole.into_iter().chain(models) {
                 let mut rests = json!({"agent": agent, "loginProfile": profile, "until": r.until, "reason": r.reason});
                 if let Some(model) = model {
-                    rests["model"] = model.as_str().into();
+                    rests["model"] = model.into();
                 }
                 if !out.contains(&rests) {
                     out.push(rests);
@@ -148,16 +213,21 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     out
 }
 
-/// `cfg`'s chain, and in Advisor mode its threads' too.
+/// `cfg`'s chain, and with Thread settings on its threads' too.
 fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
     std::iter::once(Cow::Borrowed(cfg)).chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
+}
+
+/// Whether a login `is` picks out is a step of one of `cfg`'s chains.
+fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
+    chains(cfg).any(|c| (0..steps(&c)).any(|s| is(&login(&c, s))))
 }
 
 /// Login `rested` started or stopped resting: every bot that uses it shows it.
 pub fn tell_bots(hub: &Hub, rested: &str) {
     let Ok(rows) = hub.store.bots() else { return };
     for row in rows.iter().filter(|r| !r.deleted && !r.config.is_group()) {
-        if chains(&row.config).any(|cfg| (0..steps(&cfg)).any(|s| login(&cfg, s) == rested)) {
+        if uses(&row.config, |l| l == rested) {
             hub.emit_bot(&row.config.id);
             // A thread's row, which says how its head rests, is its bot's.
             if let Some(owner) = &row.config.thread_of {
@@ -194,30 +264,35 @@ pub fn end_rest(hub: &Hub, login: &str) {
 
 /// Agent `backend` is signed in now on `login_profile`, or on the computer's own login: that login's rests for
 /// being signed out are over (one for usage stays), so bots that moved on to a fallback come back on their next
-/// message.
+/// message. A turn waiting on a chain with that login goes out now, rested for it or not (one that stopped there while
+/// an agent above it rests for a limit, `go_back_to_top_when_ready`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
+    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
 }
 
-/// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no login twice
-/// (the bot's own included): an agent appears again only on another of its login profiles. Falling back between one
-/// agent's models is that agent's own setting.
+/// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no step twice (the bot's
+/// own included): an agent appears again on another of its login profiles, or on the same one with another model.
 pub fn check(cfg: &BotConfig) -> Result<()> {
     // A thread's head may be a login its bot's chain doesn't have: every step of that chain is behind it (`chain`).
     let max = MAX_FALLBACKS + usize::from(cfg.thread_of.is_some());
     if cfg.fallbacks.len() > max {
         bail!("a bot has at most {MAX_FALLBACKS} fallbacks");
     }
-    let mut seen = HashSet::from([login::of(cfg)]);
+    let mut seen = HashSet::from([key(cfg, 0)]);
     for f in &cfg.fallbacks {
         let custom = f.command.as_deref().is_some_and(|c| !c.trim().is_empty());
         if !custom && !codync_agent::backends::is_known(&f.backend) {
             bail!("unknown fallback agent {}", f.backend);
         }
-        if !seen.insert(step_login(f)) {
-            bail!("{} is already in this bot's agents: each agent appears once per login profile", name(&f.backend));
+        if !seen.insert(fallback_key(f)) {
+            bail!(
+                "{} is already in this bot's agents on that model: an agent appears again on another login profile or \
+                 with another model",
+                name(&f.backend)
+            );
         }
     }
     Ok(())
@@ -283,11 +358,14 @@ mod tests {
         // The bot's own agent on a login profile leaves the computer's own login free for a fallback.
         cfg.login_profile = Some("a1".into());
         tidy(&mut cfg);
-        assert_eq!(cfg.fallbacks.len(), 2, "the step on the bot's own login profile goes");
+        assert_eq!(cfg.fallbacks.len(), 3, "the bot's own login profile on another model stays");
+        cfg.fallbacks[0].model = Some("opus".into());
+        tidy(&mut cfg);
+        assert_eq!(cfg.fallbacks.len(), 2, "the bot's own step goes");
     }
 
     #[test]
-    fn in_advisor_mode_threads_run_on_their_own_agent_and_fallbacks() {
+    fn with_thread_settings_threads_run_on_their_own_agent_and_fallbacks() {
         let step = |backend: &str, model: &str| Fallback {
             backend: backend.into(),
             model: Some(model.into()),
@@ -295,12 +373,12 @@ mod tests {
         };
         let base = BotConfig { mode: Some("acceptEdits".into()), fast_mode: true, ..bot(&[("codex", None)]) };
         assert_eq!(threads(&base).backend, "claude", "off: the chat's own agent");
-        let advisor = BotConfig {
+        let thread_settings = BotConfig {
             thread_agent: Some(step("codex", "gpt-5")),
             thread_fallbacks: vec![step("gemini", "pro")],
             ..base.clone()
         };
-        let on = threads(&advisor);
+        let on = threads(&thread_settings);
         assert_eq!(
             (on.backend.as_str(), on.model.as_deref(), on.mode.as_deref(), on.fast_mode),
             ("codex", Some("gpt-5"), Some("acceptEdits"), false),
@@ -312,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn advisor_modes_chain_starts_at_the_threads_agent_and_goes_with_it() {
+    fn thread_settings_chain_starts_at_the_threads_agent_and_goes_with_it() {
         let mut cfg = bot(&[]);
         cfg.thread_agent = Some(Fallback { backend: "codex".into(), ..Fallback::default() });
         cfg.thread_fallbacks = bot(&[("claude", None), ("codex", None), ("gemini", None), ("gemini", None)]).fallbacks;
@@ -369,20 +447,69 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_names_each_agent_once() {
+    fn the_chain_names_each_step_once() {
         crate::agent::init_runtime();
         assert!(check(&bot(&[("codex", None), ("gemini", None)])).is_ok());
-        assert!(check(&bot(&[("claude", Some("sonnet"))])).is_err(), "the bot's own agent again");
-        assert!(check(&bot(&[("codex", None), ("codex", Some("o3"))])).is_err());
+        assert!(check(&bot(&[("claude", Some("sonnet"))])).is_ok(), "the bot's own login on another model");
+        assert!(check(&bot(&[("claude", Some("opus"))])).is_err(), "the bot's own step again");
+        assert!(check(&bot(&[("codex", None), ("codex", Some("o3"))])).is_ok());
+        assert!(check(&bot(&[("codex", None), ("codex", Some("default"))])).is_err(), "default is no model");
         assert!(check(&bot(&[("no-such-agent", None)])).is_err());
         assert!(check(&bot(&[("codex", None), ("gemini", None), ("cursor", None), ("qwen", None)])).is_err());
     }
 
     #[test]
-    fn making_a_fallback_the_bots_own_agent_drops_it_from_the_list() {
-        let mut cfg = bot(&[("codex", None), ("gemini", None), ("codex", Some("o3"))]);
+    fn making_a_fallback_the_bots_own_step_drops_it_from_the_list() {
+        let mut cfg = bot(&[("codex", None), ("gemini", Some("opus")), ("codex", Some("o3")), ("codex", Some(""))]);
         cfg.backend = "gemini".into();
         tidy(&mut cfg);
-        assert_eq!(cfg.fallbacks.iter().map(|f| f.backend.as_str()).collect::<Vec<_>>(), ["codex"]);
+        let steps: Vec<_> = cfg.fallbacks.iter().map(|f| (f.backend.as_str(), f.model.as_deref())).collect();
+        assert_eq!(steps, [("codex", None), ("codex", Some("o3"))], "its own step, and codex's default again, go");
+    }
+
+    #[test]
+    fn steps_on_one_login_are_told_apart_by_their_model() {
+        let cfg = bot(&[("claude", Some("sonnet")), ("codex", None), ("claude", Some("haiku"))]);
+        assert_eq!(step_of(&cfg, &key(&cfg, 2)), Some(2));
+        assert_eq!(step_of(&cfg, &key(&cfg, 3)), Some(3));
+        assert_eq!(step_of(&cfg, &key_of(&effective(&cfg, 3))), Some(3), "the bot as it runs a step");
+        assert_eq!(step_of(&cfg, "claude"), Some(0), "a login alone, kept before steps had models: its first step");
+        assert_eq!(
+            step_of(&cfg, &step_key("claude", Some("fable"))),
+            Some(0),
+            "a model no step has: the login's first"
+        );
+        assert!(shares_login(&cfg, 0) && !shares_login(&cfg, 2));
+        assert_eq!(step_key("codex", None), step_key("codex", Some("default")));
+    }
+
+    #[test]
+    fn a_resting_model_passes_over_its_step_and_a_resting_login_every_step_on_it() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let cfg = bot(&[("claude", Some("sonnet")), ("codex", None)]);
+        let now = crate::store::now_ms();
+        assert_eq!(first_step(&store, &cfg, now, |_| false), Some(0));
+        // Opus's own limit: the chain's next step on the login, Sonnet, not Claude Code's own next model.
+        rest::record_model(&store, "claude", "opus", Reason::UsageLimit, now, None);
+        assert_eq!(model_for(&store, &cfg, 0, now).as_deref(), Some("opus"), "the user's chain says what's next");
+        assert_eq!(first_step(&store, &cfg, now, |_| false), Some(1));
+        assert_eq!(step_rest(&store, &cfg, 0, now).map(|r| r.reason), Some(Reason::UsageLimit));
+        assert!(head_rest(&store, &cfg, now).is_some());
+        // A turn that passed over Sonnet's step goes on to Codex.
+        let sonnet = step_key("claude", Some("sonnet"));
+        assert_eq!(first_step(&store, &cfg, now, |k| k == sonnet), Some(2));
+        // The whole login rests: both its steps.
+        rest::clear_model(&store, "claude", "opus");
+        rest::record(&store, "claude", Reason::OutOfCredits, now, None);
+        assert_eq!(first_step(&store, &cfg, now, |_| false), Some(2));
+        assert_eq!(first_step(&store, &cfg, now, |k| k == "codex"), None);
+
+        // With one step on the login, Claude Code's own next model takes it on, on the same step.
+        let lone = bot(&[("codex", None)]);
+        rest::clear(&store, "claude");
+        rest::record_model(&store, "claude", "opus", Reason::UsageLimit, now, None);
+        assert_eq!(model_for(&store, &lone, 0, now).as_deref(), Some("sonnet"));
+        assert_eq!(first_step(&store, &lone, now, |_| false), Some(0));
+        assert!(head_rest(&store, &lone, now).is_some(), "its own model still rests");
     }
 }

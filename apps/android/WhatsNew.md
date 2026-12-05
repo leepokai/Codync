@@ -7,42 +7,66 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.57.3
+### zh-Hant
+- 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
+- 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
+- 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
+- 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
+- 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
+- 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
+- 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
+- 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
+- 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
+- Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
+### en-US
+- Send /new alone to start a new session; a New session divider marks where the agent stops reading.
+- A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
+- Fallbacks can use another model on one account.
+- Download saves a file to Downloads/Codync; hold the card to Share it.
+- A skill at the start (like /ego-browser) shows as a capsule too.
+- Old threads are deleted after 30 days unless kept in Computers.
+- Approval answers use the agent's own words.
+- Network (bots messaging across computers) is out of beta.
+- A sent message rises in and brings the chat back down.
+- Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
+- Bot details list threads outside the limit in a dashed card.
+
 ## 2.57.2
 ### zh-Hant
-- 模型面板右下角可設摘要長對話的大小。
-- 模型按鈕標出備援、可切回；用量重置時自動重送。
+- 壓縮對話移到模型面板底部中間。
+- 「顧問模式」改名為「Thread 設定」。
+- 「設定」新增每週用量卡片。
+- 模型按鈕標出備援、可切回；用量重置或斷網恢復後自動重送。
 - 連接器有自己的頁面，按「連線」才連。
 - 「依狀態分組」取代「依狀態排序」，標題附數量。
-- 專案的 agent 設定（.mcp.json、CLAUDE.md）即時連結，可依 agent 收合、篩選。
-- Bot 開的 thread 預設不顯示狀態，可在 Threads 篩選打開。
+- 專案的 agent 設定即時連結，可依 agent 收合、篩選。
+- Bot 開的 thread 預設不顯示狀態。
 - Thread 右上角：用量圓環、「再試一次」和「…」選單。
-- 接近用量上限而等待的工作會寫原因。
-- bot 設定新增「接近用量上限時放慢」，預設關閉。
-- 「推理強度」滑桿看得見了，有觸感回饋。
-- Android 12 以下打開 artifact 不再閃退。
+- 接近用量上限的工作會寫原因，也可選擇放慢。
+- 「推理強度」滑桿有觸感回饋；Android 12 以下打開 artifact 不再閃退。
 - 分頁通知點變小；新載入圖示；可跨電腦拖曳排序 bot。
-- 移除的連接器或技能不再顯示已加入。
-- 連接器缺執行環境會標示；起不來不再卡住聊天。
-- 權限只剩 agent 的模式，在模型面板右下角選。
-- 選的技能顯示為標籤；訊息中間打 / 也列出技能。
-- 確認對話框的按鈕改為並排。
-- 長按自己的訊息可回溯聊天。
+- 移除的連接器或技能不再顯示已加入；缺執行環境會標示。
+- 權限在模型面板右下角選。
+- 技能在輸入框裡是膠囊；中間打 / 也列出 agent 技能。
+- 確認對話框的按鈕並排；長按自己的訊息可回溯聊天。
+- 開發伺服器開了很多埠時，列上仍看得到它的名稱。
+- 遠端螢幕在外更順。
+- 隱藏的 bot 在列表底部「已隱藏」，長按取消隱藏。
+
 ### en-US
-- Model panel: summary size.
-- Fallbacks: Switch back, resend.
-- Group by status.
-- Agent settings: live; fold, filter.
-- Bot threads hide status.
-- Threads: usage ring, Try again, menu.
-- Near limits: tasks say why; Slow down.
-- Effort haptics; Android ≤12 fix.
-- Smaller dots, new loader.
-- Removed extensions lose Added.
-- Connectors: own page, Connect.
-- Permissions: one menu, model panel.
-- Skills as tags; / mid-text.
-- Dialog buttons side by side.
-- Rewind: long-press your message.
+- Summarize: model panel. Advisor mode → Thread settings.
+- Settings: weekly usage.
+- Fallbacks: back, resend; offline waits.
+- Group by status; agent settings fold, filter.
+- Thread menu, usage, Try again; bot threads hide status.
+- Near limits: why; Slow down.
+- Effort haptics; Android ≤12 fix. Connectors: own page.
+- Permissions: model panel. Skill capsules, / mid-text.
+- Rewind: long-press a message.
+- Dev servers keep names; remote screen smoother.
+- Hidden bots: Hidden section.
 
 ## 2.56.0
 ### zh-Hant

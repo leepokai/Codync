@@ -18,6 +18,14 @@ export function compactionLabel(threshold: CompactionThreshold, own: number | nu
   return { title: PRESETS.find((p) => p.id === threshold)?.title ?? PRESETS[0].title, verbatim: false }
 }
 
+/** The model panel footer's short value: a size as it is, Auto as the size the agent compacts at by the user's
+ *  settings (`own`) or plain `Auto`, another preset's phrase (translated where it shows). */
+export function compactionValue(threshold: CompactionThreshold, own: number | null = null): { title: string; verbatim: boolean } {
+  if (typeof threshold === 'number') return { title: sizeLabel(threshold), verbatim: true }
+  if (threshold === 'off') return own ? { title: sizeLabel(own), verbatim: true } : { title: 'Auto', verbatim: false }
+  return compactionLabel(threshold)
+}
+
 /** A typed size as one the window takes: to the nearest step, within `min` and `max`. */
 export function fitSize(sizes: CompactionSizes, tokens: number): number {
   const step = Math.max(sizes.step, 1)

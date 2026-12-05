@@ -5,7 +5,7 @@
 mod kept;
 
 pub use kept::Adoptions;
-pub(crate) use kept::{Keeping, Kept, OpenSeg, Unkept, left_running, report, save, stop};
+pub(crate) use kept::{Keeping, Kept, OpenSeg, Tie, Unkept, left_running, report, save, stop};
 
 use crate::hub::Hub;
 use codync_agent::acp::Acp;
@@ -30,7 +30,10 @@ pub async fn enable(hub: &Hub) {
             let _ = SHIM.set(codync_agent::shim::Shim { program, args: vec![SUBCOMMAND.into()], dir: dir() });
         }
         Err(error) => {
-            tracing::warn!(%error, "agents won't outlive the host: its executable couldn't be copied");
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "agents won't outlive the host: its executable couldn't be copied"
+            );
             report(hub, Keeping::Unavailable(Unavailable::NoCopy), None);
         }
     }
@@ -44,7 +47,7 @@ async fn warm(program: PathBuf) {
     command.arg("--version").stdout(std::process::Stdio::null()).kill_on_drop(true);
     match tokio::time::timeout(std::time::Duration::from_secs(30), command.status()).await {
         Ok(Ok(_)) => {}
-        Ok(Err(error)) => tracing::warn!(%error, "couldn't run the shims' program"),
+        Ok(Err(error)) => tracing::warn!(error = format!("{error:#}"), "couldn't run the shims' program"),
         Err(_) => tracing::warn!("the shims' program didn't answer --version in 30 s: stopped it"),
     }
 }

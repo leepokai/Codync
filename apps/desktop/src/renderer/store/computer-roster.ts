@@ -3,10 +3,11 @@ import { computerOrders, MERGED, mergedRoster, savedOrder } from '../lib/merged-
 import { renamedSectionOrder } from '../lib/roster-section-order'
 import { prefs, toggled, usePref } from '../lib/prefs'
 import { useModel } from '../lib/observable'
-import { byStatusGroup, foldsAfterRename, keepPlaces, rosterGroups, rosterLines, rosterRows, rosterStatus, sameRosterGroup, sectionRename, shownRows, shownSection } from '../lib/roster-sections'
+import { byStatusGroup, foldsAfterRename, hiddenSection, keepPlaces, rosterGroups, rosterLines, rosterRows, rosterStatus, sameRosterGroup, sectionRename, shownRows, shownSection } from '../lib/roster-sections'
 import type { BotStore } from './bot-store'
+import { analytics } from './analytics'
 import { refKey, sameRef, type BotRef } from '../lib/bot-ref'
-import type { AppModel, RosterItem } from './app-model'
+import { rosterItem, type AppModel, type RosterItem } from './app-model'
 import type { BotStatusGroup } from '@shared/work'
 
 /** Device-local section ordering and folding, matching the iPhone roster. */
@@ -18,6 +19,7 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
   const [byComputer] = usePref(prefs.botsByComputer)
   const [byStatus] = usePref(prefs.botsByStatus)
   const [mergedOrder, setMergedOrder] = usePref(prefs.mergedBotOrder)
+  const [openHidden, setOpenHidden] = usePref(prefs.openHiddenSections)
   const computers = orderedComputers(app.computers, order)
   const sections = computerSections(computers.filter((c) => shown.has(c.id)), app.roster)
     .map((section) => ({ ...section, store: app.store(section.computer.id) }))
@@ -34,6 +36,11 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
   /** The roster's blocks: each computer's, or the one merged list (`MERGED`), as shown and in the user's order. */
   const blocks = mergedManual && merged ? [{ scope: MERGED, items: merged, manual: mergedManual }]
     : sections.map((s, i) => ({ scope: s.computer.id, items: shownSections[i]!.items, manual: s.items }))
+  /** Each block's Hidden section (`hiddenSection`), by scope: the shown computers' hidden bots, never in its order. */
+  const hiddenOf = (stores: BotStore[]): RosterItem[] => stores.flatMap((store) => store.hiddenBots.map((bot) => rosterItem(store, bot)))
+  const hidden = new Map(blocks.map((block) => [block.scope, hiddenSection(
+    hiddenOf(block.scope === MERGED ? sections.map((s) => s.store) : sections.filter((s) => s.computer.id === block.scope).map((s) => s.store)),
+    openHidden.includes(block.scope))]))
   const sectionStores = (name: string) => sections.filter((s) => s.items.some((item) => item.bot.section === name)).map((s) => s.store)
   /** With Group by status on, each of `items`' bots' status group by `refKey`, for `reorder`; else undefined. */
   const statusGroups = (items: RosterItem[]) => statusOf && new Map(items.map((item) => [refKey(item.ref), statusOf(item.bot)]))
@@ -72,7 +79,19 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
     /** Every bot in the order the roster puts them on screen, whether or not its section or computer is folded. */
     ordered: blocks.flatMap((block) => rosterRows(block.items, sectionOrders[block.scope])),
     /** The rows on screen, top to bottom, for ↑/↓. */
-    navigable: blocks.flatMap((block) => grouped && collapsed.includes(block.scope) ? [] : shownRows(rosterLines(block.items, folded, sectionOrders[block.scope]))),
+    navigable: blocks.flatMap((block) => grouped && collapsed.includes(block.scope) ? []
+      : [...shownRows(rosterLines(block.items, folded, sectionOrders[block.scope])), ...hidden.get(block.scope)?.shown ?? []]),
+    /** Block `scope`'s Hidden section (a computer's id, or `MERGED`): its bots and whether it's unfolded. */
+    hidden(scope: string) {
+      return hidden.get(scope) ?? hiddenSection([], false)
+    },
+    /** Whether any block has a Hidden section. */
+    hasHidden: [...hidden.values()].some((section) => section.items.length > 0),
+    /** Unfolds or folds block `scope`'s Hidden section on this device. */
+    toggleHidden(scope: string) {
+      analytics.track({ event: 'hidden_section_toggled', open: !openHidden.includes(scope) })
+      setOpenHidden(toggled(openHidden, scope))
+    },
     toggle(id: string) {
       setCollapsed(toggled(collapsed, id))
     },

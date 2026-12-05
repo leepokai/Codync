@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { docSections } from "./pages";
+import { canonical } from "../site";
 
 export const metadata: Metadata = {
   title: "Docs",
   description:
     "How Codync works and how to use it: bots, agents, conversations, group chats, routines, memory, connectors, remote access and privacy.",
-  alternates: { canonical: "/docs" },
+  ...canonical("/docs"),
 };
 
 export default function DocsIndex() {

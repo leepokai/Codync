@@ -2,6 +2,9 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.SourceKind
+import com.codync.android.core.ReplyThread
+import com.codync.android.core.ThreadAwaiting
+import com.codync.android.core.ThreadPhase
 import com.codync.android.core.WorkTask
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WaitKind
@@ -41,7 +44,7 @@ internal fun capsuleLabel(work: List<WorkTask>, tr: (String) -> String): Capsule
         live.any { it.status == WorkStatus.NeedsYou } ->
             CapsuleLabel(WorkStatus.NeedsYou, listOf(tr("Needs you"), workCounts(work, tr)).filter(String::isNotEmpty).joinToString(" · "), null, stops)
         stops != null && waiting == 0 ->
-            CapsuleLabel(WorkStatus.Working, if (stops.activity.isEmpty()) stops.title else tr(stops.activity), stops.startedAt, stops)
+            CapsuleLabel(WorkStatus.Working, (phaseWords(stops) ?: stops.activity.ifEmpty { null })?.let(tr) ?: stops.title, stops.startedAt, stops)
         else -> CapsuleLabel(if (live.isEmpty()) WorkStatus.Waiting else WorkStatus.Working, workCounts(work, tr), null, stops)
     }
 }
@@ -120,10 +123,32 @@ internal fun readOnlyLine(task: WorkTask): String? = when (task.source?.kind) {
     null -> null
 }
 
+/**
+ * What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Null during a turn
+ * (its activity says more), and from an older host.
+ */
+internal fun phaseWords(task: WorkTask): String? = when (task.phase) {
+    ThreadPhase.Background -> "In the background"
+    ThreadPhase.Awaiting -> when (task.awaiting) {
+        ThreadAwaiting.User -> "Needs you"
+        ThreadAwaiting.Chat -> "Waiting for the chat's answer"
+        ThreadAwaiting.Resend -> "Waiting to resend"
+        null -> null
+    }
+    ThreadPhase.Settling -> "Writing its report"
+    ThreadPhase.Turn, null -> null
+}
+
 /** A task's second line: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
 internal fun taskLine(task: WorkTask, tr: (String) -> String): String = when (task.status) {
     WorkStatus.Waiting -> waitText(task, tr)
-    WorkStatus.Working -> tr(task.activity.ifEmpty { task.status.title })
+    WorkStatus.Working -> tr(phaseWords(task) ?: task.activity.ifEmpty { task.status.title })
     WorkStatus.Failed, WorkStatus.Stopped -> task.result.ifEmpty { tr(task.status.title) }
     WorkStatus.NeedsYou, WorkStatus.Done -> tr(task.status.title)
+}
+
+/** A group reply thread's line beside its group (desktop `replyLine`): it needs the user, else what it does. */
+internal fun replyLine(reply: ReplyThread, tr: (String) -> String): String = when {
+    reply.status == WorkStatus.NeedsYou -> tr("Needs you")
+    else -> tr(reply.activity.ifEmpty { "Replying in the group" })
 }

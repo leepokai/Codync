@@ -499,3 +499,59 @@ fn a_routine_that_ends_in_a_pass_says_nothing() {
         assert!(!ends_in_pass(t), "{t:?}");
     }
 }
+
+#[test]
+fn a_bot_lists_only_its_own_reply_threads_that_work() {
+    let dir = std::env::temp_dir().join(format!("codync-replies-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir.join("test.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+    let at = |group: &str, member: &str, status: BotStatus, started: i64| {
+        hub.set_runtime(&thread::id(group, member), |rt| {
+            rt.status = status;
+            rt.started_at = Some(started);
+            rt.activity = "Reading".into();
+        });
+    };
+    at("g2", "a", BotStatus::Working, 2);
+    at("g1", "a", BotStatus::NeedsYou, 1);
+    at("g3", "a", BotStatus::Idle, 3);
+    at("g4", "ba", BotStatus::Working, 4);
+    let rows = thread::working(&hub, "a");
+    assert_eq!(
+        rows,
+        json!([
+            {"group": "g1", "status": "needsYou", "activity": "Reading", "startedAt": 1},
+            {"group": "g2", "status": "working", "activity": "Reading", "startedAt": 2},
+        ]),
+        "a's live ones, oldest first; not its idle one, nor another member's whose id ends the same"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn a_bot_goes_out_without_a_reply_thread_that_is_removed_mid_turn() {
+    let dir = std::env::temp_dir().join(format!("codync-replies-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir.join("test.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+    let member = bot("a", "Alice");
+    hub.store.save_bot(&member).unwrap();
+    let id = thread::id("g", "a");
+    let room = crate::chat::work::as_thread(&member, member.clone(), id.clone(), 0);
+    hub.store.save_bot(&room).unwrap();
+    hub.set_runtime(&id, |rt| rt.status = BotStatus::Working);
+    let mut events = hub.events.subscribe();
+    thread::forget(&hub, "g", "a");
+    let mut last = None;
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "bot" && event["bot"]["id"] == "a" {
+            last = Some(event);
+        }
+    }
+    let last = last.expect("the member went out");
+    assert_eq!(last["bot"]["replyThreads"], json!([]), "its removed reply thread is gone from it");
+    std::fs::remove_dir_all(dir).ok();
+}

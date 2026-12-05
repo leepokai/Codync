@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { localBots } from './app-model.ts'
+import { removeRunTmp } from './run-tmp.ts'
 import { api, attach, sandbox } from './sandbox.ts'
 
 // A spec deletes the bots it made in its `finally`, but one stopped by its timeout never gets there, and a sandbox
@@ -76,8 +77,12 @@ export default async function globalSetup() {
     })
     rmSync(note(), { force: true })
   })())
-  // `timeout` stops a run with SIGTERM, which Playwright doesn't handle: clean up, then end as the signal would have.
-  const stopped = () => void teardown().finally(() => process.exit(143))
+  // `timeout` stops a run with SIGTERM, which Playwright doesn't handle: clean up (its global teardown doesn't run
+  // either), then end as the signal would have.
+  const stopped = () => void teardown().finally(() => {
+    removeRunTmp()
+    process.exit(143)
+  })
   process.once('SIGTERM', stopped)
   return teardown
 }

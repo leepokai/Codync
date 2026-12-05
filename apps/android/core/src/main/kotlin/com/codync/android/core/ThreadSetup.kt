@@ -122,8 +122,8 @@ data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
 }
 
 /**
- * What the bot's threads start on, as the host starts them (`fallback::threads`; iOS `Bot.threadsAgent`): in Advisor
- * mode its threads' agent, else its own; with that agent's login and model.
+ * What the bot's threads start on, as the host starts them (`fallback::threads`; iOS `Bot.threadsAgent`): with Thread
+ * settings on its threads' agent, else its own; with that agent's login and model.
  */
 val Bot.threadsAgent: Fallback
     get() = threadAgent ?: Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile?.ifEmpty { null })

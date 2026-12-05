@@ -342,8 +342,9 @@ export class BotMirror extends Observable {
     return this.hello !== null && mixesAgents([...this.bots.values()].filter((b) => !b.hidden))
   }
 
+  /** The bots hidden from the list, never the plain box; unsorted: `hiddenSection` orders them. */
   get hiddenBots(): Bot[] {
-    return [...this.bots.values()].filter((b) => b.hidden && !b.plain).sort((a, b) => a.name.localeCompare(b.name))
+    return [...this.bots.values()].filter((b) => b.hidden && !b.plain)
   }
 
   /** The computer's box for threads without a bot, once the first one started. */

@@ -15,7 +15,7 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
-// The stand-in agent CLIs a `--cdp` sandbox's host finds first on its PATH (host/tests/fixtures/bin/README.md).
+// The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
 /** A scripted agent whose turn starts each of `calls` and stays on them until it is stopped. */
@@ -48,6 +48,20 @@ export function sandbox() {
     throw new Error(`No sandbox for ${root}: run \`npm run dev -- --cdp\` in apps/desktop first.`)
   }
   return { name, home, port, cdp: port + 10000, headless }
+}
+
+/** Claude Code's status line on the sandbox host, for `loginProfile`'s session or the default login's: what its
+ * five-hour (and weekly) windows have used, for an hour more. */
+export async function claudeStatusline(fiveHour: number, weekly?: number, loginProfile?: string | null) {
+  const { home, port } = sandbox()
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const rate_limits = { five_hour: { used_percentage: fiveHour, resets_at }, ...(weekly === undefined ? {} : { seven_day: { used_percentage: weekly, resets_at } }) }
+  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline${loginProfile ? `?loginProfile=${loginProfile}` : ''}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}` },
+    body: JSON.stringify({ rate_limits }),
+  })
+  expect(res.status).toBe(204)
 }
 
 /** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */

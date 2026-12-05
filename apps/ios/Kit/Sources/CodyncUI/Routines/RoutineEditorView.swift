@@ -75,7 +75,7 @@ struct RoutineEditorView: View {
                 pickingZone = false
             }
         }
-        .codyncSheet(isPresented: $pickingFolder) {
+        .codyncSheet(isPresented: $pickingFolder, stack: .own) {
             FolderPicker(start: folder ?? model.hello?.home) {
                 folder = $0
                 pickingFolder = false

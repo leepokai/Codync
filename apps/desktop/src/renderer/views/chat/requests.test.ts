@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
+import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -42,4 +42,36 @@ test("a request's JSON object reads as name and value rows; anything else stays 
   assert.equal(requestParams('ls -la'), null)
   assert.equal(requestParams('{not json'), null)
   assert.equal(requestParams(null), null)
+})
+
+test('an approval option reads as the agent named it; a blank name falls back to its kind', () => {
+  const tr = (s: string) => `«${s}»`
+  const options = [
+    { optionId: 'once', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'session', name: ' Always allow `create_issue` ', kind: 'allow_always' },
+    { optionId: 'forever', name: 'Always allow for all sessions', kind: 'allow_always' },
+    { optionId: 'deny', name: 'No', kind: 'reject_once' },
+    { optionId: 'never', name: '   ', kind: 'reject_always' },
+  ]
+  assert.deepEqual(options.map((o) => permissionOptionLabel(o, tr)), ['Yes', 'Always allow `create_issue`', 'Always allow for all sessions', 'No', '«Never»'])
+  assert.equal(permissionOutcomeLabel('answered', 'session', options, tr), 'Always allow `create_issue`')
+  assert.equal(permissionOutcomeLabel('answered', 'once', options, tr), 'Yes')
+  assert.equal(permissionOutcomeLabel('answered', 'never', options, tr), '«Never allowed»')
+  assert.equal(permissionOutcomeLabel('answered', 'gone', options, tr), '«Answered»')
+  assert.equal(permissionOutcomeLabel('cancelled', undefined, options, tr), '«Cancelled»')
+
+  const missing = [{ optionId: 'a1', name: null, kind: 'allow_once' }] as unknown as typeof options
+  assert.equal(permissionOptionLabel(missing[0], tr), '«Allow once»')
+  assert.equal(permissionOutcomeLabel('answered', 'a1', missing, tr), '«Allowed once»')
+})
+
+test('settled approvals fold together only when they ended in the same named option', () => {
+  const options = [
+    { optionId: 'session', name: 'Always allow `create_issue`', kind: 'allow_always' },
+    { optionId: 'forever', name: 'Always allow for all sessions', kind: 'allow_always' },
+  ]
+  const entry = (selected: string, status = 'answered') => ({ kind: 'permission', data: { status, selected, options } }) as unknown as Entry
+  assert.equal(settledAs(entry('session')), settledAs(entry('session')))
+  assert.notEqual(settledAs(entry('session')), settledAs(entry('forever')))
+  assert.equal(settledAs(entry('session', 'pending')), null)
 })

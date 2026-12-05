@@ -205,8 +205,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
             androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
-            ConversationList(list, first = items.firstOrNull()?.id, last = items.lastOrNull()?.id, rev = all.maxOfOrNull { it.rev }, working = live,
-                padding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 76.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) {
+            val rows = remember(items) { items.arriving() }
+            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live,
+                padding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 76.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
                 val failure = error
                 when {
                     failure != null -> item("note") { LoadFailure(failure) { attempt++ } }
@@ -216,18 +217,20 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     }
                 }
                 items(items, key = { it.id }) { item ->
-                    when (item) {
-                        is ChatItem.Separator -> TimeSeparator(item.at)
-                        is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind)
-                        is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
-                            discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                        is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
+                    RowIn(arrivals, item.id, item.mine) {
+                        when (item) {
+                            is ChatItem.Separator -> TimeSeparator(item.at)
+                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind)
+                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
+                                discard = { store.discardThreadSend(taskId, item.send.nonce) })
+                            is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
+                        }
                     }
                 }
                 // Offline, "working" is only what the computer last said; it isn't shown as live.
                 if (live && online) item("working") {
                     // The bot as the working line reads it, with the thread's own activity and time.
-                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = task.activity, startedAt = task.startedAt)
+                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.startedAt)
                     WorkingIndicator(working, workingSteps(all), details)
                 }
             }

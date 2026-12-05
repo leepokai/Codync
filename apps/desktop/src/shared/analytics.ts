@@ -97,6 +97,8 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
+  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
@@ -117,6 +119,10 @@ export type AnalyticsEvent =
   | { event: 'kofi_invite_shown'; ask: number }
   | { event: 'kofi_invite_answered'; ask: number; opened: boolean }
   | { event: 'whats_new_shown' }
+  /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
+  | { event: 'island_composition_reset' }
+  /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
+  | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
@@ -126,6 +132,10 @@ export type AnalyticsEvent =
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
+  /** The Bots list's Hidden section was unfolded (`open`) or folded. */
+  | { event: 'hidden_section_toggled'; open: boolean }
+  /** A hidden bot was shown again from its row's menu in the Hidden section. */
+  | { event: 'bot_unhidden'; source: 'list' }
   | { event: 'desktop_notifications_set'; on: boolean }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }

@@ -129,9 +129,9 @@ const entries: SeedEntry[] = [
       title: 'Edit src/pace.js', toolKind: 'edit', cwd: CWD, status: 'pending', selected: undefined, author: 'pacer',
       diffs: [{ path: 'src/pace.js', added: 2, removed: 1, isNew: false, startLine: 4, patch: isoWeekPatch }],
       options: [
-        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
-        { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
-        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        { optionId: 'allow', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'always', name: 'Yes, allow all edits during this session', kind: 'allow_always' },
+        { optionId: 'deny', name: 'No', kind: 'reject_once' },
       ],
     },
   },

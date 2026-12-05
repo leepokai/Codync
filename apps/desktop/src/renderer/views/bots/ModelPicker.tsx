@@ -2,7 +2,7 @@ import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Menu'
+import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -10,8 +10,8 @@ import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
-import type { CompactionSizes, CompactionThreshold, ModelPick } from '@shared/models'
-import { CompactionMenu, CustomSizeDialog } from './CompactionRow'
+import type { ModelPick } from '@shared/models'
+import { CompactionMenu, CustomSizeDialog, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -34,7 +34,8 @@ export interface PickerStatus {
 /**
  * The model chip and its panel, the one way every place picks what runs: a rail of the agents' logins (`loginSeats`);
  * the agent's models under a search field (⌘1–9 picks one), with the effort as a slider and the model's other settings
- * under them, then `children`; and a footer of speed, when the chat is summarized and how it is approved. Another model starts without settings.
+ * under them, then `children`; and a footer of speed (left), when the chat is summarized (middle) and how it is
+ * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
 export function ModelPicker({ backend, model, models, set, fast, seats, modes, compaction, status, trigger = 'chip', startOpen = false, children }: {
@@ -48,8 +49,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
   seats: Seat[]
   /** How it is approved, as the footer's menu. */
   modes?: { items: () => MenuItem[]; label: string; icon: string }
-  /** When the chat is summarized (the bot's `compaction`), as the footer's menu, where the agent has it. */
-  compaction?: { selection: CompactionThreshold; sizes: CompactionSizes | null; own: number | null; pick: (threshold: CompactionThreshold) => void } | null
+  /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
+  compaction?: Compaction | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null
   trigger?: 'chip' | 'row'
@@ -126,7 +127,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>
       )}
-      <AnchoredMenu open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
           <div className="model-picker-status">
             <HStack gap={8} align="flex-start">
@@ -225,19 +226,20 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
               </div>
             ) : null}
             {compaction ? (
-              <CompactionMenu {...compaction} title={tr('Summarize long chats')} className="model-picker-footer-menu model-picker-compaction"
+              <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"
                 onCustom={(text) => { close(); setTyping(text) }}>
-                {(label) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={label} />}
+                {(value) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={value} />}
               </CompactionMenu>
             ) : null}
+            {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
             {modes ? (
-              <DropdownMenu items={modes.items} title={tr('Permissions')} className="model-picker-footer-menu model-picker-permissions">
+              <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
               </DropdownMenu>
             ) : null}
           </div>
         ) : null}
-      </AnchoredMenu>
+      </AnchoredPanel>
       {/* Outside the panel, which closes first: a dialog would sit under it. */}
       {compaction?.sizes ? (
         <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />

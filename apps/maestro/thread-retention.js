@@ -10,7 +10,7 @@ const api = (method, body) => {
   return json(res.body)
 }
 
-if (output.wasKeepDays === undefined) output.wasKeepDays = api('hello', {}).threadKeepDays || 0
+if (output.wasKeepDays === undefined) output.wasKeepDays = api('hello', {}).threadKeepDays
 if (typeof EXPECT !== 'undefined') {
   const days = api('hello', {}).threadKeepDays
   if (String(days) !== EXPECT) throw new Error(`the host keeps threads ${days} days, not ${EXPECT}`)

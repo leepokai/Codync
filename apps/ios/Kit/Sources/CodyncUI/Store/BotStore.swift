@@ -88,6 +88,10 @@ public final class BotStore {
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
     public internal(set) var olderThreadsGeneration = 0
+    /// *Show bot threads' status* as the mirror last saved it: what the Threads list goes by until a `hello` comes.
+    var cachedBotThreadStatus: Bool?
+    /// A page of older threads came since launch (`thread_list_moved_on_open`).
+    @ObservationIgnored var olderThreadsOpened = false
     var loadingOlderThreads = false
     public internal(set) var usage: Usage
     /// The newest order still to send, and the task sending them (`setUsageOrder`).

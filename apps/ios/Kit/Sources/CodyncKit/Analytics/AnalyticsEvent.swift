@@ -57,6 +57,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
     /// is the merged-list bug (Group by computer off): 0 since its fix.
     case botDragRefused(grouped: Bool)
+    /// The Threads list moved as a computer's first answer came after launch: the copy it opened with lacked or
+    /// disagreed with *Show bot threads' status*, or listed no older threads the first page had. The `_without_copy`
+    /// causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet.
+    case threadListMovedOnOpen(ThreadListMove)
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     case hiddenSectionToggled(open: Bool)
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
@@ -142,6 +146,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
+    /// Why the Threads list moved on open (`threadListMovedOnOpen`).
+    public enum ThreadListMove: String, Sendable {
+        case statusWithoutCopy = "status_without_copy", statusSwitched = "status_switched", olderWithoutCopy = "older_without_copy"
+
+        /// The first hello's switch (`now`) against the one the list opened sorted by (`shown`, from the copy `cached`):
+        /// nil when they agree.
+        public static func status(shown: Bool, cached: Bool?, now: Bool) -> Self? {
+            shown == now ? nil : cached == nil ? .statusWithoutCopy : .statusSwitched
+        }
+
+        /// The first page since launch (`opening`) onto a list that listed none: nil unless it brought rows.
+        public static func older(opening: Bool, listed: Bool, paged: Bool) -> Self? {
+            opening && !listed && paged ? .olderWithoutCopy : nil
+        }
+    }
     /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
@@ -351,6 +370,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
+        case .threadListMovedOnOpen: "thread_list_moved_on_open"
         case .hiddenSectionToggled: "hidden_section_toggled"
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
@@ -443,6 +463,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
+        case let .threadListMovedOnOpen(cause): return ["cause": .string(cause.rawValue)]
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]
         case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]

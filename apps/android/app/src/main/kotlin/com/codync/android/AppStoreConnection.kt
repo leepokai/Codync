@@ -151,14 +151,14 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     val mirror = requireNotNull(database)
     val hostVersion = hello.text("version")
     val versions = BuildConfig.VERSION_NAME + "/" + hostVersion.orEmpty()
-    val dropped = withContext(Dispatchers.IO) {
+    val (dropped, otherHost) = withContext(Dispatchers.IO) {
         val changed = mirror.setStamp(requireNotNull(hello.text("hostId")), conversationStamp(hello), hostVersion)
         mirror.applyIconReply(MirrorEvent.Icons(hello["icons"]?.let(::decodeCustomIcons).orEmpty(),
             hello["iconsRevision"]?.jsonPrimitive?.longOrNull ?: 0), iconEpoch)
-        changed
+        changed to mirror.tookReset()
     }
-    // Dropped chats page their earlier messages again.
-    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd) }
+    // Dropped chats page their earlier messages again; another host's older threads go.
+    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (otherHost) s.forgettingOlderThreads() else s } }
     noteHello(hello)
     // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. Load the
     // current roster without moving the event cursor before consuming that stream. After an app or host update
@@ -187,7 +187,8 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            withContext(Dispatchers.IO) { requireNotNull(database).apply(batch) }
+            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch); tookReset() } }
+            if (startedOver) mutableState.update { it.forgettingOlderThreads() }
             forgetSeenThreads(batch)
             refresh()
             receiveArtifacts(batch)
@@ -249,10 +250,15 @@ private suspend fun AppStore.awaitUpdate(active: EncryptedChannel) {
 
 /** A different host version may read fine: forget that its data was unreadable and any update asked of the old one (iOS `noteHostVersion`). */
 private fun AppStore.noteHello(hello: JsonObject) {
+    val was = state.value
     mutableState.update {
         val same = it.hello?.text("version") == hello.text("version")
         // Its older threads are read again from this hello's computer.
         it.copy(hello = hello, unreadable = it.unreadable && same, hostUpdate = it.hostUpdate.takeIf { same }).droppingOlderThreads()
+    }
+    // The Threads list opened sorted by another switch than the computer's: it moves now.
+    if (was.hello == null) {
+        ThreadListMove.status(was.showsBotThreadStatus, was.cachedBotThreadStatus, showsBotThreadStatus(hello))?.let { Analytics.capture(AnalyticsEvent.ThreadListMovedOnOpen(it)) }
     }
     val offered = hello["workflows"]?.jsonPrimitive?.booleanOrNull == true
     if (!offered) {

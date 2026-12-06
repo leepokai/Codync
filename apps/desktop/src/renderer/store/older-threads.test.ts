@@ -38,7 +38,41 @@ test('the next page asks before the oldest row, drops repeats and stops when the
   assert.deepEqual(asked, [undefined, 200])
   assert.deepEqual(list.rows.map((t) => t.id), ['a', 'b', 'c'])
   list.reset()
-  assert.deepEqual([list.rows.length, list.more, list.started], [0, true, false])
+  assert.deepEqual([list.rows.length, list.more, list.started, list.stale], [3, true, false, true], 'still listed until the first page')
+  list.forget()
+  assert.deepEqual([list.rows.length, list.stale], [0, false], "another computer's rows go at once")
+})
+
+test('after a reconnect the rows stay listed until the first page replaces them; one kept since stays over it', async () => {
+  const list = new OlderThreads(() => {})
+  await list.loadNext(async () => ({ threads: [row('b1', 'a', 300), row('b1', 'b', 200)], more: false }))
+  list.keep('b1', [row('b1', 'k', 900)] as never, [])
+  list.reset()
+  assert.deepEqual(new Set(list.shown.map((t) => t.id)), new Set(['k', 'a', 'b']), 'the list keeps its order meanwhile')
+  list.keep('b1', [row('b1', 'left', 950)] as never, [])
+  const asked: (number | undefined)[] = []
+  await list.loadNext(async (before) => (asked.push(before), { threads: [row('b1', 'a', 300)], more: true }))
+  assert.deepEqual(asked, [undefined], 'the first page again')
+  assert.deepEqual(list.shown.map((t) => t.id), ['left', 'a'])
+  assert.equal(list.stale, false)
+})
+
+test('a thread dropped from the stale rows stays out of the first page asked before the drop reached the computer', async () => {
+  const list = new OlderThreads(() => {})
+  await list.loadNext(async () => ({ threads: [row('b1', 'a', 300), row('b1', 'b', 200)], more: false }))
+  list.reset()
+  list.drop('b1', 'a')
+  await list.loadNext(async () => ({ threads: [row('b1', 'a', 300), row('b1', 'b', 200)], more: false }))
+  assert.deepEqual(list.shown.map((t) => t.id), ['b'])
+})
+
+test("the mirror's copy lists at once and asks for the first page", async () => {
+  const list = new OlderThreads(() => {})
+  list.restore(parseOlderThreads({ threads: [row('b1', 'a', 300)] }).threads)
+  assert.deepEqual(list.shown.map((t) => t.id), ['a'])
+  const asked: (number | undefined)[] = []
+  await list.loadNext(async (before) => (asked.push(before), { threads: [], more: false }))
+  assert.deepEqual([asked, list.shown.length], [[undefined], 0])
 })
 
 test('a failed page or one that adds nothing stops paging; Drop takes a row out and can put it back', async () => {

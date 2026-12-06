@@ -186,7 +186,7 @@ private data object ThreadsPage
         // Beside the grouping: how the rows of each group are ordered.
         layoutOption("Sort by last active", byActivity, divider = true) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     ) + botStatusOption(shown, accounts)
-    val botStatus = { of: WorkingBot -> showsBotThreadStatus(of.state.hello) }
+    val botStatus = { of: WorkingBot -> of.state.showsBotThreadStatus }
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
@@ -255,7 +255,7 @@ private data object ThreadsPage
 @Composable private fun OlderThreadsPaging(roster: List<WorkingBot>, accounts: AccountStore, scroll: ScrollState, showingAll: Boolean) {
     val active = LocalTabShown.current
     val states = roster.map { it.state }.distinctBy { it.computer.id }
-    val unread = if (active) states.filter { it.olderThreads == null && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }
+    val unread = if (active) states.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }
         .map { it.computer.id } else emptyList()
     LaunchedEffect(unread) { unread.forEach { accounts.store(it)?.loadOlderThreads() } }
     val paged by rememberUpdatedState(states.filter { it.olderThreads?.more == true }.map { it.computer.id })
@@ -310,7 +310,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List<MenuItem> {
     val keepers = shown.filter { it.actualConnection is LinkState.Ready && botThreadStatus(it.hello) != null }
     if (keepers.isEmpty()) return emptyList()
-    val on = keepers.all { showsBotThreadStatus(it.hello) }
+    val on = keepers.all { it.showsBotThreadStatus }
     return listOf(MenuItem("Show bot threads' status", selected = on, divider = true, keepsOpen = true,
         detail = "Working, needs-you and failed marks on threads your bots started") {
         keepers.forEach { accounts.store(it.computer.id)?.setBotThreadStatus(!on) }
@@ -326,7 +326,7 @@ private object HeadingMarkReport {
         // Counted only once its computer's hello says whether bot threads' status shows.
         if (reported || !coral || from.of.state.hello == null) return
         reported = true
-        Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, showsBotThreadStatus(from.of.state.hello)))
+        Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, from.of.state.showsBotThreadStatus))
     }
 }
 

@@ -68,6 +68,8 @@ class AppStore internal constructor(
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
+    /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
+    internal var olderThreadsOpened = false
     /** Section moves shown but not answered yet, oldest first. */
     internal val pendingSectionMoves = mutableListOf<SectionMove>()
     /** Queued messages taken back here, by the `rev` they had; the state leaves them out until a newer one (`withRemovals`). */
@@ -107,11 +109,26 @@ class AppStore internal constructor(
             val (restored, lost) = book.withoutMissingFiles(recovered)
             if (lost > 0) Analytics.capture(AnalyticsEvent.DraftFilesRestoreFailed(lost))
             savedDrafts = restored.associateBy { it.botId }
-            mutableState.update { it.copy(drafts = restored.associateBy { draft -> draft.botId }) }
+            val threads = mirror.threadList()
+            mutableState.update {
+                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+            }
         }
         draftBook = book
+        keepThreadList()
         refresh()
         mutableState.update { it.copy(loading = false) }
+    }
+
+    /** Saves what the Threads list goes by as it changes, so the next launch opens it in this order before the hello comes. */
+    @OptIn(FlowPreview::class)
+    private fun keepThreadList() {
+        val mirror = database ?: return
+        contextScope.launch {
+            state.map { ThreadListCopy(it.knownBotThreadStatus, it.olderThreads) }
+                .distinctUntilChanged().drop(1).debounce(1_000)
+                .collect { copy -> withContext(Dispatchers.IO) { mirror.saveThreadList(copy) } }
+        }
     }
 
     /** The files this computer's queued messages and drafts still need, so starting up keeps them. */

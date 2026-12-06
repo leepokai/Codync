@@ -27,6 +27,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 - Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
 - / 指令一律以膠囊顯示，圖示標出來源（技能、外掛、MCP；agent 自己的指令和技能用該 agent 的 logo）；/fast 移出清單，快速模式改在模型面板切換。
+- Threads 列表打開時照上次的順序，不再重新排列。
 ### en-US
 - Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
@@ -46,6 +47,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
 - A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.
 - / commands show as capsules with an icon for their source (the agent's logo for its own); Fast mode moved out of the / list to the model panel.
+- Threads list keeps its order on open.
 
 ## 2.57.2
 ### zh-Hant

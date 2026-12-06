@@ -143,6 +143,8 @@ data class AppState(
     val olderThreads: OlderThreads? = null,
     /** Counts the times [olderThreads] was dropped ([droppingOlderThreads]), so a page asked before is let go (iOS `olderThreadsGeneration`). */
     val olderThreadsGeneration: Int = 0,
+    /** *Show bot threads' status* as the mirror last kept it ([ThreadListCopy]): what the Threads list goes by until a hello comes. */
+    val cachedBotThreadStatus: Boolean? = null,
     val plugins: PluginListing? = null,
     val voice: VoiceCallViewState? = null,
     /** The computer's remote screen (`null`: the host predates it). */

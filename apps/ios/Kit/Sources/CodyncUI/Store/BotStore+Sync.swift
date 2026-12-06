@@ -79,7 +79,12 @@ extension BotStore {
         // hello first: whatever the version change shows (notices, reminders) reads it.
         guard epoch == iconsEpoch else { return }
         iconsRevision = -1
+        let opening = hello == nil, shown = showsBotThreadStatus
         hello = h
+        // The Threads list opened sorted by another switch than the computer's: it moves now.
+        if opening, let move = AnalyticsEvent.ThreadListMove.status(shown: shown, cached: cachedBotThreadStatus, now: showsBotThreadStatus) {
+            Analytics.shared.capture(.threadListMovedOnOpen(move))
+        }
         resetOlderThreads()
         applyIcons(h.icons ?? [:], revision: h.iconsRevision ?? 0)
         noteSyncStamp(Self.syncStamp(h))
@@ -228,6 +233,7 @@ extension BotStore {
         bots = [:]
         entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
         threadEntries = [:]
+        resetOlderThreads(forget: true)
         selection = nil
         onRosterChanged?()
         rev = 0

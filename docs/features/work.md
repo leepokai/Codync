@@ -1018,7 +1018,10 @@ only recalled, never listed.
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
   `hello.threadKeepDays`. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
-  last read (desktop, iPhone, Android), without moving the next page's cursor.
+  last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
+  event lists them again from the first page, but the rows listed stay (marked stale) until that page replaces them,
+  so the list doesn't shrink and grow back on a reconnect; the apps' mirrors keep the rows listed too, so a cold
+  launch opens with them in place (`OlderThreadList.stale` on iOS, `OlderThreads.stale` on Android and the desktop).
 - **Opened and written to** as any thread: `threadEntries` and `readUpload` read a parked thread, and `send`,
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).

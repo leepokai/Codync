@@ -82,7 +82,7 @@ function rendererURL(page: string) {
 const background = () => (nativeTheme.shouldUseDarkColors ? '#0A0A0A' : '#FFFFFF')
 
 function snapshot(): HostSnapshot {
-  const remote = readRemotes().map(({ id, name, signKey, urls, cloud, boxKey, device }) => ({ id, name, signKey, urls, cloud, boxKey, device }))
+  const remote = readRemotes().map(({ id, name, signKey, urls, cloud, device }) => ({ id, name, signKey, urls, cloud, boxKey: null, device }))
   return { state: host.state, local: host.local, dev: devPort !== null, logPath: host.logPath, remote, clientOnly }
 }
 

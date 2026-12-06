@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, safeStorage, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, promises as fs, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isAttended, onAttention } from './attention'
-import { privateKey, rawPublic, type DeviceKey } from './channel/crypto.ts'
+import { readSealed, writeSealed } from './sealed-file'
+import { computerIdRaw, privateKey, rawPublic, type DeviceKey } from './channel/crypto.ts'
 import { RelayChannel, unreachable, type ChannelError, type ChannelSetup, type Socket } from './channel/relay-channel.ts'
 import { channelUrl, isPairLink, parsePairLink, type PairedComputer } from '../shared/pair-link'
 
@@ -47,15 +48,12 @@ function writeRemotes(list: SavedRemote[]) {
 
 /** The sealed Ed25519 device key: this app's identity to every computer it paired with. */
 async function device(): Promise<DeviceKey> {
-  const sealed = await fs.readFile(keyFile()).catch(() => null)
-  const seed = sealed === null ? null : safeStorage.isEncryptionAvailable() ? Buffer.from(safeStorage.decryptString(sealed), 'base64url') : sealed
-  const raw = seed !== null && seed.length === 32 ? seed : randomBytes(32)
-  if (seed === null || seed.length !== 32) {
-    const text = raw.toString('base64url')
-    const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : Buffer.from(text)
-    await fs.mkdir(dirname(keyFile()), { recursive: true })
-    await fs.writeFile(keyFile(), data, { mode: 0o600 })
-  }
+  // Sealed and unsealed forms both store base64url text (see `sealed-file.ts`): reading the fallback's bytes as a seed
+  // would fail the 32-byte check and replace the key, and every computer would see a new, unapproved device.
+  const stored = await readSealed(keyFile(), 'the remote device key')
+  const seed = stored === null ? null : Buffer.from(stored, 'base64url')
+  let raw = seed !== null && seed.length === 32 ? seed : randomBytes(32)
+  if (seed === null || seed.length !== 32) await writeSealed(keyFile(), raw.toString('base64url'))
   const key = privateKey(raw)
   return { key, pub: rawPublic(key) }
 }
@@ -73,56 +71,51 @@ function socketFor(address: string): Socket | null {
   return url === null ? null : (new WebSocket(url) as unknown as Socket)
 }
 
-function setupFor(computer: SavedRemote, deviceKey: DeviceKey, address: string, onPresence: ChannelSetup['onPresence']): ChannelSetup | null {
-  const dial = () => {
-    const socket = socketFor(address)
-    if (!socket) throw { status: 0, message: "This computer's address isn't usable." } satisfies ChannelError
-    return socket
-  }
-  return {
+/**
+ * A channel on whichever of the computer's addresses answers first. `dial` runs again on every reconnect, so a
+ * Wi-Fi address that went away hands the next attempt to NetBird or Tailscale instead of pinning the dead one.
+ * A pairing dials one address at a time: each attempt that reaches the host asks its user, so racing would ask twice.
+ */
+function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pairing?: boolean; address?: string } = {}) {
+  const addresses = options.address ? [options.address] : computer.urls
+  const setup: ChannelSetup = {
     computerId: computer.id,
     signKey: computer.signKey,
     device: deviceKey,
     route: 'direct',
-    dial,
+    pairing: options.pairing,
+    dial: () => {
+      const socket = socketFor(addresses[0] ?? '')
+      if (!socket) throw { status: 0, message: "This computer's address isn't usable." } satisfies ChannelError
+      return socket
+    },
     onRefused: () => {
       if (channels.get(computer.id)?.signKey === computer.signKey) channels.delete(computer.id)
     },
-    onPresence,
+    onPresence: () => {},
   }
+  return { setup, addresses }
 }
 
-/**
- * One channel on one address. `RelayChannel` has no "ready" promise; its first call opens the socket and settles
- * once `welcome` arrived, so `hello` doubles as the readiness probe. A dead address rejects here, not on `hello`.
- */
-function dialAddress(computer: SavedRemote, deviceKey: DeviceKey, address: string): Promise<RelayChannel> {
-  const setup = setupFor(computer, deviceKey, address, () => {})
-  if (!setup) return Promise.reject({ status: 0, message: "This computer's address isn't usable." } satisfies ChannelError)
-  const channel = new RelayChannel(setup)
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject({ status: 0, message: "Can't reach your computer." } satisfies ChannelError), DIAL_BUDGET)
-    channel.call('hello', {}, DIAL_BUDGET).then(
-      () => {
-        clearTimeout(timer)
-        resolve(channel)
-      },
-      (error: ChannelError) => {
-        clearTimeout(timer)
-        reject(error)
-      },
-    )
+/** The first address that completes the handshake wins; the sockets of the rest are closed as they arrive. */
+async function firstAnswering(computer: SavedRemote, deviceKey: DeviceKey): Promise<RelayChannel> {
+  const attempts = computer.urls.map((address) => {
+    const { setup } = channelFor(computer, deviceKey, { address })
+    const channel = new RelayChannel(setup)
+    return new Promise<{ channel: RelayChannel } | { error: ChannelError }>((resolve) => {
+      const timer = setTimeout(() => resolve({ error: { status: 0, message: "Can't reach your computer." } }), DIAL_BUDGET)
+      channel.call('hello', {}, DIAL_BUDGET).then(
+        () => {
+          clearTimeout(timer)
+          resolve({ channel })
+        },
+        (error: ChannelError) => {
+          clearTimeout(timer)
+          resolve({ error })
+        },
+      )
+    })
   })
-}
-
-/** The first address that completes the handshake wins; every other dial is closed as it arrives. */
-async function openRemote(computer: SavedRemote, deviceKey: DeviceKey): Promise<RelayChannel> {
-  const attempts = computer.urls.map((address) =>
-    dialAddress(computer, deviceKey, address).then(
-      (channel) => ({ channel }),
-      (error: ChannelError) => ({ error }),
-    ),
-  )
   let decided = false
   return new Promise((resolve, reject) => {
     let left = attempts.length
@@ -172,7 +165,7 @@ function broadcast() {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('remote:change', list)
 }
 
-const publicRemote = ({ id, name, signKey, urls, cloud, boxKey, device }: SavedRemote) => ({ id, name, signKey, urls, cloud, boxKey, device })
+const publicRemote = ({ id, name, signKey, urls, cloud, device }: SavedRemote) => ({ id, name, signKey, urls, cloud, boxKey: null, device })
 
 /** One channel per saved computer: every call and stream the renderer starts at once waits on one dial. */
 function remoteChannel(computerId: string): Promise<RelayChannel> {
@@ -183,7 +176,7 @@ function remoteChannel(computerId: string): Promise<RelayChannel> {
   const computer = readRemotes().find((c) => c.id === computerId)
   if (!computer) return Promise.reject({ status: 0, message: "This computer isn't saved anymore. Pair it again." } satisfies ChannelError)
   const promise = device()
-    .then((deviceKey) => openRemote(computer, deviceKey))
+    .then((deviceKey) => firstAnswering(computer, deviceKey))
     .then((channel) => {
       channel.setAttended(isAttended())
       channels.set(computerId, channel)
@@ -213,19 +206,22 @@ function subscription(path: string): { sub: 'events' | 'term'; body: unknown } |
 }
 
 function openStream(sender: WebContents, id: string, computerId: string, path: string) {
+  // Each page numbers its streams from 1, and a reload's page is a new sender: the key carries the sender so an old
+  // subscription can't answer for a new page's stream with the same number.
+  const key = `${sender.id}:${id}`
   const send = (channel: string, payload: unknown) => {
     if (!sender.isDestroyed()) sender.send(channel, id, payload)
   }
   const end = (error: ChannelError | null) => {
-    if (!streams.delete(id)) return
+    if (!streams.delete(key)) return
     send('host:stream:end', error)
   }
   const sub = subscription(path)
   if (!sub) return send('host:stream:end', { status: 404, message: 'Not found' })
   let stop: (() => void) | null = null
-  streams.set(id, () => stop?.())
+  streams.set(key, () => stop?.())
   remoteChannel(computerId).then((channel) => {
-    if (!streams.has(id)) return
+    if (!streams.has(key)) return
     stop = channel.subscribe(sub.sub, sub.body, (event) => send('host:stream:data', JSON.stringify(event)), end)
   }, end)
 }
@@ -235,13 +231,17 @@ async function addRemote(link: string): Promise<ReturnType<typeof publicRemote>>
   const parsed = parsePairLink(String(link))
   if (!parsed) throw new Error("That isn't a Codync pairing link.")
   const { computer, code } = parsed
+  // `id` is the signing key's fingerprint; a link whose halves disagree is a forgery or a corruption, and dialing it
+  // would hand the one-time code to whatever answers.
+  if (computerIdRaw(Buffer.from(computer.signKey, 'base64url')).toString('base64url') !== computer.id) {
+    throw new Error('This pairing code is damaged. Show a new one on the computer.')
+  }
   if (computer.urls.length === 0) throw new Error('This pairing code carries no address a desktop app can dial.')
   const deviceKey = await device()
   let failure: ChannelError | null = null
   // One address at a time: each attempt that reaches the host asks its user, so racing would ask several times.
   for (const address of computer.urls) {
-    const setup = setupFor(computer, deviceKey, address, () => {})
-    if (!setup) continue
+    const { setup } = channelFor(computer, deviceKey, { pairing: true, address })
     const channel = new RelayChannel(setup)
     try {
       await channel.call('pair', { code, name: app.getName(), platform: platform() }, 150_000)
@@ -286,9 +286,10 @@ export function registerRemoteComputers() {
     }
   })
   ipcMain.on('remote:stream:open', (e, id: string, computerId: string, path: string) => openStream(e.sender, id, computerId, path))
-  ipcMain.on('remote:stream:close', (_e, id: string) => {
-    const stop = streams.get(id)
-    streams.delete(id)
+  ipcMain.on('remote:stream:close', (e, id: string) => {
+    const key = `${e.sender.id}:${id}`
+    const stop = streams.get(key)
+    streams.delete(key)
     stop?.()
   })
   onAttention((on) => {

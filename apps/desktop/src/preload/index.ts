@@ -3,7 +3,9 @@ import { sshBridge } from './ssh'
 import type { CallError, CodyncBridge, HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 
 let streamId = 0
-const streams = new Map<string, { onData: (line: string) => void; onEnd: (error: CallError | null) => void }>()
+/** Each open stream, and the channel that must close it: a page that goes has to use the route that opened it. */
+type StreamRoute = 'host' | 'channel' | 'remote'
+const streams = new Map<string, { route: StreamRoute; onData: (line: string) => void; onEnd: (error: CallError | null) => void }>()
 
 ipcRenderer.on('host:stream:data', (_e, id: string, line: string) => streams.get(id)?.onData(line))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
@@ -12,8 +14,9 @@ ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   s?.onEnd(error)
 })
 // A page that goes (a reload, its window closing) closes its streams: the next page numbers its own from 1 again.
+// The main process keeps each route's streams apart, so a remote one is closed where it was opened.
 window.addEventListener('pagehide', () => {
-  for (const id of streams.keys()) ipcRenderer.send('host:stream:close', id)
+  for (const [id, stream] of streams) ipcRenderer.send(`${stream.route}:stream:close`, id)
   streams.clear()
 })
 
@@ -71,7 +74,7 @@ const bridge: CodyncBridge = {
     },
     stream(url, token, onData, onEnd) {
       const id = `s${++streamId}`
-      streams.set(id, { onData, onEnd })
+      streams.set(id, { route: 'host', onData, onEnd })
       ipcRenderer.send('host:stream:open', id, url, token)
       return () => {
         if (!streams.delete(id)) return
@@ -89,7 +92,7 @@ const bridge: CodyncBridge = {
     },
     stream(computerId, signKey, path, onData, onEnd) {
       const id = `s${++streamId}`
-      streams.set(id, { onData, onEnd })
+      streams.set(id, { route: 'channel', onData, onEnd })
       ipcRenderer.send('channel:stream:open', id, computerId, signKey, path)
       return () => {
         if (!streams.delete(id)) return
@@ -111,7 +114,7 @@ const bridge: CodyncBridge = {
     },
     stream(computerId, path, onData, onEnd) {
       const id = `r${++streamId}`
-      streams.set(id, { onData, onEnd })
+      streams.set(id, { route: 'remote', onData, onEnd })
       ipcRenderer.send('remote:stream:open', id, computerId, path)
       return () => {
         if (!streams.delete(id)) return

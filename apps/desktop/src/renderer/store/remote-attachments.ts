@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { Computer } from '@shared/models'
-import type { RemoteComputerInfo } from '@shared/ipc'
+import type { RelayAbsence, RemoteComputerInfo, VersionRefusal } from '@shared/ipc'
 import { HostError, type HostTransport } from '../client/host-client'
 import type { AppModel } from './app-model'
 import { BotStore } from './bot-store'
@@ -18,16 +18,20 @@ export class RemoteTransport implements HostTransport {
     try {
       return await window.codync.remote.call(this.computerId, method, body, timeoutMs)
     } catch (e) {
-      const error = e as { status?: number; message?: string }
-      throw new HostError(error.status ?? 0, error.message ?? "Can't reach your computer.")
+      throw remoteError(e)
     }
   }
 
   stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
-    return window.codync.remote.stream(this.computerId, path, onData, (error) =>
-      onEnd(error ? new HostError(error.status, error.message) : null),
-    )
+    return window.codync.remote.stream(this.computerId, path, onData, (error) => onEnd(error ? remoteError(error) : null))
   }
+}
+
+/** Keeps everything the main process said about a failed call, `versionRefusal` included: BotSync names which side
+ *  must update from it, and a plain offline error would repeat instead. */
+function remoteError(e: unknown): HostError {
+  const error = e as { status?: number; message?: string; presence?: RelayAbsence; versionRefusal?: VersionRefusal }
+  return new HostError(error.status ?? 0, error.message ?? "Can't reach your computer.", error.presence ?? null, error.versionRefusal ?? null)
 }
 
 const toComputer = (info: RemoteComputerInfo, cached: Computer | undefined): Computer => ({
@@ -64,7 +68,11 @@ export function useRemoteAttachments(app: AppModel) {
       }
     }
     void window.codync.remote.list().then(sync, () => sync([]))
-    const off = window.codync.remote.onChange(sync)
+    // Pairing and forgetting come through `remote:change` only, so the saved list Settings shows is kept here too.
+    const off = window.codync.remote.onChange((list) => {
+      app.setRemoteComputers(list)
+      sync(list)
+    })
     return () => {
       off()
       for (const id of attached.keys()) app.detach(id)

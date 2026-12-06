@@ -1,8 +1,8 @@
 /**
  * A `codync://pair` link as the desktop app saves it.
  *
- * The same link the phones scan (`apps/ios/.../Pairing.swift`, `apps/android/.../Pairing.kt`): a computer's public
- * keys, its addresses and a one-time code. The desktop had no reader, so a link opened here went to connector OAuth
+ * The same link the phones scan (`apps/ios/.../Pairing.swift`, `apps/android/.../Pairing.kt`): a computer's signing
+ * key, its addresses and a one-time code. The desktop had no reader, so a link opened here went to connector OAuth
  * (`main/auth.ts`) and was dropped. This keeps what is worth saving — never the code, which lives for ten minutes —
  * and the addresses it can dial.
  */
@@ -12,7 +12,6 @@ export interface PairedComputer {
   id: string
   name: string
   signKey: string
-  boxKey: string | null
   urls: string[]
   cloud: string | null
 }
@@ -104,17 +103,19 @@ export function parsePairLink(text: string): PairLink | undefined {
     return all[0] ?? ''
   }
 
+  // The host's `pairing_url` (host/src/service/mod.rs) and both phone apps speak version 4: the signing key, the
+  // addresses and the code. No box key since v4; a v3 link names a computer whose messages this app can't read.
   const version = one('v')
-  if (version !== '3') throw new PairLinkError('outdatedHost', 'Update Codync on your computer, then show a new pairing code.')
+  if (version !== '4') throw new PairLinkError('outdatedHost', 'Update Codync on your computer, then show a new pairing code.')
 
   const id = one('id')
   const signKey = one('sk')
-  const boxKey = one('bk')
   const code = one('code')
-  if (!id || !signKey || !boxKey || !code) throw new PairLinkError('invalid', 'This pairing code is damaged. Show a new one on the computer.')
-  if (base64urlLength(signKey) !== 32 || base64urlLength(boxKey) !== 32 || base64urlLength(code) !== 16) {
+  if (!id || !signKey || !code) throw new PairLinkError('invalid', 'This pairing code is damaged. Show a new one on the computer.')
+  if (base64urlLength(signKey) !== 32 || base64urlLength(code) !== 16) {
     throw new PairLinkError('invalid', 'This pairing code is damaged. Show a new one on the computer.')
   }
+
 
   const urls = directUrls(one('urls'))
   const cloudRaw = one('cloud')
@@ -122,7 +123,7 @@ export function parsePairLink(text: string): PairLink | undefined {
   if (urls.length === 0 && !cloud) throw new PairLinkError('noAddress', 'This pairing code carries no address to reach the computer.')
 
   const name = one('name').trim() || 'Remote computer'
-  return { computer: { id, name, signKey, boxKey, urls, cloud }, code }
+  return { computer: { id, name, signKey, urls, cloud }, code }
 }
 
 /** Whether a string is a pairing link at all, without validating it (for routing a `codync://` URL). */

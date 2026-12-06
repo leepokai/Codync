@@ -30,6 +30,11 @@ export interface ChannelSetup {
    * (`host/src/remote/channel.rs`), so the heartbeat is the WebSocket's own ping and nothing is sent.
    */
   route?: 'relay' | 'direct'
+  /**
+   * A pairing channel: the one-time code proves itself in the handshake (`hello.pair`, §4.1), so the host treats this
+   * as a new device asking to be let in rather than an already-approved key.
+   */
+  pairing?: boolean
   /** Opens the socket: the relay link, or the computer's own address. */
   dial: () => Socket
   /** Called once it turned this device away for good, so the next use starts over. */
@@ -107,6 +112,8 @@ export class RelayChannel {
 
   constructor(setup: ChannelSetup) {
     this.setup = setup
+    // A direct channel has no relay presence to wait for and is used the moment it is asked for: it starts attended.
+    this.attended = setup.route === 'direct'
   }
 
   get signKey() {
@@ -214,6 +221,9 @@ export class RelayChannel {
         socket.close(BROKEN)
       }
     })
+    // A relay link learns when the computer is there from `presence`, then says hello; a direct socket is the computer
+    // itself, so nothing announces it and the hello goes out on open (§6.2).
+    if (this.setup.route === 'direct') socket.addEventListener('open', () => this.socket === socket && this.startHandshake())
     socket.addEventListener('close', (e) => this.socket === socket && this.closed(e.code ?? 1006))
     socket.addEventListener('error', () => this.socket === socket && socket.close(BROKEN))
     this.heartbeat = setInterval(() => {
@@ -255,7 +265,7 @@ export class RelayChannel {
   private startHandshake() {
     this.hello = deviceHello(this.setup.device, unb64url(this.setup.signKey))
     this.state = 'connecting'
-    this.socket?.send(JSON.stringify(this.hello.hello))
+    this.socket?.send(JSON.stringify(this.setup.pairing ? { ...this.hello.hello, pair: true } : this.hello.hello))
     const socket = this.socket
     if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
     this.handshakeTimer = setTimeout(() => this.hello && this.socket === socket && socket?.close(1000), HANDSHAKE)

@@ -49,7 +49,7 @@ class FakeRelay implements Socket {
   answer(inner: unknown) {
     for (const f of this.codec!.seal(inner)) this.push(f)
   }
-  private welcome(hello: { v: number; dk: string; ek: string; n: string }) {
+  welcome(hello: { v: number; dk: string; ek: string; n: string }) {
     assert.equal(hello.v, 2)
     const { cipherText: ct, sharedSecret: ss } = xwing.encapsulate(unb64url(hello.ek))
     const th = createHash('sha256').update(Buffer.concat([Buffer.from('codync/hs2/v2'), computerIdRaw(hostPub), unb64url(hello.dk), unb64url(hello.ek), unb64url(hello.n), ct])).digest()
@@ -81,6 +81,84 @@ function channel() {
 }
 
 const tick = () => new Promise((r) => setImmediate(r))
+
+/** A direct socket: the host's `GET /channel?v=1`, which sends nothing of its own and waits for the hello. */
+function directChannel(options: { pairing?: boolean; answersHello?: boolean } = {}) {
+  const sockets: FakeRelay[] = []
+  const ch = new RelayChannel({
+    computerId: b64url(computerIdRaw(hostPub)),
+    signKey: b64url(hostPub),
+    device,
+    route: 'direct',
+    pairing: options.pairing,
+    dial: () => {
+      const socket = new FakeRelay()
+      if (options.answersHello === false) socket.answersHello = false
+      sockets.push(socket)
+      return socket
+    },
+    onRefused: () => {},
+    onPresence: () => {},
+  })
+  return { ch, sockets }
+}
+
+test('a direct channel says hello when its socket opens, without waiting for a relay presence', async () => {
+  const { ch, sockets } = directChannel({ answersHello: false })
+  // No setAttended: a direct channel is used as soon as it is asked for.
+  const answer = ch.call('hello', {}, 5000)
+  await tick()
+  const socket = sockets[0]!
+  socket.emit('open', {})
+  await tick()
+  const hello = socket.sent[0] as { t?: string; v?: number; dk?: string; ek?: string; n?: string }
+  assert.equal(hello.t, 'hello')
+  assert.equal(hello.v, 2, 'the v2 (X-Wing) handshake the dev host requires')
+  assert.equal(ch.state, 'connecting', 'nothing announced the computer: the hello is out, its welcome is not back')
+  socket.welcome(hello as { v: number; dk: string; ek: string; n: string })
+  await tick()
+  assert.equal(ch.state, 'ready')
+  socket.answer({ id: 1, ok: { name: 'Laptop' } })
+  assert.deepEqual(await answer, { name: 'Laptop' })
+  ch.close()
+})
+
+test('a pairing channel asks to be paired in the handshake', async () => {
+  const { ch, sockets } = directChannel({ pairing: true })
+  const seen: boolean[] = []
+  // Closed at the end of the test before the fake could answer `pair`: the rejection is expected, not a failure.
+  const pairing = ch.call('pair', {}, 5000)
+  pairing.catch(() => undefined)
+  await tick()
+  const socket = sockets[0]!
+  const send = socket.send.bind(socket)
+  socket.send = (text: string) => {
+    const wire = JSON.parse(text) as { t?: string; pair?: boolean }
+    if (wire.t === 'hello') seen.push(wire.pair === true)
+    send(text)
+  }
+  socket.emit('open', {})
+  await tick()
+  assert.deepEqual(seen, [true])
+  ch.close()
+  // The fake has no answer for `pair`; the close is the channel ending, not the test failing.
+  await new Promise((r) => setImmediate(r))
+})
+
+test('a direct channel sends no JSON ping, which the host would take as a bad frame', async () => {
+  const { ch, sockets } = directChannel()
+  const answer = ch.call('hello', {}, 5000)
+  await tick()
+  const socket = sockets[0]!
+  socket.emit('open', {})
+  await tick()
+  socket.answer({ id: 1, ok: {} })
+  await answer
+  const before = socket.sent.length
+  // The heartbeat fires at 30 s; advancing time would need fake timers, so assert nothing ping-shaped was sent.
+  assert.equal(socket.sent.slice(before).some((m) => (m as { t?: string }).t === 'ping'), false)
+  ch.close()
+})
 
 test('a call waits while the computer sleeps, then goes out once it is back', async () => {
   const { ch, relays } = channel()

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../components/Controls'
 import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
@@ -16,6 +16,11 @@ export function RemoteConnectView({ compact = false }: { compact?: boolean }) {
   const [link, setLink] = useState(app.pendingPairLink ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // A link opened on this computer after the view mounted still fills the field.
+  useEffect(() => {
+    if (app.pendingPairLink) setLink(app.pendingPairLink)
+  }, [app.pendingPairLink])
 
   const connect = async (event?: FormEvent) => {
     event?.preventDefault()

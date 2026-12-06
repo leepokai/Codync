@@ -1,6 +1,7 @@
 import { trackBody } from '@shared/analytics'
 import type { HostSnapshot, LocalHost } from '@shared/ipc'
 import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/models'
+import type { RemoteComputerInfo } from '@shared/ipc'
 import { HostError, LoopbackTransport } from '../client/host-client'
 import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
@@ -91,6 +92,12 @@ export class AppModel extends Observable {
   /** A pairing link opened from outside: the empty state (or Settings) shows it filled in. */
   showPairLink(link: string) {
     this.pendingPairLink = link
+    this.changed()
+  }
+
+  /** The computers paired from a link, as `remote:change` reports them (pairing and forgetting don't touch the host). */
+  setRemoteComputers(list: RemoteComputerInfo[]) {
+    this.host = { ...this.host, remote: list }
     this.changed()
   }
 

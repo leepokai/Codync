@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { channelUrl, directUrls, isPairLink, PairLinkError, parsePairLink } from './pair-link.ts'
 
 const codes = Buffer.alloc(16, 8).toString('base64url')
 const signKey = Buffer.alloc(32, 1).toString('base64url')
-const boxKey = Buffer.alloc(32, 2).toString('base64url')
+/** `Computer.id`: the signing key's first 16 SHA-256 bytes, as the host and phones compute it. */
+const computerId = () => createHash('sha256').update(Buffer.from(signKey, 'base64url')).digest().subarray(0, 16).toString('base64url')
 
 const link = (fields: Record<string, string>, scheme = 'codync') =>
   `${scheme}://pair?` +
   Object.entries({
-    v: '3',
+    v: '4',
     name: 'Acceptance computer',
-    id: 'NHUPmL1Z_PyUbaRaqr6TOw',
+    id: computerId(),
     sk: signKey,
-    bk: boxKey,
     code: codes,
     urls: 'http://192.168.1.2:19222,https://example.test:19222',
     cloud: 'https://api.codync.dev',
@@ -27,10 +28,9 @@ test('a pairing link gives the saved computer and the one-time code, never the c
   assert.ok(parsed)
   assert.equal(parsed.code, codes)
   assert.deepEqual(parsed.computer, {
-    id: 'NHUPmL1Z_PyUbaRaqr6TOw',
+    id: computerId(),
     name: 'Acceptance computer',
     signKey,
-    boxKey,
     urls: ['http://192.168.1.2:19222', 'https://example.test:19222'],
     cloud: 'https://api.codync.dev',
   })
@@ -45,8 +45,16 @@ test("text that isn't a pairing link is ignored, so connector callbacks keep wor
   assert.equal(isPairLink(link({})), true)
 })
 
-test('a link from another protocol version asks for an update instead of failing obscurely', () => {
+test('a v3 link (box key, older handshake) asks for an update instead of failing obscurely', () => {
+  assert.throws(() => parsePairLink(link({ v: '3' })), (error: unknown) => error instanceof PairLinkError && error.kind === 'outdatedHost')
   assert.throws(() => parsePairLink(link({ v: '2' })), (error: unknown) => error instanceof PairLinkError && error.kind === 'outdatedHost')
+})
+
+test('a link carries no box key any more, and the host id is the signing key', () => {
+  const parsed = parsePairLink(link({}))
+  assert.ok(parsed)
+  assert.equal('bk' in parsed.computer, false)
+  assert.equal(createHash('sha256').update(Buffer.from(parsed.computer.signKey, 'base64url')).digest().subarray(0, 16).toString('base64url'), parsed.computer.id)
 })
 
 test('a damaged or repeated field is refused, and a link with no reachable address too', () => {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AccountApproval, PairingInfo } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
 import { Button, CardSection, ChoicePicker, IconButton, Reveal, Switch, ValueRow } from '../../components/Controls'
@@ -367,13 +367,14 @@ function PairedFromLinkSection() {
   const app = useApp()
   const remotes = app.host.remote
   const [removing, setRemoving] = useState<string | null>(null)
-  if (remotes.length === 0) return null
+  // Always offered: a normal install (with its own host, or SSH computers) has no empty state to pair from.
   return (
     <div className="settings-ssh">
       <SectionHeader title="Paired from a link" />
       <Text as="div" size="callout" tone="secondary">
-        {tr('Reached on their own address, with no account or SSH. Run codync-host pair on a computer, then paste its link in the chat.')}
+        {tr('Reached on their own address, with no account or SSH. Run codync-host pair on a computer, then paste its link here.')}
       </Text>
+      <AddRemoteComputer />
       {remotes.map((remote) => (
         <div key={remote.id} className="settings-card settings-appear">
           <div className="settings-row">
@@ -402,6 +403,52 @@ function PairedFromLinkSection() {
         onClose={() => setRemoving(null)}
       />
     </div>
+  )
+}
+
+/** The pairing field: the only way to add one on an install that has a host of its own or no empty state showing. */
+function AddRemoteComputer() {
+  const tr = useTr()
+  const app = useApp()
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // A link opened on this computer lands here too.
+  useEffect(() => {
+    if (app.pendingPairLink) setLink(app.pendingPairLink)
+  }, [app.pendingPairLink])
+  const add = async () => {
+    const text = link.trim()
+    if (!text || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await window.codync.remote.add(text)
+      app.clearPendingPairLink()
+      setLink('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <HStack gap={12} className="settings-row">
+        <input
+          className="settings-field"
+          aria-label={tr('Pairing link')}
+          placeholder="codync://pair?v=4&…"
+          value={link}
+          spellCheck={false}
+          disabled={busy}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && void add()}
+        />
+        <IconButton title={tr('Connect')} icon={busy ? 'hourglass' : 'checkmark'} onClick={() => void add()} disabled={busy || !link.trim()} />
+      </HStack>
+      {error ? <Text as="div" size="callout" tone="danger">{error}</Text> : null}
+    </>
   )
 }
 

@@ -178,10 +178,32 @@ impl Actor {
             }
             return;
         }
+        // The row check the send path and the batch start make, for an answer queued by the agent's own task on
+        // the same command channel, ahead of `Shutdown`, and handled after the delete's row write. The row is the
+        // authority, and the delete took the transcript the message joined with it.
+        //
+        // Only a row that is known to be gone drops the answer. A read that failed is not a delete: the message
+        // joined the running turn, so it is taken as before.
+        match self.hub.store.bot(&self.cfg.id) {
+            Ok(Some(row)) if !row.deleted => {}
+            Ok(_) => {
+                tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a steered message for a deleted bot");
+                return;
+            }
+            // The debug event is this host's only counter: it has no metrics subsystem, so these fields are what
+            // one would need (`error` included).
+            Err(error) => tracing::debug!(
+                bot = %self.cfg.id,
+                entry_id,
+                error = format!("{error:#}"),
+                "couldn't read the bot row; the steered message runs"
+            ),
+        }
         let Some(item) = self.queue.remove(at) else { return };
         let Queued::User { text, .. } = &item else { return };
         let text = text.clone();
         self.unheard.push(item);
+        self.hub.team.user_message_started(&self.cfg.id);
         // The host's copy, never `removed`, also brings it back to a client that took it back meanwhile.
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = json!(RequestStatus::Sent);

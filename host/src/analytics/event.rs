@@ -177,6 +177,8 @@ pub enum Event {
     ChainPaused,
     /// The user continued a paused chain (`continueChain`).
     ChainContinued,
+    /// A lead reviewed an outbound chain refused at 8 network hops (`action`, `outcome`). No text or ids.
+    RemoteChainReviewed,
     /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
     /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
@@ -545,6 +547,7 @@ impl Event {
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
+            Self::RemoteChainReviewed => "remote_chain_reviewed",
             Self::BotMessageSent => "bot_message_sent",
             Self::BotMessageAfterTurn => "bot_message_after_turn",
             Self::BotMessageQueueFull => "bot_message_queue_full",

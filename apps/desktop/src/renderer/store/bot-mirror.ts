@@ -199,6 +199,13 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** Hop-limit review as the computer has it: switched here, or its `hopReview` event (another device). */
+  showHopReview(on: boolean) {
+    if (!this.hello || this.hello.hopReview === on) return
+    this.hello = { ...this.hello, hopReview: on }
+    this.changed()
+  }
+
   /** *Show bot threads' status* as this computer keeps it for the account; undefined before hello or on older hosts. */
   get botThreadStatus() {
     return this.hello?.botThreadStatus

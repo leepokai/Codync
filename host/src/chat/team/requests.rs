@@ -1,9 +1,13 @@
 //! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
 use crate::LockExt;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+
+/// How much of a hop review's explanation or answer the notice keeps.
+const MAX_REVIEW_TEXT: usize = 400;
 
 /// A request refused because its sender has as many waiting to start as its `limits.waitingRequests` allows (the
 /// `bot_message_queue_full` event). Only requests that wait to start count: a recipient taking one gives its place
@@ -37,6 +41,63 @@ pub enum Turn {
     Request,
 }
 
+/// A hop refused once and put to the user: it is explained, asked about and answered, then denied or approved.
+struct Review {
+    actor: String,
+    hops: u8,
+    /// The address the refused letter was for, and the digest of its whole body.
+    destination: String,
+    body: [u8; 32],
+    explained: bool,
+    asked: bool,
+    answered: bool,
+    denied: bool,
+    approved: bool,
+}
+
+impl Review {
+    /// The review still takes explain, ask, answer or approve: denial and approval both close it.
+    fn open(&self) -> bool {
+        !self.denied && !self.approved
+    }
+
+    fn live(&self, refusal: u64) -> Result<()> {
+        if self.denied {
+            bail!("hop review {refusal} was denied: the next user message opens another");
+        }
+        if self.approved {
+            bail!("hop review {refusal} was already approved");
+        }
+        Ok(())
+    }
+}
+
+/// An approved hop, waiting for `actor`'s next send, valid only in the generation it was approved in,
+/// and only for the letter that was refused.
+struct Permit {
+    refusal: u64,
+    generation: u64,
+    /// The other computer's address, as `remote::message` names it.
+    destination: String,
+    /// SHA-256 of the complete message that was refused.
+    body: [u8; 32],
+}
+
+fn letter_digest(body: &str) -> [u8; 32] {
+    Sha256::digest(body.as_bytes()).into()
+}
+
+/// What `claim_approved_send` did with the permit. A mismatch or a missing permit leaves it where it was.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Claimed {
+    /// Review is off, there is no current permit, or this is a control turn.
+    None,
+    /// A permit is waiting, and this letter is not the one that was refused.
+    OtherLetter,
+    /// The permit was spent and one queue place was taken.
+    Ready(u64),
+}
+
 #[derive(Default)]
 pub(super) struct RequestState {
     /// Bots in a turn.
@@ -47,6 +108,17 @@ pub(super) struct RequestState {
     paused: HashSet<String>,
     /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
     replied: HashSet<String>,
+    /// Per actor: a user message increments it, and a permit from an older generation is stale.
+    generations: HashMap<String, u64>,
+    /// Bots on a hop-review turn: `message_bot` is unavailable and the hop-review tools are the way on.
+    control: HashSet<String>,
+    /// The review each bot opened, by its name: a bot opens one review at a time, and a closed one waits for the user.
+    review_by_actor: HashMap<String, u64>,
+    /// Refusal ids start at 1: 0 is no review yet.
+    next_refusal: u64,
+    reviews: HashMap<u64, Review>,
+    /// The one approved hop a bot may still send.
+    permits: HashMap<String, Permit>,
 }
 
 impl Requests {
@@ -128,11 +200,306 @@ impl Requests {
             state.replied.remove(bot);
         }
         state.paused.remove(bot);
+        state.control.remove(bot);
+    }
+
+    /// The user sent `actor` a message: that actor's review and permit belong to the message before it, and no
+    /// control turn survives it. Another actor's permit stays. The running turn is untouched.
+    pub fn user_message_started(&self, actor: &str) {
+        let mut state = self.0.locked();
+        *state.generations.entry(actor.to_owned()).or_default() += 1;
+        state.permits.remove(actor);
+        state.drop_review(actor);
+        state.control.remove(actor);
+    }
+
+    /// `bot` is gone (deleted): nothing of its reviews, permits or turns is left behind.
+    pub fn forget(&self, bot: &str) {
+        let mut state = self.0.locked();
+        state.active.remove(bot);
+        state.paused.remove(bot);
+        state.replied.remove(bot);
+        state.control.remove(bot);
+        state.drop_review(bot);
+    }
+
+    /// Whether `actor`'s running turn is a hop-review turn, where `message_bot` is unavailable.
+    pub fn in_control(&self, actor: &str) -> bool {
+        self.0.locked().control.contains(actor)
+    }
+
+    pub fn control(&self, actor: &str, on: bool) {
+        let mut state = self.0.locked();
+        if on {
+            state.control.insert(actor.to_owned());
+        } else {
+            state.control.remove(actor);
+        }
+    }
+
+    /// Opens the review of a refused hop: `None` while the bot's last one is open or closed but unreset by the user.
+    /// Refusal ids start at 1.
+    pub fn open_review(&self, actor: &str, hops: u8, message: &str, destination: &str) -> Option<u64> {
+        let mut state = self.0.locked();
+        if state.review_by_actor.contains_key(actor) {
+            return None;
+        }
+        state.next_refusal += 1;
+        let refusal = state.next_refusal;
+        state.reviews.insert(
+            refusal,
+            Review {
+                actor: actor.to_owned(),
+                hops,
+                destination: destination.to_owned(),
+                body: letter_digest(message),
+                explained: false,
+                asked: false,
+                answered: false,
+                denied: false,
+                approved: false,
+            },
+        );
+        state.review_by_actor.insert(actor.to_owned(), refusal);
+        Some(refusal)
+    }
+
+    /// The hop's bot explains itself to the user, once: the text comes back cut to the notice's length.
+    pub fn explain(&self, actor: &str, refusal: u64, text: &str) -> Result<String> {
+        let mut state = self.0.locked();
+        let review = state.owned_review_mut(actor, refusal)?;
+        review.live(refusal)?;
+        if review.explained {
+            bail!("hop review {refusal} was already explained");
+        }
+        review.explained = true;
+        Ok(cut(text))
+    }
+
+    /// The user asked about the refused hop, once.
+    pub fn ask(&self, refusal: u64) -> Result<()> {
+        let mut state = self.0.locked();
+        let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
+        review.live(refusal)?;
+        if review.asked {
+            bail!("hop review {refusal} was already asked");
+        }
+        review.asked = true;
+        Ok(())
+    }
+
+    /// The hop's bot answers the user's one question, once: the text comes back cut to the notice's length.
+    pub fn answer(&self, actor: &str, refusal: u64, text: &str) -> Result<String> {
+        let mut state = self.0.locked();
+        let review = state.owned_review_mut(actor, refusal)?;
+        review.live(refusal)?;
+        if !review.asked {
+            bail!("hop review {refusal} has nothing to answer: ask first");
+        }
+        if review.answered {
+            bail!("hop review {refusal} was already answered");
+        }
+        review.answered = true;
+        Ok(cut(text))
+    }
+
+    /// The user refused the hop: the review takes no more explain, ask, answer or approve until they write again.
+    /// The running turn is untouched.
+    pub fn deny(&self, refusal: u64) -> Result<()> {
+        let mut state = self.0.locked();
+        let actor = {
+            let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
+            review.denied = true;
+            review.actor.clone()
+        };
+        if state.permits.get(&actor).map(|permit| permit.refusal) == Some(refusal) {
+            state.permits.remove(&actor);
+        }
+        Ok(())
+    }
+
+    /// The user let the hop through: its hops are snapshotted into one permit for the bot's next send. The running
+    /// turn is untouched.
+    pub fn approve(&self, refusal: u64) -> Result<u8> {
+        let mut state = self.0.locked();
+        let (actor, hops, destination, body) = {
+            let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
+            review.live(refusal)?;
+            review.approved = true;
+            (review.actor.clone(), review.hops, review.destination.clone(), review.body)
+        };
+        let generation = state.generations.get(&actor).copied().unwrap_or(0);
+        state.permits.insert(actor, Permit { refusal, generation, destination, body });
+        Ok(hops)
+    }
+
+    /// Spends `actor`'s permit when this send is the approved one. None when it is stale, missing, or a control turn.
+    /// Tests use this to see whether a permit is still there. The send path claims through `claim_approved_send`.
+    #[cfg(test)]
+    pub fn take_permit(&self, actor: &str) -> Option<u64> {
+        let mut state = self.0.locked();
+        if state.control.contains(actor) {
+            return None;
+        }
+        let generation = state.generations.get(actor).copied().unwrap_or(0);
+        let refusal = match state.permits.get(actor) {
+            Some(permit) if permit.generation == generation => permit.refusal,
+            _ => return None,
+        };
+        state.permits.remove(actor);
+        Some(refusal)
+    }
+
+    /// Spends `turn`'s permit and takes one of `from`'s queue places under one lock.
+    /// `cap` is the sender's `limits.waitingRequests` while that Limits switch is on, and none while it is off.
+    /// `Claimed::None` when review is off, the permit is missing or stale, or this is a control turn.
+    /// `Claimed::OtherLetter` when a permit is waiting for a different destination or body: it stays.
+    /// `Err` when the turn cannot send or that limit is full: the permit stays.
+    pub(super) fn claim_approved_send(
+        &self,
+        from: &str,
+        turn: &str,
+        review_on: bool,
+        cap: Option<usize>,
+        destination: &str,
+        message: &str,
+    ) -> Result<Claimed> {
+        let mut state = self.0.locked();
+        if !review_on || state.control.contains(turn) {
+            return Ok(Claimed::None);
+        }
+        let generation = state.generations.get(turn).copied().unwrap_or(0);
+        let (refusal, same_letter) = match state.permits.get(turn) {
+            Some(permit) if permit.generation == generation => {
+                (permit.refusal, permit.destination == destination && permit.body == letter_digest(message))
+            }
+            _ => return Ok(Claimed::None),
+        };
+        if !same_letter {
+            return Ok(Claimed::OtherLetter);
+        }
+        state.next_hop(turn)?;
+        let count = state.messages_by_sender.entry(from.to_owned()).or_default();
+        if let Some(cap) = cap.filter(|cap| *count >= *cap) {
+            return Err(Full(cap).into());
+        }
+        *count += 1;
+        state.messages += 1;
+        state.permits.remove(turn);
+        Ok(Claimed::Ready(refusal))
+    }
+
+    /// Drops the unspent permit for this refusal and no other. A dropped approval wake uses this.
+    pub fn revoke_matching_permit(&self, refusal: u64) {
+        let mut state = self.0.locked();
+        let Some(actor) = state.reviews.get(&refusal).map(|review| review.actor.clone()) else { return };
+        if state.permits.get(&actor).is_some_and(|permit| permit.refusal == refusal) {
+            state.permits.remove(&actor);
+        }
+    }
+
+    /// Drops every pending permit. Turning review back on does not bring one back.
+    pub fn revoke_permits(&self) {
+        self.0.locked().permits.clear();
+    }
+
+    /// The brake tripped on the approved retry: the permit is used up and nothing is stamped.
+    pub fn spend_permit_unsent(&self, actor: &str) {
+        self.0.locked().permits.remove(actor);
+    }
+
+    pub fn refusal_open(&self, refusal: u64) -> bool {
+        self.0.locked().reviews.get(&refusal).is_some_and(|review| !review.denied)
+    }
+
+    pub fn lift_actor(&self, refusal: u64) -> Result<String> {
+        self.0.locked().actor_of(refusal)
+    }
+
+    /// The hop count snapshotted when the review opened. A wake starts there, not at 0.
+    pub fn review_hops(&self, refusal: u64) -> Result<u8> {
+        self.0
+            .locked()
+            .reviews
+            .get(&refusal)
+            .map(|review| review.hops)
+            .with_context(|| format!("hop review {refusal} isn't open"))
+    }
+
+    /// A clarification wake failed before the bot heard it: the lead may ask again.
+    pub fn abandon_open_ask(&self, actor: &str) {
+        let mut state = self.0.locked();
+        if let Some(refusal) = state.review_by_actor.get(actor).copied()
+            && let Some(review) = state.reviews.get_mut(&refusal)
+        {
+            review.asked = false;
+        }
+    }
+
+    pub fn any_review_open(&self) -> bool {
+        self.0.locked().reviews.values().any(Review::open)
+    }
+
+    /// The lead notice never queued: drop this review so a later send can open another.
+    pub fn abort_unsent_notice(&self, actor: &str, refusal: u64) {
+        let mut state = self.0.locked();
+        if state.review_by_actor.get(actor) == Some(&refusal) {
+            state.drop_review(actor);
+        }
+    }
+
+    /// The explanation never queued: the bot may explain again.
+    pub fn abort_unsent_explanation(&self, actor: &str, refusal: u64) {
+        if let Some(review) = self.0.locked().reviews.get_mut(&refusal)
+            && review.actor == actor
+        {
+            review.explained = false;
+        }
+    }
+
+    /// The question never reached the bot: the lead may ask again.
+    pub fn abort_unsent_ask(&self, refusal: u64) {
+        if let Some(review) = self.0.locked().reviews.get_mut(&refusal) {
+            review.asked = false;
+        }
+    }
+
+    /// The answer never queued: the bot may answer again.
+    pub fn abort_unsent_answer(&self, actor: &str, refusal: u64) {
+        if let Some(review) = self.0.locked().reviews.get_mut(&refusal)
+            && review.actor == actor
+        {
+            review.answered = false;
+        }
     }
 }
 
 impl RequestState {
+    fn actor_of(&self, refusal: u64) -> Result<String> {
+        match self.reviews.get(&refusal) {
+            Some(review) => Ok(review.actor.clone()),
+            None => bail!("no open hop review for this refusal"),
+        }
+    }
+
+    fn drop_review(&mut self, actor: &str) {
+        if let Some(refusal) = self.review_by_actor.remove(actor) {
+            self.reviews.remove(&refusal);
+        }
+        self.permits.remove(actor);
+    }
+
+    fn owned_review_mut(&mut self, actor: &str, refusal: u64) -> Result<&mut Review> {
+        match self.reviews.get_mut(&refusal) {
+            Some(review) if review.actor == actor => Ok(review),
+            _ => bail!("no hop review {refusal} for this bot"),
+        }
+    }
+
     fn next_hop(&self, from: &str) -> Result<u8> {
+        if self.control.contains(from) {
+            bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
+        }
         match self.active.get(from) {
             None if self.replied.contains(from) => bail!(
                 "message_bot works only while your turn runs, and the turn that answered another bot's request is over: its last message has already gone back as the reply, so a later result can't follow it. Next time, wait in the foreground for background work (a subagent, a command) and put its result in that reply"
@@ -146,6 +513,17 @@ impl RequestState {
             Some(&Turn::Chat(hops)) => Ok(hops.saturating_add(1)),
         }
     }
+}
+
+fn cut(text: &str) -> String {
+    if text.len() <= MAX_REVIEW_TEXT {
+        return text.to_owned();
+    }
+    let mut end = MAX_REVIEW_TEXT;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
 }
 
 #[cfg(test)]
@@ -247,5 +625,158 @@ mod tests {
             requests.release_message("a");
         }
         assert!(requests.0.locked().messages_by_sender.is_empty());
+    }
+
+    #[test]
+    fn an_approval_is_one_permit_and_does_not_zero_the_turn() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        assert_eq!(requests.approve(refusal).unwrap(), 8);
+        assert!(matches!(requests.0.locked().active.get("a"), Some(&Turn::Chat(8))));
+        assert_eq!(requests.take_permit("a"), Some(refusal));
+        assert_eq!(requests.take_permit("a"), None);
+        assert!(matches!(requests.0.locked().active.get("a"), Some(&Turn::Chat(8))));
+    }
+
+    #[test]
+    fn a_user_message_drops_an_unspent_permit() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        requests.user_message_started("a");
+        assert_eq!(requests.take_permit("a"), None);
+        assert!(requests.open_review("a", 8, "again", "to").is_some());
+    }
+
+    #[test]
+    fn a_control_turn_cannot_take_the_permit() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        requests.control("a", true);
+        assert_eq!(requests.take_permit("a"), None);
+        requests.control("a", false);
+        assert_eq!(requests.take_permit("a"), Some(refusal));
+    }
+
+    #[test]
+    fn a_second_review_waits_until_the_user_messages() {
+        let requests = Requests::default();
+        let first = requests.open_review("a", 8, "text", "to").unwrap();
+        assert!(requests.open_review("a", 8, "more", "to").is_none());
+        requests.deny(first).unwrap();
+        assert!(requests.open_review("a", 8, "more", "to").is_none());
+        requests.user_message_started("a");
+        assert!(requests.open_review("a", 8, "more", "to").is_some());
+    }
+
+    #[test]
+    fn forget_leaves_no_review() {
+        let requests = Requests::default();
+        requests.open_review("a", 8, "text", "to").unwrap();
+        requests.forget("a");
+        assert!(!requests.any_review_open());
+        assert!(requests.open_review("a", 8, "text", "to").is_some());
+    }
+
+    #[test]
+    fn a_full_sender_queue_keeps_the_approval() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        for _ in 0..4 {
+            requests.reserve_message("a", Some(4)).unwrap();
+        }
+        let error = requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap_err();
+        assert!(matches!(error.downcast_ref(), Some(Full(4))));
+        assert_eq!(requests.0.locked().messages, 4);
+        requests.release_message("a");
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap(),
+            Claimed::Ready(refusal)
+        );
+        assert_eq!(requests.0.locked().messages, 4);
+        assert_eq!(requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap(), Claimed::None);
+    }
+
+    #[test]
+    fn an_approved_send_has_no_host_wide_cap() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        for _ in 0..64 {
+            requests.reserve_message("a", None).unwrap();
+        }
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        assert_eq!(requests.0.locked().messages, 65);
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::None);
+    }
+
+    #[test]
+    fn a_turn_that_cannot_send_keeps_the_approval() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        let error = requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap_err();
+        assert!(error.to_string().contains("works only while your turn runs"), "{error}");
+        assert_eq!(requests.0.locked().messages, 0);
+        requests.start_turn("a", Turn::Chat(8));
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::Ready(refusal));
+    }
+
+    #[test]
+    fn review_off_does_not_spend_a_permit() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", false, Some(4), "to", "text").unwrap(), Claimed::None);
+        assert_eq!(requests.0.locked().messages, 0);
+        assert_eq!(requests.take_permit("a"), Some(refusal));
+    }
+
+    #[test]
+    fn revoking_permits_drops_them() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        requests.revoke_permits();
+        assert_eq!(requests.take_permit("a"), None);
+    }
+
+    #[test]
+    fn a_different_letter_does_not_spend_the_approval() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "the refused letter", "other@desk").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "other@desk", "a different letter").unwrap(),
+            Claimed::OtherLetter
+        );
+        assert_eq!(requests.0.locked().messages, 0);
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "elsewhere", "the refused letter").unwrap(),
+            Claimed::OtherLetter
+        );
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "other@desk", "the refused letter").unwrap(),
+            Claimed::Ready(refusal)
+        );
+    }
+
+    #[test]
+    fn revoking_one_approval_leaves_another_actors_permit() {
+        let requests = Requests::default();
+        let one = requests.open_review("a", 8, "one", "desk").unwrap();
+        let two = requests.open_review("b", 8, "two", "other").unwrap();
+        requests.approve(one).unwrap();
+        requests.approve(two).unwrap();
+        requests.revoke_matching_permit(one);
+        assert_eq!(requests.take_permit("a"), None);
+        assert_eq!(requests.take_permit("b"), Some(two));
     }
 }

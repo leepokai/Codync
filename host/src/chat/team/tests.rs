@@ -790,7 +790,7 @@ fn restart_marks_remote_requests_interrupted_and_leaves_local_ones_to_settle() {
 
 #[test]
 fn the_team_tools_are_never_deferred_behind_tool_search() {
-    for tool in tools().as_array().expect("tools() is a list") {
+    for tool in tools_for(true).as_array().expect("tools_for(true) is a list") {
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true, "{} is always loaded", tool["name"]);
     }
 }
@@ -871,6 +871,50 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let hops: Vec<_> =
         sent.iter().filter(|e| e["event"] == "bot_message_sent").map(|e| e["properties"]["hops"].clone()).collect();
     assert_eq!(hops, [json!(41), json!(1), json!(2)]);
+}
+
+/// An approved outbound retry still runs the usage brake on the real hop count. A tripped brake spends the permit
+/// and does not leave the sender at hop 0.
+#[test]
+fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
+    let lead: BotConfig = serde_json::from_value(
+        json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true, "lead": true}),
+    )
+    .unwrap();
+    analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.team.start_turn("b", Turn::Chat(8));
+        let refusal = hub.team.open_review("b", 8, "the request", "to").unwrap();
+        assert_eq!(hub.team.approve(refusal).unwrap(), 8);
+        hub.claude_usage_for_test(95.0);
+        let paused = limit::brake(hub, "b", "b", limit::Via::Message, std::iter::once(&lead)).unwrap_err();
+        assert!(paused.contains("near its usage limit"), "{paused}");
+        hub.team.spend_permit_unsent("b");
+        assert_eq!(hub.team.take_permit("b"), None, "the permit was spent, not kept as a hop-0 carry");
+        assert_eq!(hub.team.chain_hops("b"), Some(8));
+    });
+}
+
+/// A same-computer send is not a hop lift. Hop review on, and even an already approved outbound
+/// permit, still leaves the local chain on its real hop count.
+#[test]
+fn a_local_send_past_eight_hops_is_not_a_hop_lift() {
+    let lead: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "lead": true})).unwrap();
+    analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        hub.set_hop_review(true).unwrap();
+        hub.team.start_turn("b", Turn::Chat(8));
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "the local hop is the real next count");
+        assert!(!hub.team.any_review_open(), "a local send opens no hop review");
+        assert_eq!(hub.team.chain_hops("b"), Some(8));
+        let refusal = hub.team.open_review("b", 8, "the request", "to").unwrap();
+        assert_eq!(hub.team.approve(refusal).unwrap(), 8);
+        assert!(!hub.team.any_review_open(), "approval closes the review");
+        assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "a stored permit does not stamp hop 1");
+        assert_eq!(hub.team.chain_hops("b"), Some(8), "the sender's count is not reset");
+        assert_eq!(hub.team.take_permit("b"), Some(refusal), "a local send does not spend the outbound permit");
+    });
 }
 
 /// The brake is off unless the user turns it on: past 90% (or any percent), a chain of bots that have it off goes on.

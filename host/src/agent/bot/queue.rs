@@ -33,6 +33,28 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
+                // `Hub::delete_bot` sends `Shutdown` behind a message already in this channel. Handled, it would start a
+                // turn for a bot whose row is gone. The row is the authority, and the chat went with the bot.
+                //
+                // Only a row that is known to be gone drops the message. A read that failed is not a delete: the
+                // message was accepted for a live bot, and dropping it because the store errored once would lose it,
+                // so it runs instead.
+                match self.hub.store.bot(&self.cfg.id) {
+                    Ok(Some(row)) if !row.deleted => {}
+                    Ok(_) => {
+                        tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a message for a deleted bot");
+                        // The actor goes on: its `Shutdown` is waiting behind this message.
+                        return true;
+                    }
+                    // The debug event is this host's only counter: it has no metrics subsystem, so these fields are
+                    // what one would need (`error` included).
+                    Err(error) => tracing::debug!(
+                        bot = %self.cfg.id,
+                        entry_id,
+                        error = format!("{error:#}"),
+                        "couldn't read the bot row; the message runs"
+                    ),
+                }
                 // What the user writes to a thread waits behind the turn its card holds: only a press
                 // answers a thread's card, and a message neither answers nor ends it.
                 if self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text) {
@@ -58,12 +80,15 @@ impl Actor {
                 }
             }
             // A task in its box, so the chat stays free; a bot that needs its chat's tools for it takes it here.
-            Cmd::BotRequest(request) if work::boxed(&self.base) => {
+            Cmd::BotRequest(request) if work::boxed(&self.base) && !request.hop_notice() => {
                 work::add_request(&self.hub, &self.cfg.id, request);
             }
             Cmd::BotRequest(request) => self.enqueue(Queued::BotRequest(request), done_tx).await,
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
+            Cmd::RemoteReview { text, refusal_id, hops, control } => {
+                self.enqueue(Queued::RemoteReview { text, refusal_id, hops, control }, done_tx).await;
+            }
             Cmd::SendToUser { text, quote, reply } => {
                 let _ = reply.send(self.send_to_user(text, quote));
             }
@@ -245,6 +270,15 @@ impl Actor {
                 Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                // A clarification that never started can be asked again. An approval wake that never
+                // started drops only that refusal's unspent permit.
+                Queued::RemoteReview { refusal_id, control, .. } => {
+                    if control {
+                        self.hub.team.abort_unsent_ask(refusal_id);
+                    } else {
+                        self.hub.team.revoke_matching_permit(refusal_id);
+                    }
+                }
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
@@ -400,6 +434,8 @@ impl Actor {
                     let access = replies.first().map_or(Access::Allow, crate::chat::team::BotReply::access);
                     self.hub.ceilings.set(&self.cfg.id, access);
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
+                    // A reply keeps the hops it arrived with. It does not spend an outbound hop-review permit
+                    // and it does not restart this chain at hop 0.
                     let prompt = crate::chat::team::reply_prompt(&replies, access);
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     let started = result.is_ok();
@@ -469,6 +505,24 @@ impl Actor {
                     }
                     continue;
                 }
+                Some(Queued::RemoteReview { .. }) => {
+                    let Some(Queued::RemoteReview { text, refusal_id, hops, control }) = self.queue.pop_front() else {
+                        unreachable!("front is a hop-review wake")
+                    };
+                    if !self.hub.team.refusal_open(refusal_id) {
+                        continue;
+                    }
+                    if control {
+                        self.hub.team.control(&self.cfg.id, true);
+                    }
+                    // The chain's real hop count. Not zero: hop 0 would skip the usage brake.
+                    self.reply_hops = Some(hops);
+                    self.host_turn = Some(HostTurn::RemoteReview);
+                    if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
+                    }
+                    continue;
+                }
                 Some(Queued::FollowUp(_)) => {
                     let Some(Queued::FollowUp(id)) = self.queue.pop_front() else {
                         unreachable!("front is a follow-up")
@@ -531,10 +585,34 @@ impl Actor {
             }
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
+            // The row check `Cmd::Send` makes, for a message it accepted while the bot was live: that message waits
+            // behind the running turn, and `Hub::delete_bot` sends `Shutdown` behind it, so if the turn's done event
+            // wins the actor's `select!` this batch would start for a bot whose row is gone. The row is the authority.
+            //
+            // Only a row that is known to be gone drops the batch. A read that failed is not a delete: dropping a live
+            // bot's queued message because the store errored once would lose it, so the batch runs instead.
+            match self.hub.store.bot(&self.cfg.id) {
+                Ok(Some(row)) if !row.deleted => {}
+                Ok(_) => {
+                    // Dropped with no trace, asymmetric with `stop` (queue.rs:222), which marks the same entries
+                    // `cancelled` so their reader sees why they never ran.
+                    tracing::debug!(bot = %self.cfg.id, messages = batch.len(), "dropped queued messages for a deleted bot");
+                    continue;
+                }
+                // The debug event is this host's only counter: it has no metrics subsystem, so these fields are what
+                // one would need (`error` included).
+                Err(error) => tracing::debug!(
+                    bot = %self.cfg.id,
+                    messages = batch.len(),
+                    error = format!("{error:#}"),
+                    "couldn't read the bot row; the queued batch runs"
+                ),
+            }
             // A handoff waiting in the chat starts a new conversation with this message, as does one already taken
             // for a turn that couldn't start.
             if lane == main {
                 self.handoff = self.take_handoff().or_else(|| self.handoff.take());
+                self.hub.team.user_message_started(&self.cfg.id);
             }
             if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx).await {
                 self.start_error(e, done_tx).await;
@@ -575,7 +653,11 @@ impl Actor {
             r.session = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
+        let was_control = self.hub.team.in_control(&self.cfg.id);
         self.hub.end_turn(&self.cfg.id);
+        if was_control {
+            self.hub.team.abandon_open_ask(&self.cfg.id);
+        }
     }
 
     /// The host-started turn is over; what it was, for the turn's end to act on. `answered`: the agent ended it
@@ -585,7 +667,7 @@ impl Actor {
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
+            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::RemoteReview | HostTurn::TaskAnswer) | None => {}
         }
         ended
     }

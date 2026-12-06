@@ -385,6 +385,9 @@ export class BotSync extends BotMirror {
       case 'autoOrder':
         this.showAutoOrder(event.enabled)
         break
+      case 'hopReview':
+        this.showHopReview(event.enabled)
+        break
       case 'botThreadStatus':
         this.showBotThreadStatus(event.enabled)
         break

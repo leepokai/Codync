@@ -363,7 +363,7 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
     defer { store.retire() }
     store.setActive(true)
     #expect(await until { store.mismatch == refused })
-    #expect(!store.isUnreachable)
+    #expect(!store.isUnreachable && !store.canReconnect)
     try await Task.sleep(for: .milliseconds(200))
     #expect(await !fake.subscribed)
     // Updated, it lets this app in.

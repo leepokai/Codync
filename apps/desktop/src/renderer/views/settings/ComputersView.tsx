@@ -56,7 +56,7 @@ export function ComputersView() {
   const addSSH = (host: string) => setEditing({ profile: { ...newSSHProfile(window.codync.hostPort), host }, isNew: true })
 
   return (
-    <div className="settings-computers">
+    <div className="settings-computers scroll-edges">
       <VStack gap={44} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (

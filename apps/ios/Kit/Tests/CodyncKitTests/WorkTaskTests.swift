@@ -335,6 +335,17 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
     }
 
+    @Test func threadsShowWithWorkOrAReplyThreadAndARowToShow() {
+        var mine = task("u")
+        mine.seat = false
+        #expect(!sections().showsThreads(maxThreads: 3, replying: false), "an idle bot has no Threads")
+        #expect(sections().showsThreads(maxThreads: 3, replying: true), "a reply thread alone shows them")
+        #expect(sections().showsThreads(maxThreads: .unlimited, replying: true))
+        #expect(sections(mine).showsThreads(maxThreads: .unlimited, replying: false), "a thread outside the limit alone")
+        #expect(!sections(task("w", .waiting)).showsThreads(maxThreads: .unlimited, replying: false), "no row to show")
+        #expect(sections(task("w", .waiting)).showsThreads(maxThreads: 2, replying: false), "its free seats")
+    }
+
     @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
         let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
         #expect(replies == [
@@ -352,7 +363,8 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
 
     @Test func theOutsideWordsAreInEveryLanguage() {
         for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
-            for word in ["Outside the limit", "Group chat", "Replying in the group"] {
+            for word in ["Outside the limit", "Outside the thread limit", "Group chat", "Replying in the group",
+                         "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }
         }

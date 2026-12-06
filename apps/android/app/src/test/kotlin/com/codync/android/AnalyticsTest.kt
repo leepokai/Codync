@@ -42,6 +42,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
+        assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
         assertEquals("""{"prompts":5,"policy":"v2"}""", json(AnalyticsEvent.ReviewRequested(5)))
         assertEquals("review_request_failed", AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore).name)

@@ -9,22 +9,25 @@ import com.codync.android.core.runningAgent
 /**
  * A command in the composer's `/` list (iOS `SlashCommand`), drawn as a capsule where it acts ([SlashCommands.capsuleWords]): a
  * built-in, one of the bot's skills, or one of its agent's own commands ([agent]: the agent that lists it, whose heading names it).
- * [icon]: the symbol of where it comes from, the same in the list, the box and a sent bubble. [skill]: the skill's id, for Codync's
+ * [icon]: the symbol of where it comes from, the same in the list, the box and a sent bubble; [logo]: the agent whose logo shows in its
+ * place, for the agent's own commands and skills ([CommandIcon]). [skill]: the skill's id, for Codync's
  * skills and the agent's own the host hands over by file (`AgentCommand.skill`). [newSession]: `/new`, which runs here; every other
  * command fills in `/<name> `.
  */
 internal data class SlashCommand(val name: String, val icon: String, val title: String, val detail: String,
-    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false) {
+    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false, val logo: String? = null) {
     /** A skill is listed mid-text and a capsule there too; other commands only leading the message. */
     val isSkill: Boolean get() = skill != null
     /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
     val isCodyncSkill: Boolean get() = isSkill && agent == null
 }
 
-/** The symbol an agent's command of this source shows (iOS `AgentCommand.Source.symbol`, docs/design/visual-language.md). */
-internal val CommandSource.symbol: String get() = when (this) {
-    CommandSource.Command -> "terminal"
-    CommandSource.Skill -> "doc.text"
+/**
+ * The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its logo (iOS
+ * `AgentCommand.Source.symbol`, docs/design/visual-language.md).
+ */
+internal val CommandSource.symbol: String? get() = when (this) {
+    CommandSource.Command, CommandSource.Skill -> null
     CommandSource.Plugin -> "puzzlepiece.extension"
     CommandSource.Mcp -> "point.3.connected.trianglepath.dotted"
 }
@@ -98,8 +101,9 @@ internal object SlashCommands {
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, it.id) }
         val matches = { command: SlashCommand -> query.isEmpty() || command.name.contains(query, true) || command.title.contains(query, true) }
         val agent = if (group) emptyList() else bot.agentCommands.map {
-            SlashCommand(it.name, it.source.symbol, it.name, it.description.ifEmpty { it.hint.orEmpty() },
-                skill = if (it.skill) it.name else null, agent = bot.runningAgent)
+            val symbol = it.source.symbol
+            SlashCommand(it.name, symbol ?: "terminal", it.name, it.description.ifEmpty { it.hint.orEmpty() },
+                skill = if (it.skill) it.name else null, agent = bot.runningAgent, logo = if (symbol == null) bot.runningAgent else null)
         }.filter { query.isEmpty() || it.name.contains(query, true) }
         if (place == SlashPlace.MidText) {
             return if (readsMidText(hostVersion)) own.filter(matches) + agent.filter { it.isSkill } else emptyList()

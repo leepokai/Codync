@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Claude Code on `stream-json`, as Codync's adapter drives it, replaying what a real one wrote.
+
+`FAKE_CLAUDE_LINES` names a capture (real ones in `host/crates/agent/src/native/fixtures/`, cut or made by hand in
+`host/tests/fixtures/`): each user message gets its lines, with the capture's message uuid swapped for the one sent,
+so the adapter reads its echo; `FAKE_CLAUDE_FIRST=<n>`: only its first `n` lines, and `FAKE_CLAUDE_EXIT`: it exits
+after them, as a Claude Code that died. `claude auth status` says signed out. Every control request is answered with
+an empty success.
+"""
+
+import json
+import os
+import sys
+import time
+
+CAPTURED_UUID = "11111111-1111-4111-8111-111111111111"
+
+if "auth" in sys.argv[1:]:
+    print(json.dumps({"loggedIn": False}))
+    sys.exit(0)
+
+with open(os.environ["FAKE_CLAUDE_LINES"], encoding="utf-8") as f:
+    LINES = f.read().splitlines()[:int(os.environ.get("FAKE_CLAUDE_FIRST", "0")) or None]
+
+
+def write(line):
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
+for raw in sys.stdin:
+    message = json.loads(raw)
+    if message.get("type") == "control_request":
+        response = {"subtype": "success", "request_id": message["request_id"], "response": {}}
+        write(json.dumps({"type": "control_response", "response": response}))
+    elif message.get("type") == "user":
+        for line in LINES:
+            write(line.replace(CAPTURED_UUID, message["uuid"]))
+            time.sleep(0.01)
+        if "FAKE_CLAUDE_EXIT" in os.environ:
+            sys.exit(1)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { holdText, isNoPlanYet, normalizePlanText, planLinks } from './plans.ts'
-import { normalizeWork, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
+import { groupParts, normalizeWork, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
 
 const same = (text: string) => text
 const row = (id: string, change: Record<string, unknown> = {}) => normalizeWork([{ id, title: `Title ${id}`, status: 'working', origin: 'user', ...change }])[0]!
@@ -40,7 +40,7 @@ test('readPlan reads its version and versions; before the first save it is an em
   assert.equal(isNoPlanYet('connection lost'), false)
 })
 
-test('the Threads page lists plans in their own section under Needs you, whatever the grouping, and nowhere else', () => {
+test('the Threads page lists a plan where its group puts it, after the group\'s other threads; one whose start card waits under Needs you', () => {
   const at = (id: string, status: WorkStatus, createdAt: number, change: Record<string, unknown> = {}): WorkTask => row(id, { status, createdAt, folder: '/w/other', ...change })
   const roster = [{ ref: 'code', bot: { name: 'Code', cwd: '/w/code', work: [
     at('t', 'working', 1),
@@ -48,16 +48,19 @@ test('the Threads page lists plans in their own section under Needs you, whateve
     at('p2', 'done', 4, { kind: 'plan' }),
     at('p3', 'needsYou', 3, { kind: 'plan', startCard: true }),
   ] } }]
-  for (const grouping of ['folder', 'bot', 'computer', 'status', 'none'] satisfies ThreadGrouping[]) {
+  for (const grouping of ['folder', 'bot', 'computer'] satisfies ThreadGrouping[]) {
     const all = threadSections(roster, grouping, (of) => of.ref)
-    const elsewhere = [...all.groups.flatMap((g) => g.rows), ...all.byStatus.flatMap((g) => g.rows), ...all.recent].map((r) => r.task.id)
     assert.deepEqual(all.needsYou.map((r) => r.task.id), ['p3'], `${grouping}: a plan whose start card waits is under Needs you`)
-    assert.deepEqual(all.plans.map((r) => r.task.id), ['p2', 'p1'], `${grouping}: newest first`)
-    assert.deepEqual(elsewhere, ['t'], `${grouping}: plans in no other section`)
+    assert.equal(all.groups.length, 1, `${grouping}: one group, plans in it`)
+    const parts = groupParts(all.groups[0]!.rows)
+    assert.deepEqual([parts.threads.map((r) => r.task.id), parts.plans.map((r) => r.task.id)], [['t'], ['p2', 'p1']], `${grouping}: threads, then plans newest first`)
+    assert.deepEqual(all.groups[0]!.rows.map((r) => r.task.id), ['t', 'p2', 'p1'], `${grouping}: in the order shown`)
   }
+  assert.deepEqual(threadSections(roster, 'none', (of) => of.ref).recent.map((r) => r.task.id), ['p2', 'p1', 't'], 'ungrouped: in their normal place')
+  assert.deepEqual(threadSections(roster, 'status', (of) => of.ref).byStatus.flatMap((g) => g.rows).map((r) => r.task.id).sort(), ['p1', 'p2', 't'], 'by status: in their status groups')
 })
 
-test("a bot's Details lists a working plan in the dashed Outside the limit card: it takes no seat", () => {
+test("a bot's Details lists a working plan after its seated threads, outside the limit: it takes no seat", () => {
   const work = normalizeWork([
     { id: 't', title: 't', status: 'working', thread: 'thread-t', seat: true },
     { id: 'p', title: 'p', status: 'working', thread: 'thread-p', kind: 'plan', seat: false },

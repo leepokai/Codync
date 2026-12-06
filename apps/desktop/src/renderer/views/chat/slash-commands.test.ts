@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeBot } from '../../../shared/models.ts'
-import { builtInCommand, capsules, isChatCommand, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
+import { agentMark, builtInCommand, capsules, isChatCommand, markedAgent, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -37,16 +37,18 @@ test('every command is a capsule with its source\'s symbol; a skill reaches past
     ['new', 'arrow.counterclockwise', 'start'],
     ['plan', 'list.bullet.clipboard', 'start'],
     ['pdf', 'book.pages', 'codync'],
-    ['review', 'terminal', 'start'],
-    ['gstack', 'doc.text', 'agentSkill'],
+    ['review', 'agent:claude', 'start'],
+    ['gstack', 'agent:claude', 'agentSkill'],
     ['figma:figma-use', 'puzzlepiece.extension', 'agentSkill'],
     ['vercel:deploy', 'puzzlepiece.extension', 'start'],
     ['mcp:github:fix', 'point.3.connected.trianglepath.dotted', 'start'],
-    ['tidy', 'doc.text', 'agentSkill'],
-    ['later', 'terminal', 'start'],
+    ['tidy', 'agent:claude', 'agentSkill'],
+    ['later', 'agent:claude', 'start'],
   ])
   assert.deepEqual(all.filter((c) => c.icon === capsules(all).get(c.name)?.icon).length, all.length, 'the list row shows the capsule\'s symbol')
   assert.equal(capsules(all).get('plan')?.title, 'Plan')
+  assert.equal(markedAgent(agentMark('claude')), 'claude')
+  assert.equal(markedAgent('terminal'), null)
   assert.ok([...capsules(all, '2.56.2').values()].every((c) => c.reach === 'start'), 'an older host reads a skill only at the start')
 })
 

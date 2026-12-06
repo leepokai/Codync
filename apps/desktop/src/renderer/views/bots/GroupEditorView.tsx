@@ -62,7 +62,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll">
+      <div className="group-scroll scroll-edges">
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={picked} size={84} />

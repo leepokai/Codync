@@ -448,10 +448,15 @@ test("a thread the user started runs outside the limit and never gives way: the 
     await expect.poll(() => statuses(page, botId!)).toEqual({ [`Mine ${HOLD}`]: 'working', 'Long job': 'working', 'Urgent job': 'waiting' })
 
     const details = await openDetailsFromCapsule(page)
-    // The user's thread runs outside the limit: in the dashed card, not in Threads, and it holds no seat.
-    await expect(row(details, 'Outside the limit', 'Mine')).toBeVisible()
-    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
-    await expect(row(details, 'Threads', 'Mine')).toHaveCount(0)
+    // The user's thread runs outside the limit: under Threads with an info button that says so, holding no seat.
+    const mine = row(details, 'Threads', 'Mine')
+    await expect(mine).toBeVisible()
+    await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
+    await mine.getByRole('button', { name: 'Outside the thread limit' }).click()
+    await expect(page.locator('.outside-info')).toContainText("doesn't take one of the bot's seats")
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.outside-info')).toHaveCount(0)
+    await expect(details.locator('.details-section-title', { hasText: /^Outside the limit$/ })).toHaveCount(0)
     await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('1 / 1')
     await row(details, 'Event box', 'Urgent job').getByRole('button', { name: 'Cut in' }).click()
     const ask = page.getByRole('alertdialog')
@@ -1307,12 +1312,12 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
       .toEqual([groupId])
 
     const details = await openDetails(page, 'Details')
-    const reply = row(details, 'Outside the limit', groupName)
+    // Under Threads, with the info button that says it takes no seat; the seats stay free.
+    const reply = row(details, 'Threads', groupName)
     await expect(reply).toBeVisible()
     await expect(reply).toHaveAttribute('data-work-status', 'working')
-    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
-    // It takes no seat: Threads has none of it.
-    await expect(row(details, 'Threads', groupName)).toHaveCount(0)
+    await expect(reply.getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+    await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('0 / 1')
 
     await reply.locator('.work-row-open').click()
     await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)

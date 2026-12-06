@@ -62,6 +62,8 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
     let mut drafts = match drafts::Drafts::load(&app.url).await {
         Ok(saved) => {
             app.drafts = saved.restore();
+            app.files = saved.restore_files();
+            app.draft_files_lost(saved.missing_files);
             Some(saved)
         }
         Err(error) => {
@@ -146,7 +148,7 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
         }
         dirty = true;
         if let Some(saved) = drafts.as_mut()
-            && let Err(error) = saved.save(&app.drafts).await
+            && let Err(error) = saved.save(&app.drafts, &app.files).await
         {
             app.flash(&format!("Couldn't save drafts: {error}. Text stays in this session."));
         }

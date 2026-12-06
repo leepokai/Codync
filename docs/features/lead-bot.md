@@ -23,7 +23,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
 - **Placed like any bot.** The lead has no place of its own in the roster: the user drags, pins and moves it to a
   section like any other bot (a host-made lead starts where any new bot does). Its row shows a gold `star.fill` badge
   at the avatar’s bottom-right, with unread/approval badges at the top-right. The larger badge in details opens the
-  lead agent role explanation. TUI shows a gold `★` below the avatar; click it or press `I` on the lead to read the
+  lead agent role explanation. TUI shows a gold `★` in the bottom-right corner of the roster avatar (below the avatar in the compact strip); click it or press `I` on the lead to read the
   same explanation, scroll with arrow keys, and close with `Esc`. Its menus have no Hide. Every other bot's menu has
   **Make lead agent** (`star`; TUI: `*`), groups excepted.
 

@@ -403,10 +403,13 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
-    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
-    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
-    /// (the cache keeps no hello).
-    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+    /// Whether this computer's bot-started threads show their status marks in the Threads list (`knownBotThreadStatus`),
+    /// hidden while unknown.
+    public var showsBotThreadStatus: Bool { knownBotThreadStatus ?? false }
+
+    /// *Show bot threads' status* as far as known: its switch (off by default), always on an older host, which has none
+    /// and hides nothing; before its hello, as the mirror last saved it; nil while neither says, which the cache keeps.
+    var knownBotThreadStatus: Bool? { hello.map { $0.botThreadStatus ?? true } ?? cachedBotThreadStatus }
 
     /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
     public func setBotThreadStatus(_ on: Bool) {

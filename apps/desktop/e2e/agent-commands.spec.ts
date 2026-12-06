@@ -36,11 +36,11 @@ test('the / list shows the agent\'s own commands, and one goes to the agent as t
     await expect(headings).not.toHaveText('Codync')
     await field.fill('/rev')
     await expect(rows).toHaveCount(1)
-    // Every row and capsule carries its source's symbol: the agent's own command is `terminal`.
+    // Every row and capsule carries its source's mark: the agent's own command shows its logo, `terminal` for an agent without one.
     await expect(rows.first().locator('.menu-icon [data-symbol="terminal"]')).toHaveCount(1)
     await field.press('Enter')
     await expect(field).toHaveAttribute('data-value', '/review ')
-    await expect(field.locator('.command-capsule[data-command="review"][data-icon="terminal"]')).toHaveCount(1)
+    await expect(field.locator('.command-capsule[data-command="review"][data-icon="agent:custom"]')).toHaveCount(1)
 
     await field.pressSequentially('the last commit')
     await field.press('Enter')
@@ -49,7 +49,7 @@ test('the / list shows the agent\'s own commands, and one goes to the agent as t
       return entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
     }).toEqual(['hello', '/review the last commit'])
     const sent = page.locator('.bubble.user').last()
-    await expect(sent.locator('.command-capsule[data-command="review"][data-icon="terminal"]')).toHaveCount(1)
+    await expect(sent.locator('.command-capsule[data-command="review"][data-icon="agent:custom"]')).toHaveCount(1)
     await sent.screenshot({ path: 'test-results/agent-command-bubble.png' })
     // Later in the text a command does nothing, so it stays text.
     await field.fill('look at /review again')
@@ -84,7 +84,7 @@ test('later in the text the / list offers the agent\'s own skills, which show as
     await expect(rows.first()).toContainText('Tidy up the text')
     await field.press('Enter')
     await expect(field).toHaveAttribute('data-value', 'fix this /tidy ')
-    await expect(field.locator('.command-capsule[data-command="tidy"][data-icon="doc.text"]')).toHaveCount(1)
+    await expect(field.locator('.command-capsule[data-command="tidy"][data-icon="agent:custom"]')).toHaveCount(1)
     await field.pressSequentially('please')
     await field.press('Enter')
     await expect.poll(async () => {

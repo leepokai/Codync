@@ -694,7 +694,8 @@ pub(super) fn review_or_refuse(
     // what is checked on the retry. Hashing the whole message while showing 400 bytes let an approval stand for text
     // the lead never saw.
     let shown = requests::review_excerpt(message);
-    let Some(refusal) = hub.team.open_review(turn, hops, &shown, destination) else { return Err(plain()) };
+    // The switch is sampled again under the open's own lock: review turned off since the check above opens nothing.
+    let Some(refusal) = hub.team.open_review_if_on(turn, hops, &shown, destination) else { return Err(plain()) };
     let prompt = format!(
         "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
         source.name

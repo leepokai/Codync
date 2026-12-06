@@ -248,10 +248,29 @@ impl Requests {
     }
 
     /// Opens the review of a refused hop: `None` while the bot's last one is open or closed but unreset by the user.
-    /// Refusal ids start at 1.
+    /// Refusal ids start at 1. The production path uses `open_review_if_on`; this is for tests that drive the state
+    /// directly without the switch.
+    #[cfg(test)]
     pub fn open_review(&self, actor: &str, hops: u8, message: &str, destination: &str) -> Option<u64> {
+        self.open_review_locked(actor, hops, message, destination, false)
+    }
+
+    /// Opens the review only while review is on, sampled under this lock: a toggle-off can't land between a caller's
+    /// check of `review_on` and the review opening.
+    pub fn open_review_if_on(&self, actor: &str, hops: u8, message: &str, destination: &str) -> Option<u64> {
+        self.open_review_locked(actor, hops, message, destination, true)
+    }
+
+    fn open_review_locked(
+        &self,
+        actor: &str,
+        hops: u8,
+        message: &str,
+        destination: &str,
+        require_on: bool,
+    ) -> Option<u64> {
         let mut state = self.0.locked();
-        if state.review_by_actor.contains_key(actor) {
+        if (require_on && !state.review) || state.review_by_actor.contains_key(actor) {
             return None;
         }
         state.next_refusal += 1;
@@ -416,16 +435,19 @@ impl Requests {
     }
 
     /// Drops the unspent permit for this refusal and no other, and opens that review again, so an approval that never
-    /// reached its bot doesn't strand the chain on `approved = true`. A dropped approval wake uses this.
-    pub fn revoke_matching_permit(&self, refusal: u64) {
+    /// reached its bot doesn't strand the chain on `approved = true`. A dropped approval wake uses this. Answers
+    /// whether it had that permit.
+    pub fn revoke_matching_permit(&self, refusal: u64) -> bool {
         let mut state = self.0.locked();
-        let Some(actor) = state.reviews.get(&refusal).map(|review| review.actor.clone()) else { return };
-        if state.permits.get(&actor).is_some_and(|permit| permit.refusal == refusal) {
-            state.permits.remove(&actor);
+        let Some(actor) = state.reviews.get(&refusal).map(|review| review.actor.clone()) else { return false };
+        if state.permits.get(&actor).is_none_or(|permit| permit.refusal != refusal) {
+            return false;
         }
+        state.permits.remove(&actor);
         if let Some(review) = state.reviews.get_mut(&refusal) {
             review.approved = false;
         }
+        true
     }
 
     /// The approved retry never sent: the brake tripped, or its wake never queued. `refusal`'s permit is used up,
@@ -468,6 +490,12 @@ impl Requests {
             review.actor.clone()
         };
         self.spend_permit_unsent(&actor, refusal);
+    }
+
+    /// The refusal `actor`'s open review was opened as, for tests and diagnostics.
+    #[cfg(test)]
+    pub fn refusal_for(&self, actor: &str) -> Option<u64> {
+        self.0.locked().review_by_actor.get(actor).copied()
     }
 
     pub fn refusal_open(&self, refusal: u64) -> bool {
@@ -865,6 +893,7 @@ mod tests {
 
         // Spending the *first* refusal's permit must not take the second one, which the actor holds now.
         assert!(!requests.spend_permit_unsent("a", first), "there is no permit of that refusal to spend");
+        assert!(!requests.revoke_matching_permit(first), "nor one to revoke");
         assert_eq!(requests.take_permit("a"), Some(second), "the second permit is untouched");
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
     }
@@ -888,7 +917,6 @@ mod tests {
     #[test]
     fn the_approval_matches_the_excerpt_the_lead_reads() {
         let requests = Requests::default();
-        requests.set_review_on(true);
         requests.set_review_on(true);
         requests.start_turn("a", Turn::Chat(8));
         let refused = format!("{}tail one", "x".repeat(MAX_REVIEW_TEXT));

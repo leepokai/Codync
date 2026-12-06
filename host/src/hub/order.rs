@@ -12,6 +12,11 @@ const AUTO_ORDER: &str = "autoOrderBots";
 /// The `kv` key of hop review: "1" when on. Anything else, including a missing key, is off.
 const HOP_REVIEW: &str = "hopReview";
 
+/// The `kv` key of the hop-review switch, for a host starting over a stored setting.
+pub(crate) fn hop_review_key() -> &'static str {
+    HOP_REVIEW
+}
+
 impl Hub {
     /// Puts `ids` (the roster as shown, top first) in that order. Unknown and deleted ids are
     /// skipped; bots left out (hidden ones) keep their place.
@@ -44,7 +49,7 @@ impl Hub {
 
     /// Whether another bot may review an outbound chain stopped at 8 network hops. Off unless the key is exactly "1".
     /// Read through the request lock, so a send samples the switch and its permit together. The stored key is the
-    /// authority, and `Requests.review` is seeded from it when the host starts (`Hub::new`): a switch the user turned
+    /// authority, and `Requests.review` is seeded from it when the host starts (`Hub::start`): a switch the user turned
     /// on survives a restart.
     pub fn hop_review_enabled(&self) -> bool {
         self.team.review_on()

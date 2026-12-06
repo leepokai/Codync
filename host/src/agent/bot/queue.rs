@@ -237,9 +237,9 @@ impl Actor {
                 self.settle_chain(&old).await;
             }
             Cmd::Shutdown => {
-                // A restart keeps queued work, so this is not `stop`'s drain. What never reached this bot's queue as
-                // a wake is rolled back here, by refusal: a clarification the lead could ask again, an approval whose
-                // permit must not sit spent with no letter sent.
+                // A restart keeps the rest of the queue for the next start, but a hop-review wake whose bot never heard
+                // it is rolled back here: an approval its permit, a clarification the lead's next ask. The actor ends,
+                // so nothing else would ever take them.
                 let wakes: Vec<(u64, bool)> = self
                     .queue
                     .iter()
@@ -546,12 +546,12 @@ impl Actor {
                     self.review_refusal = Some((refusal_id, control));
                     self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
-                        // The wake never reached its bot at all: put it back so the stop path rolls it back, rather
-                        // than `finish_turn` doing that for a turn that never began.
+                        // The wake never reached its bot: give back exactly what it took, once. Requeueing would
+                        // retry a start that just failed in the same loop.
                         self.review_refusal = None;
                         self.reply_hops = None;
                         self.host_turn = None;
-                        self.queue.push_front(Queued::RemoteReview { text, refusal_id, hops, control });
+                        self.hub.team.roll_back_unstarted(refusal_id, control);
                         self.start_error(e, done_tx).await;
                     }
                     continue;

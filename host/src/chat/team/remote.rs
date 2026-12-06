@@ -884,7 +884,7 @@ mod reply_restore_tests {
         let source: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": &dir})).unwrap();
         hub.store.save_bot(&source).unwrap();
-        let mut rx = hub.install_test_actor("a");
+        let mut rx = hub.attach_bot_for_test("a");
         open_request(
             &hub,
             &source,

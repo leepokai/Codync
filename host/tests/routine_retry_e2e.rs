@@ -147,15 +147,3 @@ async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
     assert_eq!(run(&host, &bot, &id, "succeeded").await["id"], retried["run"]["id"]);
 }
-
-/// An agent that can't resume isn't stopped over a session cut short; the next run still works.
-#[tokio::test]
-async fn an_agent_that_cannot_resume_runs_again_after_a_session_cut_short() {
-    let host = Host::start().await;
-    let (bot, id) = routine(&host, "slow-kept", "--slow-new --no-load", "slow start", 2).await;
-    deliver(&host, &bot, &id, "payload").await;
-    let failed = run(&host, &bot, &id, "failed").await;
-    assert!(failed["detail"].as_str().unwrap().contains("time limit"), "{failed}");
-    let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
-    assert_eq!(run(&host, &bot, &id, "succeeded").await["id"], retried["run"]["id"]);
-}

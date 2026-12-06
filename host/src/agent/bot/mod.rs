@@ -365,7 +365,7 @@ struct Actor {
     /// How the running turn ended, while the agent still owes an answer to a steer (`turn_ended`).
     held_done: Option<Done>,
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
-    /// request keep the rules those turns have in a chat. Anything else: the bot's own.
+    /// request keep their own rules. Anything else: the bot's own.
     task_source: crate::chat::work::Source,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,

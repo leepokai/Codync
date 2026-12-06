@@ -1337,6 +1337,8 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
 async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in_the_chat() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
+    // With computer use on or not, a run is a task in the box.
+    host.call("updateBot", json!({"id": bot, "computer": true})).await;
     host.reply(&bot, "hello").await;
     let digest = routine(&host, &bot, "Digest", "HOLD:digest PROGRESS ASK SEND NEST").await;
     let mut events = host.events().await;

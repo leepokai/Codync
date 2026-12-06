@@ -109,7 +109,8 @@ pub struct Run {
     /// This failed run can be retried by the user, so it keeps its event until then.
     #[serde(default)]
     pub retryable: bool,
-    /// It is a task in its bot's box (`chat::work`), which says where it stands, not a turn in the chat.
+    /// The scheduler has put it in its bot's box (`chat::work`), which says where it stands; an unboxed pending run is
+    /// queued again by `due`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boxed: bool,
 }

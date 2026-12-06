@@ -108,7 +108,7 @@ impl Actor {
     pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
-            // Another computer's request holds the thread's turn to its ceiling, as it holds a turn in the chat.
+            // Another computer's request holds the thread's turn to its ceiling.
             self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.

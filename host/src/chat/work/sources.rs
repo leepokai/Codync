@@ -245,9 +245,6 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
                 hub.routines.complete(hub, run, routines::Status::Failed, Some(detail), None, &ran)?;
                 return Ok(Begin::Gone);
             }
-            if let Err(error) = hub.routines.mark_started(&hub.store, run) {
-                tracing::warn!(run, error = format!("{error:#}"), "couldn't mark a routine run started");
-            }
             task.brief = prepared.prompt;
             task.setup.cwd = prepared.folder;
         }
@@ -259,8 +256,7 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
     Ok(Begin::Go)
 }
 
-/// `thread` took a routine run: when the routine's time limit passes it is stopped and the run fails, as a run in
-/// the chat did.
+/// `thread` took a routine run: when the routine's time limit passes it is stopped and the run fails.
 pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
     let Source::Routine { run, .. } = &task.source else { return };
     // Unit tests drive the dispatcher without a runtime.
@@ -441,6 +437,27 @@ mod tests {
         let mut early = [task("a", "done", run), task("b", "working", json!({"kind": "bot"}))];
         assert!(time_out(&mut early, "a", "t1").is_none());
         assert_eq!(early[1].status, Status::Working);
+    }
+
+    #[tokio::test]
+    async fn a_run_an_older_host_left_running_in_the_chat_is_interrupted_at_host_start() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let run = json!({"id": "run", "routineId": "r", "botId": "b1", "status": "recovering", "createdAt": 0,
+            "finishedAt": null, "detail": null, "event": null, "deliveryId": null});
+        let state = json!({"routines": [routine], "runs": [run]});
+        hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
+        hub.routines.restore(&hub.store).expect("restored");
+
+        // No task in the box holds it.
+        settle_runs(&hub);
+        let state: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        assert_eq!(
+            (&state["runs"][0]["status"], &state["runs"][0]["detail"]),
+            (&json!("interrupted"), &json!(super::super::CUT_OFF))
+        );
     }
 
     #[test]

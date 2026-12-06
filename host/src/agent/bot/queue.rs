@@ -329,8 +329,8 @@ impl Actor {
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && !self.queue.is_empty() {
-            // What the rest of the queue works on is the user's, or this computer's own: only a bot request and
-            // bot replies carry another computer's text.
+            // What the rest of the queue works on is the user's, or this computer's own: only bot replies carry
+            // another computer's text.
             self.hub.ceilings.set(&self.cfg.id, Access::Allow);
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {

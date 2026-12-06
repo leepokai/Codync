@@ -491,6 +491,15 @@ fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
     hub.store.bot(id)?.filter(visible).map(|r| r.config).ok_or_else(|| anyhow!("unknown or hidden bot"))
 }
 
+/// A bot a request may go to: a visible one, and not a thread, which has no box to take it.
+fn recipient_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
+    let bot = visible_bot(hub, id)?;
+    if bot.is_thread() {
+        bail!("unknown or hidden bot");
+    }
+    Ok(bot)
+}
+
 /// This computer's bots others may see and message.
 pub(crate) fn visible_bots(store: &Store) -> Result<Vec<BotConfig>> {
     Ok(store.bots()?.into_iter().filter(visible).map(|r| r.config).collect())
@@ -608,7 +617,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     if source.id == to {
         bail!("a bot cannot message itself");
     }
-    let target = visible_bot(hub, to)?;
+    let target = recipient_bot(hub, to)?;
     let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.

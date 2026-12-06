@@ -587,6 +587,10 @@ async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
         let result = f.message(&message);
         assert!(result.is_err());
     }
+    // A thread is no bot to message: it would only drop the request.
+    let thread = BotConfig { id: "b-thread".into(), thread_of: Some("b".into()), ..visible_bot(&f.hub, "b").unwrap() };
+    f.hub.store.save_bot(&thread).unwrap();
+    assert!(call(&f.hub, "a", "a", "message_bot", &json!({"botId": "b-thread", "message": "work"})).is_err());
     f.hub.team.end_turn("a");
     let result = f.message("late request");
     assert!(result.unwrap_err().to_string().contains("works only while your turn runs"));

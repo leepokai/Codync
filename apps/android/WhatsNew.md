@@ -30,7 +30,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Threads 列表打開時照上次的順序，不再重新排列。
 - 連不上的電腦，標題上多了「重新連線」按鈕：點一下立刻重試，重試中顯示轉圈。
 - 清單、聊天和 thread 捲到標題列、輸入框或分頁列底下時，淡出更柔和平順，不再有一條明顯的切線。
-
+- Agent logo 一律用官方顏色；黑色 logo 在深色模式下為白色。
 ### en-US
 - Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
@@ -53,6 +53,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Threads list keeps its order on open.
 - An offline computer's heading has a Reconnect button: tap to try again now, with a spinner while it tries.
 - Lists, chats and threads now fade out more softly where they scroll under the header, the message box or the tab bar, with no visible cut line.
+- Agent logos keep their official colors everywhere; black marks turn white in dark mode.
 
 ## 2.57.2
 ### zh-Hant

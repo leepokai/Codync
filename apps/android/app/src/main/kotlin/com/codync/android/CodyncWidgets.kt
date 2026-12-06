@@ -166,7 +166,7 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val logo = agentIconRes(provider.logoRegistry)
             if (WidgetStore.originalIcons(context) && logo != null) Image(ImageProvider(logo), provider.name, GlanceModifier.size(22.dp),
-                colorFilter = ColorFilter.tint(if (provider.id == "claude") ColorProvider(day = Color(0xFFD97757), night = Color(0xFFD97757)) else ink))
+                colorFilter = ColorFilter.tint(agentBrand(provider.logoRegistry)?.let { ColorProvider(day = Color(it.color), night = Color(it.color)) } ?: ink))
             else Face(context, if (provider.id == "codex") "hex" else "blob", "gray", 22.dp,
                 highlight = if (provider.id == "claude") 0xFFD97757.toInt() else null)
             Spacer(GlanceModifier.width(7.dp))

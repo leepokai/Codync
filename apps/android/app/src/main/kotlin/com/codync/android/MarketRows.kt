@@ -25,8 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -104,18 +107,20 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A coding agent's logo by ACP registry id, in its brand color when it has one; a terminal glyph otherwise. */
+/** A coding agent's logo by ACP registry id in its official colors ([AgentBrand]): a brand color or gradient, ink for
+ * a black mark (white in dark mode); a terminal glyph otherwise. */
 @Composable internal fun AgentIcon(registry: String?, size: Dp) {
-    val tint = AGENT_TINTS[registry]?.let { Color(it) } ?: Palette.text
+    val brand = agentBrand(registry)
+    val gradient = brand?.takeIf { it.gradient.isNotEmpty() }
     val res = agentIconRes(registry)
-    if (res != null) Image(painterResource(res), null, Modifier.size(size).clearAndSetSemantics {}, colorFilter = ColorFilter.tint(tint))
-    else Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = tint)
+    val modifier = Modifier.size(size).clearAndSetSemantics {}
+    when {
+        res == null -> Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = Palette.text)
+        gradient == null -> Image(painterResource(res), null, modifier, colorFilter = ColorFilter.tint(brand?.let { Color(it.color) } ?: Palette.text))
+        else -> Image(painterResource(res), null, modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent { drawContent(); drawRect(gradient.brush(this.size), blendMode = BlendMode.SrcIn) })
+    }
 }
-
-// Registry logos are one color; these carry their brand's (a gradient's middle for Gemini and omp).
-private val AGENT_TINTS = mapOf("claude-acp" to 0xFFD97857, "gemini" to 0xFF9178C7, "antigravity-acp" to 0xFF4285F5,
-    "mistral-vibe" to 0xFFFA520F, "qwen-code" to 0xFF615CED, "amp-acp" to 0xFFF24F40, "kiro" to 0xFF8F45FF,
-    "cortex-code" to 0xFF29B5E8, "omp" to 0xFF9C4DFF, "dsh" to 0xFF4D6BFE)
 
 /** A cloud provider's logo by the cloud's id for it (`boat`), Boat in its brand blue (in dark mode too, like the agents'
  * tints); the cloud symbol for a provider this app doesn't know. */

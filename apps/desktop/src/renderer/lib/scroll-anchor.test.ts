@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { contentTopOf, keptPlace, placeAfterReveal, placeOf, readerScrollDelta, readingCorrection, rowsCanScroll, settledPlace, shiftTo } from './scroll-anchor.ts'
+import { contentTopOf, keptPlace, placeAfterPage, placeAfterReveal, placeOf, readerScrollDelta, readingCorrection, rowsCanScroll, settledPlace, shiftTo } from './scroll-anchor.ts'
 
 /**
  * Rows 60 px tall: the first starts `viewTop` px below the view's top edge (negative: above it) and `scrolled` px
@@ -118,6 +118,31 @@ test('a reader who has scrolled inside the new maximum keeps that whole scroll',
 test('a reader already parked at the maximum, with nothing moving, is left there', () => {
   assert.equal(readerScrollDelta(800, 800, 800), 0)
   assert.equal(readingCorrection(800, 800, 800, 40, 40), 0)
+})
+
+test('a finished page drops its place on the pass that pays for it', () => {
+  const place = { id: 'r7', top: 300 }
+  // 2400 px of earlier rows, and the page is still arriving. Paid once: the place becomes 2700,
+  // and a second pass of the same row finds nothing left to move.
+  const held = placeAfterPage(place, 2700, false)
+  assert.deepEqual(held, { id: 'r7', top: 2700 })
+  assert.equal(shiftTo(held!, 2700), 0)
+  // Nothing moved, and the page is still arriving: the place stays, so the arrival can still be paid.
+  assert.deepEqual(placeAfterPage(place, 300, false), { id: 'r7', top: 300 })
+  // The page has committed and this pass moved the view. The old anchor does not survive it.
+  // Leaving { id: 'r7', top: 2700 } would skip compensateReading after the reader scrolls on.
+  assert.equal(placeAfterPage(place, 2700, true), null)
+  // Committed, and nothing moved: still no place.
+  assert.equal(placeAfterPage(place, 300, true), null)
+})
+
+test('a completed page clears keepPlace on the pass that moves the view', () => {
+  const src = readFileSync(new URL('../views/chat/ChatLog.tsx', import.meta.url), 'utf8')
+  const layout = src.slice(src.indexOf('useLayoutEffect(() => {'), src.indexOf('const lastIsMine'))
+  assert.match(layout, /keepPlace\.current = placeAfterPage\(place, contentTop, !loadingEarlier && !placePending\.current\)/)
+  // The old assignment kept the paging row whenever the view moved, and cleared only on a later
+  // render with nothing left to move. That is the stale anchor.
+  assert.doesNotMatch(layout, /keepPlace\.current = settledPlace\(/)
 })
 
 test('a reveal drops the place an in-flight load-earlier armed', () => {

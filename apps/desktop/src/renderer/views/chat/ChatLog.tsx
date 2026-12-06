@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Spinner } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
-import { keptPlace, placesOf, contentTopOf, placeAfterReveal, readingCorrection, rowsCanScroll, settledPlace, shiftTo, type Place } from '../../lib/scroll-anchor'
+import { keptPlace, placesOf, contentTopOf, placeAfterPage, placeAfterReveal, readingCorrection, rowsCanScroll, shiftTo, type Place } from '../../lib/scroll-anchor'
 import { entryFrom, pagePlan, pinnedWindowStart, revealWindowStart, windowAnchors, type WindowStart } from '../../lib/shown-window'
 import { isMine, rowIn, useRowArrivals } from './arrivals'
 import { rowIdentity, type ChatItem } from './chat-items'
@@ -257,7 +257,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
         compensateReading(el)
         keepPlace.current = null
       } else {
-        const moved = shiftTo(place, contentTopOf(el, row))
+        const contentTop = contentTopOf(el, row)
+        const moved = shiftTo(place, contentTop)
         if (moved !== 0) {
           const was = el.scrollTop
           el.scrollTop += moved
@@ -266,17 +267,11 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
           // changes nothing and raises nothing, so nothing is armed for the reader's own next scroll to be lost in.
           if (now !== was) ownScroll.current = now
           lastScrollTop.current = now
-          // The difference is paid once, and the place becomes where the row is NOW. A difference is never closed by
-          // moving the view — the row's start in the content is the same number however it is scrolled — so a place
-          // left as it was taken reads the same difference next render and pays it again: 0, 2120, 4240, 6360, 8480,
-          // 10600, five renders of a streaming reply that never added a row. Re-anchoring also accepts a view the
-          // browser clamped short of the distance asked for: the row did not reach where it should, so the hold
-          // becomes where it actually got to rather than the rest of a debt.
-          keepPlace.current = settledPlace(place, contentTopOf(el, row))
-        } else if (!loadingEarlier && !placePending.current) {
-          // The request has committed its page and there is nothing left to move: the reader's place is theirs again.
-          keepPlace.current = null
         }
+        // Drop the place on the pass that finishes the page, including the pass that just moved the view.
+        // Waiting for a later render with nothing left to move leaves the old row armed. The reader can
+        // scroll first, and a deletion between that row and the one they are on then skips compensateReading.
+        keepPlace.current = placeAfterPage(place, contentTop, !loadingEarlier && !placePending.current)
       }
     } else if (followingRef.current) {
       // Cleared here too: a place that outlived the render which took it would move a reader who has since left

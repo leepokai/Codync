@@ -72,6 +72,21 @@ export function settledPlace(place: Place, contentTop: number): Place {
 }
 
 /**
+ * The place after one pass of a paging hold.
+ *
+ * A page still arriving keeps the row. A move is written back as where the row starts now, so the next
+ * render does not pay the same difference again. A page that has committed leaves no place, including on
+ * the pass that just moved the view. The view was already shifted. Keeping the old row would skip the
+ * reading compensation, and a later deletion between that row and where the reader has scrolled would
+ * move the message they are on.
+ */
+export function placeAfterPage(place: Place, contentTop: number, pageDone: boolean): Place | null {
+  if (pageDone) return null
+  if (shiftTo(place, contentTop) !== 0) return settledPlace(place, contentTop)
+  return place
+}
+
+/**
  * Whether the rows can scroll at all. Fewer than a screenful, the view sits at its top permanently, so "the reader
  * is near the top" says nothing and earlier rows are not asked for.
  */

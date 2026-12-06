@@ -404,6 +404,12 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                         p.insert(format!("{key}At"), at.into());
                     }
                 }
+                // A save that cleared the bot's own command on the built-in agent it keeps (#786: an app before 2.58.3).
+                let kept_agent = b["backend"].as_str().is_none_or(|agent| agent == c.backend);
+                let cleared = b.get("command").is_some_and(Value::is_null);
+                if c.command.is_some() && c.backend != "custom" && kept_agent && cleared {
+                    p.insert("ownCommandCleared".into(), true.into());
+                }
                 p.insert("fields".into(), fields.into());
             }
         }

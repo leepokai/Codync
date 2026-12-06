@@ -106,20 +106,20 @@ class FallbacksTest {
 
     @Test fun `the draft sends the whole list, leaves it out for an older host, and drops a fallback that becomes the bot's agent`() {
         val draft = BotDraft.from(Bot("b", "Scout", backend = "claude", fallbacks = listOf(Fallback("codex"), Fallback("gemini")), selfFallbacks = true))
-        val sent = draft.body().getValue("fallbacks").jsonArray.map { it.jsonObject }
+        val sent = draft.body(null).getValue("fallbacks").jsonArray.map { it.jsonObject }
         assertEquals(listOf("codex", "gemini"), sent.map { it["backend"]?.jsonPrimitive?.content })
         assertEquals(JsonObject(emptyMap()), sent.first()["modelOptions"])
-        assertEquals(JsonPrimitive(true), draft.body()["selfFallbacks"])
+        assertEquals(JsonPrimitive(true), draft.body(null)["selfFallbacks"])
         assertEquals(listOf("gemini"), draft.withAgent(Login("codex")).fallbacks?.map { it.backend })
         assertEquals("codex", draft.withAgent(Login("codex")).backend)
         // A custom command a bot set goes back as it came.
         val custom = draft.copy(fallbacks = listOf(Fallback("custom", command = "my-agent --acp")))
-        assertEquals("my-agent --acp", custom.body().getValue("fallbacks").jsonArray.single().jsonObject["command"]?.jsonPrimitive?.content)
+        assertEquals("my-agent --acp", custom.body(null).getValue("fallbacks").jsonArray.single().jsonObject["command"]?.jsonPrimitive?.content)
         assertFalse(WireJson.parseToJsonElement(draft.template()).jsonObject.keys.any { it in setOf("fallbacks", "selfFallbacks") })
 
         val old = BotDraft.from(Bot("b", "Scout", backend = "claude"))
-        assertFalse("fallbacks" in old.body() || "selfFallbacks" in old.body())
-        assertFalse("nor Thread settings", "threadAgent" in old.body() || "threadFallbacks" in old.body())
+        assertFalse("fallbacks" in old.body(null) || "selfFallbacks" in old.body(null))
+        assertFalse("nor Thread settings", "threadAgent" in old.body(null) || "threadFallbacks" in old.body(null))
         assertNull(old.withAgent(Login("codex")).fallbacks)
     }
 
@@ -127,12 +127,12 @@ class FallbacksTest {
         val codex = Fallback("codex")
         val draft = BotDraft.from(HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Scout","backend":"claude","model":"opus",
             "fallbacks":[{"backend":"codex"}],"threadAgent":null,"threadFallbacks":[]}""").jsonObject))
-        assertEquals("a host with Thread settings: off is sent as null", JsonNull, draft.body()["threadAgent"])
-        assertEquals(JsonArray(emptyList()), draft.body()["threadFallbacks"])
+        assertEquals("a host with Thread settings: off is sent as null", JsonNull, draft.body(null)["threadAgent"])
+        assertEquals(JsonArray(emptyList()), draft.body(null)["threadFallbacks"])
         val on = draft.withThreadSettings(true, emptyList())
         assertEquals(Fallback("claude", model = "opus"), on.threadAgent)
         assertEquals(listOf(codex), on.threadFallbacks)
-        assertEquals("claude", on.body()["threadAgent"]?.jsonObject?.get("backend")?.jsonPrimitive?.content)
+        assertEquals("claude", on.body(null)["threadAgent"]?.jsonObject?.get("backend")?.jsonPrimitive?.content)
         assertFalse("a template names no agent of this computer's",
             WireJson.parseToJsonElement(on.template()).jsonObject.keys.any { it in setOf("threadAgent", "threadFallbacks") })
         val moved = on.copy(threadFallbacks = listOf(codex, Fallback("codex", loginProfile = "c1"))).withThreadAgent(Login("codex"))
@@ -158,7 +158,7 @@ class FallbacksTest {
         assertNotNull(bot.restOf(bot.login, now = 1000))
         assertNull("another login of the same agent isn't resting", bot.restOf(Login("claude"), now = 1000))
         val draft = BotDraft.from(bot)
-        val sent = draft.body().getValue("fallbacks").jsonArray.map { it.jsonObject["loginProfile"] }
+        val sent = draft.body(null).getValue("fallbacks").jsonArray.map { it.jsonObject["loginProfile"] }
         assertEquals(listOf(JsonPrimitive("a2"), JsonNull, JsonNull), sent)
     }
 

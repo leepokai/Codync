@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
-import type { HostController } from './host-controller'
+import { clientOnly, type HostController } from './host-controller'
 import type { Updates } from './updates'
 import { updateAction } from '../shared/update-action'
 import { usageRows, type UsageRow } from '../shared/tray-usage'
@@ -248,11 +248,14 @@ export class Tray {
       { type: 'separator' },
       { label: this.tr('Updates'), submenu: this.updatesMenu() },
       { type: 'separator' },
-      { label: this.tr('Restart host'), click: () => host.restart() },
-      { label: this.tr('Open log'), click: () => void shell.openPath(host.logPath) },
-      { type: 'separator' },
-      { label: this.tr('Uninstall host service'), click: () => void host.uninstall() },
-      { type: 'separator' },
+      // A client-only app owns no host service: these acts would reach the one another copy installed.
+      ...(clientOnly ? [] : [
+        { label: this.tr('Restart host'), click: () => host.restart() },
+        { label: this.tr('Open log'), click: () => void shell.openPath(host.logPath) },
+        { type: 'separator' as const },
+        { label: this.tr('Uninstall host service'), click: () => void host.uninstall() },
+        { type: 'separator' as const },
+      ]),
       { label: this.tr('Reset all data…'), click: () => send({ kind: 'confirmReset' }) },
     ]
   }

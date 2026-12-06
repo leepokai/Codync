@@ -113,14 +113,15 @@ impl Host {
     }
 }
 
-/// Asks: the call returns at once and the turn ends with the card open, the bot needing the user.
+/// Asks: the call returns at once and the turn ends with the card open; between turns the chat reads idle (clients
+/// take needsYou for a running turn), the card still pending.
 async fn open_card(host: &Host, bot: &str, ask: &str) -> Value {
     host.call("send", json!({"botId":bot,"text":ask})).await;
     let card = host.card(bot).await;
     let done = host.wait_for(bot, "agent", |e| e["data"]["final"] == true).await;
     let told = done["data"]["text"].as_str().expect("the reply is text");
     assert!(told.starts_with("Asked: ") && told.contains(r#""asked":true"#), "the call returned at once: {told}");
-    host.status(bot, "needsYou").await;
+    host.status(bot, "idle").await;
     host.wait_for(bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "pending").await
 }
 
@@ -310,7 +311,7 @@ async fn a_choice_after_send_message_keeps_that_message_and_the_card() {
     let card = host.card(&bot).await;
     // The message it sent is the turn's reply; the card stays open past the turn.
     host.wait_for(&bot, "agent", |e| e["data"]["text"] == "Here are your choices" && e["data"]["final"] == true).await;
-    host.status(&bot, "needsYou").await;
+    host.status(&bot, "idle").await;
     host.call("respondDecision", json!({"entryId":card["id"],"option":"Right"})).await;
     host.wait_for(&bot, "user", |e| e["data"]["from"] == "decision").await;
     host.status(&bot, "idle").await;

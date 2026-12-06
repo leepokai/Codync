@@ -239,6 +239,10 @@ pub fn answer_card(card: &Entry, wanted: &str, typed: bool) -> Option<(String, V
     answer(&choices(card), Answers::of(&card.data), wanted, typed)
 }
 
+/// How long `request_decision` waits for its bot's actor to put the card up: only that actor's queue, well under the
+/// 30 s chat-call budget in `mcp.rs`.
+const POSTED: Duration = Duration::from_secs(10);
+
 /// `request_decision`: posts the card in the running turn's own chat and returns at once (`{asked: true, note}`).
 pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
@@ -248,7 +252,7 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
     let (reply, posted) = tokio::sync::oneshot::channel();
     hub.send_cmd(&cfg.id, Cmd::Ask { data: card_data(args)?, started_at, reply })?;
-    let card = tokio::time::timeout(Duration::from_secs(10), posted)
+    let card = tokio::time::timeout(POSTED, posted)
         .await
         .map_err(|_| anyhow!("the bot did not put the card up"))?
         .map_err(|_| anyhow!("the bot stopped before putting the card up"))??;
@@ -300,7 +304,7 @@ pub enum Expiry {
 }
 
 impl Expiry {
-    /// What the waiting tool call is told.
+    /// What the agent's waiting question is told.
     pub fn text(self) -> &'static str {
         match self {
             Self::Cancelled => "the call was cancelled",

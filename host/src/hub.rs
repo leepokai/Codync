@@ -70,6 +70,12 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
+    /// needs the user too, with no turn running (`started_at` cleared).
+    pub fn turn_runs(&self) -> bool {
+        self.status == BotStatus::Working || (self.status == BotStatus::NeedsYou && self.started_at.is_some())
+    }
+
     /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
     pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
         self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
@@ -207,8 +213,13 @@ fn entry_event(e: &Entry) -> Value {
 }
 
 impl Hub {
+    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
+    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
     pub fn busy(&self) -> bool {
-        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsYou))
+        self.runtime
+            .locked()
+            .iter()
+            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_thread_id(id)))
             || self.terms.busy()
     }
 

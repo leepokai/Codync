@@ -747,11 +747,19 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
     }
 }
 
+/// `thread`'s task ended or was set aside: what it waited on goes unanswered (its reply, its question to its chat, its
+/// open choice card).
+fn task_over(hub: &Hub, thread: &str) {
+    reply::forget(hub, thread);
+    ask_chat::forget(hub, thread);
+    // Its actor may be gone already: then nothing of it waits.
+    let _ = hub.send_cmd(thread, Cmd::TaskOver);
+}
+
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.
 fn ended(hub: &Hub, bot: &str, task: &Task) {
     if let Some(thread) = &task.thread {
-        reply::forget(hub, thread);
-        ask_chat::forget(hub, thread);
+        task_over(hub, thread);
     }
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());

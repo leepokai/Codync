@@ -150,13 +150,11 @@ pub(super) fn answer(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     Ok(json!({"taskId": id, "status": status}))
 }
 
-/// `thread`'s task ended or was set aside: its open question goes unanswered, and so does its open choice card.
+/// `thread`'s task ended or was set aside: its open question goes unanswered.
 pub(super) fn forget(hub: &Hub, thread: &str) {
     if hub.work.questions.locked().remove(thread).is_some() {
         counted(hub, Event::ChatAnswered, Closed::Unanswered);
     }
-    // Its actor may be gone already: then nothing of it waits.
-    let _ = hub.send_cmd(thread, Cmd::TaskOver);
 }
 
 #[cfg(test)]

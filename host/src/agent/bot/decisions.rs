@@ -4,6 +4,7 @@
 //! waits on its card (`asked`) until it is answered or its turn ends.
 
 use super::Actor;
+use super::held::Held;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Asker, Expiry, Via};
 use crate::chat::replies;
@@ -66,7 +67,7 @@ impl Actor {
         let question = card.data["question"].as_str().unwrap_or_default();
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
-            r.activity = format!("Asks: {question}");
+            r.activity = asks(question);
         });
         // Tapping it opens where the card is: the thread the user started, else its bot's chat.
         let chat = self.alert_target(self.chat_of(&card));
@@ -118,11 +119,35 @@ impl Actor {
 
     /// `request_decision`'s open card stops waiting (`why`), unanswered.
     pub(super) fn expire_open_card(&mut self, why: Expiry) {
-        if let Some(open) = self.open_card.take() {
+        if let Some(open) = self.take_open_card() {
             decision::expire(&self.hub, &open.id);
             why.capture(&self.hub);
-            self.no_longer_asks();
         }
+    }
+
+    /// The open card no longer waits; between turns, a chat that then waits on no one reads idle again.
+    fn take_open_card(&mut self) -> Option<OpenCard> {
+        let open = self.open_card.take()?;
+        self.no_longer_asks();
+        Some(open)
+    }
+
+    /// A rewind took the open card away (`gone`: whether it took an entry): it no longer waits.
+    pub(super) fn drop_open_card_if(&mut self, gone: impl Fn(&str) -> bool) {
+        if self.open_card.as_ref().is_some_and(|card| gone(&card.id)) {
+            self.take_open_card();
+        }
+    }
+
+    /// What the chat needs between turns once its turn ended (`goes_on`: why its task goes on): what that waits on,
+    /// else a thread's open card's question. A bot's own chat reads idle between turns with its card open: every
+    /// client takes `needsYou` there for a running turn (its composer queues and offers Stop), and the card itself is
+    /// in the chat, its alert already sent.
+    pub(super) fn needs_after(&self, goes_on: Option<&Held>) -> Option<String> {
+        let thread = self.cfg.is_thread();
+        goes_on
+            .and_then(Held::needs)
+            .or_else(|| self.open_question().filter(|_| thread).map(|question| asks(&question)))
     }
 
     /// The question the open card asks while it waits for the user's choice.
@@ -266,21 +291,25 @@ impl Actor {
         let card = decision::pending_card(&self.hub.store, id)?;
         let (choice, via) =
             decision::answer_card(&card, wanted, false).ok_or_else(|| anyhow!("no such option on that card"))?;
-        self.open_card = None;
-        self.no_longer_asks();
+        self.take_open_card();
         let mut data = json!({"text": choice, "from": "decision", "decisionId": id, "decisionChoice": choice,
             "replyTo": self.quote_card(&card)});
         if let Some(by) = by {
             by.mark(&mut data, &choice);
         }
-        self.answered_open(card.clone(), &choice, via)?;
         if self.cfg.cards_in_chat() {
-            // What the user chose shows under the card in the chat; the thread hears it as its next message.
-            let mut shown = data.clone();
-            shown["status"] = "sent".into();
-            self.hub.add_entry(&Lane { chat: card.bot_id.clone() }, EntryKind::User, card.turn, &shown);
-            crate::chat::work::tell_choice(&self.hub, &self.cfg, data)?;
+            // The thread hears it as its next message, unless its task ended first: then the card goes with it.
+            if let Err(error) = crate::chat::work::tell_choice(&self.hub, &self.cfg, data.clone()) {
+                decision::expire(&self.hub, id);
+                Expiry::TaskEnded.capture(&self.hub);
+                return Err(error);
+            }
+            self.answered_open(card.clone(), &choice, via)?;
+            // What the user chose shows under the card in the chat.
+            data["status"] = "sent".into();
+            self.hub.add_entry(&Lane { chat: card.bot_id.clone() }, EntryKind::User, card.turn, &data);
         } else {
+            self.answered_open(card, &choice, via)?;
             crate::chat::messages::post(&self.hub, &self.cfg, data)?;
         }
         self.continue_after_decision();
@@ -291,8 +320,7 @@ impl Actor {
     /// answered and the message quotes its question: the prompt it then goes to the bot with comes back. Anything else
     /// expires it.
     fn close_open_card(&mut self, entry: &Entry) -> Option<String> {
-        let id = self.open_card.take()?.id;
-        self.no_longer_asks();
+        let id = self.take_open_card()?.id;
         let card = decision::pending_card(&self.hub.store, &id).ok()?;
         let Some((choice, via)) = typed_answer(&card, entry).filter(|_| entry.data["from"].is_null()) else {
             decision::expire(&self.hub, &id);
@@ -305,7 +333,7 @@ impl Actor {
         data["replyTo"] = self.quote_card(&card);
         let entry = self.hub.set_entry(&entry.id, &data)?;
         if let Err(error) = self.answered_open(card, &choice, via) {
-            tracing::warn!(error = format!("{error:#}"), "late typed choice was not saved on its card");
+            tracing::warn!(error = format!("{error:#}"), "typed choice was not saved on its card");
         }
         let prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &entry);
         // The bot gets the option even when the user typed its number.
@@ -323,6 +351,11 @@ impl Actor {
         via.capture(&self.hub);
         Ok(())
     }
+}
+
+/// The activity of a chat whose card asks `question`.
+fn asks(question: &str) -> String {
+    format!("Asks: {question}")
 }
 
 /// What a typed message answers on `card`: plain text naming an option or its number, or the user's own words.

@@ -81,8 +81,7 @@ fn release(hub: &Hub, task: &mut Task, front: i64) -> Option<String> {
     let thread = task.thread.clone();
     if let Some(thread) = &thread {
         super::thread::carry(&hub.store, task, thread);
-        super::reply::forget(hub, thread);
-        super::ask_chat::forget(hub, thread);
+        super::task_over(hub, thread);
     }
     task.set_aside(front);
     thread

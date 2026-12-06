@@ -690,7 +690,7 @@ A card that belongs to a thread, case by case:
 | The user types a message | It answers the card, or ends it (`other_message`) | Nothing: in the chat the message is for the bot, and in the [thread](#talking-to-a-thread) it waits behind the card's turn. Only a press answers, so the card's text doesn't ask for a typed reply |
 | Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
 | The task ends, gives way or gets a new brief | | Ends it (`task_ended`): its thread is closed |
-| The turn ends | Nothing: the card stays open past it, and the bot reads as needing the user | Nothing: the task waits for the choice |
+| The turn ends | Nothing: the card stays open past it (the chat reads idle) | Nothing: the task waits for the choice, needing the user |
 | The user answers | Their choice is their next message, a turn of its own | Their choice is the thread's next message |
 | The bot asks again | In the same turn, refused (one question a turn); in a later one, ends the open card (`asked_again`) | The same, in the thread |
 | Host restart | Ends it (`restart`) | The same |

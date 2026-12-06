@@ -108,7 +108,8 @@ pub enum Cmd {
         chat: String,
     },
     Stop,
-    /// A thread's task ended or was set aside (`work::ask_chat::forget`): its open choice card goes unanswered.
+    /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
+    /// unanswered.
     TaskOver,
     /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
     /// `reply` gets the card's id once it is up.

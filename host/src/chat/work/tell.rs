@@ -271,6 +271,17 @@ mod tests {
         tell(hub, "b1", id, text, false, Passed::Told, Ended::Reopen)
     }
 
+    /// A press on a thread's card after its task ended reaches no thread: refused, so the card isn't marked answered.
+    #[tokio::test]
+    async fn a_choice_never_reaches_an_ended_task() {
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "thread": "thread-1"}]);
+        let hub = boxed(None, &["thread-1"], &tasks);
+        let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+        let refused = tell_choice(&hub, &thread, json!({"text": "Staging"})).expect_err("ended");
+        assert!(refused.to_string().contains("its task has ended"));
+    }
+
     /// A thread that ended waiting on CI goes on in its own session when the bot tells it to, instead of a new task
     /// starting over in a fresh one.
     #[tokio::test]

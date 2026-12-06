@@ -260,7 +260,7 @@ mod tests {
             Value::Object(map) => {
                 if map.get("type").and_then(Value::as_str) == Some("array") {
                     assert!(
-                        map.get("items").is_some_and(|items| items.is_object()),
+                        map.get("items").is_some_and(Value::is_object),
                         "{path} is an array without a schema in `items`: {value}"
                     );
                 }

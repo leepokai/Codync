@@ -236,9 +236,55 @@ impl Actor {
                 }
                 self.settle_chain(&old).await;
             }
-            Cmd::Shutdown => return false,
+            Cmd::Shutdown => {
+                // A restart keeps queued work, so this is not `stop`'s drain. Only a hop-review wake whose bot never
+                // heard it goes: its refusal must not sit closed as approved, or asked, with no bot left to act on
+                // it. A wake that already started is the running turn's; `start_failed` rolls that one back.
+                for queued in &self.queue {
+                    let Queued::RemoteReview { refusal_id, control, .. } = *queued else { continue };
+                    if control {
+                        self.hub.team.abort_unsent_ask(refusal_id);
+                    } else {
+                        self.hub.team.revoke_matching_permit(refusal_id);
+                    }
+                }
+                return false;
+            }
         }
         true
+    }
+
+    /// Rolls back and drops every turn this actor never started. `stop` and `Shutdown` both end here, so a queued
+    /// hop-review wake is rolled back the same way whichever path drops it.
+    fn drain_queue(&mut self) {
+        for queued in std::mem::take(&mut self.queue) {
+            match queued {
+                Queued::WorkflowStep(step) => {
+                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
+                }
+                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
+                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
+                // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
+                Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                // A clarification that never started can be asked again. An approval wake that never
+                // started drops only that refusal's unspent permit, and opens its review again.
+                Queued::RemoteReview { refusal_id, control, .. } => {
+                    if control {
+                        self.hub.team.abort_unsent_ask(refusal_id);
+                    } else {
+                        self.hub.team.revoke_matching_permit(refusal_id);
+                    }
+                }
+                Queued::User { entry_id, .. } => {
+                    if let Some(mut e) = self.hub.store.entry(&entry_id) {
+                        e.data["status"] = "cancelled".into();
+                        self.hub.set_entry(&entry_id, &e.data);
+                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Queues `item`, and starts it right away when the bot is free.
@@ -261,34 +307,7 @@ impl Actor {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
         // Queued messages are dropped too: Stop means "stop everything".
-        for queued in std::mem::take(&mut self.queue) {
-            match queued {
-                Queued::WorkflowStep(step) => {
-                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
-                }
-                // A task's report, and a thread's answer to the bot's question, are news the user still wants.
-                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
-                // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
-                Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
-                // A clarification that never started can be asked again. An approval wake that never
-                // started drops only that refusal's unspent permit.
-                Queued::RemoteReview { refusal_id, control, .. } => {
-                    if control {
-                        self.hub.team.abort_unsent_ask(refusal_id);
-                    } else {
-                        self.hub.team.revoke_matching_permit(refusal_id);
-                    }
-                }
-                Queued::User { entry_id, .. } => {
-                    if let Some(mut e) = self.hub.store.entry(&entry_id) {
-                        e.data["status"] = "cancelled".into();
-                        self.hub.set_entry(&entry_id, &e.data);
-                        work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
-                    }
-                }
-                _ => {}
-            }
-        }
+        self.drain_queue();
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
@@ -510,6 +529,9 @@ impl Actor {
                         unreachable!("front is a hop-review wake")
                     };
                     if !self.hub.team.refusal_open(refusal_id) {
+                        // The chain went on (the user wrote, or the review was denied): this wake is stale, and
+                        // denying or forgetting already took back any permit, so nothing here is this turn's to roll
+                        // back.
                         continue;
                     }
                     if control {
@@ -517,8 +539,14 @@ impl Actor {
                     }
                     // The chain's real hop count. Not zero: hop 0 would skip the usage brake.
                     self.reply_hops = Some(hops);
+                    self.review_refusal = Some(refusal_id);
                     self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
+                        // The wake never reached its bot: keep it queued so the stop path rolls it back, as it would
+                        // for one that never got this far.
+                        self.reply_hops = None;
+                        self.host_turn = None;
+                        self.queue.push_front(Queued::RemoteReview { text, refusal_id, hops, control });
                         self.start_error(e, done_tx).await;
                     }
                     continue;
@@ -638,6 +666,12 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.reply_hops = None;
+        // A hop-review wake that never reached its bot spends that refusal's permit and opens its review again, so
+        // an approval that can't be delivered doesn't strand the chain closed as approved.
+        if let Some(refusal) = self.review_refusal.take() {
+            self.hub.team.spend_permit_unsent(&self.cfg.id);
+            self.hub.team.revoke_matching_permit(refusal);
+        }
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         if self.routine_completion.is_none() {

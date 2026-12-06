@@ -307,6 +307,12 @@ fn peer_name(hub: &Hub, network: &str, address: &Address) -> String {
     name.map_or_else(|| address.to_string(), |name| format!("{name} on {}", address.computer))
 }
 
+/// Who an approval is for: the network and the address together. `ada@desk` is one bot on one network and another
+/// bot on another, so an approval for one must not send to the other (`Requests::claim_approved_send`).
+fn destination_of(to: &Target) -> String {
+    format!("{}:{}", to.network, to.address)
+}
+
 /// One of this computer's bots asks a bot on another computer.
 pub(super) async fn message(
     hub: &Arc<Hub>,
@@ -333,13 +339,15 @@ pub(super) async fn message(
         }
         // Review off spends no permit. The place is taken with it, so a full waitingRequests
         // limit keeps the approval. That Limits switch is the queue brake. Hop review is not it.
-        let destination = to.address.to_string();
+        //
+        // The identity is the network and the address together: the same `name@computer` on two networks is two
+        // different bots, so an approval for one must not send to the other.
+        let destination = destination_of(to);
         let approved = hub
             .team
             .claim_approved_send(
                 &source.id,
                 turn,
-                hub.hop_review_enabled(),
                 source.limits.count(crate::store::LimitKey::WaitingRequests),
                 &destination,
                 message,

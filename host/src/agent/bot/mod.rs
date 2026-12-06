@@ -146,6 +146,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         active_request: None,
         task_source: crate::chat::work::Source::Bot,
         reply_hops: None,
+        review_refusal: None,
         host_turn: None,
         reports: Vec::new(),
         prompt_call: None,
@@ -375,6 +376,9 @@ struct Actor {
     task_source: crate::chat::work::Source,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
+    /// The hop review this turn woke for, when the host started it (`HostTurn::RemoteReview`). A turn that never
+    /// starts spends that refusal's permit and opens its review again, as a dropped wake does.
+    review_refusal: Option<u64>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     host_turn: Option<HostTurn>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).

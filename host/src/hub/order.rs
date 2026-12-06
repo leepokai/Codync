@@ -43,16 +43,16 @@ impl Hub {
     }
 
     /// Whether another bot may review an outbound chain stopped at 8 network hops. Off unless the key is exactly "1".
+    /// Read through the request lock, so a send samples the switch and its permit together.
     pub fn hop_review_enabled(&self) -> bool {
-        self.store.kv_get(HOP_REVIEW).as_deref() == Some("1")
+        self.team.review_on()
     }
 
     /// Apps connected now hear the switch as a `hopReview` event, the others in their next `hello`.
     pub fn set_hop_review(&self, on: bool) -> Result<()> {
         if on { self.store.kv_set(HOP_REVIEW, "1") } else { self.store.kv_delete(HOP_REVIEW) }?;
-        if !on {
-            self.team.revoke_permits();
-        }
+        // One step: the switch a send samples and the permits it may take are set together.
+        self.team.set_review_on(on);
         let _ = self.events.send(serde_json::json!({"type": "hopReview", "enabled": on}));
         // A process that already listed tools keeps that list until it restarts. Turning review on
         // is when a running non-lead, or a lead who already has a lift, gains the five tools.
@@ -253,6 +253,30 @@ mod tests {
         assert_eq!(hub.team.take_permit("b"), None, "turning review off drops the permit");
         hub.set_hop_review(true).unwrap();
         assert_eq!(hub.team.take_permit("b"), None, "turning review back on does not revive it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The switch a send samples and the permit it may spend are one value under one lock: off, the send claims
+    /// nothing even while it would otherwise have found the permit, and the review is open again rather than closed
+    /// as approved with no permit to show for it.
+    #[tokio::test]
+    async fn the_hop_review_switch_and_a_permit_are_sampled_together() {
+        let dir = std::env::temp_dir().join(format!("codync-hop-review-race-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        hub.set_hop_review(true).unwrap();
+        hub.team.start_turn("b", crate::chat::team::Turn::Chat(8));
+        let refusal = hub.team.open_review("b", 8, "text", "to").unwrap();
+        hub.team.approve(refusal).unwrap();
+
+        hub.set_hop_review(false).unwrap();
+        assert!(!hub.hop_review_enabled(), "the switch the send reads is off");
+        assert_eq!(hub.team.take_permit("b"), None, "off, the permit is gone before the send could find it");
+        assert!(!hub.team.review_on(), "and the switch a send samples is off too");
+
+        hub.set_hop_review(true).unwrap();
+        assert!(hub.team.explain("b", refusal, "why").is_ok(), "the review is open again, not stranded approved");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

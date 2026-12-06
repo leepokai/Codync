@@ -603,6 +603,9 @@ impl Actor {
         }
         self.turn = None;
         self.reply_hops = None;
+        // The wake reached its bot and ran: its permit is spent (or kept for the next send), and its review is not
+        // this turn's to close.
+        self.review_refusal = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         if self.routine_completion.is_none() {
             self.set_inflight(false);

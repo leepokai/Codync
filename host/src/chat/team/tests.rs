@@ -521,6 +521,32 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
 #[path = "quota_tests.rs"]
 mod quotas;
 
+/// Fix A at the hub: an approval wake still queued when the actor stops is rolled back — it spends that refusal's
+/// permit and opens its review again. The chain can be approved once more instead of sitting closed as `approved`
+/// with no permit to spend, which every hop-review tool refuses.
+#[tokio::test]
+async fn a_stopped_actor_with_an_unstarted_approval_wake_opens_its_review_again() {
+    let f = Fixture::new();
+    f.hub.set_hop_review(true).unwrap();
+    f.hub.team.start_turn("a", Turn::Chat(8));
+    let refusal = f.hub.team.open_review("a", 8, "the refused letter", "to").unwrap();
+    f.hub.team.approve(refusal).unwrap();
+    assert!(f.hub.team.explain("a", refusal, "why").is_err(), "an approved review takes nothing more");
+
+    // A user turn keeps b busy, so the approval wake waits in its queue; Stop drains that queue synchronously.
+    f.send_user("BLOCK user work").await;
+    f.until(|| f.prompts().len() == 1).await;
+    f.hub
+        .send_cmd("b", Cmd::RemoteReview { text: "approved".into(), refusal_id: refusal, hops: 8, control: false })
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    f.hub.send_cmd("b", Cmd::Stop).unwrap();
+    f.until(|| f.idle("b")).await;
+
+    assert_eq!(f.hub.team.take_permit("a"), None, "the permit went with the wake");
+    assert!(f.hub.team.explain("a", refusal, "why").is_ok(), "and the lead can open the chain again");
+    f.shutdown().await;
+}
 #[tokio::test]
 async fn shutdown_discards_accepted_mailbox_messages_and_finishes_notices() {
     let f = Fixture::new();

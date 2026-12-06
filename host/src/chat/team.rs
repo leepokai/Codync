@@ -680,6 +680,9 @@ pub(super) fn review_or_refuse(
     if !hub.hop_review_enabled() || source.lead {
         return Err(plain());
     }
+    // The local lead is resolved before the review opens or any notice is queued: a computer with no other lead
+    // refuses plainly, and must not leave a review or an `explained`/`asked`/`answered` flag behind that the
+    // lead-only tools could never close.
     let Some(lead) = local_lead(hub) else { return Err(plain()) };
     if lead.id == source.id {
         return Err(plain());
@@ -687,8 +690,11 @@ pub(super) fn review_or_refuse(
     if !matches!(hub.store.bot(turn), Ok(Some(row)) if !row.deleted) {
         return Err(plain());
     }
-    let shown = truncate(message, 400);
-    let Some(refusal) = hub.team.open_review(turn, hops, message, destination) else { return Err(plain()) };
+    // The lead is shown this excerpt, and the approval is the SHA-256 of the same text: what the lead approves is
+    // what is checked on the retry. Hashing the whole message while showing 400 bytes let an approval stand for text
+    // the lead never saw.
+    let shown = requests::review_excerpt(message);
+    let Some(refusal) = hub.team.open_review(turn, hops, &shown, destination) else { return Err(plain()) };
     let prompt = format!(
         "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
         source.name
@@ -846,7 +852,7 @@ fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Re
     same_bot(args, &actor)?;
     hub.team.ask(refusal)?;
     let hops = hub.team.review_hops(refusal)?;
-    let shown = truncate(text, 400);
+    let shown = requests::review_excerpt(text);
     if let Err(error) = wake(
         hub,
         &actor,
@@ -932,7 +938,10 @@ fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Res
             "Refusal {refusal} was approved for one outbound letter. Send that remote message once with message_bot. Your own hop count was not reset. A second remote send in this chain is refused again."
         ),
     ) {
+        // The wake never queued: the permit is spent and the review opens again, so the lead can approve it anew
+        // rather than the chain sitting closed as approved with no permit to spend.
         hub.team.spend_permit_unsent(&actor);
+        hub.team.revoke_matching_permit(refusal);
         reviewed(hub, "approve", "not_queued");
         return Err(error);
     }

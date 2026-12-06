@@ -118,7 +118,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
             Part::Row(i, DetailRow::FollowUp(follow_up)) => follow_up_row(buf, inner, at, *i == l.cursor, follow_up),
             Part::Row(i, DetailRow::Routine(it)) => routine_row(buf, inner, at, *i == l.cursor, it, &l.runs),
-            Part::Row(i, DetailRow::Reply(reply)) => {
+            Part::Row(i, DetailRow::GroupChat(reply)) => {
                 let selected = *i == l.cursor;
                 let base = row(buf, inner, at, selected);
                 reply_row(buf, inner, at, (selected, base), app, reply);
@@ -284,7 +284,7 @@ mod tests {
             {"id": "w", "title": "Write docs", "status": "working", "thread": "thread-w", "seat": true},
         ]);
         let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
-        let bot = json!({"id": "b", "name": "B", "work": work, "maxThreads": 2, "replyThreads": replies});
+        let bot = json!({"id": "b", "name": "B", "work": work, "maxThreads": 2, "groupChats": replies});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
         let mut list = DetailsPage { bot: "b".into(), routines: Some(vec![]), ..Default::default() };
         let lines = page(&app, &list);

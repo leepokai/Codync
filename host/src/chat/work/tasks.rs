@@ -96,12 +96,37 @@ pub struct FromPlan {
     pub version: i64,
 }
 
-/// The group chat a task was started from (`work[].group`): a member's `add_task` in its reply thread there
-/// (`chat::group::work`). The task is still the bot's own work; the group hears when it starts and how it ends.
+/// A group chat a task was started from (`work[].group`): a member's `add_task` in its chat there.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct FromGroup {
     pub id: String,
     pub name: String,
+}
+
+/// The chat of the bot's a task was started from: its report goes back there (`work::deliver`). Apart from
+/// [`Source`], which says whose work it is (and so who may steer it): the bot's chats share one box.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskChat {
+    /// The bot's own chat with the user.
+    #[default]
+    Own,
+    /// The bot's chat in a group (`chat::group::chats`): the group hears it start (`chat::group::work`) and the bot
+    /// tells it how it went (`chat::group::speak`).
+    Group(FromGroup),
+}
+
+impl TaskChat {
+    pub const fn group(&self) -> Option<&FromGroup> {
+        match self {
+            Self::Group(group) => Some(group),
+            Self::Own => None,
+        }
+    }
+
+    fn is_own(&self) -> bool {
+        *self == Self::Own
+    }
 }
 
 /// Who started a task (`work[].origin`): only a thread the user started notifies.
@@ -416,13 +441,9 @@ pub(super) struct Task {
     /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_card: Option<String>,
-    /// The group chat its member started it from (`add_task` in a room turn).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<FromGroup>,
-    /// The group it came from heard how it ended: a reopened round ends with no second line there. Cleared by Try
-    /// again, which the group hears of.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub group_told: bool,
+    /// The chat it was started from, where its report goes.
+    #[serde(default, skip_serializing_if = "TaskChat::is_own")]
+    pub chat: TaskChat,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -518,8 +539,7 @@ impl Task {
             context: None,
             copy_of: None,
             start_card: None,
-            group: None,
-            group_told: false,
+            chat: TaskChat::Own,
         }
     }
 
@@ -915,7 +935,7 @@ pub(super) fn row(
         row["startedBy"] = json!(by);
     }
     // The group chat it was started from: every client names it on the thread.
-    if let Some(group) = &task.group {
+    if let Some(group) = task.chat.group() {
         row["group"] = json!(group);
     }
     if let Some(pull) = &task.pull {
@@ -1326,7 +1346,7 @@ mod tests {
         let tasks = load(&hub.store, "b1");
         assert_eq!(tasks[0].thread.as_deref(), Some("task-9"), "its thread keeps the id it had");
         assert_eq!(tasks[0].report.as_ref().map(|r| r.task.as_str()), Some("i1"));
-        assert!(of_thread(&tasks, "task-9").is_none() && crate::store::is_thread_id("task-9"));
+        assert!(of_thread(&tasks, "task-9").is_none() && crate::store::is_side_id("task-9"));
         change(&hub, "b1", |_| Ok(())).expect("saved again");
         let saved: Value = serde_json::from_str(&hub.store.kv_get(&key("b1")).expect("a box")).expect("json");
         assert_eq!((&saved[0]["thread"], &saved[0]["report"]["task"]), (&json!("task-9"), &json!("i1")));

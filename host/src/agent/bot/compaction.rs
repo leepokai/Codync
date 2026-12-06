@@ -237,7 +237,7 @@ impl Actor {
     pub(super) fn track_usage(&mut self, used: u64, size: u64) {
         let Some(sid) = self.turn_session.clone() else { return };
         // A thread's header shows how full its conversation is.
-        if crate::store::is_thread_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };

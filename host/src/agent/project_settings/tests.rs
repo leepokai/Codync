@@ -333,7 +333,7 @@ async fn overlapping_set_calls_keep_folder_and_reconfigure_in_step_with_saved_an
     assert_eq!(snapshot(&w.hub, &live)["state"], if on { "on" } else { "off" }, "cache matches saved answer");
     let mut last = None;
     while let Ok(cmd) = rx.try_recv() {
-        if let Cmd::Reconfigure { base: cfg } = cmd {
+        if let Cmd::Reconfigure(cfg) = cmd {
             last = Some(linked(&cfg).is_some());
         }
     }

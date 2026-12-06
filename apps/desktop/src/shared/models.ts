@@ -4,7 +4,7 @@ import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -111,9 +111,9 @@ export interface Bot {
   work: WorkTask[]
   /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
   maxThreads: MaxThreads
-  /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+  /** Its group chats that work now (or wait on the user in their group), oldest first: threads outside its
    * box and its seats. None from a host before them. */
-  replyThreads: ReplyThread[]
+  groupChats: GroupChat[]
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
@@ -226,7 +226,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
-    replyThreads: normalizeReplyThreads(raw.replyThreads),
+    groupChats: normalizeGroupChats(raw.groupChats),
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
     slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
@@ -922,7 +922,7 @@ export interface Hello {
   chatModel?: boolean
   /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
   threadFollow?: boolean
-  /** Plan threads: `/plan`, `startThread` with `plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
+  /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
 }
 

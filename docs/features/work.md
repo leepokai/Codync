@@ -26,7 +26,9 @@ and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_
 
 ## A task
 
-One piece of work: `id, title, brief, source` (where it came from: the bot, a routine's run, another bot's request),
+One piece of work: `id, title, brief, source` (where it came from: the bot, a routine's run, another bot's request;
+it decides steering), `chat` (`TaskChat`: `Own`, or `Group({id, name})` for a task the bot added from its chat in a
+group, where its report goes back),
 `words` (the user's own, word for word), `notes` (what the user said about it
 since), `relayed` (what the bot's chat passed on to it since, `tell_thread`), `status, order, after, thread, cutIn, hops, createdAt, startedAt, endedAt, result, report, failure, worktree,
 told` (what the user wrote to its thread since its last report), `said` (what it reported before the user wrote to
@@ -79,7 +81,7 @@ task:
    thread stays (`dispatch::followed_in`) so it still goes on in that session. While what it follows waits or works, it
    waits (`wait: after`). When what it follows failed, was stopped or dropped, or its thread is gone, it is an ordinary
    task.
-2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's group reply thread, which is outside the box and takes no seat, [groups](groups-and-replies.md)), and the agent is
+2. **Otherwise a new thread starts for it**, lowest `order` first: a thread the user started at once, the bot's own work when the bot is under `maxThreads` (counting only its own), the bot's own turn is over (stopping that turn drops a task it added, and a routine's run shares the actor; a room's turn doesn't: it runs in the bot's chat in that group, which is outside the box and takes no seat, and a task added there doesn't wait for the own chat's turn, [groups](groups-and-replies.md)), and the agent is
    not near its usage limit, for a bot that slows down there (near it, one thread at a time: `wait: usage`; see [the usage guard](#the-usage-guard)).
 3. **Otherwise it waits**: `wait: next` for the first in line, `behind` with how many are `ahead` for the rest.
    Nothing is refused for being over the ceiling.
@@ -98,7 +100,7 @@ count is over and names both. The host counts `work_over_ceiling` when a reopene
 reopened`), or should a dispatcher pass ever seat more work past it than it found (`cause: dispatch`, a bug).
 
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
-over the box again. A group reply thread is no thread of the box: it neither waits for these nor counts toward
+over the box again. A bot's chat in a group is no thread of the box: it neither waits for these nor counts toward
 `maxThreads` ([groups](groups-and-replies.md)).
 
 The decisions are one pure function (`dispatch::standings`), which the wire's `wait` reads too.
@@ -111,9 +113,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `place` (`here` | `worktree`) is where in a git repository it works, over the bot's [worktree mode](#worktrees);
   left out, the mode decides. A worktree asked of the bot's own folder, or of a folder outside a git repository, is
   left out, and `placeNote` says why; with `after` it says the task works where that one does. Refused
-  outside the bot's own chat with the user (another bot's request, a routine run: `add_task works only in
-  your own chat with the user`), in a thread (but a group reply thread's room turn, which puts the task in its
-  member's box: [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), while as many tasks
+  outside the bot's chats with the user (another bot's request, a routine run: `add_task works only in
+  your own chat with the user`), in a thread, outside a room turn in the bot's chat in a group (`add_task works only
+  while you answer in this group chat`), while as many tasks
   wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
   brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
   no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn
@@ -403,7 +405,10 @@ the session it has.
 ## Report
 
 When a thread's turn ends, its last message is its task's `result` and goes to its bot as `Cmd::TaskReport`, one per
-task, which becomes a turn in the chat (`HostTurn::TaskReport`; reports that arrive together are one turn). The
+task, which becomes a turn in the chat (`HostTurn::TaskReport`; reports that arrive together are one turn). A task
+added from the bot's chat in a group reports back there instead (`work::deliver`), where the bot speaks up in the
+room ([groups](groups-and-replies.md#speaking-up-by-itself)); to its own chat once it left the group or the group is
+gone. The
 bot's reply there is an ordinary message with the usual alert; `(pass)` stays silent. Since the report comes by
 itself, the bot is told not to set a [follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and
 one it sets while its tasks are under way says so in its answer. A report is kept on the task
@@ -714,7 +719,7 @@ thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on 
 result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
-**A plan thread** (`kind: plan`; `/plan <topic>` in the chat, `startThread {…, plan: true}`, or the user's yes to the
+**A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
 a place in its group of the threads list after the group's other threads, under a small Plans label,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
@@ -1048,7 +1053,7 @@ only recalled, never listed.
   on a task the bot added, so a client that doesn't know it shows the row as before. `startedBy` is
   `{label, client, level}` on a thread an outside app started over MCP ([MCP access](mcp-access.md)), and absent
   otherwise. The desktop, iPhone and Android show "Started by <label> (MCP)" under the thread's title, and the terminal UI in its thread details. `group` is
-  `{id, name}` on a task a member started from a group chat ([starting work from a group](groups-and-replies.md#starting-work-from-a-group)), and absent
+  `{id, name}` on a task a member started from its chat in a group (`Task::chat`, [starting work from a group](groups-and-replies.md#starting-work-from-a-group)), and absent
   otherwise; the apps show "From group <name>" the same way. `worktree` is
   `{branch, path}` while the task has a [worktree](#worktrees) that is still there, and absent otherwise.
   `background` is `[{id, kind: shell | workflow | monitor | other, name, activity?, startedAt}]` while its thread's
@@ -1063,10 +1068,10 @@ only recalled, never listed.
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
 - Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
-- Bot: `replyThreads`: its [group reply threads](groups-and-replies.md) that work now or wait on the user (a card in
+- Bot: `groupChats`: its [chats in groups](groups-and-replies.md) that work now or wait on the user (a card in
   their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
-  `chat::group::thread::working`, read from the runtimes, so a reply thread's turn starting or ending re-sends the
-  member, as any thread's does, and so does a reply thread deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
+  `chat::group::chats::working`, read from the runtimes, so a group chat's turn starting or ending re-sends the
+  member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
 - Bot: `threadAgent` and `threadFallbacks` ([Thread settings](#thread-settings)), set with `updateBot`. Absent on an older host.
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
@@ -1221,7 +1226,7 @@ aliases: the host sends and takes only the new names. What it had stored is read
   is removed. Revs stay as they were; `hello.schema` is 9, so a client that keeps a synced copy fetches the
   conversation again.
 - **Thread ids**: a new thread is `thread-<uuid>`. A thread started before the update keeps its id `task-<uuid>`
-  (`store::is_thread_id` knows both), since its transcript, session and cards are keyed by it; it goes when its task
+  (`store::is_side_id` knows both), since its transcript, session and cards are keyed by it; it goes when its task
   is deleted ([older threads](#older-threads): as the computer's `threadKeepDays` says, 30 days after it last ended by default).
 
 ## In the apps
@@ -1235,7 +1240,7 @@ host's one rule: `Source::seated`, everything but a thread the user or an outsid
 `seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
 rule of its own (the desktop and phones draw a second card with a **dashed** outline, what runs there not being
 counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
-seated rows (same actions, the row opens its thread or its card), then the bot's `replyThreads`, each the group's
+seated rows (same actions, the row opens its thread or its card), then the bot's `groupChats`, each the group's
 name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
 chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
 terminal a dimmed marker at the row's end) whose popover says it takes none of the bot's seats under Threads at once.
@@ -1243,7 +1248,7 @@ The heading's count stays the seats (`2 / 3`). Threads shows while any task is l
 thread of either kind or a free seat). An older host (before 2.55.0) lends the seat of a thread of the bot's own that
 asks the user (`seat: false` while it asks), so on it that thread moves to the second group while its card waits. The
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
-`Sections` in the terminal); Return on a reply row in the terminal opens the group. Plan threads
+`Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
 apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).

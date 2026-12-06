@@ -8,10 +8,10 @@ import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
-// `propose` posts the start card. It is no agent Codync checked, so it plans on a throwaway copy (`hold: copy`).
+// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans on a throwaway copy (`hold: copy`).
 
 interface Row { id: string; title: string; kind?: string; status: string; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
-const topic = 'Login PLAN:save PLAN:propose'
+const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'
 
 test('a plan opened with /plan shows its plan beside it, reads only, and its start card starts linked work', async () => {
   const { browser, page } = await attach()
@@ -57,17 +57,13 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     // The plan opens beside it by default, as rendered Markdown, and its `v1` button and saved row name the version.
     const plan = page.locator('.plan-panel').filter({ visible: true })
     await expect(plan.locator('h1, .markdown').first()).toContainText('Fix the login')
-    // The agent may save more than once (its prompt carries the topic from the chat too): the latest shows.
-    const latest = (await work()).find((t) => t.kind === 'plan')?.planDoc?.version ?? 0
-    expect(latest).toBeGreaterThan(0)
-    await expect(plan).toHaveAttribute('data-plan-version', String(latest))
-    await expect(page.getByRole('button', { name: 'Plan', exact: true }).filter({ hasText: `v${latest}` })).toBeVisible()
-    await expect(thread.locator('.chat-plan-notice', { hasText: `Plan saved · v${latest}` })).toBeVisible()
+    // The latest of its two saves shows.
+    await expect(plan).toHaveAttribute('data-plan-version', '2')
+    await expect(page.getByRole('button', { name: 'Plan', exact: true }).filter({ hasText: 'v2' })).toBeVisible()
+    await expect(thread.locator('.chat-plan-notice', { hasText: 'Plan saved · v2' })).toBeVisible()
     // An earlier save's row opens that version.
-    if (latest > 1) {
-      await thread.locator('.chat-plan-notice', { hasText: 'Plan saved · v1' }).click()
-      await expect(plan).toHaveAttribute('data-plan-version', '1')
-    }
+    await thread.locator('.chat-plan-notice', { hasText: 'Plan saved · v1' }).click()
+    await expect(plan).toHaveAttribute('data-plan-version', '1')
 
     // The start card is the chat's choice card, here in the thread, answered by a press.
     // A later save ends an earlier card (`superseded`): the open one is the one with its choices.
@@ -89,18 +85,11 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await back.click()
     await expect(page.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
 
-    // The new-thread page's Plan first starts a plan thread (grouped by bot, the bot's heading starts one with it).
+    // A second plan, from the chat again: grouped by bot, both are under their bot.
+    await api(page, 'send', { botId, text: '/plan Second PLAN:save', clientNonce: `plan-second-${Date.now()}` })
     const restore = await withPrefs(page, { threadsGroup: 'bot' })
     try {
       const section = page.locator('aside.sidebar').getByRole('group', { name, exact: true })
-      await section.locator('.thread-section-toggle').hover()
-      await section.getByRole('button', { name: 'New thread', exact: true }).click()
-      const start = page.locator('.new-thread')
-      const chip = start.getByRole('button', { name: 'Plan first' })
-      await chip.click()
-      await expect(chip).toHaveAttribute('aria-pressed', 'true')
-      await start.getByRole('textbox').fill('Second PLAN:save')
-      await start.getByRole('textbox').press('Enter')
       await expect.poll(async () => (await work()).find((t) => t.title === 'Second PLAN:save')?.kind).toBe('plan')
       // Grouped by bot, both plans are under their bot, apart below its other threads under Plans, unmarked there.
       const plans = section.getByRole('group', { name: 'Plans', exact: true })

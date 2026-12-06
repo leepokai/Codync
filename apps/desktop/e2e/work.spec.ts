@@ -754,10 +754,8 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await section.getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
     await expect(start).toContainText(`New thread with ${name}`)
-    // What it runs on starts as the bot's own, each a chip in the box's row (and Plan first, off); how it is approved is
-    // in the model's panel.
-    await expect(start.locator('.thread-option')).toHaveCount(4)
-    await expect(start.getByRole('button', { name: 'Plan first' })).toHaveAttribute('aria-pressed', 'false')
+    // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
+    await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
     // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
@@ -1318,9 +1316,9 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
   try {
     botId = await openBot(page, name, 1)
     groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
-    // The member's reply holds on `PAUSE:e2e` until released, so its reply thread is at work meanwhile.
+    // The member's reply holds on `PAUSE:e2e` until released, so its group chat is at work meanwhile.
     await api(page, 'send', { botId: groupId, text: 'PAUSE:e2e hello' })
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).map((r) => r.group), { timeout: 20_000 })
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).map((r) => r.group), { timeout: 20_000 })
       .toEqual([groupId])
 
     const details = await openDetails(page, 'Details')
@@ -1334,7 +1332,7 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
     await reply.locator('.work-row-open').click()
     await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)
     release()
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).length, { timeout: 20_000 }).toBe(0)
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).length, { timeout: 20_000 }).toBe(0)
   } finally {
     if (botId) { try { release() } catch { /* the folder may be gone */ } }
     if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})

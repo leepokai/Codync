@@ -173,7 +173,7 @@ fn switch(
         }
         hub.store.save_bot(&cfg)?;
         if hub.has_actor(&cfg.id) {
-            hub.send_cmd(&cfg.id, Cmd::Reconfigure { base: Box::new(cfg.clone()) })?;
+            hub.send_cmd(&cfg.id, Cmd::Reconfigure(Box::new(cfg.clone())))?;
             // The user picked it: its rest is over, and the thread goes to it now when idle (`switch_back`).
             if step > 0 || resting(hub, &cfg) {
                 hub.send_cmd(&cfg.id, Cmd::SwitchBack)?;

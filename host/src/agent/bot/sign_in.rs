@@ -82,7 +82,7 @@ impl Actor {
         let mark = crate::chat::work::mark(&self.hub.store, &self.cfg);
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
-            // A group reply thread asks in its room, as its bot.
+            // A group chat asks in its room, as its bot.
             None => (self.author(), self.lane.clone()),
         };
         if let Err(error) = agent_sign_in::invite(&self.hub, bot, &lane, login, entries, mark.as_ref()) {

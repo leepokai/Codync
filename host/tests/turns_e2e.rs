@@ -340,7 +340,7 @@ fn session_calls(folder: &std::path::Path, method: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_reply_thread_keeps_its_row_and_session_across_a_host_restart() {
+async fn a_group_chat_keeps_its_row_and_session_across_a_host_restart() {
     if common::python_missing() {
         return;
     }
@@ -367,9 +367,9 @@ async fn a_reply_thread_keeps_its_row_and_session_across_a_host_restart() {
     assert!(last.contains("User: @Alpha second") && !last.contains("@Alpha first"), "{last}");
     let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
     let rooms: i64 = db
-        .query_row("SELECT count(*) FROM bots WHERE id GLOB 'thread-room-*' AND deleted = 0", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM bots WHERE id GLOB 'groupchat-*' AND deleted = 0", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(rooms, 1, "one reply thread, Alpha's");
+    assert_eq!(rooms, 1, "one group chat, Alpha's");
 }
 
 #[tokio::test]
@@ -387,7 +387,7 @@ async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
     }
     // Released while the host is down: a turn taken up again would answer at once.
     host.restart(|| std::fs::write(alpha.join("release"), "").unwrap()).await;
-    // The next room turn starts Alpha's reply thread again: it answers that one alone.
+    // The next room turn starts Alpha's group chat again: it answers that one alone.
     host.call("send", json!({"botId": group, "text": "@Alpha next"})).await;
     host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     tokio::time::sleep(Duration::from_secs(2)).await;

@@ -2726,7 +2726,6 @@
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "このエージェントは読み取り専用にできないため、フォルダの使い捨てコピーで作業します。変更はあなたのファイルに届きません。",
   "No plan saved yet": "まだ計画は保存されていません",
   "From the chat": "チャットから",
-  "Plan first": "先に計画",
   "Plan it in a read-only thread before any work starts": "作業を始める前に、読み取り専用の thread で計画します",
   "Plans": "計画",
   "From plan · {title}": "計画から · {title}",

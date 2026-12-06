@@ -67,9 +67,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(&q.item, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
-            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
-            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
+            Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(&q.item, Queued::Group(g) if g.lane.chat == chat));
@@ -169,9 +169,9 @@ impl Actor {
                 }
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
-            Cmd::Reconfigure { mut base } => {
+            Cmd::Reconfigure(mut base) => {
                 // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
-                // keep it. A group reply thread answers in its bot's.
+                // keep it. A group chat answers in its bot's.
                 if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
@@ -607,10 +607,16 @@ impl Actor {
                         continue;
                     }
                     let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
+                    let reports = (turn.asked.kind == crate::chat::group::TurnKind::Report).then_some(turn.asked.hops);
                     self.active_group = Some(turn);
-                    let result = self.start_turn(lane, &[], &prompt, false, done_tx, epoch).await;
-                    if let Err(e) = result {
-                        self.start_error(e, done_tx).await;
+                    match self.start_turn(lane, &[], &prompt, false, done_tx, epoch).await {
+                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
+                        Ok(()) => {
+                            if let Some(hops) = reports {
+                                self.hub.work.answering(&self.cfg.id, hops);
+                            }
+                        }
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -840,6 +846,7 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.work.answered(&self.cfg.id);
             let _ = turn.reply.send(result);
         }
     }
@@ -1067,7 +1074,7 @@ mod tests {
         assert_eq!(stopped(&hub), 1, "the pause did not stop the running turn");
         // Delivered after the pause. Queued right behind it, so the actor reads the snapshot while the bot is paused:
         // the newer pause is the one that stands, in the saved config and at the gate.
-        hub.send_cmd("b", Cmd::Reconfigure { base: Box::new(stale) }).unwrap();
+        hub.send_cmd("b", Cmd::Reconfigure(Box::new(stale))).unwrap();
         assert!(hub.store.bot("b").unwrap().unwrap().config.paused, "a snapshot unpaused the saved config");
         assert!(hub.paused("b") && hub.pause.blocked("b"), "a snapshot opened the gate");
         // And it is not a pause of its own: the resume that follows it in the queue still starts the message that
@@ -1094,7 +1101,7 @@ mod tests {
         pause(&hub, false);
         send(&hub, "HOLD:second").await;
         until("the resumed bot's second turn's prompt", || prompted(&dir, "HOLD:second")).await;
-        hub.send_cmd("b", Cmd::Reconfigure { base: Box::new(stale) }).unwrap();
+        hub.send_cmd("b", Cmd::Reconfigure(Box::new(stale))).unwrap();
         // Nothing cancelled it, so the turn answers once it is let go.
         std::fs::write(dir.join("b").join("release-second"), "").unwrap();
         until("the second turn to end", || idle(&hub)).await;

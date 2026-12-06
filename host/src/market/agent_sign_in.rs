@@ -9,6 +9,7 @@ use crate::{
         bot::Cmd,
         login_profiles::{self, Login},
     },
+    analytics::{self, Event},
     chat::work::TaskMark,
     hub::Hub,
     store::{BotConfig, EntryKind, Lane, now_ms},
@@ -40,7 +41,11 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     let (hub, bot, backend) = (hub.clone(), cfg.id.clone(), cfg.backend.clone());
     tokio::spawn(async move {
         let asked = match check(&hub, &backend, login.profile.as_deref()).await {
-            Ok(Some(false)) => invite_saying(&hub, &bot, &Lane::main(&bot), &login, &[], None, BEFORE_FIRST),
+            Ok(Some(false)) => {
+                let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
+                analytics::capture(&hub, Event::SignInAskedBeforeFirst, props);
+                invite_saying(&hub, &bot, &Lane::main(&bot), &login, &[], None, BEFORE_FIRST)
+            }
             // Other chats waiting on this login go on.
             Ok(Some(true)) => signed_in(&hub, &backend, login.profile.as_deref()),
             Ok(None) => Ok(()),

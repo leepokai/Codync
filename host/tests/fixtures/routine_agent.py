@@ -80,10 +80,10 @@ def prompt(request, stop):
             call("save_progress", {"id": routine[1], "content": saved[1]})
     here = re.search(r"FOLLOW_UP_HERE\[([^]]+)\]", text)
     if here and not any(s["name"] == "routines" for s in servers):
-        # A group reply thread has no routines server at all.
+        # A turn with no routines server (a thread on a request) can't set one.
         log("follow_up_refused", sid, "no routines server: only in your own chat")
     elif here:
-        # Asks for a follow-up from whatever turn this is: the host takes it only in the bot's own chat.
+        # Asks for a follow-up from whatever turn this is: the host takes it in a chat of the bot's (its own, or its chat in a group).
         with routine_tools() as (rpc, _):
             result = rpc("tools/call", {"name": "follow_up", "arguments": {"minutes": 30, "note": here[1]}})
         log("follow_up_refused" if result.get("isError") else "follow_up_set", sid, result["content"][0]["text"])

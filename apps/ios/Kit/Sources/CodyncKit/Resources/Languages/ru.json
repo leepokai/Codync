@@ -2726,7 +2726,6 @@
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "Этого агента нельзя удержать в режиме только чтения, поэтому он работает с одноразовой копией папки; его изменения не попадают в ваши файлы.",
   "No plan saved yet": "План ещё не сохранён",
   "From the chat": "Из чата",
-  "Plan first": "Сначала план",
   "Plan it in a read-only thread before any work starts": "Спланировать в thread только для чтения, прежде чем начать работу",
   "Plans": "Планы",
   "From plan · {title}": "Из плана · {title}",

@@ -12,8 +12,8 @@
 //! its dreaming (`memory`), messages sent while it works are folded into
 //! its next turn, and a turn cut off by a host restart is resumed.
 //!
-//! Lanes: besides its own chat, a bot talks in group chats, from its reply thread for each
-//! group (an actor of its own, writing to the group's transcript; see `group::thread`). A
+//! Lanes: besides its own chat, a bot talks in group chats, from its group chat for each
+//! group (an actor of its own, writing to the group's transcript; see `group::chats`). A
 //! routine run talks in its chat from a session of its own (see `session`).
 
 mod adopt;
@@ -159,7 +159,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         turn_call: None,
         turn_memory_revision: String::new(),
         told: None,
-        group_notes: 0,
         turn_reminders: 0,
         turn_context_bytes: 0,
         announce: None,
@@ -338,7 +337,7 @@ struct Actor {
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
     cfg: BotConfig,
     conn: Option<Conn>,
-    /// The main session: the bot's own chat (a group reply thread's: that group's room turns).
+    /// The main session: the bot's own chat (a group chat's: that group's room turns).
     session_id: Option<String>,
     /// Routine run slot -> the run's session (loaded from kv on first use).
     run_sessions: HashMap<String, String>,
@@ -385,8 +384,6 @@ struct Actor {
     turn_memory_revision: String,
     /// The paragraphs its instructions predate that this turn's prompt told, recorded once the turn went through.
     told: Option<(Snapshot, Vec<crate::chat::context::Missing>)>,
-    /// How many notes of work it started from groups this turn's prompt carried, cleared once the turn went through.
-    group_notes: usize,
     /// How many of those it told, and the bytes the host added around the message (`turn_finished`).
     turn_reminders: usize,
     turn_context_bytes: usize,
@@ -545,7 +542,7 @@ impl Actor {
             return self.next_in_queue(done_tx).await;
         }
         match session {
-            // A thread's session is spent like a run's; a task that follows reopens it. A group reply thread keeps its
+            // A thread's session is spent like a run's; a task that follows reopens it. A group chat keeps its
             // agent for the room's next turn, as a bot does for its chat.
             Some(sid) if routine || self.cfg.in_box() => self.release_spent(&sid).await,
             Some(sid) if failed => self.close_reopenable(&sid).await,
@@ -687,9 +684,9 @@ impl Actor {
         self.cfg.id.clone()
     }
 
-    /// Who the entries it writes are by: the bot itself, or a group reply thread's bot (the room shows who spoke).
+    /// Who the entries it writes are by: the bot itself, also in its chat in a group (the room shows who spoke).
     fn author(&self) -> &str {
-        if self.cfg.is_room() { self.cfg.owner() } else { &self.cfg.id }
+        if self.cfg.is_group_chat() { self.cfg.owner() } else { &self.cfg.id }
     }
 
     fn set_activity(&self, a: &str) {
@@ -711,7 +708,7 @@ impl Actor {
         }
     }
 
-    /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a reply thread signs as
+    /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as
     /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
         data["author"] = self.author().into();

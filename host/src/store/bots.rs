@@ -1,7 +1,7 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
 use super::entries::NOT_REMOVED;
-use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, thread_ids};
+use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
 use anyhow::Result;
@@ -57,12 +57,12 @@ const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
 impl Store {
     /// The roster's rows: bots and groups, deleted ones included. Thread bots aren't among them (`thread_bots`).
     pub fn bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("NOT {}", thread_ids("id")))
+        self.bots_where(&format!("NOT {}", side_ids("id")))
     }
 
     /// The thread bots (`chat::work`), deleted ones left out.
     pub fn thread_bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("{} AND deleted = 0", thread_ids("id")))
+        self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
     }
 
     fn bots_where(&self, condition: &str) -> Result<Vec<BotRow>> {
@@ -105,7 +105,7 @@ impl Store {
     }
 
     /// Removes the row of bot `id`, deleted already, for good: a bot that comes back under the same id (a group reply
-    /// thread, `chat::group::thread`) is saved anew.
+    /// thread, `chat::group::chats`) is saved anew.
     pub fn purge_bot(&self, id: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM bots WHERE id = ?1 AND deleted = 1", [id])?;
         Ok(())

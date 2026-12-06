@@ -303,9 +303,9 @@ fn end_when(
     }
     let entry = hub.add_entry(&Lane::main(&bot), EntryKind::Notice, hub.store.max_turn(&bot), &data);
     // Replies from here on show in the chat again, and dreaming reads the call (its line is in the store by now)
-    // soon. A group's members answer it from their reply threads there, and dream as themselves.
+    // soon. A group's members answer it from their group chats there, and dream as themselves.
     let actors = if cfg.is_group() {
-        let threads = cfg.members.iter().map(|m| crate::chat::group::thread::id(&cfg.id, m));
+        let threads = cfg.members.iter().map(|m| crate::chat::group::chats::id(&cfg.id, m));
         cfg.members.iter().cloned().chain(threads).collect()
     } else {
         vec![cfg.id.clone()]

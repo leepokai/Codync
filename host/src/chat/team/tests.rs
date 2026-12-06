@@ -1016,7 +1016,7 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
 }
 
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages
-/// above it stay. A group member's reply thread rolling over gets no line.
+/// above it stay. A group member's group chat rolling over gets no line.
 #[tokio::test]
 async fn new_session_draws_its_divider_under_the_old_messages() {
     let f = Fixture::new();

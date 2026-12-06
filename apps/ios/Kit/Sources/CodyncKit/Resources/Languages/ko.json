@@ -2726,7 +2726,6 @@
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "이 에이전트는 읽기 전용으로 둘 수 없어 폴더의 임시 사본에서 작업합니다. 변경한 내용은 파일에 반영되지 않습니다.",
   "No plan saved yet": "아직 저장된 계획이 없습니다",
   "From the chat": "채팅에서",
-  "Plan first": "먼저 계획",
   "Plan it in a read-only thread before any work starts": "작업을 시작하기 전에 읽기 전용 thread에서 계획합니다",
   "Plans": "계획",
   "From plan · {title}": "계획에서 · {title}",

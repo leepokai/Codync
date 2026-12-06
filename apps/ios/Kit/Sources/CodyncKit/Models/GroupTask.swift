@@ -1,7 +1,8 @@
 import Foundation
 
-/// A member's line in a group chat about a task it started there (`add_task` in its reply): the host's
-/// `data.groupTask` on that member's message, which says the task started or how it ended. The message's `text` is the
+/// A member's line in a group chat about a task it started there (`add_task` in its chat there): the host's
+/// `data.groupTask` on that member's message, which says the task started or, when the member said nothing of its
+/// report, how it ended. The message's `text` is the
 /// English line an older app shows; this app words it from `status` and opens the member's thread (`bot`, `task`).
 /// Anything that doesn't read leaves the message as its text.
 public struct GroupTask: Codable, Hashable, Sendable {

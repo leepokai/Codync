@@ -484,7 +484,7 @@ data class WorkSections(
     /** The threads that run now in the bot's seats: tasks that need the user, then the working ones (Threads' first card, with its free seats). */
     val threads: List<WorkTask>,
     /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
-     *  started), in the same order: Threads' second card, rows outside the limit, with the bot's [ReplyThread]s. */
+     *  started), in the same order: Threads' second card, rows outside the limit, with the bot's [GroupChat]s. */
     val outside: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
@@ -499,7 +499,7 @@ data class WorkSections(
     /** The threads the bot could still start: the ceiling less the seats taken. */
     val free: Int get() = atOnce?.let { maxOf(0, it - inUse) } ?: 0
 
-    /** Whether the details show Threads: while the bot has work or a group reply thread ([replying]), and only with a row
+    /** Whether the details show Threads: while the bot has work or a group chat ([replying]), and only with a row
      *  to show; threads that take no seat alone leave an unlimited bot no free row. */
     fun showsThreads(replying: Boolean): Boolean =
         (threads.isNotEmpty() || outside.isNotEmpty() || box.isNotEmpty() || replying) && (threads.isNotEmpty() || outside.isNotEmpty() || replying || free > 0)

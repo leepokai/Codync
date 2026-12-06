@@ -178,7 +178,10 @@ def task_id(title):
 
 
 def relayed(text):
-    """What the chat says of the reports in `text`: each task's report, or why it didn't finish."""
+    """What the chat says of the reports in `text`: each task's report, or why it didn't finish. In a group chat the
+    reports follow the room's lines, and the turn's closing line follows them."""
+    if "\n\nIt's your turn, " in text:
+        text = text[text.index("[Codync: your task ") :].split("\n\nIt's your turn, ", 1)[0]
     reports = text.split("\n\n[Codync: task reports, not the user", 1)[0].removeprefix("[Codync: your task ")
     parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
     # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
@@ -452,9 +455,10 @@ def plan_ask(session, n, kind, title, command=None):
 
 
 def plan(text, session):
-    """A plan thread's turn: the `PLAN:<step>` words in it, in order."""
+    """A plan thread's turn: the `PLAN:<step>` words in it, in order. The chat it opened from (its instructions) holds
+    the `/plan <topic>` message too: those words are the topic's, run once from the brief."""
     notes = []
-    for n, step in enumerate(re.findall(r"PLAN:(\w+)", text)):
+    for n, step in enumerate(re.findall(r"PLAN:(\w+)", re.sub(r"/plan [^\n]*", "", text))):
         if step == "write":
             notes.append("write " + plan_ask(session, n, "edit", "Write made.txt"))
         elif step == "ls":

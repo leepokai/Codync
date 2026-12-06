@@ -176,7 +176,6 @@ A plan thread is a thread for working out a plan before anything changes. It has
 
 - Type `/plan` and what to plan in a bot's own chat, such as `/plan move sign-in to the new API`. The message goes out right away, even while the bot is busy, and never reaches the bot; a line under it, **Planning ·** and the topic, opens the plan thread without leaving the chat (on the desktop, in the panel beside it). Reply to a message with `/plan …` to plan around that message. Not in a group: plan with one bot.
 - **iPhone and Android:** **Plan** in the message box's **+** menu (after Photos, Files and Paste) fills in `/plan ` for you. **Desktop** and **Terminal UI:** pick `/plan` in the `/` list.
-- On the new-thread page (iPhone, Android and desktop), turn on the **Plan first** chip beside the bot, folder and model chips, then send what to plan.
 - Your lead bot may suggest a plan thread when a piece of work needs one: it asks first, with a card in the chat, **Open plan thread** or **Not now**. Nothing opens until you say yes.
 
 A plan thread opened from the chat starts with the chat's last messages, folded at its top as **From the chat**, so it knows what you were talking about. It starts right away: it doesn't wait for a free place among the bot's threads. A bot can have up to 3 plan threads working at once; a fourth waits for one to finish.
@@ -303,7 +302,7 @@ When something needs another look later (a build that's still running, a reply t
 - When it's due, a "Follow-up · Check the deploy" line appears and the bot takes one turn in the same chat, with everything said before. Its reply notifies you like any other. If there's nothing worth telling you yet, it stays silent, and it can set another follow-up to keep watching.
 - A bot doesn't set a follow-up to wait for its own [work](#work): each task's report comes into the chat by itself when it ends, and Codync wakes the bot if one looks stuck. Ask it to check back at a set time and it will.
 - A follow-up happens once. For something that repeats, ask for a [routine](/docs/routines).
-- Follow-ups work in a bot's own chat. In a [group](/docs/groups), or while it answers [another bot](/docs/teamwork), the bot can't set one: it tells you it can't check back from there. Ask it in its own chat.
+- Follow-ups work in a bot's own chat and in a [group](/docs/groups), and come back where they were set. While it answers [another bot](/docs/teamwork), the bot can't set one: it tells you it can't check back from there. Ask it in its own chat.
 - Waiting follow-ups are listed under **Later** on the bot's **Details** tab, above its [routines](/docs/routines#find-a-bots-routines), each on a card with a dashed outline, a clock and the time it happens. The ✕ on a card cancels it (terminal UI: pick it and press `x`), and a "Follow-up cancelled" line appears in the chat. You can also ask the bot what's waiting or to cancel one.
 - Stopping the bot also drops a follow-up that was due and waiting for its turn; ones set for later stay.
 

@@ -12,7 +12,7 @@ impl Hub {
     /// Whether `id` (a bot, or one of its threads) is paused: it answers nothing and spends nothing until it is
     /// resumed. A thread stands for its bot's pause.
     pub fn paused(&self, id: &str) -> bool {
-        let owner = if crate::store::is_thread_id(id) {
+        let owner = if crate::store::is_side_id(id) {
             self.store.bot(id).ok().flatten().filter(|b| !b.deleted).and_then(|b| b.config.thread_of)
         } else {
             Some(id.to_owned())
@@ -191,9 +191,9 @@ impl Hub {
         };
         projects::changed(self, &before.projects, &cfg.projects);
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
-        // A bot taken out of a group loses its reply thread there.
+        // A bot taken out of a group loses its group chat there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
-            crate::chat::group::thread::forget(self, &id, gone);
+            crate::chat::group::chats::forget(self, &id, gone);
         }
         if !cfg.is_group() {
             let pause_changed = before.paused != cfg.paused;
@@ -233,22 +233,22 @@ impl Hub {
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }
-            crate::chat::group::thread::follow(self, &cfg);
+            crate::chat::group::chats::follow(self, &cfg);
             // One generation for this save. `block` has already stored it when the save is a pause.
             let pause_epoch = self.pause.epoch(&id);
             if pause_changed {
                 // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a
                 // snapshot built before this pause, or during it and delivered after the resume, cannot move it. So
                 // the bot's own actor is told here, as each live thread that reads its owner's pause (`Actor::paused`)
-                // is, so a running turn stops now too. The room threads count: a member's in-flight group turn is a
-                // turn of its reply thread there, outside the box (`work::pause_targets`).
+                // is, so a running turn stops now too. The group chats count: a member's in-flight group turn is a
+                // turn of its group chat there, outside the box (`work::pause_targets`).
                 for thread in crate::chat::work::pause_targets(&self.store, &id) {
                     if self.has_actor(&thread.id)
                         && let Err(error) = self.send_cmd(&thread.id, Cmd::Paused { paused: cfg.paused, pause_epoch })
                     {
                         tracing::warn!(
                             thread = %thread.id, error = format!("{error:#}"),
-                            "couldn't give a thread its bot's pause"
+                            "couldn't give a group chat its bot's pause"
                         );
                     }
                 }
@@ -257,7 +257,7 @@ impl Hub {
             // An actor already running takes the snapshot, then the pause notice, while this transition is still
             // held. A live bot with none is started only after the guard drops: `spawn_bot` takes that lock itself.
             if self.has_actor(&id) {
-                self.send_cmd(&id, Cmd::Reconfigure { base: Box::new(cfg) })?;
+                self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
                 if pause_changed {
                     self.send_cmd(&id, Cmd::Paused { paused, pause_epoch })?;
                 }
@@ -286,10 +286,10 @@ impl Hub {
     /// Hands bot `id`'s actor its saved `cfg`. A bot (not a thread) found without one gets one, reported
     /// (`bot_actor_missing`): every bot gets its actor at start or creation, and only a delete takes it away.
     fn reconfigure(self: &Arc<Self>, id: &str, cfg: BotConfig) -> Result<()> {
-        if self.offer_cmd(id, Cmd::Reconfigure { base: Box::new(cfg) }).is_ok() {
+        if self.offer_cmd(id, Cmd::Reconfigure(Box::new(cfg))).is_ok() {
             return Ok(());
         }
-        if crate::store::is_thread_id(id) {
+        if crate::store::is_side_id(id) {
             if self.has_actor(id) {
                 bail!("bot stopped");
             }
@@ -313,7 +313,7 @@ impl Hub {
         }
         let Some(row) = self.store.bot(id)?.filter(|row| !row.deleted) else { return Ok(false) };
         if self.has_actor(id) {
-            self.send_cmd(id, Cmd::Reconfigure { base: Box::new(row.config) })?;
+            self.send_cmd(id, Cmd::Reconfigure(Box::new(row.config)))?;
             return Ok(false);
         }
         self.spawn_bot(row.config);
@@ -322,7 +322,7 @@ impl Hub {
 
     pub fn delete_bot(&self, id: &str) -> Result<()> {
         // Its threads go first: they are the bot's own work (a delete that then fails has lost them). Its box goes
-        // below. A group's members lose their reply threads there; a member's go as it leaves its groups
+        // below. A group's members lose their group chats there; a member's go as it leaves its groups
         // (`leave_groups`).
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
@@ -336,7 +336,7 @@ impl Hub {
                 let _g = self.emit_lock.locked();
                 let rev = self.store.delete_bot(id)?;
                 // No client ever listed a thread bot, so none hears it go.
-                if !crate::store::is_thread_id(id) {
+                if !crate::store::is_side_id(id) {
                     let deleted = json!({"type": "bot", "rev": rev, "bot": {"id": id, "deleted": true, "rev": rev}});
                     let _ = self.events.send(deleted);
                 }
@@ -350,18 +350,18 @@ impl Hub {
         crate::chat::group::stop(self, id);
         if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
             for member in &group.config.members {
-                crate::chat::group::thread::forget(self, id, member);
+                crate::chat::group::chats::forget(self, id, member);
             }
         }
-        // A reply thread's member lists it in `replyThreads` while it works: the member goes out without it.
-        let member = row.as_ref().filter(|row| row.config.is_room()).and_then(|row| row.config.thread_of.clone());
+        // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
+        let member = row.as_ref().filter(|row| row.config.is_group_chat()).and_then(|row| row.config.thread_of.clone());
         // What its project's agent settings made outside its data: its links, and Codex's trust in its folder.
         let project_settings = row.map(|row| crate::agent::project_settings::forget(self, &row.config));
         if let Err(e) = self.routines.disable_bot(&self.store, id) {
             tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't disable a deleted bot's routines");
         }
         crate::workflows::clear_bot(self, id);
-        let had_rows = !crate::store::is_thread_id(id)
+        let had_rows = !crate::store::is_side_id(id)
             && crate::access::forget(&self.store, crate::access::Kind::Cloud, id).unwrap_or_else(|e| {
                 tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't drop a deleted bot's access rows");
                 false

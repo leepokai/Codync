@@ -167,16 +167,18 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `thread_replied`. To see what a thread is doing without asking, `work_status` and `recall_task` show its
   [phase](#phases-and-whose-move-it-is).
 - `answer_thread {thread, answer}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool
-  (listed only for threads, not chat-only): the question starts a turn in the bot's chat (`Cmd::TaskAnswer`) that
-  tells it to answer from what it knows, then `(pass)`. That turn is host-started, so it can't call
-  `request_decision`: what only the user can decide, the chat says so in its answer and the thread asks them on its
-  own card ([below](#asking-and-sharing-from-a-thread)), which makes the task `needsYou`; while it only waits for the
-  chat the task stays `working`. The thread's call waits 270 seconds (`ask_chat::WAIT`, under Codex's 300 s tool
-  timeout, as `request_decision`'s; the MCP request 20 seconds more) and returns `{answered: true, answer}`, else
-  `{answered: false, note}`: it goes on and says what it assumed. A later `answer_thread` is passed on as
-  `tell_thread`'s `now`, but never reopens a task that ended (`ended`: the answer came too late for it). Only for the
-  bot's own tasks, one question at a time a thread; it goes when its task ends or is set aside. Counted in
-  `chat_asked`.
+  (listed only for threads, not chat-only). Both are [asynchronous](../architecture/conversation-runtime.md): the
+  thread's call hands the question over and returns at once (`{asked: true, note}`), and the question starts a turn in
+  the bot's chat (`Cmd::TaskAnswer`) that tells it to answer from what it knows, then `(pass)`. That turn is
+  host-started, so it can't call `request_decision`: what only the user can decide, the chat says so in its answer and
+  the thread asks them on its own card ([below](#asking-and-sharing-from-a-thread)). The answer goes to the thread as
+  `tell_thread`'s `now` words do: at its next step, or as a turn of its own. Meanwhile the thread goes on with what
+  doesn't depend on it, or ends its turn: a turn that ends while its question is open doesn't end the task, which
+  waits for the answer (phase `awaiting`, `chat`; the agent's `Held::Question`) and goes on with it in the same
+  session. `answer_thread` closes the question first, so the turn it starts never finds it still open. An answer to a
+  task that ended is refused (`ended`). Only for the bot's own tasks, one question at a time a thread (a second is
+  refused, `busy`); it goes when its task ends or is set aside, and with the host process. Counted in `chat_asked`
+  and `chat_answered`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
@@ -509,7 +511,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
-`needsYou`; `chat`: its `ask_chat` call waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
+`needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
 the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
@@ -670,9 +672,13 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
 `data.task`, so a client shows the same `Work · <title>` line and can open the task
 (`Actor::add_for_user`).
 
-- **`request_decision`**: the choice card is posted in the bot's chat, the task reads `needsYou` while it is open,
-  the alert (*needs you*) opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`).
-  The user's choice is recorded as their message in the chat, under the card.
+- **`request_decision`**: the choice card is posted in the bot's chat and the call returns at once, as everywhere
+  ([choice cards](chat-messages.md#choice-cards)). The task reads `needsYou` while it is open, the alert (*needs you*)
+  opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`). The user's choice is
+  recorded as their message in the chat, under the card, and reaches the thread as its next message (`from:
+  decision`, quoting the question; `work::tell_choice`): at its next step, or as a turn of its own. A thread whose turn
+  ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
+  same session.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,
   so it outlives the thread.
 - **`publish_artifact`, `list_artifacts`**: the artifact is the bot's (its Library), and its card is in the chat.
@@ -682,17 +688,17 @@ A card that belongs to a thread, case by case:
 | What happens | A chat's own card | A thread's card |
 | --- | --- | --- |
 | The user types a message | It answers the card, or ends it (`other_message`) | Nothing: in the chat the message is for the bot, and in the [thread](#talking-to-a-thread) it waits behind the card's turn. Only a press answers, so the card's text doesn't ask for a typed reply |
-| Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's turn. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
-| The task gives way or gets a new brief | | Ends it (`stopped`): its thread is closed |
-| The turn ends | Ends it (`turn_ended`), unless its call already ran out (the card is open) | The thread's turn, not the chat's: a card the thread left open ends with the task |
-| Four and a half minutes | The call returns `answered: false` and the card stays open: a press or the user's next message answers it later as their next message ([choice cards](chat-messages.md)) | Ends it (`timeout`), the call returns an error; the thread goes on without an answer, since a press there has no next message to become |
-| The bot asks again | Ends the open card (`asked_again`) | One card per thread, as below |
-| Host restart | Ends it (`restart`) | The same: the resumed thread has no call waiting |
+| Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
+| The task ends, gives way or gets a new brief | | Ends it (`task_ended`): its thread is closed |
+| The turn ends | Nothing: the card stays open past it, and the bot reads as needing the user | Nothing: the task waits for the choice |
+| The user answers | Their choice is their next message, a turn of its own | Their choice is the thread's next message |
+| The bot asks again | In the same turn, refused (one question a turn); in a later one, ends the open card (`asked_again`) | The same, in the thread |
+| Host restart | Ends it (`restart`) | The same |
 | One at a time | One card per bot | One card per thread; two threads may each have one open in the chat |
 | Alert | *needs you*, the bot's chat | The same, named for the bot |
 
-A permission card follows the same rows, except that a typed message never touched it. A task waiting on a card is
-never taken for lost by the hourly look: its turn runs.
+A permission card holds its agent's call: it ends with its turn, and a typed message never touches it. A task waiting
+on a card is never taken for lost by the hourly look: it needs the user.
 
 ## Other sources
 
@@ -1397,7 +1403,7 @@ known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands
 (`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
 only the bot's own tasks watched, a wake-up dropped once its task moved on and its analytics (`watch.rs`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
-latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer to the waiting call or passed on later, and its end after the wait or with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
+latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however

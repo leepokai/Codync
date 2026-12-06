@@ -111,6 +111,17 @@ pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: 
     Ok(told)
 }
 
+/// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
+/// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
+/// waiting for it. Refused once its task ended.
+pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()> {
+    tasks::change(hub, thread.owner(), |tasks| {
+        let task = tasks::of_thread(tasks, &thread.id);
+        anyhow::ensure!(task.is_some_and(|task| task.status == Status::Working), "its task has ended");
+        post_to(hub, thread, data).map(drop)
+    })
+}
+
 /// The task `owner`'s words to its task `id` go to. One that ended over a week ago is in the archive: when its thread
 /// works on a task that followed it now, that one is told (it takes no seat); else it comes back to the box only once
 /// it may go on, so a refused call leaves it there.

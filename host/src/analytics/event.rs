@@ -278,8 +278,11 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
-    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
+    /// first.
+    ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
@@ -594,6 +597,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
+            Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",

@@ -522,8 +522,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })

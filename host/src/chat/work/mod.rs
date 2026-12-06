@@ -59,7 +59,7 @@ pub use tasks::{
     working_threads,
 };
 pub use tasks::{thread_of_task, thread_works};
-pub use tell::Passed;
+pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
 };

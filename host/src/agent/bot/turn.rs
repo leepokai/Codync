@@ -638,7 +638,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
         }
-        let needs = goes_on.as_ref().and_then(Held::needs);
+        // A card the turn left open still needs the user between turns.
+        let needs =
+            goes_on.as_ref().and_then(Held::needs).or_else(|| self.open_question().map(|q| format!("Asks: {q}")));
         // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
         let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {

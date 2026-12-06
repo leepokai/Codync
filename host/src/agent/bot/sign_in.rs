@@ -30,6 +30,11 @@ pub(super) enum Held {
     Resend { at: i64 },
     /// It failed offline: its messages go out again once the computer is back online (`fallback::resend`).
     Network,
+    /// Its turn ended while its `request_decision` card waits (`question`): the user's choice comes as its next
+    /// message, and its task goes on with it.
+    Choice { question: String },
+    /// Its turn ended while its `ask_chat` question waits: the chat's answer comes as its next message.
+    Question,
 }
 
 impl Held {
@@ -40,7 +45,9 @@ impl Held {
             Self::SignIn { name, .. } => Some(format!("Needs {name} sign-in")),
             Self::Resend { .. } => Some("Waiting for a usage limit to reset".into()),
             Self::Network => Some("Waiting for the network to come back".into()),
-            Self::Again | Self::Background => None,
+            Self::Choice { question } => Some(format!("Asks: {question}")),
+            // It waits on its chat, not the user: its phase says so (`awaiting: chat`).
+            Self::Again | Self::Background | Self::Question => None,
         }
     }
 }
@@ -136,10 +143,26 @@ impl Actor {
     /// background, which this returns. The bot's own turns always end.
     pub(super) fn end_task(&mut self, outcome: impl FnOnce() -> Outcome) -> Option<Held> {
         let held = self.relay.held.take().filter(|_| self.cfg.is_thread());
-        if held.is_none() && self.turn_over(outcome()) {
-            return Some(Held::Background);
+        if held.is_some() {
+            return held;
         }
-        held
+        let outcome = outcome();
+        if let Some(waits) = self.waits_for_answer(&outcome) {
+            return Some(waits);
+        }
+        self.turn_over(outcome).then_some(Held::Background)
+    }
+
+    /// A thread's turn that ended well while its question is open (`request_decision`'s card, `ask_chat`): its task
+    /// isn't over, it waits for the answer, which comes as its next message and goes on in a turn of its own.
+    fn waits_for_answer(&self, outcome: &Outcome) -> Option<Held> {
+        if !self.cfg.cards_in_chat() || !self.cfg.in_box() || !matches!(outcome, Outcome::Done(_)) {
+            return None;
+        }
+        if let Some(question) = self.open_question() {
+            return Some(Held::Choice { question });
+        }
+        crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id).then_some(Held::Question)
     }
 
     /// After a thread's turn ended (its runtime reads `held.needs()`): a task that waits for a sign-in needs the

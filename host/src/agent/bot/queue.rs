@@ -67,12 +67,14 @@ impl Actor {
             Cmd::SendToUser { text, quote, reply } => {
                 let _ = reply.send(self.send_to_user(text, quote));
             }
-            Cmd::Ask { data, started_at, deadline, reply } => self.ask(data, started_at, deadline, reply),
+            Cmd::Ask { data, started_at, reply } => {
+                let _ = reply.send(self.ask(data, started_at));
+            }
             Cmd::Decision { entry_id, choice, by, reply } => {
                 if !reply.is_closed() {
-                    // A call that just ran out leaves its card open: a press on it is the user's next message.
+                    // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
-                    let answer = if self.open_card.as_deref() == Some(&entry_id) {
+                    let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
                         self.answer_open_card(&entry_id, &choice, by.as_ref())
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
@@ -90,6 +92,7 @@ impl Actor {
                 let _ = reply.send(self.post_artifact(data));
             }
             Cmd::Stop => self.stop().await,
+            Cmd::TaskOver => self.expire_open_card(crate::chat::decision::Expiry::TaskEnded),
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
             Cmd::NewSession(by) => {
@@ -226,6 +229,8 @@ impl Actor {
 
     pub(super) async fn stop(&mut self) {
         self.hub.end_turn(&self.cfg.id);
+        // Stop means "stop everything": the question the bot left open goes too.
+        self.expire_open_card(crate::chat::decision::Expiry::Stopped);
         if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
         }

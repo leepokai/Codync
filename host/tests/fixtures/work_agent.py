@@ -372,7 +372,9 @@ def send_updates(session, updates, after=0):
 def thread(text):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
-    words = re.findall(r"^\[Codync: message [^\]]+\]\n(?:\[Codync: a message from [^\]]+\]\n)?([^\n]*)", text, re.M)
+    # A choice on its card quotes the card's question first.
+    words = re.findall(r"^\[Codync: message [^\]]+\]\n(?:\[Codync: a message from [^\]]+\]\n)?"
+                       r"(?:\[Codync: this replies to [^\n]*\n)?([^\n]*)", text, re.M)
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
@@ -397,7 +399,7 @@ def answer_asked(session, question):
 
 def chat_answer(text):
     """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
-    task, question = re.search(r"\(([^)]+)\) asks you this while it works[^\n]*\n([^\n]*)", text).groups()
+    task, question = re.search(r"\(([^)]+)\) asks you this, and its task waits[^\n]*\n([^\n]*)", text).groups()
     if "QUIET" in question:
         return "(pass)"
     answer = "Chat: " + question
@@ -475,7 +477,7 @@ def answer(text, session):
         return "Answered: " + re.search(r"answered the question you asked it[^\n]*\n([^\n]*)", text).group(1)
     if "[Codync watchdog]" in text:
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
-    if "asks you this while it works" in text:
+    if "asks you this, and its task waits" in text:
         return chat_answer(text)
     if "[Codync: your task" in text:
         return relayed(text)

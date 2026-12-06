@@ -240,15 +240,15 @@ impl Hub {
                 // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a
                 // snapshot built before this pause, or during it and delivered after the resume, cannot move it. So
                 // the bot's own actor is told here, as each live thread that reads its owner's pause (`Actor::paused`)
-                // is, so a running turn stops now too. The group chats count: a member's in-flight group turn is a
-                // turn of its group chat there, outside the box (`work::pause_targets`).
+                // is, so a running turn stops now too. The group chats count as well: a member's in-flight group turn
+                // is a turn of its group chat there, outside the box (`work::pause_targets`).
                 for thread in crate::chat::work::pause_targets(&self.store, &id) {
                     if self.has_actor(&thread.id)
                         && let Err(error) = self.send_cmd(&thread.id, Cmd::Paused { paused: cfg.paused, pause_epoch })
                     {
                         tracing::warn!(
                             thread = %thread.id, error = format!("{error:#}"),
-                            "couldn't give a group chat its bot's pause"
+                            "couldn't give a thread its bot's pause"
                         );
                     }
                 }

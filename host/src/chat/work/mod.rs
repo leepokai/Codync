@@ -272,7 +272,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     threads
 }
 
-/// Every thread a pause of `bot` has to reach: its box's threads, and its reply threads in groups, which aren't the
+/// Every thread a pause of `bot` has to reach: its box's threads, and its group chats, which aren't the
 /// box's (`chat::group::chats`). A group turn runs in its member's chat there, so a pause that reached only the
 /// box left an in-flight group turn running. `of` stays the box's own list for the callers that work its tasks.
 pub fn pause_targets(store: &Store, bot: &str) -> Vec<BotConfig> {

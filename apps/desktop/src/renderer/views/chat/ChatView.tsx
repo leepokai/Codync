@@ -32,7 +32,7 @@ import { outsideQueue } from './queued-messages'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, OpenPanelThread, showPanelView } from './DetailsPanel'
+import { DetailsPanel, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
 import { threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
@@ -126,13 +126,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     if (covers) setShowSettings(false)
   }, [covers])
 
-  const showDetails = useCallback((tab: Parameters<typeof showPanelView>[0]) => {
+  const showDetails = useCallback((tab: DetailsTab) => {
     showPanelView(tab)
     setShowSettings(true)
   }, [])
   // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
   const openPanelThread = useCallback((taskId: string) => {
-    const found = !!store.bots.get(botId)?.work?.some((t) => t.id === taskId && t.thread)
+    const found = panelThreads(store.bots.get(botId)).some((t) => t.id === taskId)
     if (found) showDetails(threadTab(taskId))
     return found
   }, [store, botId, showDetails])

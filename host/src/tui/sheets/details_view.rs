@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, s, theme, u};
+use super::{
+    App, Buffer, Rect, centered, footer, frame_box, name_of, outside_note, page_tabs, put, row, rput, s, theme, u,
+};
 
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
@@ -81,8 +83,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
     let inner = page_tabs(buf, inner, Page::Details);
     let sections = l.sections(app.box_of(&l.bot));
     let parts = parts(l, &sections);
+    let picked = parts.iter().find_map(|part| match part {
+        Part::Row(at, row) if *at == l.cursor => Some(*row),
+        _ => None,
+    });
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
-    let room = usize::from(inner.height.saturating_sub(2));
+    let room = usize::from(outside_note(buf, inner, picked).saturating_sub(inner.y));
     let mut end = 0;
     for part in &parts {
         end += part.height();
@@ -124,22 +130,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
         }
     }
-    let picked = parts.iter().find_map(|part| match part {
-        Part::Row(at, row) if *at == l.cursor => Some(*row),
-        _ => None,
-    });
-    // A row outside the thread limit says what its ⓘ means, over the keys.
-    if picked.is_some_and(DetailRow::outside) {
-        let note = format!("ⓘ {}: {}", tr("Outside the limit"), tr(OUTSIDE));
-        let width = usize::from(inner.width);
-        put(buf, inner.x, inner.bottom() - 2, inner.width, &truncate(&note, width), t.secondary.patch(t.panel));
-    }
     footer(buf, inner, None, &keys(picked, Offers::of(app.bots.get(&l.bot))));
 }
-
-/// What a row outside the thread limit is, in the apps' words.
-const OUTSIDE: &str =
-    "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.";
 
 /// A follow-up the bot set for itself: a clock where a routine has its on/off dot, and when it happens.
 fn follow_up_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, follow_up: &Value) {
@@ -314,7 +306,8 @@ mod tests {
         list.cursor = 1;
         let lines = page(&app, &list);
         let note = at(&lines, "ⓘ Outside the limit: It doesn't take one of the bot's seats");
-        assert_eq!(at(&lines, "↵ opens · X stops · esc"), note + 1, "over the keys");
+        assert!(lines[note + 1].contains("beside the threads that do."), "the whole note: {lines:?}");
+        assert_eq!(at(&lines, "↵ opens · X stops · esc"), note + 2, "over the keys");
     }
 
     #[tokio::test]

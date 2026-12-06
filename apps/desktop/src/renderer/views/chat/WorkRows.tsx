@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
-import { canCutIn, heldForUsage, replyLine, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
+import { canCutIn, heldForUsage, replyLine, showsThreads, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -34,17 +34,18 @@ import './work.css'
 export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
   const tr = useTr()
   const store = useStore()
-  const { threads, outside, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
+  const sections = workSections(bot.work, bot.maxThreads)
+  const { threads, inUse, atOnce, free, box } = sections
   const asks = pendingAsks(store.allEntries(bot.id), tr)
   const cutIn = canCutIn(bot.work, bot.maxThreads)
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
   const [cuttingIn, setCuttingIn] = useState<WorkTask | null>(null)
   const stop = (task: WorkTask) => <IconButton title="Stop" icon="stop.fill" size={24} disabled={offline} onClick={() => setStopping(task.id)} />
-  // `counted`: a row outside the seats, whose opening is counted.
-  const liveRow = (task: WorkTask, counted = false) => {
+  // `outside`: a row outside the seats: its opening is counted and it carries the info button.
+  const liveRow = (task: WorkTask, outside = false) => {
     const opened = (open: () => void) => () => {
-      if (counted) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
+      if (outside) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
       open()
     }
     // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
@@ -65,14 +66,13 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         line={(needsYou && asks.get(task.id)) || taskLine(task, tr)}
         open={open && opened(open)}
         time={!needsYou && task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
-        always={counted ? <OutsideInfo /> : null}
+        always={outside ? <OutsideInfo /> : null}
         onHover={stop(task)}
       />
     )
   }
   const threadRows = threads.map((task) => liveRow(task))
-  const outsideRows = outside.map((task) => liveRow(task, true))
-  const running = threads.length + outside.length + bot.replyThreads.length
+  const outsideRows = sections.outside.map((task) => liveRow(task, true))
   const boxRows = box.map((task, at) => (
     <WorkRow
       key={task.id}
@@ -103,7 +103,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
           <WorkSection
             title="Threads"
             count={`${inUse} / ${atOnce ?? '∞'}`}
-            shown={running + box.length > 0 && running + free > 0}
+            shown={showsThreads(sections, bot.replyThreads.length > 0)}
             apart={outsideRows.length + bot.replyThreads.length > 0 ? <>{outsideRows}{bot.replyThreads.map((reply) => <ReplyRow key={reply.group} reply={reply} />)}</> : null}
           >
             {threadRows.length + free > 0 ? <>{threadRows}{Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}</> : null}

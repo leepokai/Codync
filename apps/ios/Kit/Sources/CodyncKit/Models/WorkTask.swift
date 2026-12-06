@@ -647,13 +647,13 @@ public struct WorkSections: Equatable, Sendable {
         return isFull(maxThreads: maxThreads) && !givingWay.isEmpty && ![.after, .usage, .limitReset].contains(first.wait?.kind)
     }
 
-    /// The Threads heading's `2 / 3`: the seats taken, of the most allowed (`2 / ∞` with no ceiling).
     /// Whether the details show Threads: while the bot has work or a group reply thread (`replying`), and only with a
     /// row to show; threads that take no seat alone leave an unlimited bot no free row.
     public func showsThreads(maxThreads: ThreadLimit?, replying: Bool) -> Bool {
         (!isIdle || replying) && (!live.isEmpty || replying || free(maxThreads: maxThreads) > 0)
     }
 
+    /// The Threads heading's `2 / 3`: the seats taken, of the most allowed (`2 / ∞` with no ceiling).
     public func threadsCount(maxThreads: ThreadLimit?) -> String {
         "\(inUse) / \(ThreadLimit.atOnce(maxThreads).map(String.init) ?? "∞")"
     }

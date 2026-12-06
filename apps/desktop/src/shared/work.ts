@@ -593,6 +593,13 @@ export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSect
   }
 }
 
+/** Whether the Details show Threads: while the bot has work or a group reply thread (`replying`), and only with a row
+ * to show; threads that take no seat alone leave an unlimited bot no free row. */
+export function showsThreads({ threads, outside, box, free }: WorkSections, replying: boolean): boolean {
+  const running = threads.length + outside.length > 0 || replying
+  return (running || box.length > 0) && (running || free > 0)
+}
+
 const counted = (text: string, count: number, tr: Translate) => tr(text).replaceAll('{count}', () => String(count))
 
 /** `2 working · 3 waiting`, a part left out at none; empty with neither. */

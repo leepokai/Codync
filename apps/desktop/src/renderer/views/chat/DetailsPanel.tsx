@@ -1,5 +1,5 @@
 import { hasLibrary } from '@shared/artifacts'
-import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, showChooser, showView, threadTab, toggleSplit, type PanelView } from '@shared/panel-layout'
+import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, showChooser, showView, threadTab, toggleSplit, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { createContext, type ReactNode } from 'react'
@@ -29,7 +29,8 @@ import './details-panel.css'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
 
-export type DetailsTab = PanelView
+/** A tab of the panel: a view, the side chat, the plan, or one of the bot's threads. */
+export type DetailsTab = PanelView | 'chat' | 'plan' | ThreadTab
 
 /** The bot's own chat, a view only beside one of its threads. */
 const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubble.right', key: 'h' }
@@ -38,7 +39,11 @@ const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubbl
 const anyTab = (tab: string) => isThreadTab(tab) || tab === SIDE_CHAT.id || tab === PLAN_VIEW.id || PANEL_VIEWS.some((v) => v.id === tab)
 
 /** Shows `view` of the panel, in the pane that has its tab or as a new tab of the first. */
-export const showPanelView = (view: PanelView | 'chat' | 'plan' | ReturnType<typeof threadTab>) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+export const showPanelView = (view: DetailsTab) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+
+/** The bot's work that has a tab of its own in the panel: a task with a thread, but `except` (the thread the panel
+ * sits beside). */
+export const panelThreads = (bot: Bot | null | undefined, except?: string) => (bot?.work ?? []).filter((t) => t.thread && t.id !== except)
 
 /** Opens one of the chat's bot's threads as a tab of the panel beside the chat (a chat's `Planning · …` notice):
  * false when the thread isn't among the bot's work, so the panel has no tab for it. */
@@ -89,7 +94,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const host = store.hostVersion?.version
   const own = PANEL_VIEWS.filter((v) => (v.id !== 'library' || hasLibrary(host)) && (v.id !== 'terminal' || hasTerminal(host)))
   // The bot's threads open as tabs too, named by their task; a thread's tab goes with its task.
-  const threads = (bot?.work ?? []).filter((t) => t.thread && t.id !== thread?.id)
+  const threads = panelThreads(bot, thread?.id)
   const fixed: PaneView[] = [...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []), ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true }))]
   const [stored, setStored] = usePref(prefs.panelLayout)
   const layout = panelLayout(stored, (tab) => fixed.some((v) => v.id === tab))

@@ -6,6 +6,7 @@ import { useStore } from '../../store/context'
 import { analytics } from '../../store/analytics'
 import { OpenThread } from '../NavRail'
 import { OpenPanelThread } from './DetailsPanel'
+import { openPlanThread } from './plan-notice-open'
 
 /** A plan's line in a conversation, which opens what it names (a plan thread, a version of the plan, a working
  * thread); plain text where nothing can open it. */
@@ -27,8 +28,7 @@ export function PlanThreadNotice({ entry, text }: { entry: Entry; text: string }
   const openThread = useContext(OpenThread)
   const plan = entry.data.planThread
   const open = plan && (openInPanel || openThread) ? () => {
-    const panel = openInPanel?.(plan.id) ?? false
-    if (!panel) openThread?.({ computerId: store.computer.id, botId: entry.botId }, plan.id)
+    const panel = openPlanThread(plan.id, openInPanel, openThread && (() => openThread({ computerId: store.computer.id, botId: entry.botId }, plan.id)))
     analytics.track({ event: 'plan_notice_opened', panel })
   } : undefined
   return <PlanNotice icon="list.bullet.clipboard" text={text} open={open} />

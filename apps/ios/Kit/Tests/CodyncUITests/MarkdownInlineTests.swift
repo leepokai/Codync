@@ -33,6 +33,8 @@ import Testing
     ("[**标签：**正文](https://example.com)", "标签：正文", "标签："),
     ("**`code` 标签：**正文", "code 标签：正文", "code 标签："),
     ("第一行\n**标签：**正文", "第一行\n标签：正文", "标签："),
+    ("**运行 `npm test`**即可", "运行 npm test即可", "运行 npm test"),
+    ("**C++**是语言", "C++是语言", "C++"),
 ])
 func markdownStrongRecoversReplyBoundaries(example: (String, String, String)) {
     let (source, expected, bold) = example
@@ -76,6 +78,7 @@ func markdownStrongRecoversReplyBoundaries(example: (String, String, String)) {
     "** incomplete", "**未闭合：", "**空行：\n**下一行", "***嵌套***", "2 ** 3 ** 4",
     "[链接](https://example.com/**path:**tail)",
     "[**开始：](https://example.com)[结束：**](https://example.com)",
+    "{**a, **b}", "call f(**kwargs) and g(**opts)", "x = a**(b)**c",
 ])
 func markdownStrongPreservesCodeEscapesAndUnrelatedSyntax(source: String) throws {
     let expected = try AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))

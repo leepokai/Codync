@@ -23,8 +23,13 @@ The card waits with no time limit: the request stays open until the user answers
 ## Markdown emphasis
 
 The phone renderers first parse inline Markdown with Foundation (iPhone) or CommonMark
-(Android). They then recover literal, unescaped `**` pairs on one line when the closing
-boundary is punctuation or whitespace, such as `**狀態：**完成` or `**Status: **ready`.
+(Android). They then recover literal, unescaped `**` pairs on one line when the source
+character before the closing `**` is whitespace, punctuation or a symbol (a code span's
+closing backtick, `C++`), such as `**狀態：**完成` or `**Status: **ready`. An opening `**`
+right after an ASCII letter, digit, `(` or `{` (or `[` outside a link label) stays literal,
+so code written outside backticks (`f(**kwargs)`, `{**a, **b}`, `a**(b)**c`) keeps its
+asterisks. Known trade-off: `pass **kwargs and **opts` has the same shape as
+`**Status: **ready` and renders `kwargs and ` bold.
 Only exact double-asterisk runs in unchanged text nodes qualify; code spans, escaped
 markers, entities, link destinations and existing emphasis remain owned by the parser.
 Nested inline styles and links keep their attributes, and whitespace stays in place.

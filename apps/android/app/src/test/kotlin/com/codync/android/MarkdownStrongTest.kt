@@ -17,6 +17,13 @@ class MarkdownStrongTest {
             Triple("**标签 *重点*：**正文", "标签 重点：正文", "标签 重点："),
             Triple("[**标签：**正文](https://example.com)", "标签：正文", "标签："),
             Triple("**标签：**正文，**结论： **结束", "标签：正文，结论： 结束", "标签：结论： "),
+            Triple("**Status: **ready", "Status: ready", "Status: "),
+            Triple("**标签:**正文", "标签:正文", "标签:"),
+            Triple("**word **tail", "word tail", "word "),
+            Triple("**`code` 标签：**正文", "code 标签：正文", "code 标签："),
+            Triple("第一行\n**标签：**正文", "第一行\n标签：正文", "标签："),
+            Triple("**运行 `npm test`**即可", "运行 npm test即可", "运行 npm test"),
+            Triple("**C++**是语言", "C++是语言", "C++"),
         )) {
             val text = inline(source, Color.Gray)
             assertEquals(expected, text.text)
@@ -43,6 +50,12 @@ class MarkdownStrongTest {
             "**空行：\n**下一行" to "**空行：\n**下一行",
             "2 ** 3 ** 4" to "2 ** 3 ** 4",
             "[链接](https://example.com/**path:**tail)" to "链接",
+            "[**开始：](https://example.com)[结束：**](https://example.com)" to "**开始：结束：**",
+            "\\**保留： **" to "**保留： **",
+            "***嵌套***" to "嵌套",
+            "{**a, **b}" to "{**a, **b}",
+            "call f(**kwargs) and g(**opts)" to "call f(**kwargs) and g(**opts)",
+            "x = a**(b)**c" to "x = a**(b)**c",
         )) assertEquals(expected, inline(source, Color.Gray).text)
     }
 }

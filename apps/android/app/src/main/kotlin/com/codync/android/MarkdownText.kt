@@ -116,7 +116,7 @@ internal fun inline(source: String, codeTint: Color): AnnotatedString {
     // Inline only: indentation would otherwise read as a code block.
     val inlineSource = source.lines().joinToString("\n") { it.trimStart() }
     val document = inlineParser.parse(inlineSource)
-    MarkdownStrong.recover(document, inlineSource)
+    if ("**" in inlineSource) MarkdownStrong.recover(document, inlineSource)
     return buildAnnotatedString {
         fun visit(node: Node) {
             val style = when (node) {

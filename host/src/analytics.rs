@@ -21,6 +21,7 @@ mod lifecycle;
 mod link_failure;
 mod observe;
 pub mod reported;
+mod routines;
 mod session;
 mod side;
 mod turns;
@@ -35,6 +36,7 @@ pub use lifecycle::{
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use reported::track;
+pub use routines::{RoutineChainDecision, RoutineChainUpstream, routine_chain_decided};
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
     Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome,

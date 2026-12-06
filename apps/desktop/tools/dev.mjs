@@ -199,8 +199,8 @@ async function sandbox() {
   // through Claude's status line is the only reading, whatever this machine's account has used (host/src/usage).
   if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
   const out = openSync(log, 'a')
-  // --client-only: this app starts no host of its own, so it pairs a remote computer instead; the sandbox port is
-  // still exported for the pairing hints below, but nothing listens on it.
+  // --client-only: the app starts no host of its own and pairs a remote computer instead. Nothing listens on the
+  // sandbox port, and the app is given no CODYNC_PORT, so it cannot look for one.
   if (!flags['client-only']) {
     hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
     hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

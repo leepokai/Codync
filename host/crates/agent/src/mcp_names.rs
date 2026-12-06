@@ -137,8 +137,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn temp(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("codync-agent-{name}-{}", uuid::Uuid::new_v4()))
+    fn temp(name: &str) -> crate::TempDir {
+        crate::TempDir::new(&format!("codync-agent-{name}"))
     }
 
     #[test]
@@ -158,7 +158,6 @@ mod tests {
         assert_eq!(servers, json!([{"name": "app-notion"}, {"name": "app-memory"}, {"name": "chat"}]));
         assert_eq!(name_of(&renamed, "memory"), "app-memory");
         assert_eq!(name_of(&renamed, "chat"), "chat");
-        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]
@@ -180,6 +179,5 @@ mod tests {
         let cwd = dir.join("work");
         avoid_clashes(Agent::Pi, &mut servers, &cwd.to_string_lossy(), Some(dir.join("agent")), "app").await;
         assert_eq!(servers, json!([{"name": "app-chat"}, {"name": "app-my-memory"}, {"name": "manage"}]));
-        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 }

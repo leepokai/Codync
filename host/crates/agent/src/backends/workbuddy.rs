@@ -183,7 +183,7 @@ mod tests {
     fn either_app_bundle_counts_and_a_path_codebuddy_does_not() {
         let apps = if cfg!(target_os = "macos") { APPS_MAC } else { APPS_OTHER };
         for app in apps {
-            let dir = std::env::temp_dir().join(format!("codync-workbuddy-{}", uuid::Uuid::new_v4()));
+            let dir = crate::TempDir::new("codync-workbuddy");
             let root = dir.join(app);
             let bin = root.join(cli_dir()).join(if cfg!(windows) { "codebuddy.cmd" } else { "codebuddy" });
             std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
@@ -195,7 +195,6 @@ mod tests {
             }
             assert_eq!(find_in(&[root]).as_deref(), Some(bin.as_path()), "{app}");
             assert!(is_cli(&bin.to_string_lossy()), "{app}");
-            std::fs::remove_dir_all(dir).unwrap();
         }
         assert!(!is_cli("/opt/homebrew/bin/codebuddy"));
         assert!(!is_cli("/Applications/Other.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy"));
@@ -231,8 +230,7 @@ mod tests {
 
     #[test]
     fn moving_the_saved_session_aside_leaves_the_name_the_cli_loads_empty() {
-        let dir = std::env::temp_dir().join(format!("codync-wb-auth-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::TempDir::new("codync-wb-auth");
         let path = dir.join("workbuddy-desktop.info");
         std::fs::write(&path, "token").unwrap();
         retire_file(&path);
@@ -243,12 +241,12 @@ mod tests {
         assert!(name.starts_with("workbuddy-desktop.info."), "{name}");
         assert!(name.ends_with(".retired"), "{name}");
         assert_eq!(std::fs::read_to_string(dir.join(&left[0])).unwrap(), "token");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_missing_saved_session_is_left_alone() {
-        let path = std::env::temp_dir().join(format!("codync-wb-missing-{}", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-wb-missing");
+        let path = dir.join("workbuddy-desktop.info");
         retire_file(&path);
         assert!(!path.exists());
     }

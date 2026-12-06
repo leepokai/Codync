@@ -260,13 +260,8 @@ pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
-    pub(crate) fn scratch() -> std::path::PathBuf {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("codync-account-slot-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    pub(crate) fn scratch() -> crate::TempDir {
+        crate::TempDir::new("codync-account-slot")
     }
 
     /// Whether a file put in `mine` shows up in `theirs`: the two are one folder.
@@ -278,7 +273,7 @@ pub(crate) mod tests {
         seen
     }
 
-    fn home() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    fn home() -> (crate::TempDir, std::path::PathBuf, std::path::PathBuf) {
         let root = scratch();
         let (home, slot) = (root.join(".claude"), root.join("slot"));
         fs::create_dir_all(home.join("skills/review")).expect("skills");

@@ -55,3 +55,58 @@ impl<T> LockExt<T> for Mutex<T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+#[cfg(test)]
+pub(crate) use test_tempdir::TempDir;
+
+#[cfg(test)]
+mod test_tempdir {
+    use std::ops::Deref;
+    use std::path::{Path, PathBuf};
+
+    pub(crate) struct TempDir(PathBuf);
+
+    impl TempDir {
+        pub(crate) fn new(prefix: &str) -> Self {
+            let id = uuid::Uuid::new_v4().as_u128() >> 64;
+            let path = std::env::temp_dir().join(format!("{prefix}-{id:016x}"));
+            std::fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+
+    impl Deref for TempDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for TempDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            // Cleanup must not hide the test result when the directory is already gone.
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn temp_dir_is_removed_when_test_panics() {
+        let mut created = PathBuf::new();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let dir = TempDir::new("codync-raii-panic");
+            std::fs::write(dir.join("marker.txt"), "data").expect("write marker");
+            created = dir.to_path_buf();
+            assert!(created.is_dir());
+            panic!("simulated test failure");
+        }));
+        assert!(outcome.is_err());
+        assert!(!created.exists(), "RAII TempDir should be removed on panic: {}", created.display());
+    }
+}

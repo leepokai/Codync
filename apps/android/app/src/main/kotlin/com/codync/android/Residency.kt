@@ -121,7 +121,9 @@ internal class KeptRow(
  * slice a card that is still pending needs. Only a candidate whose status neither source settles draws on its own half
  * of the reserve ([unprovenReserve]). A queued user message past the edge is kept too, as a stub record outside the
  * transcript budget: the queue strip reads only these resident entries, and paging cannot bring a message back once
- * the 480,000-character cap is spent. A pending choice card, a notice whose data says it is a decision, joins from the
+ * the 480,000-character cap is spent. A pending agent sign-in card is kept the same way, as itself rather than a stub:
+ * its row is small, its Sign in is the only one a bot's chat offers, and a thread's card lives in that chat, so paging
+ * cannot reach it either. A pending choice card, a notice whose data says it is a decision, joins from the
  * same reserve as a pending approval and is marked past the window, so the next read can replace that stub. Nothing
  * else past the edge is kept, and
  * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
@@ -159,6 +161,25 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             reserve -= cost
         }
         decoded += KeptRow(entry.beyondWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
+        return true
+    }
+    /**
+     * A pending agent sign-in card that does not fit the transcript window. The card is the only place a bot's chat
+     * offers Sign in, and a thread's card lives in its bot's chat ([ConnectionRequestCard]), so paging cannot bring it
+     * back once the budget is spent. Its row is a sentence and its request, well under [PER_MESSAGE_CHARS], so it is
+     * kept as the host wrote it: the title, the sentence and the request the screen decodes all stay. Not an approval:
+     * it takes neither the reserve nor the behind-the-edge read an approval draws.
+     */
+    fun keepSignIn(row: StoredRow): Boolean {
+        if (!row.namesAgentSignIn()) return false
+        // The row is small in production, so its payload arrives whole; an oversized one keeps the stub instead.
+        if (row.tail != null || row.chars > PER_MESSAGE_CHARS) return false
+        val entry = try {
+            WireJson.decodeFromString<Entry>(row.text)
+        } catch (_: Exception) {
+            return false
+        }
+        decoded += KeptRow(entry.outsideSignInWindow(), row.chars.toInt(), entry.routingThreadId(), row.routingAmbiguous)
         return true
     }
     /**
@@ -213,11 +234,13 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         // shows its window's rows is at the same edge.
         if (!pastEdge && decoded.isNotEmpty() && !oversized && !row.routingAmbiguous) pastEdge = true
         if (pastEdge) {
-            // Past the edge a pending approval or a pending choice joins from the reserve, and a queued message
-            // joins as its own stub. The walk does not stop when the reserve is spent: an older queued message can
+            // Past the edge a pending approval or a pending choice joins from the reserve, a queued message joins as
+            // its own stub, and a pending agent sign-in card joins as itself (its Sign in is not offered anywhere
+            // else). The walk does not stop when the reserve is spent: an older queued message or sign-in card can
             // still sit further on in the caller's bounded sequence. Any other row is left out, so the chat still
             // stops at the budget it counted.
             if (keepQueued(row)) continue
+            if (keepSignIn(row)) continue
             if (reserve <= 0 && unproven <= 0) continue
             if (!row.namesPermission() && !row.namesDecision()) continue
             val entry = boundedEntry(
@@ -246,9 +269,10 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
             // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
-            // push it out: it is offered the reserve the rows behind it would get, and the walk goes on past it.
+            // push it out: it is offered the reserve the rows behind it would get, and the walk goes on past it. A
+            // pending sign-in card takes the same place as a queued message: kept as itself, charged to no slice.
             pastEdge = true
-            if (!keepFromReserve(row, entry)) keepQueued(row)
+            if (!keepFromReserve(row, entry) && !keepQueued(row)) keepSignIn(row)
             continue
         }
         decoded += KeptRow(entry, cost, entry.routingThreadId(), row.routingAmbiguous)
@@ -293,6 +317,19 @@ private fun StoredRow.namesDecision(): Boolean {
 }
 
 /**
+ * Whether [this] row is a pending agent sign-in card: a notice whose `data.connectionRequest` names the `agent` kind
+ * and still says `pending`. The host posts one card per login per chat (`market/agent_sign_in.rs`), so the head of a
+ * row that size holds its whole request. A settled card (`ready`) is not kept past the edge: the host has already
+ * answered it and its Sign in button is gone.
+ */
+private fun StoredRow.namesAgentSignIn(): Boolean {
+    if (headFields(text)["kind"] != "notice") return false
+    val request = completeDataFields(text)["connectionRequest"] as? JsonObject ?: return false
+    if ((request["kind"] as? JsonPrimitive)?.contentOrNull != "agent") return false
+    return (request["status"] as? JsonPrimitive)?.contentOrNull == "pending"
+}
+
+/**
  * A user message the host has not given to the agent yet. Production fills [resolvedStatus] from the SQL projection
  * on every row. A short row in a unit test arrives whole, with no projection, so its status is read from that payload.
  */
@@ -324,18 +361,29 @@ internal val Entry.isQueuedOutsideWindow: Boolean
 private fun Entry.outsideTranscriptWindow(): Entry =
     if (isQueuedOutsideWindow) this else copy(data = JsonObject(data + (QUEUED_OUTSIDE_WINDOW to JsonPrimitive(true))))
 
+/** A pending agent sign-in card kept outside the transcript window. Like the queue record, it does not widen the read. */
+private const val SIGN_IN_OUTSIDE_WINDOW = "signInOutsideWindow"
+
+/** True for a sign-in card [windowRows] kept after the transcript budget was spent. Never written back to SQLite. */
+internal val Entry.isSignInOutsideWindow: Boolean
+    get() = data[SIGN_IN_OUTSIDE_WINDOW]?.jsonPrimitive?.booleanOrNull == true
+
+/** [this] card marked as a sign-in request outside the transcript window. */
+private fun Entry.outsideSignInWindow(): Entry =
+    if (isSignInOutsideWindow) this else copy(data = JsonObject(data + (SIGN_IN_OUTSIDE_WINDOW to JsonPrimitive(true))))
+
 /** [this] row carrying [stub]'s beyond-window marker, when the stub the window built had one. */
 internal fun Entry.keepingBeyondWindow(stub: Entry): Entry = if (stub.isBeyondWindow) beyondWindow() else this
 
 /**
  * The oldest row a chat's window holds, which is where its rows stop for paging; `null` when it holds none.
- * A stub kept past the budget's edge (the approval reserve, or a queued record held outside the transcript window)
- * sits before the window's own rows, so it does not count: taking its `seq` as the floor would pin it below every
- * page that loads and stop older messages arriving.
+ * A stub kept past the budget's edge (the approval reserve, a queued record or a sign-in card held outside the
+ * transcript window) sits before the window's own rows, so it does not count: taking its `seq` as the floor would pin
+ * it below every page that loads and stop older messages arriving.
  */
 internal fun Iterable<Entry>.windowFloor(botId: String? = null): Long? =
     asSequence().filter { botId == null || it.botId == botId }
-        .filterNot { it.isBeyondWindow || it.isQueuedOutsideWindow }.minOfOrNull { it.seq }
+        .filterNot { it.isBeyondWindow || it.isQueuedOutsideWindow || it.isSignInOutsideWindow }.minOfOrNull { it.seq }
 
 /**
  * [this] with `data.thread` carrying [thread] as its id, or without a `thread` when the check found none. The strict

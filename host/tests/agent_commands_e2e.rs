@@ -19,8 +19,8 @@ async fn an_agents_commands_are_listed_and_a_message_with_one_goes_as_typed() {
     assert_eq!(
         common::bot(&sync, &bot)["agentCommands"],
         json!([
-            {"name": "review", "description": "Review the changes", "hint": "what to look at"},
-            {"name": "compact", "description": "Summarize the conversation"},
+            {"name": "review", "description": "Review the changes", "hint": "what to look at", "source": "command"},
+            {"name": "compact", "description": "Summarize the conversation", "source": "command"},
         ])
     );
 
@@ -49,7 +49,11 @@ async fn a_reopened_session_keeps_the_commands_the_agent_lists_while_it_loads() 
     host.reply(&bot, "/outline the release").await;
     assert_eq!(host.requests(&bot, "session/load").len(), 1, "the session was reopened");
     assert_eq!(host.prompts(&bot).last().unwrap(), "/outline the release", "the new command goes as typed");
-    assert_eq!(common::bot(&host.snapshot().await, &bot)["agentCommands"], listed);
+    // The agent did not send a source. The host fills `command` when it serves the list.
+    assert_eq!(
+        common::bot(&host.snapshot().await, &bot)["agentCommands"],
+        json!([{"name": "outline", "description": "Outline the work", "source": "command"}])
+    );
 }
 
 #[tokio::test]
@@ -63,10 +67,12 @@ async fn the_agents_own_skill_later_in_a_message_is_read_from_its_file() {
     let sync = host.snapshot().await;
     assert_eq!(
         common::bot(&sync, &bot)["agentCommands"][0],
-        json!({"name": "tidy", "description": "Tidy up the text", "skill": true}),
+        json!({"name": "tidy", "description": "Tidy up the text", "skill": true, "source": "skill"}),
         "a skill Codync found the file of"
     );
-    assert!(common::bot(&sync, &bot)["agentCommands"][1].get("skill").is_none(), "a plain command isn't one");
+    let plain = &common::bot(&sync, &bot)["agentCommands"][1];
+    assert!(plain.get("skill").is_none(), "a plain command isn't one");
+    assert_eq!(plain["source"], "command", "a plain command's source is the agent's own list");
 
     // Later in the text the agent is told to read it first; the words stay as written.
     host.reply(&bot, "fix this /tidy please").await;

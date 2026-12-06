@@ -36,8 +36,18 @@ async fn a_bot_in_a_project_moves_home_once_keeping_its_project_routines_uploads
                    WHERE id = ?1";
         db.execute(old, rusqlite::params![bot, project.to_string_lossy()]).unwrap();
         db.execute("DELETE FROM kv WHERE k = 'projects.migrated'", []).unwrap();
-        // A bot that never worked in a folder of its own has none yet.
-        std::fs::remove_dir_all(home.join("bots").join(&bot).join("workspace")).unwrap();
+        // A bot that never worked in a folder of its own has none yet. Windows can still
+        // report that directory in use for a moment after the host process has exited.
+        let workspace = home.join("bots").join(&bot).join("workspace");
+        let mut removed = std::fs::remove_dir_all(&workspace);
+        for _ in 0..30 {
+            if removed.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            removed = std::fs::remove_dir_all(&workspace);
+        }
+        removed.unwrap();
         let sent = home.join("bots").join(&bot).join("uploads").join(&upload);
         std::fs::create_dir_all(&sent).unwrap();
         std::fs::write(sent.join("notes.txt"), "hi").unwrap();

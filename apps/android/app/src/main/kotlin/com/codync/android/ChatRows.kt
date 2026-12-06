@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -72,6 +73,10 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+/** Set by the open chat. A stub tap reads that one SQLite row. Null everywhere else. */
+internal val LocalShowStoredMessage = staticCompositionLocalOf<((Entry) -> Unit)?> { null }
+
 /** One row of a conversation, as iOS `ChatItem` builds them. */
 internal sealed interface ChatItem {
     val id: String
@@ -125,7 +130,7 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
 
 /** The text find searches (iOS `ChatView.findable`): each message's own words, not separators, notices or exchanges. */
 internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
-    items.mapNotNull { item -> (item as? ChatItem.Message)?.takeIf { it.entry.kind == "user" || it.entry.kind == "agent" }?.let { it.id to it.entry.text } }
+    items.mapNotNull { item -> (item as? ChatItem.Message)?.takeIf { it.entry.kind == "user" || it.entry.kind == "agent" }?.let { it.id to (it.entry.storedStubSentence() ?: it.entry.text) } }
 
 /** A chat's time separator: Today 3:27 AM. */
 @Composable internal fun TimeSeparator(at: Long) {
@@ -209,24 +214,30 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
+    val shown = entry.stubLabel()
     val menu = MessageMenu.of(entry, store, reply, trace = null, selectText, rewind)
+    val showStored = LocalShowStoredMessage.current
+    val bubbleClick: () -> Unit = {
+        if (entry.isStoredStub) showStored?.invoke(entry) else focus.clearFocus()
+    }
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         // A message that starts with a command leads with its capsule, as the composer showed it; a skill later on is set off in the text.
-        val commands = if ('/' in entry.text) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
-        val leading = SlashCommands.leading(entry.text, commands)
-        val marks = SlashCommands.capsuleWords(entry.text, commands,
+        // A stored stub shows its short label, so the capsule is taken from that label and a tap still opens the stored row.
+        val commands = if ('/' in shown) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
+        val leading = SlashCommands.leading(shown, commands)
+        val marks = SlashCommands.capsuleWords(shown, commands,
             later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
-        if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
-            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
-                menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, leading, marks) { agentRegistry(state, it) } }
+        if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
+            .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
+                menu.textItems(textCopyItem(context, shown))
+            }) { UserText(shown, quote, openQuote, leading, marks, { agentRegistry(state, it) }) }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+/** [marks]: the commands [text] names ([SlashCommands.capsuleWords]); a leading one is [leading]. */
 @Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
     marks: List<IntRange> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -279,16 +290,21 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
 @Composable internal fun PlainMessageRow(entry: Entry, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
     val context = LocalContext.current
     val user = entry.kind == "user"
-    val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
+    val shown = entry.stubLabel()
+    val menu = { listOfNotNull(textCopyItem(context, shown), rewind?.let(::rewindItem)) }
+    val showStored = LocalShowStoredMessage.current
+    val openStub: (() -> Unit)? = if (!entry.isStoredStub) null else {
+        { showStored?.let { it(entry) } }
+    }
     Column(Modifier.fillMaxWidth().padding(start = if (user) 56.dp else 0.dp, end = if (user) 0.dp else 40.dp),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) { UserText(entry.text) }
+            if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu, onClick = openStub)) { UserText(shown) }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
-            .contextActions(preview = { AgentText(entry.text, selectable = true) }, items = menu)) { AgentText(entry.text, selectable = false) }
+            .contextActions(preview = { AgentText(shown, selectable = true) }, items = menu, onClick = openStub)) { AgentText(shown, selectable = false) }
     }
 }
 
@@ -333,7 +349,12 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
     val voiceNote = entry.voiceNote
     val groupTask = entry.groupTask
     val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
-    val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
+    val shown = entry.stubLabel()
+    val textMenu = { menu.textItems(textCopyItem(context, shown)) }
+    val showStored = LocalShowStoredMessage.current
+    val bubbleClick: () -> Unit = {
+        if (entry.isStoredStub) showStored?.invoke(entry) else focus.clearFocus()
+    }
     Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // The message the bot answers (`reply_to`), above its bubble.
         entry.replyTo?.let { quote -> QuoteLine(quote.text, Modifier.padding(horizontal = 16.dp), open = openQuote?.let { open -> { open(quote.id) } }) }
@@ -348,11 +369,11 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
             val save = { store.toggleFile(entry.id, entry.botId, voiceNote) }
             // Its Download follows Copy, as on desktop and iPhone.
             Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
-                .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() },
-                    preview = { VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = true) },
-                    items = { menu.textItems(textCopyItem(context, entry.text),
+                .contextActions(reactions = menu.reactions, onClick = bubbleClick,
+                    preview = { VoiceNoteMessage(shown, voiceNote, player, download, save, selectable = true) },
+                    items = { menu.textItems(textCopyItem(context, shown),
                         listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(entry.id, entry.botId, voiceNote) }) })) {
-                VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = false)
+                VoiceNoteMessage(shown, voiceNote, player, download, save, selectable = false)
             }
         }
         // Each card holds its own menu: a picture's copies the picture.
@@ -365,9 +386,9 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
                     preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
                 GroupTaskMessage(head, summary)
             }
-        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
-            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
-            AgentText(entry.text, selectable = false)
+        } else if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+            .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { AgentText(shown, selectable = true) }, items = textMenu)) {
+            AgentText(shown, selectable = false)
         }
         WorkThreadLine(entry, Modifier.padding(start = 4.dp))
     }
@@ -487,44 +508,55 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 }
 
 /** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
-private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
+internal class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain paused near its usage limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
- *  with Cancel ([resendCancel]), and after that whether it did. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
+ *  chain paused near its usage limit, lets it go on. A notice whose own row was too large to decode keeps its stub's
+ *  sentence as its line and opens the stored message when tapped, like every other stub. A turn waiting for a usage
+ *  limit to reset says when it goes out again, with Cancel ([resendCancel]), and after that whether it did. */
+@Composable internal fun NoticeRow(
+    entry: Entry,
+    addFallback: (() -> Unit)?,
+    continuing: Boolean,
+    resendCancel: ResendCancel = ResendCancel(false) {},
+    continueChain: () -> Unit,
+) {
+    val showStored = LocalShowStoredMessage.current
+    val stub = entry.isStoredStub
+    // A stub's text is the stored id; its sentence is the label, so it is not handed to tr() a second time.
+    val text = if (stub) entry.stubLabel() else tr(entry.text)
+    val openStub = if (stub) Modifier.clickable(role = Role.Button) { showStored?.invoke(entry) } else Modifier
     val resend = entry.resend
     val modelFallback = entry.modelFallback
-    val text = tr(entry.text)
     val length = callLength(entry)
     when {
-        length.isNotEmpty() -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        length.isNotEmpty() -> Row(Modifier.fillMaxWidth().then(openStub), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Symbol("waveform", size = 15.dp, tint = Palette.secondary)
             Spacer(Modifier.width(6.dp))
             Text(text + length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         entry.data.text("style") == "error" -> Row(Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp))
-            .background(Palette.danger.copy(alpha = 0.12f)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            .background(Palette.danger.copy(alpha = 0.12f)).then(openStub).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Symbol("exclamationmark.triangle.fill", size = 16.dp, tint = Palette.danger)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
+                SelectionContainer { Text(text, style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
                 resend?.let { ResendLine(it, resendCancel) }
                 if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
             }
         }
-        modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        modelFallback != null -> Row(Modifier.fillMaxWidth().then(openStub), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Symbol("arrow.turn.down.right", size = 13.dp, tint = Palette.secondary)
             Spacer(Modifier.width(6.dp))
             Text(modelFallback.phrase.let { fill(tr(it.key), it.values) }, style = Type.footnote, color = Palette.secondary)
         }
-        entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth(),
+        entry.data["continueChain"]?.jsonPrimitive?.booleanOrNull == true -> Column(Modifier.fillMaxWidth().then(openStub),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr(text), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+            Text(text, style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             if (continuing) Spinner(14.dp) else SecondaryButton("Continue", action = continueChain)
         }
-        else -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr(text), Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
+        else -> Column(Modifier.fillMaxWidth().then(openStub), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text, Modifier.fillMaxWidth(), style = Type.footnote, color = Palette.secondary, textAlign = TextAlign.Center)
             resend?.let { ResendLine(it, resendCancel) }
         }
     }

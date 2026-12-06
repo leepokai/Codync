@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +31,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -73,6 +76,7 @@ import kotlinx.coroutines.delay
 }
 
 @Composable private fun ChatView(bot: Bot, state: AppState, store: AppStore, editGroup: (Bot) -> Unit) {
+    StoredMessages(store) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
     val context = LocalContext.current
     // The bot's details sheet and the page it opens on.
@@ -211,6 +215,75 @@ import kotlinx.coroutines.delay
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
+    }
+}
+
+/**
+ * The stored-message reader both the chat and a thread's own chat give their rows ([LocalShowStoredMessage]): a tap
+ * reads that one row and opens it in a sheet. The store's reader owns that read, so this only renders what it shows
+ * and sends the tap on. One read at a time, so a second tap takes over from the first and a slow row cannot land
+ * after a newer one; a row that cannot be read says why instead of doing nothing.
+ */
+@Composable internal fun StoredMessages(store: AppStore, content: @Composable () -> Unit) {
+    val reader = remember(store) { store.storedMessageReader() }
+    DisposableEffect(reader) { onDispose { reader.close() } }
+    val text by reader.text.collectAsStateWithLifecycle()
+    val open: (Entry) -> Unit = { entry -> reader.open(entry) }
+    CompositionLocalProvider(LocalShowStoredMessage provides open) {
+        content()
+        CodyncSheet(text != null, { reader.dismiss() }) { StoredMessageSheet(text.orEmpty()) }
+    }
+}
+
+/** One stored payload, opened from a stub. The string leaves memory when the sheet closes. */
+@Composable private fun StoredMessageSheet(text: String) {
+    // A very large message is laid out a few thousand characters at a time, not as one block.
+    val ranges = remember(text) { text.storedChunkRanges() }
+    Column {
+        ModalHeader(tr("Stored message"))
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(ranges) { range -> SelectionContainer { Text(text.substring(range), style = Type.body, color = Palette.text) } }
+        }
+    }
+}
+
+/** Characters of one stored message the sheet lays out together. */
+internal const val STORED_CHUNK_CHARS = 4_000
+
+/**
+ * The ranges of [this] the sheet lays out one at a time: pieces of about [size] characters, each ending at a line break
+ * where one comes in its second half. Only the piece on screen is copied out of the message.
+ */
+internal fun String.storedChunkRanges(size: Int = STORED_CHUNK_CHARS): List<IntRange> {
+    require(size > 0) { "A chunk needs a size." }
+    if (length <= size) return listOf(0 until length)
+    val ranges = mutableListOf<IntRange>()
+    var start = 0
+    while (start < length) {
+        if (length - start <= size) {
+            ranges += start until length
+            break
+        }
+        var end = start + size
+        // Search only this piece's second half. Searching the whole string each time rescans every earlier line
+        // on one huge line and makes the whole message quadratic.
+        val lowestBreak = start + size / 2
+        var lineBreak = -1
+        var i = end - 1
+        while (i >= lowestBreak) {
+            if (this[i] == '\n') { lineBreak = i; break }
+            i--
+        }
+        if (lineBreak >= lowestBreak) end = lineBreak + 1
+        // Splitting a surrogate pair would break the emoji, so give the whole pair to the next piece.
+        if (end < length && this[end - 1].isHighSurrogate() && this[end].isLowSurrogate()) {
+            // A piece of one code unit cannot back off without emptying, so it keeps the pair instead.
+            end = if (end - 1 > start) end - 1 else end + 1
+        }
+        ranges += start until end
+        start = end
+    }
+    return ranges
 }
 
 /** The glass back button, the title (tapping it opens the bot's details) and the connection under it. */
@@ -289,8 +362,14 @@ import kotlinx.coroutines.delay
     }
 }
 
-/** [bot]'s chat. What voice calls carried shows in each call's conversation instead. */
-private fun AppState.chatEntries(bot: Bot) = entries.filter { it.botId == bot.id && it.isChat }.hidingCalls()
+/**
+ * [bot]'s chat. What voice calls carried shows in each call's conversation instead. A stubbed reply whose `final` the
+ * walk could not read stays a chat row (its flag cannot place it), but one that says it is not final is the bot's
+ * narration, which the working indicator shows rather than the transcript.
+ */
+internal fun AppState.chatEntries(bot: Bot) = entries.filter {
+    it.botId == bot.id && (it.isChat || (it.isStoredStub && it.kind == "agent" && it.data["final"] == null))
+}.hidingCalls()
 
 /** [bot]'s rows. A call's message that failed to send stays here, to be sent again; messages waiting behind the bot's
  *  work show above the composer instead. */
@@ -319,7 +398,10 @@ private fun AppState.chatItems(bot: Bot) =
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
     // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it.
     val shown = entries.size
-    val floor = state.entries.filter { it.botId == bot.id }.minOfOrNull { it.seq } ?: Long.MAX_VALUE
+    // The store's floor, which is windowFloor of the raw snapshot: a reserved card past the window's edge does not
+    // pin it. Removal-filtered entries can be only that card, so a floor taken from them never moves and paging stops
+    // while the store's floor keeps moving back. publishSnapshot writes floors before it publishes state.
+    val floor = store.floors[bot.id] ?: Long.MAX_VALUE
     val more = Residency.needsEarlier(shown, bot.id in state.historyEnd)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()

@@ -152,6 +152,9 @@ android {
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages"))
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../docs/reference/fixtures"))
+    // Unit tests and instrumented tests both project these fields. Production does not compile this directory.
+    sourceSets.getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+    sourceSets.getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17

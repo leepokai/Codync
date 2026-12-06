@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +38,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+
+/**
+ * Title of one Full conversation turn before translation. A stored user message contributes
+ * its sentence, never the id `stored-stub` in [Entry.text]. [turnFallback] is already translated.
+ */
+internal fun traceTurnHeading(user: Entry?, turnFallback: String): String =
+    user?.storedStubSentence() ?: user?.text ?: turnFallback
 
 /** "Full conversation": everything the agent did, grouped by turn (iOS `TraceView`). */
 @Composable internal fun TraceView(bot: Bot, state: AppState) {
@@ -50,7 +61,10 @@ import kotlinx.serialization.json.longOrNull
             if (turns.isEmpty()) item { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }
             items(turns, key = { it.first }) { (turn, entries) ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entries.firstOrNull { it.kind == "user" }?.text ?: tr("Turn {turn}").replace("{turn}", turn.toString()), Modifier.padding(start = 4.dp),
+                    val user = entries.firstOrNull { it.kind == "user" }
+                    val fallback = tr("Turn {turn}").replace("{turn}", turn.toString())
+                    val heading = if (user?.storedStubSentence() != null) user.stubLabel() else traceTurnHeading(user, fallback)
+                    Text(heading, Modifier.padding(start = 4.dp),
                         style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     CardSection { for ((entry, depth) in nestedSteps(entries)) row { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = turn == running) } } }
                 }
@@ -111,6 +125,16 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
 
 /** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */
 @Composable internal fun TraceRow(entry: Entry, unfolded: Boolean) {
+    if (entry.isStoredStub) {
+        val showStored = LocalShowStoredMessage.current
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val showFull = tr("Show full message")
+            Text(entry.stubLabel(), style = Type.subheadline, color = Palette.text)
+            Text(showFull, Modifier.clickable(role = Role.Button) { showStored?.invoke(entry) }
+                .semantics { contentDescription = showFull }, style = Type.subheadline, color = Palette.accent)
+        }
+        return
+    }
     val d = entry.data
     var expanded by rememberSaveable { mutableStateOf(unfolded) }
     when (entry.kind) {

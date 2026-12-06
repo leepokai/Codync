@@ -72,20 +72,24 @@ internal val Entry.isFromThread: Boolean
 internal val Entry.takesOwnWords: Boolean
     get() = !isFromThread && (data["ownWords"] as? JsonPrimitive)?.booleanOrNull != false
 
+/**
+ * Whether [this] draws the stored-approval placeholder: every stub does. [MirrorDatabase.answerable] replaces a
+ * pending card's stub with the full row only when that row fits the window, and only the full row carries
+ * `command`, `detail`, `diffs` and the answerable options. A status and options kept beside a stub are not the
+ * request, so no stub is answerable, whether its row could not be read or is over the window budget.
+ */
+internal val Entry.drawsStoredApproval: Boolean get() = isStoredStub
+
 /** Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
  *  numbered rows, in one tone. */
 @Composable internal fun PermissionCard(entry: Entry, hostName: String, answering: Boolean, respond: (String?) -> Unit) {
+    // Allow and Deny wait until the full row replaces this stub. Until then, the placeholder.
+    if (entry.drawsStoredApproval) return StoredApproval(entry, hostName)
     val d = entry.data
     val pending = d.text("status") == "pending"
     var expanded by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
-    val headline = when (d.text("toolKind")) {
-        "execute" -> "Wants to run a command"
-        "edit", "delete", "move" -> "Wants to change files"
-        "fetch" -> "Wants to access the web"
-        "read", "search" -> "Wants to read files"
-        else -> "Wants to use a tool"
-    }
+    val headline = approvalHeadline(d.text("toolKind"))
     val diffs = (d["diffs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
     val hasDetail = !d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty()
     Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
@@ -126,7 +130,7 @@ internal val Entry.takesOwnWords: Boolean
                 .sortedBy { rank[it.text("kind")] ?: 9 }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for ((index, option) in options.withIndex()) {
-                    val id = option.text("optionId") ?: continue
+                    val id = option.text("optionId")?.takeIf(String::isNotBlank) ?: continue
                     val waiting = answering && chosen != null
                     val (source, pressed) = rememberPress()
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
@@ -145,6 +149,47 @@ internal val Entry.takesOwnWords: Boolean
             }
         } else Text(outcome(d), Modifier.padding(horizontal = 8.dp), style = Type.caption.medium, color = Palette.secondary)
     }
+}
+
+/**
+ * An approval the window kept as a stub: its stored row is on this phone but was not kept whole — it is longer than
+ * the window's budget, or its body came after the fields the head holds — so its answers are not here. It says that
+ * instead of claiming the request expired, which the card would otherwise read from the missing status. A tap opens
+ * the start of the stored message, as for any long message.
+ */
+@Composable private fun StoredApproval(entry: Entry, hostName: String) {
+    val showStored = LocalShowStoredMessage.current
+    val tap = if (showStored == null) Modifier else Modifier.clickable(role = Role.Button) { showStored(entry) }
+    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent)
+        .then(tap).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr(approvalHeadline(entry.data.text("toolKind"))), style = Type.headline, color = Palette.text)
+        Text(tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", ""), style = Type.caption, color = Palette.tertiary)
+        if (entry.approvalReadFailed) {
+            Text(tr("This approval couldn't be read on this phone. Check the computer to answer it."),
+                style = Type.subheadline, color = Palette.danger)
+        } else {
+            Text(entry.stubLabel(), style = Type.subheadline, color = Palette.secondary)
+        }
+    }
+}
+
+/**
+ * The sentence a stub shows. The stored text is an id; the count sits beside it. A row that is not
+ * that id keeps its own text, which is the message and is not translated.
+ */
+@Composable internal fun Entry.stubLabel(): String {
+    val sentence = storedStubSentence() ?: return text
+    val count = (data["storedChars"] as? JsonPrimitive)?.contentOrNull ?: return text
+    return tr(STORED_STUB_CAPTION).replace("{count}", count)
+}
+
+/** What an approval asks for, in Codync's words. */
+internal fun approvalHeadline(kind: String?): String = when (kind) {
+    "execute" -> "Wants to run a command"
+    "edit", "delete", "move" -> "Wants to change files"
+    "fetch" -> "Wants to access the web"
+    "read", "search" -> "Wants to read files"
+    else -> "Wants to use a tool"
 }
 
 /** The agent's own name for an option, trimmed; empty when it sent none. */

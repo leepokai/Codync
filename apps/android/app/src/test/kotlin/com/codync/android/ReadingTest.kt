@@ -83,8 +83,8 @@ class ReadingTest {
     }
 
     @Test fun aThreadInAHiddenTabKeepsItsTranscriptButIsNotRead() {
-        val views = ThreadViews()
-        views.open("thread-1")
+        val views = ThreadViews(ResidentBots())
+        views.watch("bot", "thread-1")
         assertEquals(true, views.show("thread-1"))
         assertEquals(setOf("thread-1"), views.onScreen)
         // A notification opens another bot's chat: the Threads tab hides, its thread chat stays composed.
@@ -93,26 +93,26 @@ class ReadingTest {
         // Back on the tab, it is read again (and seen at once).
         assertEquals(true, views.show("thread-1"))
         views.hide("thread-1")
-        assertEquals(true, views.close("thread-1"))
+        assertEquals(true, views.close("bot", "thread-1"))
     }
 
     @Test fun aThreadShownTwiceStaysReadAndHeldUntilTheLastViewGoes() {
-        val views = ThreadViews()
-        views.open("thread-1"); views.open("thread-1")
+        val views = ThreadViews(ResidentBots())
+        views.watch("bot", "thread-1"); views.watch("bot", "thread-1")
         assertEquals(true, views.show("thread-1"))
         assertEquals(false, views.show("thread-1"))
         views.hide("thread-1")
         assertEquals(setOf("thread-1"), views.onScreen)
         views.hide("thread-1")
         assertEquals(emptySet<String>(), views.onScreen)
-        assertEquals(false, views.close("thread-1"))
-        assertEquals(true, views.close("thread-1"))
+        assertEquals(false, views.close("bot", "thread-1"))
+        assertEquals(true, views.close("bot", "thread-1"))
     }
 
     @Test fun aThreadOpenInAHiddenTabIsNeitherReadNorSeen() {
-        val views = ThreadViews()
+        val views = ThreadViews(ResidentBots())
         val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot")
-        views.open("thread-1")
+        views.watch("bot", "thread-1")
         assertEquals(listOf("bot"), readingNow(state, views))
         assertEquals(emptyList<String>(), threadsSeen(listOf("bot", "thread-1"), views))
         views.show("thread-1")

@@ -15,7 +15,7 @@ pub const HARNESSES: &[Harness] = &[
         id: "claude",
         name: "Claude Code",
         bins: &["claude"],
-        local: None,
+        local: Some("{codync} agent-native claude {bin}"),
         registry: Some("claude-acp"),
         setup: "Install Claude Code and run `claude auth login`.",
         install: Some(Install::Scripts {
@@ -23,13 +23,13 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\"",
         }),
         login: Some("{bin} auth login"),
-        signed_in: Some(SignInCheck { args: "auth status", ok: claude_signed_in }),
+        signed_in: Some(SignInCheck::Cli { args: "auth status", ok: claude_signed_in }),
     },
     Harness {
         id: "codex",
         name: "Codex",
         bins: &["codex"],
-        local: None,
+        local: Some("{codync} agent-native codex {bin}"),
         registry: Some("codex-acp"),
         setup: "Install Codex CLI and run `codex login --device-auth`.",
         install: Some(Install::Scripts {
@@ -37,7 +37,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
         }),
         login: Some("{bin} login --device-auth"),
-        signed_in: Some(SignInCheck { args: "login status", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Codex),
     },
     Harness {
         id: "cursor",
@@ -51,7 +51,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cursor.com/install?win32=true' | iex\"",
         }),
         login: Some("NO_OPEN_BROWSER=1 {bin} login"),
-        signed_in: Some(SignInCheck { args: "status", ok: says_logged_in }),
+        signed_in: Some(SignInCheck::Cli { args: "status", ok: says_logged_in }),
     },
     Harness {
         id: "pi",
@@ -221,7 +221,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.",
         install: Some(Install::Npm("@kilocode/cli")),
         login: Some("{bin} auth login"),
-        signed_in: Some(SignInCheck { args: "profile --json", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Cli { args: "profile --json", ok: exit_ok }),
     },
     Harness {
         id: "cline",
@@ -243,7 +243,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.",
         install: Some(Install::Npm("@augmentcode/auggie")),
         login: Some("{bin} login"),
-        signed_in: Some(SignInCheck { args: "account status", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Cli { args: "account status", ok: exit_ok }),
     },
     Harness {
         id: "vibe",
@@ -307,7 +307,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://qoder.com/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
-        signed_in: Some(SignInCheck { args: "status -o json", ok: qoder_signed_in }),
+        signed_in: Some(SignInCheck::Cli { args: "status -o json", ok: qoder_signed_in }),
     },
     Harness {
         id: "codebuddy",

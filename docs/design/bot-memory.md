@@ -43,7 +43,7 @@ Built differently from the plan below, for now:
   chat line: the user owns their computer. A line of it, or its description, that fails the checks is left out of
   the opening.
 
-In one line: **memory records the person, the transcript stays in the host, the opening stays frozen until
+In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen until
 compaction, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
 
 ## Why redesign
@@ -131,7 +131,8 @@ off. The user, dreaming and bots in `Auto` write "yours", and each entry names w
 
 ### Consensus we design to
 
-1. **Memory is for the person, not the work.**
+1. **Memory holds what the code and the repo's own files don't say.** (Codync's memory keeps the work too: how the
+   user wants it done, decisions, fixes; see the one-line summary above.)
    - Codex: "Keep required team guidance in AGENTS.md"; memories are "a recall aid".
    - Grok Build memory excludes anything the repository already covers.
    - Claude Code auto memory skips what it can derive from the code.
@@ -188,9 +189,9 @@ per CJK character, one per four Latin characters.
 
 | | `MEMORY.md` | Notes |
 |---|---|---|
-| Holds | One short fact per line: name, time zone, people, "don't …", commitments | One topic's detail: people, health, plans, trips |
-| Cap | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note, 20 notes a layer |
-| In the opening | In full | An index: path, description, size |
+| Holds | The index: one short rule or fact per line ("always …", time zone, people), or a pointer to a note | One point's detail, in a folder per topic of work (`<topic>/decisions.md`, `<topic>/feedback/`, `<topic>/reference/`; a project is a topic named after its folder), with `feedback/`, `reference/` and folders about the user at the top |
+| Cap | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note; no cap on how many (since 2.58.2) |
+| In the opening | In full | An index: path, description, size, within about 1,000 tokens (past it: each folder's count and the notes changed last) |
 | Names | `MEMORY.md` | `lowercase-with-dashes.md` in up to three topic folders (`health/allergies.md`), frontmatter `description:` first |
 
 | Layer | Folder | Default | Scope |
@@ -200,7 +201,7 @@ per CJK character, one per four Latin characters.
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming
 tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past a cap is marked in the opening and the apps, never cut.
-Project knowledge stays in the harness's files (`AGENTS.md`, `CLAUDE.md`) or a note on the project.
+Project knowledge stays in the harness's files (`AGENTS.md`, `CLAUDE.md`) or the notes in the project's topic folder.
 
 **Memory is never full.** `MEMORY.md` relates to the notes the way a project's `CLAUDE.md` relates to its `docs/`:
 the short version in every session, with one line per topic that sums it up and points to its note
@@ -275,13 +276,14 @@ Source policy for dreaming:
 
 **Schedule.**
 
-- It runs after five idle minutes or eight queued user messages.
+- It runs after 20 idle minutes or 15 queued user messages, unless the bot sets its own (`dreamIdleMinutes`, `dreamBatch`). A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
-- It is skipped while the agent is near its usage limit (`usage::near_limit`; what counts:
-  [the usage guard](../features/work.md#the-usage-guard)). Codex keeps the same 25% headroom with
-  `min_rate_limit_remaining_percent`.
+- It is skipped while the bot has **Hold background work near usage limit** on and its agent is past that percent
+  (`usage::background_waits`, 75% unless moved, off by default: [usage brakes](../features/usage-limits.md#usage-brakes);
+  what counts: [the usage guard](../features/work.md#the-usage-guard); `background_waited` `work: dream`). Codex
+  keeps a 25% headroom of its own with `min_rate_limit_remaining_percent`.
 
 **How it runs.**
 
@@ -455,7 +457,7 @@ The 40k headroom is the compaction turn itself (its prompt and a summary of abou
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
-lists), which the host sends once the bot's own agent (not a fallback) has reported the main chat's window (kept
+lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept
 in `context.window.<bot>`); before that they offer only the three choices. A custom command that
 reported a window keeps its setting while its agent isn't running. Other agents have no setting (`compaction` is
 `null`) and get the default: no compaction or rollover from the host.

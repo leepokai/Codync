@@ -48,7 +48,11 @@ pub(super) fn end_groups(session: libc::pid_t, listed: &[JobProcess]) {
         }
         // SAFETY: kill only sends a signal, to a group of the owned session.
         if unsafe { libc::kill(-group, libc::SIGKILL) } == -1 {
-            tracing::debug!(group, error = %std::io::Error::last_os_error(), "couldn't end a program's process group");
+            tracing::debug!(
+                group,
+                error = format!("{:#}", std::io::Error::last_os_error()),
+                "couldn't end a program's process group"
+            );
         }
         ended.push(group);
     }
@@ -91,7 +95,7 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         if let Err(error) = self.terminate() {
-            tracing::warn!(%error, "couldn't release a program's process group");
+            tracing::warn!(error = format!("{error:#}"), "couldn't release a program's process group");
         }
         // Dropped without `Process::kill`: the rest of its session takes a listing, off this (maybe the runtime's) thread.
         let Some(session) = self.session.take() else { return };
@@ -101,7 +105,7 @@ impl Drop for Tree {
         };
         // Not `thread::spawn`, which panics when no thread can start: a panic here, maybe while unwinding, would abort.
         if let Err(error) = std::thread::Builder::new().spawn(sweep) {
-            tracing::warn!(%error, "couldn't end a program's process groups");
+            tracing::warn!(error = format!("{error:#}"), "couldn't end a program's process groups");
         }
     }
 }

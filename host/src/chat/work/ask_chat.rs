@@ -1,13 +1,14 @@
-//! A task's thread asks the bot that handed it out a question and waits for the answer (`ask_chat`), `ask_thread`
-//! the other way round: the question is a turn of its own in the bot's chat (`Cmd::TaskAnswer`, as a late answer
-//! is), which answers it with `answer_thread` from what it knows. What only the user can decide, the chat says so and
-//! the thread asks them itself (`request_decision`): a host-started turn can't put a card in front of them. The
-//! thread's call waits [`WAIT`]; past that it goes on without, and a later `answer_thread` is passed on to it as
-//! `tell_thread`'s `now` (never to a thread whose task ended: that answer came too late). Only for the bot's own
-//! tasks; one question at a time a thread.
+//! A task's thread asks the bot that handed it out a question (`ask_chat`), `tell_thread`'s `reply` the other way round.
+//! Asynchronous, as all talk between agents is (docs/architecture/conversation-runtime.md): the call hands the question
+//! over and returns at once. The question is a turn of its own in the bot's chat (`Cmd::TaskAnswer`, as a thread's
+//! answer is), which answers it with `answer_thread` from what it knows; the answer reaches the thread as a message
+//! (`tell_thread`'s `now`), at its next step or as a turn of its own. A thread whose turn ends while its question is
+//! open waits for it: its task isn't over (`agent::bot` holds it, `Held::Question`). What only the user can decide, the
+//! chat says so and the thread asks them itself (`request_decision`): a host-started turn can't put a card in front of
+//! them. Only for the bot's own tasks; one question at a time a thread.
 
 use super::tasks;
-use super::tell::{self, Ended};
+use super::tell::{self, Ended, Passed};
 use super::thread::Refused;
 use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
@@ -19,42 +20,45 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::oneshot;
 
 /// The thread's tool.
 pub const TOOL: &str = "ask_chat";
 /// The bot's tool that answers it.
 pub const ANSWER: &str = "answer_thread";
-/// How long the thread's call waits: under Codex's 300 s tool timeout, as `request_decision`'s
-/// (docs/upstream-agents/codex-acp.md).
-pub const WAIT: Duration = Duration::from_secs(270);
 
-/// A thread's question its bot hasn't answered yet (`Work::questions`, by thread).
+/// A thread's question its bot hasn't answered yet (`Work::questions`, by thread): the task it asked in.
 pub(super) struct Waiting {
     task: String,
-    waiter: oneshot::Sender<String>,
 }
 
-/// How a question came out: `chat_asked`'s `outcome`.
+/// How an `ask_chat` call came out: `chat_asked`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-enum Outcome {
-    Answered,
-    /// Not within [`WAIT`], or the task ended first.
-    Unanswered,
+enum Asked {
+    /// Handed to the bot's chat.
+    Asked,
     Refused,
 }
 
-fn counted(hub: &Hub, outcome: Outcome) {
+/// How an open question closed: `chat_answered`'s `outcome`.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Closed {
+    /// The bot's `answer_thread` reached the thread.
+    Answered,
+    /// Its task ended or was set aside first.
+    Unanswered,
+}
+
+fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
     let properties = json!({"outcome": outcome});
-    analytics::capture(hub, Event::ChatAsked, properties.as_object().cloned().unwrap_or_default());
+    analytics::capture(hub, event, properties.as_object().cloned().unwrap_or_default());
 }
 
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
-        "description": "Ask the bot that gave you this task (your chat) a question while you work, and get its answer: what it or the user meant, a choice within the task, a fact you can't find yourself. Use it instead of stopping or guessing on something that matters: your chat answers from what it knows, and when only the user can decide, it says so and you ask them with request_decision. Waits up to four and a half minutes; without an answer by then you get answered: false, so go on with what you can and say in your report what you assumed (a later answer comes to you as a message from your chat). Only in a task your chat handed out.",
+        "description": "Ask the bot that gave you this task (your chat) a question while you work: what it or the user meant, a choice within the task, a fact you can't find yourself. Use it instead of stopping or guessing on something that matters: your chat answers from what it knows, and when only the user can decide, it says so and you ask them with request_decision. The call hands the question over and returns at once; it never waits. The answer comes to you later as a message from your chat. Go on with what doesn't depend on it, or end your turn: your task waits for the answer and goes on with it. Only in a task your chat handed out.",
         "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "description": "What to ask, standing alone: your chat sees only this and the task's title."},
         }, "required": ["question"]},
@@ -65,7 +69,7 @@ pub fn tool() -> Value {
 pub fn answer_tool() -> Value {
     json!({
         "name": ANSWER,
-        "description": "Answer the question one of your working threads asked you (ask_chat): it waits for this and goes on with it. Answer from what you know (this chat, your memory, the files); what only the user can decide (a permission, their own preference), say so in your answer, and the thread asks them itself. An answer after the thread stopped waiting is passed on to it as tell_thread's now.",
+        "description": "Answer the question one of your working threads asked you (ask_chat): your answer goes to it as a message, and it goes on with it. Answer from what you know (this chat, your memory, the files); what only the user can decide (a permission, their own preference), say so in your answer, and the thread asks them itself.",
         "inputSchema": {"type": "object", "properties": {
             "thread": {"type": "string", "description": "The thread that asked: the taskId of the task it works on."},
             "answer": {"type": "string", "description": "Your answer, as the thread should read it."},
@@ -74,24 +78,22 @@ pub fn answer_tool() -> Value {
     })
 }
 
-/// `ask_chat {question}` from `thread`: `{answered: true, answer}`, or `{answered: false, note}`.
+/// What `ask_chat` returns: the question is with the chat.
+const ASKED_NOTE: &str = "Your chat has your question. Its answer comes to you later as a message from your chat. \
+    Go on with what doesn't depend on it, or end your turn: your task waits for the answer and goes on with it.";
+
+/// `ask_chat {question}` from `thread`: hands it to the bot's chat and returns at once, `{asked: true, note}`.
 pub async fn ask(hub: &Arc<Hub>, thread: &str, args: &Value) -> Result<Value> {
     let (h, t, a) = (hub.clone(), thread.to_owned(), args.clone());
-    let put = tokio::task::spawn_blocking(move || put(&h, &t, &a)).await?;
-    let answer = put.inspect_err(|_| counted(hub, Outcome::Refused))?;
-    // The chat's answer may need the computer: it is given back meanwhile, as while waiting on the user.
-    hub.screen.release(thread);
-    let answer = wait(hub, thread, answer).await;
-    counted(hub, if answer.is_some() { Outcome::Answered } else { Outcome::Unanswered });
-    Ok(match answer {
-        Some(answer) => json!({"answered": true, "answer": answer}),
-        None => json!({"answered": false, "note": "Your chat hasn't answered yet. Go on with what you can and say in \
-            your report what you assumed; if it answers later, that comes to you as a message from your chat."}),
-    })
+    tokio::task::spawn_blocking(move || put(&h, &t, &a))
+        .await?
+        .inspect_err(|_| counted(hub, Event::ChatAsked, Asked::Refused))?;
+    counted(hub, Event::ChatAsked, Asked::Asked);
+    Ok(json!({"asked": true, "note": ASKED_NOTE}))
 }
 
-/// Puts `thread`'s question to its bot's chat: where the answer comes.
-fn put(hub: &Hub, thread: &str, args: &Value) -> Result<oneshot::Receiver<String>> {
+/// Puts `thread`'s question to its bot's chat, open until it is answered or its task ends.
+fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     let invalid = |why: &str| Refused::error("invalid", why.to_owned());
     let question = args["question"].as_str().map(str::trim).filter(|q| !q.is_empty());
     let question = question.ok_or_else(|| invalid("question is required"))?;
@@ -105,33 +107,27 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<oneshot::Receiver<String
                    request_decision when the user must choose";
         return Err(Refused::error("not_handed_out", why.to_owned()));
     };
-    let (tx, rx) = oneshot::channel();
     {
         let mut questions = hub.work.questions.locked();
-        // A call still waits for the answer (one its stopped turn dropped doesn't).
-        if questions.get(thread).is_some_and(|w| !w.waiter.is_closed()) {
-            return Err(Refused::error("busy", "a question of yours waits for its answer already".to_owned()));
+        if questions.contains_key(thread) {
+            let why = "a question of yours waits for its answer already: it comes to you as a message";
+            return Err(Refused::error("busy", why.to_owned()));
         }
-        questions.insert(thread.to_owned(), Waiting { task: task.id.clone(), waiter: tx });
+        questions.insert(thread.to_owned(), Waiting { task: task.id.clone() });
     }
     let prompt = prompts::question(&task.title, &task.id, question);
     hub.send_cmd(cfg.owner(), Cmd::TaskAnswer { prompt, hops: task.hops })
         .inspect_err(|_| drop(hub.work.questions.locked().remove(thread)))?;
-    Ok(rx)
+    Ok(())
 }
 
-/// The bot's answer, if it comes within [`WAIT`]; past that the question goes, and a later answer is told.
-async fn wait(hub: &Hub, thread: &str, mut answer: oneshot::Receiver<String>) -> Option<String> {
-    if let Ok(answered) = tokio::time::timeout(WAIT, &mut answer).await {
-        return answered.ok();
-    }
-    // `answer` sends under this lock: one sent a moment ago is still this call's.
-    hub.work.questions.locked().remove(thread);
-    answer.try_recv().ok()
+/// Whether `thread` has a question its chat hasn't answered yet: its task waits for the answer.
+pub fn waits(hub: &Hub, thread: &str) -> bool {
+    hub.work.questions.locked().contains_key(thread)
 }
 
-/// `answer_thread {thread, answer}` from `bot`'s chat: the thread waiting for it gets it, or it is told it at its next
-/// step.
+/// `answer_thread {thread, answer}` from `bot`'s chat: it goes to the thread as words passed on, at its next step or as
+/// a turn of its own (never to a thread whose task ended: the answer came too late for it).
 pub(super) fn answer(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| Refused::error("invalid", why);
@@ -141,25 +137,24 @@ pub(super) fn answer(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         return Err(invalid(format!("answer is at most {MAX_BRIEF} bytes")));
     }
     super::tools::the_bots(hub, bot, id)?;
+    // Closed before the answer goes out: the turn it starts in the thread must not find it still open.
     let thread = tasks::load(&hub.store, bot).into_iter().find(|i| i.id == id).and_then(|task| task.thread);
-    if let Some(thread) = thread {
+    let open = thread.is_some_and(|thread| {
         let mut questions = hub.work.questions.locked();
-        if questions.get(&thread).is_some_and(|w| w.task == id)
-            && let Some(waiting) = questions.remove(&thread)
-            && waiting.waiter.send(answer.to_owned()).is_ok()
-        {
-            return Ok(json!({"taskId": id, "status": "answered"}));
-        }
+        questions.get(&thread).is_some_and(|w| w.task == id) && questions.remove(&thread).is_some()
+    });
+    let status = tell::tell(hub, bot, id, answer, true, Passed::Told, Ended::Refuse)?.status();
+    if open {
+        counted(hub, Event::ChatAnswered, Closed::Answered);
     }
-    // Nothing waits for it any more: it goes to the task as words passed on.
-    let status = tell::tell(hub, bot, id, answer, true, Ended::Refuse)?.status();
-    let note = "It stopped waiting for your answer, so it gets it at its next step.";
-    Ok(json!({"taskId": id, "status": status, "note": note}))
+    Ok(json!({"taskId": id, "status": status}))
 }
 
-/// `thread`'s task ended or was set aside: its question goes, and its call hears so.
+/// `thread`'s task ended or was set aside: its open question goes unanswered.
 pub(super) fn forget(hub: &Hub, thread: &str) {
-    hub.work.questions.locked().remove(thread);
+    if hub.work.questions.locked().remove(thread).is_some() {
+        counted(hub, Event::ChatAnswered, Closed::Unanswered);
+    }
 }
 
 #[cfg(test)]
@@ -182,10 +177,8 @@ mod tests {
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
     }
 
-    fn waiting(hub: &Hub) -> oneshot::Receiver<String> {
-        let (tx, rx) = oneshot::channel();
-        hub.work.questions.locked().insert("thread-1".into(), Waiting { task: "i1".into(), waiter: tx });
-        rx
+    fn waiting(hub: &Hub) {
+        hub.work.questions.locked().insert("thread-1".into(), Waiting { task: "i1".into() });
     }
 
     #[test]
@@ -199,39 +192,34 @@ mod tests {
         assert_eq!(category("thread-1", " "), Some("invalid"));
         assert_eq!(category("thread-u", "which?"), Some("not_handed_out"), "the user is in that thread");
         assert_eq!(category("b1", "which?"), Some("not_handed_out"), "a bot's own chat");
-        let _rx = waiting(&hub);
+        waiting(&hub);
+        assert!(waits(&hub, "thread-1"), "its task waits for the answer");
         assert_eq!(category("thread-1", "which?"), Some("busy"));
     }
 
     #[tokio::test]
-    async fn the_answer_goes_to_the_waiting_call_and_a_later_one_is_told() {
+    async fn the_answer_goes_to_the_thread_as_a_message_and_closes_its_question() {
         let hub = hub();
         boxed(&hub);
-        let mut rx = waiting(&hub);
+        waiting(&hub);
         let answered = answer(&hub, "b1", &json!({"thread": "i1", "answer": " The staging one. "})).expect("answered");
-        assert_eq!(answered["status"], "answered");
-        assert_eq!(rx.try_recv().expect("the answer"), "The staging one.");
-        assert!(!hub.work.questions.locked().contains_key("thread-1"), "answered once");
-
-        let late = answer(&hub, "b1", &json!({"thread": "i1", "answer": "Prod after all."})).expect("told");
-        assert_eq!(late["status"], "working");
+        assert_eq!(answered["status"], "working");
+        assert!(!waits(&hub, "thread-1"), "answered once");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|i| i.id == "i1").expect("task");
-        assert_eq!(docs.relayed, ["Prod after all."], "passed on as tell_thread's words");
+        assert_eq!(docs.relayed, ["The staging one."], "passed on as tell_thread's words");
+
+        let more = answer(&hub, "b1", &json!({"thread": "i1", "answer": "Prod after all."})).expect("told");
+        assert_eq!(more["status"], "working", "words after the answer go on as told");
 
         let refused = answer(&hub, "b1", &json!({"thread": "u", "answer": "x"})).expect_err("the user's");
         assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("users"));
     }
 
-    #[tokio::test]
-    async fn an_unanswered_question_goes_after_the_wait_or_with_its_task() {
+    #[test]
+    fn an_open_question_goes_with_its_task() {
         let hub = hub();
-        tokio::time::pause();
-        let rx = waiting(&hub);
-        assert_eq!(wait(&hub, "thread-1", rx).await, None);
-        assert!(!hub.work.questions.locked().contains_key("thread-1"), "a later answer is told");
-
-        let rx = waiting(&hub);
+        waiting(&hub);
         forget(&hub, "thread-1");
-        assert_eq!(wait(&hub, "thread-1", rx).await, None, "its call hears the task ended");
+        assert!(!waits(&hub, "thread-1"));
     }
 }

@@ -89,11 +89,14 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
   events (`analytics::observe_call`), so every client is covered once; a resent message (same
   `clientNonce`) is not counted again. Bot actors report `turn_finished`, `agent_fell_back` (a turn moved on to the bot's next
-  agent: the agent and why, see [agent fallbacks](agent-fallback.md)), `handoff_carried` (what the agent taking over
+  agent: the agent and why, and `step`: `model` for another model on the same login, `login` for another login, see
+  [agent fallbacks](agent-fallback.md)), `model_fell_back` (a conversation moved to another model on the same login:
+  `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
   was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
-  agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`) and `agent_retired` (an agent stopped between
+  agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
   turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
-  its wait and how many minutes it was), the phone channel
+  its wait and how many minutes it was) and `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  2.x build standing in for it, or why it couldn't be), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
   carries its own `timestamp` and `uuid` (a resent batch counts once) and the computer's key
   (`computer`, a hash of its id); batches go to `/batch/` every 30 s and once more when the
@@ -111,7 +114,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
   it leaves its `share_sent` in the App Group (`Analytics.queueShare`) and the app sends it on its
   next trip to the foreground.
-- **The Codync cloud** (Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
+- **The Codync cloud** (Cloudflare Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
   the provider to wake a sleeping Codync Cloud computer and how long until its host was back. It
   follows that computer's own switch: the host tells the cloud as soon as it turns
   (`POST /v1/host/analytics`, `remote::managed::share_analytics`) and again with every sleep

@@ -6,6 +6,8 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+# maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
+# would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - tasks
@@ -59,9 +61,46 @@ onFlowComplete:
     element: "Slow down near usage limit.*"
     centerElement: true
     timeout: 60000
-- assertVisible: ".*Over 75% of the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+- assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
+# Its own Limits section, with the other brakes off; turned on, this one shows the percent it starts at.
+- assertVisible: "Limits"
+- assertVisible: "Near usage limit"
+- assertVisible: "Pause bot-to-bot work near usage limit.*"
+- assertVisible: "Starts at"
+- assertVisible: "75%"
 - takeScreenshot: usage-guard-setting
+# One step up, on this brake's own stepper (Threads at once has one too): iOS's system Stepper says Increment,
+# Android's shared one Increase.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "Increment"
+          childOf:
+            id: "brake-slow"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Increase"
+          childOf:
+            id: "brake-slow"
+- assertVisible: "80%"
 - tapOn: "Slow down near usage limit.*"
+# The brakes on work without you sit below, each off: turned on, one shows the number it holds to.
+- scrollUntilVisible:
+    element: "Limit waiting tasks.*"
+    centerElement: true
+    timeout: 60000
+- assertVisible: "Work without you"
+- tapOn: "Limit waiting tasks.*"
+- assertVisible:
+    id: "limit-waitingTasks"
+- assertVisible: "At most"
+- takeScreenshot: usage-guard-limits
+- tapOn: "Limit waiting tasks.*"
 - scrollUntilVisible:
     element: "Details"
     direction: UP

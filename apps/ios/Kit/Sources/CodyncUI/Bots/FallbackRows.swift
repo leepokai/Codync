@@ -49,14 +49,26 @@ struct FallbackList: View {
     /// The chain's first agent: the threads' own with Thread settings on, else the bot's.
     private var head: AgentLogin { (threads ? draft.threadAgent?.login : nil) ?? draft.login }
 
-    /// Each login is in the chain once, its first agent's included: an agent comes again only on another of its login
-    /// profiles. Step `i` keeps its own login.
+    /// The chain's logins but step `i`'s, its first agent's included: a new step goes on one it doesn't have first. A login
+    /// comes again on another model (the host keeps each login and model once).
     private func taken(but i: Int) -> [AgentLogin] {
         [head] + fallbacks.enumerated().filter { $0.offset != i }.map(\.element.login)
     }
 
-    /// The agents a new step can use.
-    private var choices: [Backend] { (model.hello?.backends ?? []).usable(taken: taken(but: fallbacks.count)) }
+    /// The agents a new step can use: any, a login the chain has coming again on another model.
+    private var choices: [Backend] { model.hello?.backends ?? [] }
+
+    /// The chain's own login again, for another model on it (a plan that counts each model's usage apart): + offers it
+    /// after the suggested logins. Nil for a custom command, or while the chain has that login on the agent's default
+    /// model already (the host would drop the step): another model is then picked in a new row.
+    private var again: LoginSeat? {
+        let headModel = (threads ? draft.threadAgent.map(\.model) : nil) ?? draft.model
+        let step = BotFallback(backend: head.backend, loginProfile: head.loginProfile)
+        let chain = [BotFallback(backend: head.backend, loginProfile: head.loginProfile, model: headModel, modelOptions: [:])] + fallbacks
+        guard head.backend != "custom", !chain.contains(where: step.sameStep),
+              let agent = choices.first(where: { $0.id == head.backend }) else { return nil }
+        return model.loginSeats([agent], on: head) { _ in [head.loginProfile] }.first
+    }
 
     /// The chain's own agent's other signed-in logins: + offers them first, as Suggested.
     private var suggested: [LoginSeat] {
@@ -74,7 +86,8 @@ struct FallbackList: View {
             // By place, not login: picking another agent keeps the row (and its open picker) where it is.
             ForEach(Array(fallbacks.indices), id: \.self) { i in
                 // The chat's step; Thread settings' threads each run their own.
-                FallbackRow(fallback: step(i), number: i + 1, taken: taken(but: i), bot: bot, inUse: threads ? nil : bot?.stepLogin,
+                // By its place: two steps on one login are two models.
+                FallbackRow(fallback: step(i), number: i + 1, taken: taken(but: i), bot: bot, inUse: threads ? nil : bot?.agentStep?.step,
                             expanded: added == i) { menu(at: i) }
                     .id(order)
                     .transition(.opacity)
@@ -100,7 +113,7 @@ struct FallbackList: View {
             IconButton("About fallbacks", systemImage: "info.circle") { explaining = true }
             Spacer(minLength: 8)
             if fallbacks.count < BotFallback.limit, !choices.isEmpty {
-                if suggested.isEmpty {
+                if suggested.isEmpty, again == nil {
                     IconButton("Add fallback", systemImage: "plus") { add() }
                 } else {
                     DropdownMenu(items: { addMenu }) {
@@ -117,17 +130,23 @@ struct FallbackList: View {
         }
     }
 
-    /// + with the chain's own agent's other logins: those first, as Suggested (with why), then another agent.
+    /// + : the chain's own agent's other logins first, as Suggested (with why), then its own login again (another model,
+    /// open on its pickers), then another agent.
     private var addMenu: [MenuItem] {
         let others = choices.contains { $0.id != head.backend }
-        return [MenuItem("Suggested", icon: "sparkles", enabled: false) {}]
+        let suggestions = suggested.isEmpty ? [] : [MenuItem("Suggested", icon: "sparkles", enabled: false) {}]
             + suggested.map { seat in MenuItem(seat.name, verbatim: true) { add(seat.login) } }
             + [MenuItem("Why another login?", icon: "info.circle") { explainingLogins = true }]
-            + (others ? [MenuItem("Another agent", icon: "plus", divider: true) { add() }] : [])
+        let own = again.map { seat in
+            [MenuItem(seat.name, divider: !suggestions.isEmpty, verbatim: true) {
+                append(BotFallback(backend: seat.login.backend, loginProfile: seat.login.loginProfile))
+            }]
+        } ?? []
+        return suggestions + own + (others ? [MenuItem("Another agent", icon: "plus", divider: true) { add() }] : [])
     }
 
-    /// + : a step on the first installed agent with a free login (another than the chain's own where there is one), at
-    /// the end, open on its pickers.
+    /// + : a step on the first installed agent (another than the chain's own where there is one), on a login the chain
+    /// doesn't have where it can, at the end, open on its pickers.
     private func add() {
         let agents = choices.filter { $0.id != head.backend }
         guard let agent = agents.first(where: \.available) ?? choices.first(where: \.available) ?? choices.first else { return }
@@ -181,8 +200,8 @@ private struct FallbackRow: View {
     /// The rest of the chain's logins.
     let taken: [AgentLogin]
     let bot: Bot?
-    /// The step the bot runs on right now, which shows "In use"; nil where none does.
-    let inUse: AgentLogin?
+    /// The step the bot runs on right now (1: its first fallback), which shows "In use"; nil where none does.
+    let inUse: Int?
     let expanded: Bool
     let menu: () -> [MenuItem]
     @Environment(BotStore.self) private var model
@@ -190,13 +209,13 @@ private struct FallbackRow: View {
     @State private var own: BotFallback?
 
     var body: some View {
-        let choices = (model.hello?.backends ?? []).usable(taken: taken, keeping: [fallback.login] + (own.map { [$0.login] } ?? []))
-        // The logins the rest of the chain doesn't have, with its own (and the one it had on an agent before, while no other
-        // step took it).
+        let choices = model.hello?.backends ?? []
+        // Every agent's signed-in logins (one the chain has, on another model), with its own (and the one it had on an
+        // agent before).
         let agents = model.loginSeats(choices, on: fallback.login) { backend in
-            if backend.id == fallback.backend { return backend.logins(for: fallback.login, taken: taken) }
-            if let own, backend.id == own.backend, !taken.contains(own.login) { return backend.logins(for: own.login, taken: taken) }
-            return backend.freeLogins(taken: taken)
+            if backend.id == fallback.backend { return backend.logins(for: fallback.login) }
+            if let own, backend.id == own.backend { return backend.logins(for: own.login) }
+            return backend.stepLogins
         }
         let name = agents.first { $0.login == fallback.login }?.name ?? model.backendName(fallback.backend)
         VStack(alignment: .leading, spacing: 4) {
@@ -212,7 +231,7 @@ private struct FallbackRow: View {
                                      fallback = step
                                  },
                                  expanded: expanded)
-                if inUse == fallback.login {
+                if inUse == number {
                     Text(L10n.tr("In use"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Palette.text)
@@ -247,7 +266,7 @@ private struct FallbackRow: View {
 /// ⓘ beside Fallbacks: what they do, and what they cost; and in +, why another login of the same agent comes first.
 private struct FallbackInfoSheet: View {
     var title = "Fallbacks"
-    var text = "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. To fall back between one agent's models, set that in the agent itself (Claude Code's fallbackModel)."
+    var text = "When this bot's agent runs out of usage, is rate limited, signed out or won't start, the next agent here carries on in the same chat, with the same memory and workspace. The bot goes back to its own agent when it recovers. A fallback that uses an API key costs money. An agent can come again on another model, for a plan that counts each model's usage apart (Claude Code on Opus, then on Sonnet)."
 
     var body: some View {
         VStack(spacing: 0) {

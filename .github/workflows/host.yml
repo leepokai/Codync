@@ -56,19 +56,7 @@ jobs:
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      # The six tests that wait out a deadline run beside the rest, in a nextest run of their own
-      # (`ci-deadline`), so they never hold the cores' slots; the rest (`ci-rest`) keeps one slot per core.
-      - name: cargo nextest run
-        shell: bash
-        run: |
-          cargo nextest run --workspace --profile ci --no-run
-          cargo nextest run --workspace --profile ci-deadline > "$RUNNER_TEMP/deadline.log" 2>&1 &
-          deadline=$!
-          status=0
-          cargo nextest run --workspace --profile ci-rest || status=$?
-          wait "$deadline" || status=$?
-          echo "::group::The tests that wait out a deadline"; cat "$RUNNER_TEMP/deadline.log"; echo "::endgroup::"
-          exit "$status"
+      - run: cargo nextest run --workspace --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

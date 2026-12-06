@@ -1,8 +1,10 @@
-import { createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, hkdfSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto'
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js'
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 
 // The device side of the relay protocol's crypto (docs/reference/remote-relay.md §6), on node:crypto, except
-// ChaCha20-Poly1305: Electron's BoringSSL-based node:crypto has no such cipher, so frames use @noble/ciphers.
+// ChaCha20-Poly1305 (Electron's BoringSSL-based node:crypto has no such cipher: @noble/ciphers) and X-Wing
+// (ML-KEM-768 + X25519, which node:crypto lacks: @noble/post-quantum's `ml_kem768_x25519` is X-Wing).
 // Checked against docs/reference/fixtures/remote-relay-vectors.json, like the iPhone's `RelayCrypto`.
 
 export const b64url = (b: Uint8Array) => Buffer.from(b).toString('base64url')
@@ -15,14 +17,17 @@ const u64be = (n: number) => {
   return out
 }
 
-/** A raw 32-byte key as a KeyObject: PKCS#8 for a private key (fixed prefix + key), JWK for a public one. */
-const PKCS8 = { ed25519: '302e020100300506032b657004220420', x25519: '302e020100300506032b656e04220420' }
-export const privateKey = (kind: keyof typeof PKCS8, raw: Uint8Array) =>
-  createPrivateKey({ key: Buffer.concat([Buffer.from(PKCS8[kind], 'hex'), raw]), format: 'der', type: 'pkcs8' })
-const publicKey = (crv: 'Ed25519' | 'X25519', raw: Uint8Array) => createPublicKey({ key: { kty: 'OKP', crv, x: b64url(raw) }, format: 'jwk' })
+/** A raw 32-byte Ed25519 seed as a KeyObject (PKCS#8: a fixed prefix, then the seed). */
+const ED25519_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex')
+export const privateKey = (raw: Uint8Array) => createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, raw]), format: 'der', type: 'pkcs8' })
+const publicKey = (raw: Uint8Array) => createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: b64url(raw) }, format: 'jwk' })
 export const rawPublic = (key: KeyObject) => unb64url((createPublicKey(key).export({ format: 'jwk' }) as { x: string }).x)
 
 export const computerIdRaw = (hostSignPub: Uint8Array) => createHash('sha256').update(hostSignPub).digest().subarray(0, 16)
+
+/** X-Wing sizes (§6.2): a public key and a ciphertext, as the library defines them. */
+export const XWING_PUBLIC = xwing.lengths.publicKey!
+export const XWING_CIPHERTEXT = xwing.lengths.cipherText!
 
 /** The device's account key: an Ed25519 private key and its raw public key. */
 export interface DeviceKey {
@@ -35,21 +40,25 @@ export interface ChannelKeys {
   h2d: Buffer
 }
 
-/** §6.2 device side: `hello` to send, then `finish(welcome)` checks the computer's signature and derives the keys. */
-export function deviceHello(device: DeviceKey, hostSignPub: Uint8Array, eph: KeyObject = generateKeyPairSync('x25519').privateKey, n: Buffer = randomBytes(32)) {
+/**
+ * §6.2 device side: `hello` to send (with a new X-Wing key for this connection, from `seed`), then `finish(welcome)`
+ * checks the computer's signature, opens its X-Wing ciphertext and derives the keys.
+ */
+export function deviceHello(device: DeviceKey, hostSignPub: Uint8Array, seed: Uint8Array = randomBytes(32), n: Buffer = randomBytes(32)) {
   const cid = computerIdRaw(hostSignPub)
-  const ekD = rawPublic(eph)
-  const sig = sign(null, Buffer.concat([text('codync/hs1/v1'), cid, device.pub, ekD, n]), device.key)
+  const eph = xwing.keygen(seed)
+  const ekD = Buffer.from(eph.publicKey)
+  const sig = sign(null, Buffer.concat([text('codync/hs1/v2'), cid, device.pub, ekD, n]), device.key)
   return {
-    hello: { t: 'hello', v: 1, dk: b64url(device.pub), ek: b64url(ekD), n: b64url(n), sig: b64url(sig) },
-    finish(welcome: { ek: string; sig: string }): ChannelKeys {
-      const ekH = unb64url(welcome.ek)
-      const th = createHash('sha256').update(Buffer.concat([text('codync/hs2/v1'), cid, device.pub, ekD, n, ekH])).digest()
-      if (!verify(null, th, publicKey('Ed25519', hostSignPub), unb64url(welcome.sig))) throw new Error("The computer's signature doesn't match.")
-      const ss = diffieHellman({ privateKey: eph, publicKey: publicKey('X25519', ekH) })
-      if (ss.every((b) => b === 0)) throw new Error('Bad key exchange.')
+    hello: { t: 'hello', v: 2, dk: b64url(device.pub), ek: b64url(ekD), n: b64url(n), sig: b64url(sig) },
+    finish(welcome: { ct: string; sig: string }): ChannelKeys {
+      const ct = unb64url(welcome.ct)
+      if (ct.length !== XWING_CIPHERTEXT) throw new Error('Bad key exchange.')
+      const th = createHash('sha256').update(Buffer.concat([text('codync/hs2/v2'), cid, device.pub, ekD, n, ct])).digest()
+      if (!verify(null, th, publicKey(hostSignPub), unb64url(welcome.sig))) throw new Error("The computer's signature doesn't match.")
+      const ss = xwing.decapsulate(ct, eph.secretKey)
       const key = (info: string) => Buffer.from(hkdfSync('sha256', ss, th, info, 32))
-      return { d2h: key('codync/d2h/v1'), h2d: key('codync/h2d/v1') }
+      return { d2h: key('codync/d2h/v2'), h2d: key('codync/h2d/v2') }
     },
   }
 }

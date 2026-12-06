@@ -26,9 +26,10 @@ artifacts is told the current Messages paragraph once in the bot's own chat, rec
 instructions are rendered again (`context::Missing`).
 
 A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
-an artifact card there: a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
-updatedAt}}`. Older apps show the text. In a group chat or a request from another bot the artifact is saved and in the
-chat's Library, but no card is posted (`card` in the answer says so), and the bot mentions it in its reply. A quiet
+an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
+updatedAt}}`. Older apps show the text. In a request from another bot the artifact is saved and in the bot's Library,
+but no card is posted (`card` in the answer says so), and the bot mentions it in its reply. Wherever its card went, the
+artifact is the bot's: in the bot's Library, its `entryId` its newest card (in the bot's chat or a group's). A quiet
 update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 
 A message about an artifact is a reply to its card: `replyTo` carries the artifact id and quotes it under its current
@@ -49,6 +50,8 @@ title (`replies::quote`), and the bot reads `[Codync: this is about your artifac
     with files.
   - `readArtifact {botId, artifactId, offset}` → `{data: <base64>, size, artifact: Artifact}`, chunks of at most
     384 KiB like `readFile`.
+    `botId` is the chat showing it: the bot's, or a group for a member's card there (`artifacts::in_chat`), so the
+    apps read a card in a group the way they read one in a bot's chat; `renameArtifact` takes it the same way.
   - `renameArtifact {botId, artifactId, title}` → `{artifact}`. Titles are trimmed, 1–200 bytes, no control
     characters. The newest card (`entryId`) takes the new title too, so older apps and a cache that missed the rename
     show it.
@@ -58,7 +61,7 @@ title (`replies::quote`), and the bot reads `[Codync: this is about your artifac
   (no rewind), and older apps ignore it.
 - Additive: no `minApp` change. The apps show the Library only when the host's `hello` version is 2.25.0 or later
   (an older host has no `library`); cards need no check, since only those hosts post them.
-- Analytics: `artifact_published {change, card, quiet}` and the `library` and `artifact` screens
+- Analytics: `artifact_published {change, card, quiet, source}` (and on a failure `outcome: failed` with `error`) and the `library` and `artifact` screens
   ([analytics events](../reference/analytics-events.md)).
 
 ## Apps
@@ -82,7 +85,9 @@ All four clients show the same things; layout follows each platform.
     only cancels that, and the artifact stays open.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
-    (published in a group chat or another bot's request) has no message box: there is nothing to reply to.
+    (published in another bot's request) has no message box: there is nothing to reply to. The message goes to the
+    chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
+    group it is in, `replies::artifact_card_for`).
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.
 - **Library**: the chat's artifacts and the files shared in it, grouped Today / Yesterday / This week (the last
   seven days) / Earlier. An artifact row is the artifact symbol and its title, opens the viewer, and its menu has
@@ -101,4 +106,4 @@ a sandboxed frame: the chat window's content security policy would block an arti
 What it opens goes to the browser by the Viewer's rule (`https`, `http` and `mailto` only): from the viewer only, after
 a click or Return/Space; cards open nothing.
 
-Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, artifacts in group chats.
+Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, a group's own Library.

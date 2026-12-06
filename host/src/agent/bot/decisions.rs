@@ -1,6 +1,10 @@
-//! Choice waiters belong to the actor, so a click, typed answer, cancellation and turn end cannot answer twice.
+//! Choice cards belong to the actor, so a click, typed answer, cancellation and turn end cannot answer twice. Two
+//! kinds: `request_decision`'s card, which no call waits on (`open_card`: the choice becomes the asker's next message,
+//! docs/architecture/conversation-runtime.md), and the agent's own question (`elicitations`), whose protocol request
+//! waits on its card (`asked`) until it is answered or its turn ends.
 
 use super::Actor;
+use super::held::Held;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Asker, Expiry, Via};
 use crate::chat::replies;
@@ -11,41 +15,36 @@ use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
 use codync_agent::acp;
 use serde_json::{Map, Value, json};
-use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
-/// How near its deadline a chat's call counts as run out: a press then can't race the call's own timer.
-const RUN_OUT: Duration = Duration::from_secs(1);
-
+/// The agent's own question, waiting on its card.
 pub(super) struct Asked {
     reply: oneshot::Sender<Result<Value>>,
-    /// When the asking call stops waiting; none for the agent's own question (`elicitations`), which waits until it is
-    /// answered or its turn ends.
-    deadline: Option<Instant>,
-    asker: Asker,
+}
+
+/// `request_decision`'s card, open until the user answers it.
+pub(super) struct OpenCard {
+    pub(super) id: String,
+    /// The turn that asked it (its runtime's `started_at`): it asks one question.
+    asked_in: i64,
 }
 
 impl Actor {
-    pub(super) fn ask(
-        &mut self,
-        data: Value,
-        started_at: i64,
-        deadline: Instant,
-        reply: oneshot::Sender<Result<Value>>,
-    ) {
+    /// `request_decision`: its card in the running turn's chat, open until the user answers; the card's id.
+    pub(super) fn ask(&mut self, data: Value, started_at: i64) -> Result<String> {
         self.expire_abandoned_decisions();
-        if reply.is_closed() {
-            return;
-        }
-        if !self.can_ask() || self.hub.runtime(&self.cfg.id).started_at != Some(started_at) {
-            let _ = reply.send(Err(anyhow!("request_decision works only in the current turn of your own chat")));
-            return;
-        }
-        if !self.asked.is_empty() {
-            let _ = reply.send(Err(anyhow!("a decision is already waiting: ask one question at a time")));
-            return;
-        }
-        self.post_decision(data, Some(deadline), Asker::Tool, reply);
+        ensure!(
+            self.can_ask() && self.hub.runtime(&self.cfg.id).started_at == Some(started_at),
+            "request_decision works only in the current turn of your own chat"
+        );
+        let asked_here = self.open_card.as_ref().is_some_and(|card| card.asked_in == started_at);
+        ensure!(
+            self.asked.is_empty() && !asked_here,
+            "a decision is already waiting: ask one question at a time; its answer comes as a message"
+        );
+        let card = self.post_decision(data, Asker::Tool).ok_or_else(|| anyhow!("couldn't save the card"))?;
+        self.open_card = Some(OpenCard { id: card.id.clone(), asked_in: started_at });
+        Ok(card.id)
     }
 
     /// Whether the running turn may put a choice card in front of the user: one of the bot's own chat (a task's
@@ -58,29 +57,17 @@ impl Actor {
             && self.lane.chat == self.cfg.id
     }
 
-    /// Shows a card and waits for its answer on `reply`, telling the user it needs them.
-    pub(super) fn post_decision(
-        &mut self,
-        data: Value,
-        deadline: Option<Instant>,
-        asker: Asker,
-        reply: oneshot::Sender<Result<Value>>,
-    ) {
-        if let Some(open) = self.open_card.take() {
-            decision::expire(&self.hub, &open);
-            Expiry::AskedAgain.capture(&self.hub);
-        }
+    /// Shows a card, telling the user it needs them. A card that was open goes: one card waits at a time.
+    pub(super) fn post_decision(&mut self, data: Value, asker: Asker) -> Option<Entry> {
+        self.expire_open_card(Expiry::AskedAgain);
         self.close_seg();
         // A thread's card is answered by a press alone: what the user types in the chat is for the bot there.
-        let data = if self.cfg.is_thread() { decision::pressed_only(data) } else { data };
-        let Some(card) = self.add_for_user(EntryKind::Notice, data) else {
-            let _ = reply.send(Err(anyhow!("couldn't save the card")));
-            return;
-        };
+        let data = if self.cfg.cards_in_chat() { decision::pressed_only(data) } else { data };
+        let card = self.add_for_user(EntryKind::Notice, data)?;
         let question = card.data["question"].as_str().unwrap_or_default();
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
-            r.activity = format!("Asks: {question}");
+            r.activity = asks(question);
         });
         // Tapping it opens where the card is: the thread the user started, else its bot's chat.
         let chat = self.alert_target(self.chat_of(&card));
@@ -90,40 +77,37 @@ impl Actor {
             Event::DecisionAsked,
             Map::from_iter([("options".into(), decision::choices(&card).len().into()), ("asker".into(), json!(asker))]),
         );
-        self.asked.insert(card.id, Asked { reply, deadline, asker });
+        Some(card)
     }
 
+    /// The agent's own question on a card, its answer on `reply` (`elicitations`).
+    pub(super) fn ask_agents_question(&mut self, data: Value, reply: oneshot::Sender<Result<Value>>) {
+        match self.post_decision(data, Asker::Agent) {
+            Some(card) => {
+                self.asked.insert(card.id, Asked { reply });
+            }
+            None => {
+                let _ = reply.send(Err(anyhow!("couldn't save the card")));
+            }
+        }
+    }
+
+    /// The question of a card whose agent stopped waiting on it (it cancelled its request) expires.
     pub(super) fn expire_abandoned_decisions(&mut self) {
-        let now = Instant::now();
-        let thread = self.cfg.is_thread();
-        let gone: Vec<_> = self
-            .asked
-            .iter()
-            .filter(|(_, a)| a.reply.is_closed() || (!thread && a.deadline.is_some_and(|d| now + RUN_OUT >= d)))
-            .map(|(id, _)| id.clone())
-            .collect();
+        let gone: Vec<_> = self.asked.iter().filter(|(_, a)| a.reply.is_closed()).map(|(id, _)| id.clone()).collect();
         if gone.is_empty() {
             return;
         }
         for id in gone {
-            let Some(asked) = self.asked.remove(&id) else { continue };
-            // The call's own timeout drops it at its deadline; anything earlier is the agent cancelling.
-            let timed_out = asked.deadline.is_some_and(|d| now >= d);
-            // A chat's card outlives its call, which is told so (here, or by its own timeout at the deadline); a
-            // thread's ends with it (a press there has no next message to become), and so does the agent's own question.
-            if !thread && asked.asker == Asker::Tool && (timed_out || !asked.reply.is_closed()) {
-                let _ = asked.reply.send(Ok(decision::left_open()));
-                self.open_card = Some(id);
-                continue;
-            }
+            self.asked.remove(&id);
             decision::expire(&self.hub, &id);
-            (if timed_out { Expiry::Timeout } else { Expiry::Cancelled }).capture(&self.hub);
+            Expiry::Cancelled.capture(&self.hub);
         }
         self.continue_after_decision();
     }
 
+    /// The agent's questions stop waiting (`why`): their cards expire, and their requests hear so.
     pub(super) fn expire_decisions(&mut self, why: Expiry) {
-        // A call that already ran out leaves its card open rather than expired by this.
         self.expire_abandoned_decisions();
         for (id, asked) in std::mem::take(&mut self.asked) {
             decision::expire(&self.hub, &id);
@@ -131,6 +115,57 @@ impl Actor {
             why.capture(&self.hub);
         }
         self.continue_after_decision();
+    }
+
+    /// `request_decision`'s open card stops waiting (`why`), unanswered.
+    pub(super) fn expire_open_card(&mut self, why: Expiry) {
+        if let Some(open) = self.take_open_card() {
+            decision::expire(&self.hub, &open.id);
+            why.capture(&self.hub);
+        }
+    }
+
+    /// The open card no longer waits; between turns, a chat that then waits on no one reads idle again.
+    fn take_open_card(&mut self) -> Option<OpenCard> {
+        let open = self.open_card.take()?;
+        self.no_longer_asks();
+        Some(open)
+    }
+
+    /// A rewind took the open card away (`gone`: whether it took an entry): it no longer waits.
+    pub(super) fn drop_open_card_if(&mut self, gone: impl Fn(&str) -> bool) {
+        if self.open_card.as_ref().is_some_and(|card| gone(&card.id)) {
+            self.take_open_card();
+        }
+    }
+
+    /// What the chat needs between turns once its turn ended (`goes_on`: why its task goes on): what that waits on,
+    /// else a thread's open card's question. A bot's own chat reads idle between turns with its card open: every
+    /// client takes `needsYou` there for a running turn (its composer queues and offers Stop), and the card itself is
+    /// in the chat, its alert already sent.
+    pub(super) fn needs_after(&self, goes_on: Option<&Held>) -> Option<String> {
+        let thread = self.cfg.is_thread();
+        goes_on
+            .and_then(Held::needs)
+            .or_else(|| self.open_question().filter(|_| thread).map(|question| asks(&question)))
+    }
+
+    /// The question the open card asks while it waits for the user's choice.
+    pub(super) fn open_question(&self) -> Option<String> {
+        let card = decision::pending_card(&self.hub.store, &self.open_card.as_ref()?.id).ok()?;
+        Some(card.data["question"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Between turns, a chat that no longer waits on the user reads idle again.
+    fn no_longer_asks(&self) {
+        if self.turn.is_none() && self.relay.held.is_none() {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                if r.status == BotStatus::NeedsYou {
+                    r.status = BotStatus::Idle;
+                    r.activity.clear();
+                }
+            });
+        }
     }
 
     fn continue_after_decision(&self) {
@@ -144,7 +179,8 @@ impl Actor {
         }
     }
 
-    /// Returns the tool's acknowledged answer. It never queues `Cmd::Send`. `by`: the outside app that picked it.
+    /// The answer to the agent's own question, acknowledged. It never queues `Cmd::Send`. `by`: the outside app that
+    /// picked it.
     pub(super) fn decided(
         &mut self,
         id: &str,
@@ -155,7 +191,7 @@ impl Actor {
         self.expire_abandoned_decisions();
         let mut card = decision::pending_card(&self.hub.store, id)?;
         // A thread's card is in its bot's chat, numbered with that chat's turns.
-        let this_turn = self.cfg.is_thread() || self.turn == Some(card.turn);
+        let this_turn = self.cfg.cards_in_chat() || self.turn == Some(card.turn);
         if !self.asked.contains_key(id) || self.stop_requested || !this_turn {
             decision::expire(&self.hub, id);
             return Err(anyhow!("that card expired: no live call is waiting"));
@@ -212,7 +248,9 @@ impl Actor {
     /// The message also closes the open card (`close_open_card`), which may change the `text` it goes to the bot with.
     pub(super) fn try_decision_message(&mut self, lane: &Lane, entry_id: &str, text: &mut String) -> bool {
         self.expire_abandoned_decisions();
-        if lane.chat != self.cfg.id {
+        // A thread's card is answered by a press alone: a message in the thread is an ordinary message, which leaves it
+        // open.
+        if lane.chat != self.cfg.id || self.cfg.cards_in_chat() {
             return false;
         }
         let Some(entry) = self.hub.store.entry(entry_id) else { return false };
@@ -237,7 +275,7 @@ impl Actor {
             match self.decided(&id, text, Some(&entry), None) {
                 Ok(_) => return true,
                 Err(error) => {
-                    tracing::warn!(%error, "typed choice was not acknowledged");
+                    tracing::warn!(error = format!("{error:#}"), "typed choice was not acknowledged");
                     // Never send it again after delivery or a failed handoff.
                     return self.hub.store.entry(entry_id).is_some_and(|e| e.data["from"] == "decision");
                 }
@@ -247,27 +285,42 @@ impl Actor {
         false
     }
 
-    /// A press on the open card: answered, and the choice goes to the bot as the user's next message, quoting it.
+    /// A press on the open card: answered, and the choice goes to the asker as the user's next message, quoting it:
+    /// in the chat, a turn of its own; to a thread, a message in its thread, recorded in its bot's chat too.
     pub(super) fn answer_open_card(&mut self, id: &str, wanted: &str, by: Option<&StartedBy>) -> Result<Value> {
         let card = decision::pending_card(&self.hub.store, id)?;
-        let (choice, _) =
+        let (choice, via) =
             decision::answer_card(&card, wanted, false).ok_or_else(|| anyhow!("no such option on that card"))?;
-        self.open_card = None;
+        self.take_open_card();
         let mut data = json!({"text": choice, "from": "decision", "decisionId": id, "decisionChoice": choice,
             "replyTo": self.quote_card(&card)});
         if let Some(by) = by {
             by.mark(&mut data, &choice);
         }
-        self.answered_late(card, &choice)?;
-        crate::chat::messages::post(&self.hub, &self.cfg, data)?;
+        if self.cfg.cards_in_chat() {
+            // The thread hears it as its next message, unless its task ended first: then the card goes with it.
+            if let Err(error) = crate::chat::work::tell_choice(&self.hub, &self.cfg, data.clone()) {
+                decision::expire(&self.hub, id);
+                Expiry::TaskEnded.capture(&self.hub);
+                return Err(error);
+            }
+            self.answered_open(card.clone(), &choice, via)?;
+            // What the user chose shows under the card in the chat.
+            data["status"] = "sent".into();
+            self.hub.add_entry(&Lane { chat: card.bot_id.clone() }, EntryKind::User, card.turn, &data);
+        } else {
+            self.answered_open(card, &choice, via)?;
+            crate::chat::messages::post(&self.hub, &self.cfg, data)?;
+        }
+        self.continue_after_decision();
         Ok(json!({"choice": choice}))
     }
 
-    /// The user's message after the open card's call stopped waiting closes it. When it's their answer the card is
+    /// The user's message while the open card waits closes it. When it's their answer the card is
     /// answered and the message quotes its question: the prompt it then goes to the bot with comes back. Anything else
     /// expires it.
     fn close_open_card(&mut self, entry: &Entry) -> Option<String> {
-        let id = self.open_card.take()?;
+        let id = self.take_open_card()?.id;
         let card = decision::pending_card(&self.hub.store, &id).ok()?;
         let Some((choice, via)) = typed_answer(&card, entry).filter(|_| entry.data["from"].is_null()) else {
             decision::expire(&self.hub, &id);
@@ -279,8 +332,8 @@ impl Actor {
         data["decisionChoice"] = choice.clone().into();
         data["replyTo"] = self.quote_card(&card);
         let entry = self.hub.set_entry(&entry.id, &data)?;
-        if let Err(error) = self.answered_late(card, &choice) {
-            tracing::warn!(error = format!("{error:#}"), "late typed choice was not saved on its card");
+        if let Err(error) = self.answered_open(card, &choice, via) {
+            tracing::warn!(error = format!("{error:#}"), "typed choice was not saved on its card");
         }
         let prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &entry);
         // The bot gets the option even when the user typed its number.
@@ -292,12 +345,17 @@ impl Actor {
         replies::quote_of(&card.id, &self.cfg.id, card.data["question"].as_str().unwrap_or_default())
     }
 
-    fn answered_late(&self, mut card: Entry, choice: &str) -> Result<()> {
+    fn answered_open(&self, mut card: Entry, choice: &str, via: Via) -> Result<()> {
         decision::mark_answered(&mut card.data, choice);
         ensure!(self.hub.set_entry(&card.id, &card.data).is_some(), "couldn't save the card");
-        Via::Late.capture(&self.hub);
+        via.capture(&self.hub);
         Ok(())
     }
+}
+
+/// The activity of a chat whose card asks `question`.
+fn asks(question: &str) -> String {
+    format!("Asks: {question}")
 }
 
 /// What a typed message answers on `card`: plain text naming an option or its number, or the user's own words.

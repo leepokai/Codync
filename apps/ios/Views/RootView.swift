@@ -159,8 +159,12 @@ struct RootView: View {
                 NavigationStack(path: path) {
                     BotListView()
                         .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+                        // The list decides the bar, from the open chat: hidden on the chat itself, it came back only
+                        // once Back's transition had ended. The selection clears as Back starts, so the bar comes back
+                        // with the transition.
+                        .toolbar(accounts.selection == nil ? .visible : .hidden, for: .tabBar)
                         .navigationDestination(for: BotReference.self) { ref in
-                            ChatScreen(ref: ref).toolbar(.hidden, for: .tabBar)
+                            ChatScreen(ref: ref)
                         }
                 }
             }

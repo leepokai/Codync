@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Focus, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
+use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
@@ -85,6 +85,8 @@ pub struct ThreadSheet {
     pub sending: Option<(String, Vec<std::path::PathBuf>)>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
     pub pick: Option<String>,
+    /// The heading's link `↵` opens (`l` picks one): its place among [`App::thread_links`].
+    pub link: Option<usize>,
     /// When its pull request was last looked up again (`refreshThreadPr`).
     pub pr_asked: Instant,
     /// What the last look answered, with its task's `pr` when it was asked.
@@ -114,6 +116,7 @@ impl ThreadSheet {
             files: Vec::new(),
             sending: None,
             pick: None,
+            link: None,
             pr_asked: Instant::now(),
             pr_answer: None,
         }
@@ -132,13 +135,7 @@ impl ThreadSheet {
     /// Its task as the bot's box has it, else as its bot's Details page paged it (an older thread, past the bot's
     /// `work`); none once it was dropped.
     pub fn task<'a>(&self, app: &'a App) -> Option<&'a WorkTask> {
-        let older = || {
-            app.overlays.iter().find_map(|o| match o {
-                Overlay::Details(l) if l.bot == self.bot => l.older.rows.iter().find(|i| i.id == self.task),
-                _ => None,
-            })
-        };
-        app.bots.get(&self.bot)?.work.iter().find(|i| i.id == self.task).or_else(older)
+        app.task_of(&self.bot, &self.task)
     }
 
     /// `tab` (`up`) or `⇧tab`: the pick moves to the next line of what the thread put in the chat, up or down; the
@@ -166,10 +163,13 @@ impl App {
         self.lane(bot).into_iter().filter(|e| e.data["thread"]["id"] == thread && is_shared(e)).collect()
     }
 
-    /// What `s`'s thread put in its bot's chat that `wanted` takes and the chat's keys act on, as in the chat: the
-    /// picked one, else the newest.
+    /// What `s`'s thread put in its bot's chat, and the choice cards of its own transcript (a plan thread's), that
+    /// `wanted` takes and the chat's keys act on, as in the chat: the picked one, else the newest.
     fn thread_card(&self, s: &ThreadSheet, wanted: impl Fn(&Entry) -> bool) -> Option<Entry> {
-        card_to_answer(self.shared(&s.bot, &s.thread).into_iter().filter(|e| wanted(e)), s.pick.as_ref()).cloned()
+        let own = self.thread_entries.of(&s.thread).filter(|e| e.kind == Kind::Decision);
+        let mut cards: Vec<&Entry> = self.shared(&s.bot, &s.thread).into_iter().chain(own).collect();
+        cards.sort_by_key(|e| e.created_at);
+        card_to_answer(cards.into_iter().filter(|e| wanted(e)), s.pick.as_ref()).cloned()
     }
 
     /// The chat's keys on what the thread put in its bot's chat: y / a / n / N answer an approval (N then writes to
@@ -383,11 +383,7 @@ impl App {
         let pending = self.lane(&s.bot).into_iter().find(|e| e.id == entry).is_none_or(Entry::pending);
         self.leave_thread(s);
         self.overlays.clear();
-        self.select(&s.bot);
-        self.chat_page = true;
-        self.focus = Focus::Chat;
-        self.chat_scroll = 0;
-        self.pick = (!pending).then(|| entry.to_owned());
+        self.show_chat(&s.bot, (!pending).then(|| entry.to_owned()));
     }
 
     /// A key while the thread's composer has the keys.
@@ -420,8 +416,38 @@ impl App {
         if self.thread_card_key(&mut s, k, talks) {
             return Some(Overlay::Thread(s));
         }
+        let links = self.thread_links(&s);
         match k.code {
-            KeyCode::Tab | KeyCode::BackTab => s.step_pick(self, k.code == KeyCode::Tab),
+            KeyCode::Tab | KeyCode::BackTab => {
+                s.link = None;
+                s.step_pick(self, k.code == KeyCode::Tab);
+            }
+            // `l`: the heading's next link, round again after the last.
+            KeyCode::Char('l') if !links.is_empty() => {
+                s.pick = None;
+                s.link = Some(s.link.map_or(0, |at| (at + 1) % links.len()));
+            }
+            KeyCode::Enter if s.link.is_some() => {
+                if let Some(link) = s.link.and_then(|at| links.get(at)) {
+                    let bot = s.bot.clone();
+                    s.link = None;
+                    self.overlays.push(Overlay::Thread(s));
+                    self.open_plan_thread(&bot, &link.task);
+                    return None;
+                }
+                s.link = None;
+            }
+            KeyCode::Esc if s.link.is_some() => s.link = None,
+            // `P`: a plan thread's plan, over it.
+            KeyCode::Char('P') if task.as_ref().is_some_and(WorkTask::is_plan) => {
+                if task.as_ref().is_some_and(|t| t.plan_doc.is_some()) {
+                    let (bot, plan) = (s.bot.clone(), s.task.clone());
+                    self.overlays.push(Overlay::Thread(s));
+                    self.open_plan(&bot, &plan);
+                    return None;
+                }
+                self.flash("No plan saved yet");
+            }
             KeyCode::Enter if s.pick.is_some() => {
                 if let Some(entry) = s.pick.clone() {
                     self.show_in_chat(&s, &entry);
@@ -537,7 +563,7 @@ pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Msg, test_app};
+    use super::super::super::app::{Focus, Msg, test_app};
     use super::super::work::tests::{bot_with, key};
     use super::*;
 
@@ -892,5 +918,37 @@ mod tests {
         let n = app.overlays.len();
         assert!(matches!(app.overlays.last(), Some(Overlay::Agent(a)) if a.backend == "claude"), "the agent's sign-in");
         assert!(matches!(app.overlays.get(n - 2), Some(Overlay::Thread(_))), "over the thread");
+    }
+
+    #[tokio::test]
+    async fn a_plans_start_card_answers_with_the_card_keys_and_its_links_open_their_threads() {
+        let mut app = test_app();
+        let work = json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
+                "kind": "plan", "started": ["w"]},
+            {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w", "talk": true,
+                "fromPlan": {"task": "p", "version": 1}}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        let card = json!({"id": "start", "botId": "thread-p", "seq": 1, "rev": 1, "kind": "notice", "turn": 1,
+            "data": {"decision": true, "status": "pending", "question": "Start working on this plan?",
+                "choices": ["Start working", "Not yet"], "planStart": {"version": 1}}});
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": 1, "thread": "thread-p", "entry": card})));
+        let plan = app.bots["a"].work[0].clone();
+        app.open_thread("a", &plan);
+        key(&mut app, '1');
+        assert_eq!(app.answering.get("start").map(String::as_str), Some("Start working"), "in the plan thread");
+
+        // `l` picks its working thread's line, ↵ opens it over the plan, esc comes back.
+        key(&mut app, 'l');
+        assert_eq!(sheet(&app).link, Some(0));
+        key(&mut app, 'l');
+        assert_eq!(sheet(&app).link, Some(0), "one link: round to it again");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(sheet(&app).task, "w");
+        assert!(matches!(app.overlays.first(), Some(Overlay::Thread(s)) if s.task == "p" && s.link.is_none()));
+        // From the working thread, its plan.
+        key(&mut app, 'l');
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(sheet(&app).task, "p");
+        assert_eq!(app.overlays.len(), 3);
     }
 }

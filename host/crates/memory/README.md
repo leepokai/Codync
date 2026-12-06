@@ -18,11 +18,13 @@ Layered Markdown memory, clear write rules, and a record of every change.
 Specially designed for bot-based memory: the memory system the coding-agent bots in
 [Codync](https://github.com/leepokai/Codync) run on, as a standalone crate.
 
-- **It records the person, not the work.** Project knowledge stays in the harness's own files (`AGENTS.md`,
-  `CLAUDE.md`); the full conversation stays in your transcript.
+- **It records what makes the bot better next time, in the fewest tokens.** How the user wants work done
+  (`feedback/`: the rule, why, how to apply), decisions and where the work stands (`decisions.md`), where things
+  are (`reference/`), and who the user is, sorted into a folder per topic of work (`codync/feedback/testing.md`). What the code or `AGENTS.md` / `CLAUDE.md` already say stays out; the full
+  conversation stays in your transcript.
 - **Memory is Markdown files the bot keeps.** Each layer ("yours", shared by every bot, and each bot's own) is a
   folder: `MEMORY.md`, one short fact per line, which a session opens with in full within a token cap, and notes
-  on one topic each in topic folders (`health/allergies.md`), read when it comes up, the way a project keeps its
+  on one topic each in folders by kind (`feedback/testing.md`, `health/allergies.md`), read when it comes up, the way a project keeps its
   `CLAUDE.md` short and its `docs/` detailed. The bot edits them like any file; dreaming moves detail out of a
   nearly full `MEMORY.md` into the notes and leaves one line per topic pointing to its note
   (`Allergic to peanuts → health/allergies.md`), so memory is never full.

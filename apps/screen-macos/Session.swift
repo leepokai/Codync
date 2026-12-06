@@ -7,6 +7,7 @@ import IOKit.pwr_mgt
 @MainActor
 final class Session: NSObject {
     static let factory: RTCPeerConnectionFactory = {
+        RTCInitFieldTrialDictionary(["WebRTC-EnableDtlsPqc": kRTCFieldTrialEnabledValue])
         RTCInitializeSSL()
         return RTCPeerConnectionFactory(encoderFactory: ScreenEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
     }()

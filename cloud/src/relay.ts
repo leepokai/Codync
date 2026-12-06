@@ -19,6 +19,7 @@ import {
   ASSISTANT_TIMEOUT_MS,
   errorResponse,
   MAX_DEVICE_SOCKETS,
+  MAX_LISTENERS,
   MAX_PAIRING_SOCKETS,
   PAIRING_MAX_MESSAGES,
   PAIRING_TTL_MS,
@@ -37,6 +38,7 @@ import {
   type Attachment,
   type DeviceAttachment,
   type HostAttachment,
+  type ListenAttachment,
   type Msg,
 } from "./relay-wire";
 
@@ -77,6 +79,7 @@ export class ComputerRelay extends DurableObject<Env> {
     if (pathname === "/internal/block" && req.method === "POST") return this.block(req);
     if (pathname === "/internal/hook" && req.method === "POST") return this.hook(req);
     if (pathname === "/internal/assistant" && req.method === "POST") return this.assistant(req);
+    if (pathname === "/internal/listen") return this.acceptListener(req);
     if (pathname === "/internal/sleep" && req.method === "POST") return this.sleep(req);
     if (pathname === "/internal/awake" && req.method === "POST") {
       await this.takeBackHost(Date.now());
@@ -269,8 +272,25 @@ export class ComputerRelay extends DurableObject<Env> {
     // `client`: the assistant app its token was issued to; `address` and `label`: what the account calls it.
     const text = (v: unknown) => (typeof v === "string" ? v : undefined);
     const [client, address, label] = [text(body.client), text(body.address), text(body.label)];
-    const call = { t: "assistant.call", user: body.user, client, address, label, tool: body.tool, args: body.args ?? {} };
+    // `tasks`: the assistant's client takes a task for work that runs on (the Tasks extension), on this call.
+    const tasks = (body as { tasks?: unknown }).tasks === true;
+    const call = { t: "assistant.call", user: body.user, client, address, label, tool: body.tool, args: body.args ?? {}, tasks };
     return Response.json(await this.calls.ask(host, call, ASSISTANT_TIMEOUT_MS));
+  }
+
+  /**
+   * `GET /internal/listen?sub=` (WebSocket): a cloud assistant's task stream on this computer (§7.9). The host pushes
+   * each change as `assistant.task {sub, task}`, passed on here as `{task}`; the socket hibernates in between.
+   */
+  private acceptListener(req: Request): Response {
+    if ((req.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") return errorResponse(426, "upgradeRequired");
+    const sub = new URL(req.url).searchParams.get("sub") ?? "";
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(sub)) return errorResponse(400, "badRequest");
+    if (this.ctx.getWebSockets("listen").length >= MAX_LISTENERS) return errorResponse(429, "rateLimited");
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, ["listen", `sub:${sub}`]);
+    server.serializeAttachment({ role: "listen", sub, at: Date.now() } satisfies ListenAttachment);
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   // ---- messages ----
@@ -287,6 +307,8 @@ export class ComputerRelay extends DurableObject<Env> {
     }
     if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return this.safeClose(ws, 4002, "protocolError");
     if (a.role === "host") return this.onHost(ws, a, msg);
+    // A task stream only listens: its pings are answered without waking the DO.
+    if (a.role === "listen") return;
     return this.onDevice(ws, a, msg, message);
   }
 
@@ -323,6 +345,12 @@ export class ComputerRelay extends DurableObject<Env> {
       }
       case "assistant.result":
         return this.calls.answered(msg);
+      case "assistant.task": {
+        if (typeof msg.sub !== "string" || !msg.task || typeof msg.task !== "object") return;
+        const frame = JSON.stringify({ task: msg.task });
+        for (const l of this.ctx.getWebSockets(`sub:${msg.sub}`)) send(l, frame);
+        return;
+      }
       case "ping":
         return send(ws, PONG);
       default:
@@ -478,7 +506,7 @@ export class ComputerRelay extends DurableObject<Env> {
   private async gone(ws: WebSocket, a: Attachment, now: number): Promise<void> {
     if (a.role === "host") {
       if (a.ready) await this.hostOffline(now, ws);
-    } else {
+    } else if (a.role === "device") {
       this.rates.delete(a.link);
       send(this.readyHost(ws), JSON.stringify({ t: "close", link: a.link }));
     }

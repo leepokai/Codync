@@ -1,0 +1,48 @@
+# A fallback can be the bot's own agent on its own login, on another model (Opus, then Sonnet on one account): the row
+# shows that model, is edited in place like any other, and the host keeps it. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags fallbacks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - fallbacks
+onFlowComplete:
+  - runScript:
+      file: fallback-same-login.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: fallback-same-login.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+# The fallback row: the bot's own agent and login, on its own model.
+- scrollUntilVisible:
+    element: "Kimi Code.* · small"
+- tapOn: "Kimi Code.* · small"
+# Another model on the same login: the agent's default (not a "Default login profile" picker above the list).
+- scrollUntilVisible:
+    element: "Default(?! login profile).*"
+- tapOn: "Default(?! login profile).*"
+- extendedWaitUntil:
+    visible: "Kimi Code.* · Default.*"
+    timeout: 5000
+- runScript:
+    file: fallback-same-login.js
+    env:
+      STEP: saved

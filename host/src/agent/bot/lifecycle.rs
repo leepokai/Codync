@@ -1,5 +1,5 @@
-//! Idle agents give their resources back. A session unused for the agent's [`IdleStop`] is closed (a routine run's
-//! as soon as the run ends); once every session is idle, or a routine run ends with none other open
+//! Idle agents give their resources back. A session unused for the agent's [`IdleStop`] is closed (a thread's
+//! as soon as its turn ends); once every session is idle, or a thread's turn ends with none other open
 //! or with its session left open (an agent that can't close one), the agent stops with everything it started.
 //! The next message starts the agent again and reopens the session, so the conversation carries on.
 //! Agents that can't reopen a session keep everything: stopping them would lose the conversation.
@@ -144,7 +144,7 @@ impl Actor {
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
-            return self.ask_idle_report();
+            return self.settle_at_idle();
         }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
@@ -157,31 +157,29 @@ impl Actor {
         }
     }
 
-    /// A thread's agent came to its idle stop while its task still works: nothing it reports or runs detached is left,
-    /// and the turn it should have begun by itself to report never came. Stopping it would leave the task working with
-    /// nothing behind it (the hourly look would fail it as lost), so the thread is asked for its report instead, in
-    /// the same agent and session.
-    fn ask_idle_report(&self) {
-        let ended = self.background_ended_at.map(|at| at.elapsed().as_secs() / 60);
-        tracing::warn!(bot = %self.cfg.id, background_ended_minutes = ?ended, "a thread's task still works at its idle stop");
-        crate::analytics::thread_idle_report(&self.hub, &self.cfg.backend, ended);
-        crate::chat::work::ask_idle_report(&self.hub, &self.cfg);
+    /// A thread's agent came to its idle stop while its task still works, with nothing running, waiting or asked for:
+    /// a task with no phase, which no turn's end put in one (`thread_phase_invalid`). Stopping it would leave the task
+    /// working with nothing behind it, so the thread is asked for its report instead, in the same agent and session.
+    fn settle_at_idle(&self) {
+        tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
+        crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
+        crate::chat::work::settle(&self.hub, &self.cfg, crate::chat::work::SettleWhy::Invalid);
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
-    /// reset, the network) or a sign-in. Asking it for its report then would only fail again, or report work that
-    /// never ran.
-    fn held(&self) -> bool {
+    /// reset, the network), a sign-in or an answer (its card's, its chat's). Asking it for its report then would only
+    /// fail again, or report work that never ran.
+    pub(super) fn held(&self) -> bool {
         crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
+            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
             || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
     }
 
     /// Work the agent ran in the background just ended (`background_tasks`): its idle stop counts from now, not from
-    /// its last turn's end, which may be long past. Else the stop would come at once, before the turn the agent begins
-    /// by itself to answer that work, and leave its task working with nothing behind it.
+    /// its last turn's end, which may be long past, so it never comes before the turn the agent begins by itself to
+    /// answer that work.
     pub(super) fn idle_from_now(&mut self) {
         let now = Instant::now();
-        self.background_ended_at = Some(now);
         if let Some(conn) = self.conn.as_mut() {
             conn.loaded.values_mut().for_each(|used| *used = now);
             conn.started = now;
@@ -219,20 +217,16 @@ impl Actor {
             && self.queue.is_empty()
             && self.perms.is_empty()
             && self.asked.is_empty()
-            && self.active_request.is_none()
             && self.active_group.is_none()
-            && self.active_routine.is_none()
             && self.active_workflow.is_none()
-            && self.routine_completion.is_none()
             && self.cancel_deadline.is_none()
             && !self.runs_in_background()
     }
 
-    /// A routine run's session is spent once the run is. When it was the only session open and nothing waits, the
-    /// agent ran just for the run and stops with it, with everything it started; otherwise the session alone closes,
-    /// so a bot on a short schedule doesn't hold a set of MCP servers per run until its idle stop. One the agent couldn't
-    /// close (Cursor can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]): the main
-    /// chat reopens its own session on its next turn.
+    /// A thread's session is spent once its turn is. When it was the only session open and nothing waits, the agent
+    /// ran just for that turn and stops with it, with everything it started; otherwise the session alone closes, so a
+    /// thread doesn't hold a set of MCP servers per session until its idle stop. One the agent couldn't close (Cursor
+    /// can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]).
     pub(super) async fn release_spent(&mut self, sid: &str) {
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {

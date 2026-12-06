@@ -14,31 +14,36 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod dream;
 pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
 mod observe;
+mod refused;
 pub mod reported;
 mod session;
 mod side;
 mod turns;
 
+pub use dream::{dream_failed, dream_ran, failure as failure_category, memory_tool};
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
-    cloud_sleep_asked, device_paired, discovery_failed, host_started, join_from_phone_answered, login_path_checked,
-    phone_connected, remote_screen_finished,
+    cloud_sleep_asked, device_paired, discovery_failed, handshake_failed, host_started, join_from_phone_answered,
+    login_path_checked, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
+pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
-    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, TurnEnd, TurnOutcome, TurnSource,
-    agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_switched_by_user, chat_model_picked,
-    context_compacted, fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, resend, skill_command_sent, thread_idle_report, turn_finished,
+    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome,
+    TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,
+    agent_switched_by_user, chat_model_picked, context_compacted, fallback_flapped, handoff_carried, memory_notice,
+    message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, resend,
+    skill_command_sent, thread_phase_invalid, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

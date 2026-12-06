@@ -3,6 +3,7 @@ import { chatFallback, chatRun, fallbackNames, fallbackPhrase, sameLogin, seatRe
 import { fill } from '@shared/fill'
 import { draftOf, type Bot, type ModelPick, type Resting } from '@shared/models'
 import { threadFallback, type WorkTask } from '@shared/work'
+import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -124,7 +125,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const status: PickerStatus | null = state
     ? fallbackStatus(state, name, now, tr, () => store.switchBack(botId, task.id), follow)
     : follow.length ? { fallback: false, back: false, line: tr('Picked for this thread'), actions: follow } : null
-  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} />
+  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} readOnly={isPlan(task)} />
 }
 
 /** An agent's default model, with no settings: where another agent starts. */
@@ -140,8 +141,8 @@ function restNote(resting: Resting[], login: Login, now: number, tr: (text: stri
 
 /** The panel's status row on a fallback (`fallbackPhrase`), with Switch back to the head of its chain, then `more`. */
 function fallbackStatus(state: FallbackState, name: (login: Login, own: boolean) => string, now: number, tr: (text: string) => string, switchBack: () => void, more: PickerStatus['actions'] = []): PickerStatus {
-  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name).own }), action: switchBack }
-  const phrase = fallbackPhrase(state, name, now)
+  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name, tr('Default')).own }), action: switchBack }
+  const phrase = fallbackPhrase(state, name, now, tr('Default'))
   return { fallback: true, back: state.headBack, line: fill(tr(phrase.key), phrase.values), actions: [back, ...more] }
 }
 

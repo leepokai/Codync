@@ -151,7 +151,7 @@ public struct NewThreadView: View {
     }
 
     /// What it runs on, in the box's row: who it's with, the folder, then the model; scrolled sideways where the row
-    /// is too narrow for them.
+    /// is too narrow for them, opening at who it's with (as Android's and the desktop's).
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
@@ -163,7 +163,6 @@ public struct NewThreadView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.trailing)
     }
 
     /// The folder it works in when none is picked: the bot's default project, else its own folder; without a bot nil,

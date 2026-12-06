@@ -253,3 +253,13 @@
   opacity: 1;
   pointer-events: auto;
 }
+
+/* What a row outside the bot's seats says behind its info button (WorkRows.tsx). */
+.outside-info {
+  padding: 12px 14px;
+}
+
+/* A plan thread's first message: the chat's messages it opened with, folded above it. */
+.work-thread-from-chat {
+  align-self: stretch;
+}

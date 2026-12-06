@@ -323,7 +323,7 @@ final class OpenAIRealtimeEngine: VoiceEngine {
     }
 
     private static let factory: RTCPeerConnectionFactory = {
-        RTCInitializeSSL()
+        WebRtcSupport.prepare()
         return RTCPeerConnectionFactory()
     }()
 

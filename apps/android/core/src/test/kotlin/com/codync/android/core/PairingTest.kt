@@ -8,8 +8,8 @@ class PairingTest {
     private val fixture = vectors()
     private val keys = fixture.getValue("keys").let { it as kotlinx.serialization.json.JsonObject }
     private val params = linkedMapOf(
-        "v" to "3", "id" to requireNotNull(keys.text("computerId")), "name" to "Fixture computer",
-        "sk" to requireNotNull(keys.text("hostSignPub")), "bk" to requireNotNull(keys.text("hostBoxPub")),
+        "v" to "4", "id" to requireNotNull(keys.text("computerId")), "name" to "Fixture computer",
+        "sk" to requireNotNull(keys.text("hostSignPub")),
         "code" to ByteArray(16) { 8 }.base64Url(), "urls" to "http://192.168.1.2:19222,https://example.test:19222",
         "cloud" to "https://cloud.example.test",
     )
@@ -29,6 +29,8 @@ class PairingTest {
         assertEquals(params["name"], pairing.computer.name)
         assertEquals(2, pairing.computer.urls.size)
         assertEquals(params["cloud"], pairing.computer.cloud)
+        // No mailbox key in the link: only the computer's own hello over the channel pins one.
+        assertEquals(null, pairing.computer.boxKey)
         assertEquals(fixture.getValue("pairing").let { it as kotlinx.serialization.json.JsonObject }.text("offerId"), pairing.offerId)
     }
 
@@ -62,7 +64,7 @@ class PairingTest {
     }
 
     @Test fun `altered pins damaged keys obsolete links and duplicate fields are rejected`() {
-        for (fields in listOf(params + ("id" to "invalid"), params + ("sk" to "invalid"), params + ("bk" to "invalid"),
+        for (fields in listOf(params + ("id" to "invalid"), params + ("sk" to "invalid"),
             params + ("code" to "invalid"), params + ("v" to "2"), params + ("cloud" to "http://example.test"),
             params + ("cloud" to "https://user:password@example.test"))) {
             assertFails<IllegalArgumentException> { Pairing.parse(link(fields), "codync") }
@@ -75,6 +77,8 @@ class PairingTest {
         fun kind(text: String) = assertFails<PairingProblem> { Pairing.parse(text, "codync") }.kind
         assertEquals(PairingProblem.Kind.NotPairingLink, kind("https://example.test/?v=3"))
         assertEquals(PairingProblem.Kind.OutdatedHost, kind(link(params + ("v" to "2"))))
+        // A host from before X-Wing (2.58.1) shows a v3 link with its classical box key.
+        assertEquals(PairingProblem.Kind.OutdatedHost, kind(link(params + ("v" to "3") + ("bk" to ByteArray(32) { 2 }.base64Url()))))
         assertEquals(PairingProblem.Kind.Invalid, kind(link(params + ("sk" to "invalid"))))
     }
 

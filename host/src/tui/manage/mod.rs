@@ -22,6 +22,7 @@ mod network_rules;
 mod network_setup;
 mod older;
 mod pages;
+mod plan;
 mod replies;
 mod routines;
 mod scroll;
@@ -53,6 +54,7 @@ pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
 pub use older::OlderThreads;
 pub use pages::Page;
+pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
@@ -102,6 +104,8 @@ pub enum Reply {
     CallEntries(String),
     /// A thread's transcript (`threadEntries`), by thread id.
     ThreadEntries(String),
+    /// `readPlan` for a plan thread's sheet, by the plan's task id.
+    Plan(String),
     /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
     /// the host has the message.
     ThreadSent(String),

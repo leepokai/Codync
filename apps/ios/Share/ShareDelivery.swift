@@ -40,6 +40,8 @@ enum ShareDelivery {
             throw Failure.unreachable
         case let .unauthorized(message):
             throw Failure(kind: .unauthorized, message: message)
+        case let .refused(mismatch):
+            throw Failure(kind: .unauthorized, message: HostError.versionRefused(mismatch).localizedDescription)
         }
     }
 

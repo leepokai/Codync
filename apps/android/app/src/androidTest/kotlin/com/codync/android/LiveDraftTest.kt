@@ -65,7 +65,7 @@ class LiveDraftTest {
             assertFalse(store.state.value.drafts.containsKey(bot.id))
             compose.waitUntil(10_000) { book.read().none { it.nonce == nonce } }
             compose.waitUntil(30_000) { store.state.value.entries.any { it.botId == bot.id && it.kind == "permission" && it.status == "pending" } }
-            compose.onNodeWithText("Allow once").performClick()
+            compose.onNodeWithText("Allow").performClick()
             compose.waitUntil(30_000) { store.state.value.entries.any { it.botId == bot.id && it.seq > sent.seq && it.kind == "agent" && it.isChat } }
             compose.waitUntil(10_000) { book.read().none { it.botId == bot.id } }
             metadata.delete()

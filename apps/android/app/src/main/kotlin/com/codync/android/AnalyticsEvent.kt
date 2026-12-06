@@ -6,6 +6,8 @@ import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
+import com.codync.android.core.VersionMismatch
+import com.codync.android.core.VersionRefusal
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -46,8 +48,21 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("provider" to provider.json)
     }
     data object SignedOut : AnalyticsEvent("signed_out")
+    /** The app's Conscrypt didn't load at launch ([error]: the exception's type), so its TLS isn't post-quantum. */
+    data class PostQuantumTlsUnavailable(val error: String) : AnalyticsEvent("pq_tls_unavailable") {
+        override val properties get() = mapOf("error" to JsonPrimitive(error))
+    }
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
+    data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
+        override val properties get() = mapOf("needs" to needs.json)
+
+        companion object {
+            fun of(refusal: VersionRefusal) = ChannelVersionRefused(
+                if (refusal.mismatch(BuildConfig.VERSION_NAME) is VersionMismatch.UpdateHost) UpdateSide.Host else UpdateSide.App)
+        }
+    }
     data object AddToAccountAsked : AnalyticsEvent("add_to_account_asked")
     data object AddToAccountCompleted : AnalyticsEvent("add_to_account_completed")
     data class AddToAccountFailed(val reason: AddToAccountFailure) : AnalyticsEvent("add_to_account_failed") {
@@ -206,6 +221,10 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
+    data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
+        override val properties get() = mapOf("files" to JsonPrimitive(files))
+    }
     /** Find in a conversation opened (iOS `conversationFindOpened`). */
     data object ConversationFindOpened : AnalyticsEvent("conversation_find_opened")
     /** A search in the find bar settled: whether it found anything, never the text (iOS `conversationFindSearched`). */
@@ -226,6 +245,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
+    /** The Threads list moved as a computer's first answer came after launch (iOS `threadListMovedOnOpen`). The `_without_copy`
+     *  causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet. */
+    data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {
+        override val properties get() = mapOf("cause" to cause.json)
+    }
     /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
     data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
         override val properties get() = mapOf("open" to JsonPrimitive(open))
@@ -234,14 +258,38 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object BotUnhiddenFromList : AnalyticsEvent("bot_unhidden") {
         override val properties get() = mapOf("source" to JsonPrimitive("list"))
     }
-    /** The message box took a picked skill out whole: its chip, or Backspace at a skill word's end (iOS `skillChipRemoved`).
-     *  [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which skill. */
+    /** The message box took a command out whole: Backspace at the end of its capsule, a skill's or any command leading the box
+     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which
+     *  command. */
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
+    }
+    /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
+    data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
+        override val properties get() = mapOf("version" to JsonPrimitive(version))
+    }
+    /** A plan link under a thread's bar was tapped: the thread it names ([to]) and whether it opened over the thread the link
+     *  is on ([stacked]), so Back returns there; it opened in that thread's place until 2.58.1 (iOS `planLinkOpened`). */
+    data class PlanLinkOpened(val to: PlanLink, val stacked: Boolean) : AnalyticsEvent("plan_link_opened") {
+        override val properties get() = mapOf("to" to to.json, "stacked" to JsonPrimitive(stacked))
     }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
+    data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
+     *  found or not. */
+    data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
+        override val properties get() = mapOf("target" to target.json)
+    }
+    /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
+     *  group chat. */
+    data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
+        override val properties get() = mapOf("kind" to kind.json)
     }
     /** A tap on a computer's heading in the bot list: what it did (iOS `computerHeadingTapped`). */
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
@@ -253,7 +301,26 @@ internal sealed class AnalyticsEvent(val name: String) {
 internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
-internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
+
+/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
+internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
+internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+/** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
+internal enum class ThreadListMove(override val wire: String) : CatalogValue {
+    StatusWithoutCopy("status_without_copy"), StatusSwitched("status_switched"), OlderWithoutCopy("older_without_copy");
+
+    companion object {
+        /** The first hello's switch ([now]) against the one the list opened sorted by ([shown], from the copy [cached]): null when they agree. */
+        fun status(shown: Boolean, cached: Boolean?, now: Boolean): ThreadListMove? =
+            if (shown == now) null else if (cached == null) StatusWithoutCopy else StatusSwitched
+
+        /** The first page since launch ([opening]) onto a list that listed none: null unless it brought rows. */
+        fun older(opening: Boolean, listed: Boolean, paged: Boolean): ThreadListMove? = OlderWithoutCopy.takeIf { opening && !listed && paged }
+    }
+}
+
+internal enum class NeedsYouTarget(override val wire: String) : CatalogValue { Thread("thread"), Card("card"), NoCard("no_card") }
 
 private val CatalogValue.json get() = JsonPrimitive(wire)
 
@@ -277,6 +344,9 @@ internal enum class OnboardingVia(override val wire: String) : CatalogValue { Pa
 internal enum class SignInProvider(override val wire: String) : CatalogValue { Apple("apple"), Google("google"), GitHub("github"), Hosted("hosted") }
 
 /** The signed-out pairings' keys at sign-in: [Moved] with them, or listed to be scanned again ([Rescan]). */
+/** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
+internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
+
 internal enum class MovedKeys(override val wire: String) : CatalogValue { Moved("moved"), Rescan("rescan") }
 
 /** Why Google Play's in-app review failed, from its `ReviewErrorCode`. */

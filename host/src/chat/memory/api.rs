@@ -47,6 +47,7 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
         "bot": layer(Some(bot))?,
         "files": super::file_api::listing(hub, cfg)?,
         "dreams": hub.store.memory_read(|c| codync_mem::dream::recent(c, bot, DREAMS_SHOWN))?,
+        "dreamFailure": super::dream::failure(&hub.store, bot),
         "projectMemory": project_memory(cfg),
         "memoryRev": hub.store.memory_rev(),
     }))
@@ -96,7 +97,7 @@ fn project_memory(cfg: &BotConfig) -> Value {
         Ok(text) => json!({"path": path.to_string_lossy(), "text": text}),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({"path": path.to_string_lossy(), "text": ""}),
         Err(error) => {
-            tracing::warn!(%error, "couldn't read Claude Code's memory");
+            tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's memory");
             Value::Null
         }
     }

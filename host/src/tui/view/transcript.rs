@@ -7,11 +7,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Outcome, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
+use super::avatar::{Mood, large, person};
 use super::buffer::u;
 use super::chat::with_bg;
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
-use super::style::{FACE, bot_color, face_style, person, spin, theme};
+use super::style::{bot_color, spin, theme};
 use super::time::clock;
 use super::usage::when_future;
 
@@ -116,8 +117,8 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     let t = theme();
     out.lines.push(Line::default());
     if !b.group {
-        for row in FACE {
-            out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(row, face_style(&b.color))]));
+        for row in large(&b.shape, &b.color, Mood::Idle) {
+            out.lines.push(Line::from([vec![Span::raw("  ")], row.spans].concat()));
         }
         out.lines.push(Line::default());
     }
@@ -151,8 +152,22 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
 /// A message's text, which find searches.
 fn message_text(out: &mut Built, e: &Entry, width: usize) {
     let text_from = out.lines.len();
-    out.lines.extend(md::render(e.text(), width, 1));
+    let text = group_task_text(e);
+    out.lines.extend(md::render(text.as_deref().unwrap_or(e.text()), width, 1));
     out.texts.push((text_from, out.lines.len()));
+}
+
+/// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
+/// stands, its title, and the first line of its result.
+fn group_task_text(e: &Entry) -> Option<String> {
+    use serde::Deserialize;
+    let marker = &e.data["groupTask"];
+    let status = crate::chat::group::work::Line::deserialize(&marker["status"]).ok()?;
+    let line = fill(&tr(status.template()), &[("title", marker["title"].as_str()?)]);
+    Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
+        Some(summary) => format!("{line}\n\n{summary}"),
+        None => line,
+    })
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
@@ -184,11 +199,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let mut body = if e.text().is_empty() {
                 vec![]
             } else {
-                // The skills it named stand out as the composer drew them (the apps' chips).
+                // The commands it named stand out as the composer drew them (the apps' capsules).
                 let spans: Vec<Span> = app
-                    .skill_pieces(e.text(), crate::market::Words::of(&e.data))
+                    .capsule_pieces(e.text(), crate::market::Words::of(&e.data))
                     .into_iter()
-                    .map(|(skill, s)| Span::styled(s.to_owned(), if skill { t.chip() } else { t.text }))
+                    .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
                     .collect();
                 md::wrap(&spans, width.saturating_sub(1), &[Span::raw(" › ")], &[Span::raw("   ")])
             };
@@ -295,6 +310,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.data["memoryFile"].is_object()
                 || e.data["compaction"].is_object()
                 || e.data["handoff"]["status"] == "kept" => {}
+        // Where the user started a new session: the lines above it stay, but its agent heard none of them.
+        Kind::Notice if e.data["newSession"] == true => {
+            gap(out);
+            out.lines.push(Line::from(Span::styled(divider(&e.notice_text(), width), t.dim)));
+        }
         Kind::Notice => {
             let from = out.lines.len();
             if let Some(x) = Exchange::of(&b.id, e) {
@@ -339,6 +359,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · F tries again", e.notice_text())
             } else if e.continues() {
                 format!("{} · F continues", e.notice_text())
+            } else if e.plan_thread().is_some() {
+                format!("{} · {}", e.notice_text(), tr("↵ opens"))
             } else {
                 e.notice_text()
             };
@@ -379,12 +401,20 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }
         }
         _ => {}
     }
+}
+
+/// `label` centered on a rule as wide as `width`: `──── New session ────`.
+fn divider(label: &str, width: usize) -> String {
+    let rule = width.saturating_sub(w(label) + 2);
+    let left = rule / 2;
+    format!("{} {label} {}", "─".repeat(left), "─".repeat(rule - left))
 }
 
 /// A notice of one model of a login reaching its own limit while the login carries on with the next one

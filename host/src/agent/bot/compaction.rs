@@ -153,14 +153,12 @@ impl Actor {
             && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
     }
 
-    /// The bot's own chat, not a room, a routine or another bot's request: the conversation the user comes
+    /// The bot's own chat, not a room or a workflow step: the conversation the user comes
     /// back to, and the only one compacted ahead of time.
     fn in_main_chat(&self) -> bool {
         self.lane.chat == self.cfg.id
             && self.active_group.is_none()
-            && self.active_routine.is_none()
             && self.active_workflow.is_none()
-            && self.active_request.is_none()
             && self.turn_session.is_some()
             && self.turn_session == self.session_id
     }
@@ -237,7 +235,7 @@ impl Actor {
     pub(super) fn track_usage(&mut self, used: u64, size: u64) {
         let Some(sid) = self.turn_session.clone() else { return };
         // A thread's header shows how full its conversation is.
-        if crate::store::is_thread_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };

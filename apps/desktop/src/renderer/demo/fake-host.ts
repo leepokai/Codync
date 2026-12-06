@@ -1,16 +1,20 @@
 import { AUTO_MODE } from '@shared/agent-mode'
+import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
 import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
+import * as catalog from './catalog'
+import { DemoMcpClients } from './mcp-clients'
+import { demoModels } from './models'
+import { DemoNetwork } from './network'
+import { demoOnly, demoRefusal } from './notice'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
 // host's JSON shapes (host/src/api/), and the events stream (hello, then catch-up in rev
 // order, then live). Every mutation stamps a global rev, like the real host.
 
 const TYPING_MS = 1500
-
-export const DEMO_UNAVAILABLE = 'Not available in the web demo. Install Codync to use this.'
 
 export class FakeHost {
   private rev = 0
@@ -19,6 +23,8 @@ export class FakeHost {
   private entries: Entry[] = []
   /** The threads' transcripts, each entry under its thread's id. */
   private threadEntries: Entry[] = []
+  /** The seeded plan threads' plans, by task id. */
+  private plans = new Map<string, { title: string; text: string; savedAt: number }>()
   private listeners = new Set<(line: string) => void>()
   private turns = new Map<string, number>()
   private nextReply = new Map<string, number>()
@@ -27,15 +33,19 @@ export class FakeHost {
   private threadKeepDays = 30
   private botThreadStatus = false
   private autoResend = true
+  private readonly network: DemoNetwork
+  private readonly mcpClients = new DemoMcpClients()
 
   constructor(
     readonly version: string,
     private readonly computer: story.DemoComputer,
     now = Date.now(),
   ) {
+    // A change goes out as the host's `network` event, like a member's presence would.
+    this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '' } : { ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false }
+      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -55,11 +65,13 @@ export class FakeHost {
       const [task] = normalizeWork([{
         id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
         result: t.result ?? '', talk: t.origin === 'user', source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
+        ...(t.plan ? { kind: 'plan', hold: 'mode', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 } } : {}),
       }])
       if (task) bot.work = [...bot.work, task]
+      if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
       t.said.forEach((line, at) => {
         const time = startedAt + at * 60_000
-        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
+        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
       })
     }
   }
@@ -76,7 +88,7 @@ export class FakeHost {
       ...[...this.bots.values()].filter((b) => b.rev > since).map((b) => ({ rev: b.rev, line: { type: 'bot', rev: b.rev, bot: this.botJSON(b) } })),
       ...this.entries.filter((e) => e.rev > since).map((e) => ({ rev: e.rev, line: { type: 'entry', rev: e.rev, entry: e } })),
     ].sort((a, b) => a.rev - b.rev)
-    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null }
+    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current }
     let open = true
     const listener = (line: string) => open && onData(line)
     setTimeout(() => {
@@ -204,18 +216,23 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+    const answered = this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
+    if (answered) return answered
     switch (method) {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, command: 'codex', installHint: '' },
           ],
         }
       case 'accessRequests':
+      case 'pairingRequests':
         return { requests: [] }
+      case 'agentModels':
+        return demoModels(str('backend'))
       case 'cloudStatus':
         return { enabled: false }
       case 'usage':
@@ -264,8 +281,13 @@ export class FakeHost {
         this.settle(id)
         return {}
       }
-      case 'newSession':
+      case 'newSession': {
+        const id = str('botId')
+        this.turns.set(id, (this.turns.get(id) ?? 0) + 1)
+        this.settle(id)
+        this.add({ botId: id, kind: 'notice', data: { text: 'New session', newSession: true } })
         return {}
+      }
       // The demo's bots keep no folder versions: only the chat goes back.
       case 'rewindPoint':
         return { folder: false }
@@ -334,15 +356,11 @@ export class FakeHost {
         return { routines: [], runs: [] }
       case 'agentGear':
         return { skills: [], connectors: [], rules: [], plugins: [] }
-      case 'skills':
-      case 'connectors':
-      case 'marketSkills':
-      case 'marketConnectors':
       case 'credentialLogins':
       case 'composioToolkits':
         return { items: [] }
       case 'devices':
-        return { devices: [] }
+        return { devices: story.devices(this.computer, Date.now()) }
       case 'voiceStatus':
         return { providers: [] }
       case 'composioStatus':
@@ -366,12 +384,48 @@ export class FakeHost {
         return { enabled: this.autoResend }
       case 'threadEntries':
         return { entries: this.threadEntries.filter((e) => e.botId === str('threadId')) }
+      case 'readPlan': {
+        const plan = this.plans.get(str('taskId'))
+        if (!plan) throw fail('no plan saved yet')
+        return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
+      }
+      case 'screenStatus':
+        return story.screenStatus
+      case 'agentInstall':
+        return story.agentInstall(str('backend'))
+      // The demo's threads opened no pull requests.
+      case 'refreshThreadPr':
+        return {}
       case 'olderThreads':
         return { threads: [], more: false }
+      case 'library':
+        return { items: [] }
+      case 'workflows':
+        return { workflows: [] }
+      case 'lastPlainThread':
+        return { setup: null }
       case 'track':
         return {}
+      // A code no phone can use: the pairing sheet shows what a real one looks like.
+      case 'pairing':
+        return demoOnly({ pairingUrl: 'https://codync.dev/download', urls: ['192.168.1.24:19222'], expiresAt: Date.now() + 5 * 60_000 })
+      // What only the installed app does, where the caller ignores the answer: the notice, and nothing happens.
+      case 'installSkill':
+      case 'removeSkill':
+      case 'removeConnector':
+        return demoOnly()
+      // What only the installed app does, where the caller reads the answer: the notice, and the caller stops.
+      case 'installConnector':
+      case 'importConnectors':
+      case 'connectorSignIn':
+      case 'startThread':
+      case 'botTerminal':
+      case 'startCall':
+        throw demoRefusal()
       default:
-        throw fail(DEMO_UNAVAILABLE)
+        // Logged, so a screen calling a method the demo doesn't answer yet is easy to find.
+        console.warn('web demo: no demo answer for', method)
+        return demoOnly()
     }
   }
 
@@ -403,8 +457,15 @@ export class FakeHost {
     const maxThreads = 'members' in draft ? undefined
       : draft.maxThreads !== undefined ? draft.maxThreads
       : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
-    const slowNearLimit = 'members' in draft ? undefined : draft.slowNearLimit ?? existing?.slowNearLimit ?? false
-    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, slowNearLimit })
+    const brakes = 'members' in draft ? {} : {
+      slowNearLimit: draft.slowNearLimit ?? existing?.slowNearLimit ?? false,
+      slowNearLimitPercent: draft.slowNearLimitPercent ?? existing?.slowNearLimitPercent ?? 75,
+      pauseNearLimit: draft.pauseNearLimit ?? existing?.pauseNearLimit ?? false,
+      pauseNearLimitPercent: draft.pauseNearLimitPercent ?? existing?.pauseNearLimitPercent ?? 90,
+    }
+    // The host merges the limits a draft sends into the saved ones.
+    const limits = { ...(existing?.limits ?? defaultLimits()), ...draft.limits }
+    const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, ...brakes, limits })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
     this.bots.set(saved.id, saved)

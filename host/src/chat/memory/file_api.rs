@@ -22,7 +22,9 @@ pub fn listing(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
         "yours": layer(None)?,
         "bot": layer(Some(&cfg.id))?,
         "cap": mf::FILE_CAP,
-        "folderCap": mf::FOLDER_CAP,
+        // Notes have no cap since 2.58.2; apps before it decode a cap and warn past it, so they get one never reached
+        // that still fits a Kotlin `Int` (older Android apps decode it as one).
+        "folderCap": i32::MAX,
     }))
 }
 

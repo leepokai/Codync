@@ -1,14 +1,34 @@
 # Thread lifecycle and mailbox
 
-**Status: proposed** (2026-12-04), nothing built. The owner asked for a design of a thread's lifecycle and of its
-inbox and outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
+**Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
+dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
+outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
 [open questions](#open-questions).
+
+**What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
+differs from §1 below, which stays as the design for the rest:
+
+- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | resend)` | `settling`, with `Next`
+  (whose move). Only `settling` is saved (`Task::settling`); the rest is derived from the thread's runtime each time
+  it is read, as `needsYou` already was. `awaiting(chat)` lasts while an `ask_chat` question is open, past the thread's turn
+  (`ask_chat` and `request_decision` return at once; a thread whose turn ends with one open waits for its answer,
+  `Held::Question` / `Held::Choice`). Built; questions surviving a host restart are part of the mailbox.
+- Settling is entered without the mailbox: a turn that ends with nothing to report, background work that ended with
+  no turn of the agent's own within a minute (or was stopped), detached work that ended, or the idle stop finding no
+  phase. One request (`prompts::settle`), a 15-minute deadline while no turn runs (the watchdog, for every source),
+  then `failed` (`NoReport`). It applies to every source but routine runs.
+- `work::hold`, `Task::held`, `ask_idle_report` and the three nudges are gone; detached work is a `background` entry
+  the actor polls, so a turn that leaves it no longer fails the task. `Failure::Background` stays only so boxes that
+  hold it still read.
+- "See above" reports: until the outbox, a short report the host asked for (settling) after a longer progress message
+  of the round starts with it (`Task::progress`).
+- The watchdog never flags `background` or `awaiting` (it never did, since it looked at running turns only).
 
 Sources of truth this builds on (read them first; this page only says what changes):
 [work: tasks and threads](../features/work.md), [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work),
 [event box](event-box.md), [idle stop and the prompt cache](idle-and-prompt-cache.md),
 [agents that outlive a host restart](../architecture/agent-shim.md), [dev servers](../features/dev-servers.md),
-[claude-agent-acp: background work](../upstream-agents/claude-agent-acp.md#background-work),
+[Claude Code: background work](../upstream-agents/claude-code.md#background-work),
 [analytics events](../reference/analytics-events.md).
 
 ## Why
@@ -32,7 +52,7 @@ The fix is to model both axes and to make what a thread says a durable item with
 
 - **Task status**: the box's, saved, on the wire (`waiting` / `working` / `needsYou` / `done` / `failed` /
   `stopped`). Unchanged by this plan except where named.
-- **Phase**: what the thread's agent is doing for a working or ended task (below). Saved on the task, so a host
+- **Phase**: what the thread's worker is doing for a working or ended task (below). Saved on the task, so a host
   restart and the sweep read it instead of guessing.
 - **Mailbox**: the thread's **inbox** (what the chat, the user and the host send it) and **outbox** (what it sends
   the chat). One row per item in a new `mail` table, pointing at the transcript entry it is (no second copy of the
@@ -119,7 +139,7 @@ The hourly sweep stays, but only as an invariant check: a working task it finds 
 | `waiting` → `working·turn` | dispatcher pass | host |
 | `turn` → `background` | turn ends while its work runs (`Actor::left_running`: `Left::Reported` or `Left::Detached`) | thread (fact checked by the host) |
 | `background` → `turn` | the work ends: the agent's own turn (`AgentTurn::Own`) or, when no turn follows within a short wait (60 s), the host's report request | thread / host timer |
-| `turn` → `awaiting` | a card, `ask_chat` past its call's wait, a usage limit, a sign-in | thread / host |
+| `turn` → `awaiting` | a card or `ask_chat` question open at the turn's end, a usage limit, a sign-in | thread / host |
 | `awaiting` → `turn` | the answer arrives in the inbox (a press, `answer_thread`, the limit resets) | user / coordinator / host timer |
 | `turn` → `settling` | turn ends with nothing running and no report item | thread |
 | `settling` → ended | `report_task` (or the fallback report) | thread |
@@ -219,8 +239,8 @@ deliverable ("run it so I can look"), and the user reads the report minutes late
 | The report is one turn's `final_text`: its `send_message` texts joined, else its last agent message (a pass excluded), else the files summary; an earlier turn's message of the same round that held the result is never sent | `agent/bot/turn.rs` `final_text`, `work::end` | `report_task` with a self-contained text; fallback report built from the same three sources over the whole round |
 | A nudge after the thread already wrote its result: `wait_for` ("if it already finished, end with that report now") and `report_when_idle` ("If it is done, end with your report") start a turn whose last text is "see previous" | `chat/work/prompts.rs` :55, :73; `work::hold`, `ask_idle_report` | the result is already an outbox item; the nudge says it was received and asks only for what's new; `settling` replaces both nudges |
 | A turn's `Outcome::Waiting` keeps its last message but sends nothing | `work::finished` | progress messages are outbox items, readable and bundled with the report |
-| `ask_thread` takes the thread's next message as the answer, so a turn whose next message was the report loses it from the report | `chat/work/ask.rs` `heard` / `answered` | the answer is a `tell_chat` item with `replyTo`; the last-message rule is only a fallback |
-| Pending `ask_thread` / `ask_chat` state is in memory (`Work.asks`, `Work.questions`) and is lost on restart | `chat/work/mod.rs` | question rows in the mailbox |
+| A question (`tell_thread`'s `reply`) takes the thread's next message as the answer, so a turn whose next message was the report loses it from the report | `chat/work/reply.rs` `heard` / `answered` | the answer is a `tell_chat` item with `replyTo`; the last-message rule is only a fallback |
+| Pending questions (`tell_thread`'s `reply`, `ask_chat`) are in memory (`Work.replies`, `Work.questions`) and is lost on restart | `chat/work/mod.rs` | question rows in the mailbox |
 | A late `answer_thread` to an ended task is refused (`Ended::Refuse`) | `ask_chat.rs` | the answer is an inbox item; the question shows expired to the chat if the task ended |
 | A thread message queued at a host restart is marked `failed` | [talking to a thread](../features/work.md#talking-to-a-thread) | queued inbox items stay queued and go out when the turn resumes |
 | Report text cut at 8000 characters (`MAX_REPORT`), the wire `result` at 280 | `work::report_text`, `tasks::wire` | the cut stays for the prompt, but the item keeps the whole text and the prompt says how to read the rest (`recall_task`) |
@@ -238,7 +258,7 @@ Table `mail` in `codync.db` (beside `entries`):
 | `bot`, `thread`, `task` | owner bot, thread bot, task |
 | `dir` | `in` (to the thread) / `out` (to the chat) |
 | `seq` | per thread and direction, from 1, no gaps: the order items are delivered in |
-| `kind` | in: `told` (tell_thread), `asked` (ask_thread), `answer` (answer_thread), `user` (a message in the thread), `host` (a host request: report, wait). out: `progress`, `question` (ask_chat), `answer` (to an `asked`), `report` |
+| `kind` | in: `told` (tell_thread), `asked` (tell_thread with `reply`), `answer` (answer_thread), `user` (a message in the thread), `host` (a host request: report, wait). out: `progress`, `question` (ask_chat), `answer` (to an `asked`), `report` |
 | `entry` | the transcript entry that is the text (the thread's or the chat's); `report` keeps its whole text in `body` since it's a tool call's argument |
 | `reply_to` | the item it answers |
 | `mode` | in only: `now` (steer into the running turn), `next` (behind it), `wake` (start the stopped agent) |
@@ -251,9 +271,9 @@ and writes it back with one `kv_set`, with no transaction across tables; stage 1
 
 ### Outbox: what a thread says
 
-Two tools on a thread's `chat` server, the mirror of the coordinator's:
+Two tools on a worker's `chat` server, the mirror of the coordinator's:
 
-- **`tell_chat {text, replyTo?}`**: progress, or the answer to an `ask_thread` (`replyTo`). Doesn't end anything.
+- **`tell_chat {text, replyTo?}`**: progress, or the answer to the bot's question (`tell_thread`'s `reply`; `replyTo`). Doesn't end anything.
 - **`report_task {text, outcome: done | failed}`**: the final report, **self-contained**: the tool's description says
   the coordinator sees only this text, so it repeats what it found, and the host refuses a text that is empty or only
   points elsewhere (shorter than 200 characters while undelivered `progress` of the round is longer; the refusal says
@@ -286,7 +306,7 @@ They are tasks too ([`sources`](../features/work.md)), but their result isn't a 
 | Kind | From | Mode | Delivered |
 | --- | --- | --- | --- |
 | `told` | `tell_thread` | `next`, or `now` | queued behind the turn, or steered in (`_session/steering`, else the turn is stopped for it); to a waiting task: read when it starts (replaces `task.relayed`) |
-| `asked` | `ask_thread` | `now` | always steered in; its answer is an `out·answer` with `reply_to` |
+| `asked` | `tell_thread` with `reply` | `next`, or `now` | as `told`, never kept with the task; its answer is an `out·answer` with `reply_to` |
 | `answer` | `answer_thread` | `now` if a turn runs, else `wake` | ends the `awaiting` phase |
 | `user` | the user in the thread (`send`) | `next` / `now` (Send now) | as today, `clientNonce` → the item's id |
 | `host` | the host (report request, wait-for request, picked up, an `ask_chat` question expired) | `next` | each says which outbox item it already has |
@@ -313,14 +333,15 @@ the same session, as a reopen does today (`thread::post_to` → `reopen`).
 - **Order**: per thread and direction by `seq`; no item is delivered before an earlier `queued` one of the same thread
   and direction, except `now` items, which jump the queue (as Send now does).
 - **Host restart**: nothing is in memory only. `work::pick_up` becomes "send every `queued` out item, requeue every
-  `delivered` one whose turn didn't end". The `ask_thread` / `ask_chat` call waiting in a tool call is gone with the old
-  process; the question row isn't: the answer arrives as an inbox item and the thread is told what it answers.
+  `delivered` one whose turn didn't end". An open `ask_chat` question (in memory today) becomes a question row: the
+  answer arrives as an inbox item and the thread is told what it answers.
 
-### `ask_chat` past its call
+### `ask_chat` past its call (Built)
 
-The call still returns within 270 s (Codex's 300 s tool timeout). When no answer came, it returns "asked; the answer
-will come to this thread as a message", the question stays `queued`/`delivered`, and the thread either goes on or
-ends its turn: then the task is `working · awaiting` (not `settling`), and the answer wakes it.
+The call returns at once (as `request_decision` does): "your chat has your question; its answer comes as a
+message". The thread goes on or ends its turn: then the task is `working · awaiting(chat)` (not `settling`), and the
+answer, passed on as `tell_thread`'s `now`, wakes it. What is left for the mailbox: the question kept across a host
+restart.
 
 ### What clients show
 

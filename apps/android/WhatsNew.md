@@ -7,19 +7,61 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.57.3
+## 2.58.2
 ### zh-Hant
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
+- Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
+- Bot 在群組裡就是它的另一個聊天：工具和規則跟自己的聊天一樣。成員把結論變成自己的工作，在群組貼「已開始：…」，做完由 bot 在群組說結果；在群組設的跟進也回到群組，群組的決定會記進 bot 的記憶。檔案和 artifact 也直接貼在群組裡。
+- 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
+- 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
+- 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
+- 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
+- 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
 - 聊天裡的檔案按「下載」會直接存到手機的「下載」資料夾（Codync 子資料夾），卡片顯示「已存到「下載」」；要傳到其他 app，長按卡片選「分享」，看大圖時也有分享按鈕。
 - 訊息開頭的 agent 技能（如 /ego-browser）也會變成膠囊，仍照打的交給 agent。
 - 「刪除舊的 thread」預設改為 30 天後，沒選過的電腦會刪掉結束超過 30 天的 thread；之前選過「永久保留」的也算沒選過，想保留請到「電腦」再改成「永久保留」。
+- 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
+- 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「限制」區塊，收進所有自動剎車（放慢、暫停、背景工作、等待中的請求與任務、跟進、例行任務、建立 bot、看門狗），每個都預設關閉、數值可調；群組與「網路」也有自己的限制。
+- Bot 詳細資料的「Thread」也列出不佔名額的 thread 和群組聊天（另一張虛線外框的卡片，ⓘ 說明）。
+- App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
+- 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
+- Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
+- / 指令一律以膠囊顯示，圖示標出來源（技能、外掛、MCP；agent 自己的指令和技能用該 agent 的 logo）；/fast 移出清單，快速模式改在模型面板切換。
+- Threads 列表打開時照上次的順序，不再重新排列。
+- 連不上的電腦，標題上多了「重新連線」按鈕：點一下立刻重試，重試中顯示轉圈。
+- 清單、聊天和 thread 捲到標題列、輸入框或分頁列底下時，淡出更柔和平順，不再有一條明顯的切線。
+- Agent logo 一律用官方顏色；黑色 logo 在深色模式下為白色。
+- Bot 的記憶現在像 Claude Code 一樣記工作：你糾正或確認過的做法會記成 feedback 筆記（規則、原因、怎麼套用），做出的決定和遇到的問題與解法記進專案筆記；筆記依工作主題分資料夾（每個專案或每類任務一個，例如求職申請、旅遊規劃），連派出去的 thread 也會看到筆記清單、把學到的解法記下來；同時照樣記得關於你的事。筆記不再有 20 則的上限，也不會被自動封存或刪除；筆記太多時，bot 開場只看每個資料夾的數量和最近改過的幾則，其餘需要時再查。記憶整理（dreaming）改成閒置 20 分鐘或累積 15 則訊息才跑；agent 沒登入或沒安裝時不再一直重試，等 bot 下次成功回覆後再試。
+- 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
-- Download now saves a file a bot shares to your phone's Downloads (in a Codync folder), and the card says Saved to Downloads. To send it to another app, press and hold the card and pick Share; the full-size picture has a Share button too.
-- An agent's skill at the start (such as /ego-browser) shows as a capsule too, and still goes as typed.
-- Delete old threads defaults to After 30 days. To keep all threads, pick Keep forever in Computers (again, if set before).
-- Network (bots on your computers messaging each other) is out of beta.
+- A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
+- A bot in a group is another chat of the bot's, with its own chat's tools and rules: it turns the group's decision into its own task, posts Started: … and tells the group how it went; follow-ups set in a group come back there, and the group's decisions go into the bot's memory. Files and artifacts it shares show in the group.
+- Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
+- New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
+- Send /new alone to start a new session; a New session divider marks where the agent stops reading.
+- A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
+- Fallbacks can use another model on one account.
+- Download saves a file to Downloads/Codync; hold the card to Share it.
+- A skill at the start (like /ego-browser) shows as a capsule too.
+- Old threads are deleted after 30 days unless kept in Computers.
+- Approval answers use the agent's own words.
+- Network (bots messaging across computers) is out of beta.
+- A sent message rises in and brings the chat back down.
+- Bot chains no longer stop at 8 steps. New Limits section in bot settings holds every automatic brake (slow down, pause, background work, waiting requests and tasks, follow-ups, routines, bots it creates, watchdog), each off by default and adjustable; groups and Network have their own.
+- Bot details' Threads also list threads outside the limit and group chats, in a second, dashed card with an ⓘ.
+- The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
+- When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
+- A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.
+- / commands show as capsules with an icon for their source (the agent's logo for its own); Fast mode moved out of the / list to the model panel.
+- Threads list keeps its order on open.
+- An offline computer's heading has a Reconnect button: tap to try again now, with a spinner while it tries.
+- Lists, chats and threads now fade out more softly where they scroll under the header, the message box or the tab bar, with no visible cut line.
+- Agent logos keep their official colors everywhere; black marks turn white in dark mode.
+- A bot's memory now keeps the work, the way Claude Code's does: what you corrected or confirmed becomes a feedback note (the rule, why, and how to apply it), and decisions and problems solved go into notes sorted by topic, a folder for each project or kind of work (job applications, a trip); threads on a task see the list of notes and save what they learned too. It still remembers who you are. Notes no longer stop at 20, and none is archived or deleted on its own; when there are many, a bot starts with each folder's count and the notes changed last, and reads the rest when needed. Dreaming now runs after 20 quiet minutes or 15 of your messages, and no longer keeps retrying while the agent isn't signed in or installed: it tries again after the bot next replies.
+- Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
 
 ## 2.57.2
 ### zh-Hant

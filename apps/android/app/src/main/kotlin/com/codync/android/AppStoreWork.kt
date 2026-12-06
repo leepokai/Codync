@@ -48,11 +48,12 @@ internal fun workKey(botId: String) = "work:$botId"
 private const val THREAD_START_MILLIS = 10_000L
 
 /**
- * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings but what [setup] changes, or with none on [setup]; a failure
- * goes to [failed], where it was written. Its task arrives through sync: once it has a thread, [done] gets its thread
+ * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings but what [setup] changes, or with none on [setup]. A
+ * failure goes to [failed], where it was written. Its task arrives through sync: once it has a thread, [done] gets its thread
  * chat; one with none by then (it waits behind others, or never came) opens its bot's details, and [done] gets null.
  */
-internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObject?, failed: (String) -> Unit, done: (ThreadRef?) -> Unit) =
+internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObject?, failed: (String) -> Unit,
+    done: (ThreadRef?) -> Unit) =
     action(startThreadKey(botId)) {
         val request = buildJsonObject {
             botId?.let { put("botId", it) }

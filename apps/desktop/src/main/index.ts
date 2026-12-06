@@ -49,6 +49,10 @@ function computerName() {
   return hostname()
 }
 
+// Remote screen and voice calls offer hybrid ML-KEM over DTLS 1.3, as the phones and the screen helper do. Pinned here
+// instead of left to Chromium's default, so an Electron upgrade can't quietly turn it off.
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-EnableDtlsPqc/Enabled/')
+
 // UI checks drive the renderer over the DevTools protocol (development builds only).
 if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.CODYNC_REMOTE_DEBUG)
@@ -277,7 +281,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
+    registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))

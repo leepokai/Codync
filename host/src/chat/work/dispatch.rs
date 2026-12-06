@@ -1,7 +1,7 @@
 //! The dispatcher: which waiting task a thread takes next, which thread ends, and why a task still waits.
 
 use super::sources::{self, Begin};
-use super::tasks::{self, Setup, Source, Status, Task};
+use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::{self, Place, Worktree};
 use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
@@ -23,8 +23,7 @@ pub(super) struct Capacity {
     pub running: usize,
     /// The bot's agent is near its usage limit and the bot slows down there (`slowNearLimit`): one thread at a time.
     pub near_limit: bool,
-    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task;
-    /// a routine's run or a room's turn shares the bot's actor and ends first too.
+    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task.
     pub chat_free: bool,
 }
 
@@ -56,13 +55,13 @@ pub enum Wait {
     LimitReset { at: i64 },
 }
 
-/// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
-pub(super) fn usage_guard_note() -> String {
+/// Why `cfg`'s work waits near the usage limit and what the user can do about it, for the bot to pass on.
+pub(super) fn usage_guard_note(cfg: &BotConfig) -> String {
     format!(
         "over {}% of a plan window, so the bot runs one thread at a time. Tell the user that is why work waits: they \
          can start a task anyway from its row, or turn off Slow down near usage limit in your Settings to run up to \
          Threads at once.",
-        crate::usage::HEADROOM_PERCENT
+        cfg.slow_near_limit_percent
     )
 }
 
@@ -191,9 +190,11 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
+    // A card left open past the chat's turn runs nothing.
     let chat_free = over == Some(cfg.id.as_str())
-        || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
-    let near_limit = cfg.slow_near_limit && crate::usage::near_limit(hub, &starts_on(hub, cfg));
+        || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
+    let near_limit =
+        cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
 }
 
@@ -302,7 +303,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
         // (`thread::message`, which holds the lock from there to the actor).
         let _g = hub.work.boxes.locked();
-        if tasks::of_thread(&tasks::load(&hub.store, bot), &thread).is_none() {
+        if !tasks::thread_works(&hub.store, bot, &thread) {
             hub.stop_actor(&thread);
         }
     }
@@ -351,7 +352,15 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     tasks.retain(|i| i.status != Status::Waiting || !sources::withdrawn(hub, i));
     let capacity = capacity(hub, cfg, tasks, over);
     let seated = tasks::in_seats(tasks);
-    let standings = standings(tasks, &capacity, |thread| thread_state(hub, thread, over), |task| held(hub, task));
+    let standings = {
+        let all: &[Task] = tasks;
+        standings(
+            all,
+            &capacity,
+            |thread| thread_state(hub, thread, over),
+            |task| held(hub, task) || super::plan::held(all, task),
+        )
+    };
     for (id, standing) in standings {
         if standing == Standing::Wait(Wait::Usage)
             && let Some(task) = tasks.iter_mut().find(|i| i.id == id && !i.usage_held)
@@ -410,6 +419,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.join.push((thread, task.clone()));
         } else {
             let mut thread = thread_bot(cfg, task);
+            super::plan::prepare_thread(&mut thread, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));
@@ -491,6 +501,10 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             // An outside app's words are marked as its own (`external`).
             Source::User => files.map(|files| {
                 let mut message = json!({"text": task.brief, "attachments": files});
+                // A plan opened from the chat shows the messages it opened with, folded, above its topic.
+                if let Some(context) = task.context.as_ref().filter(|_| task.kind == Kind::Plan) {
+                    message["planContext"] = context.clone().into();
+                }
                 if let Some(by) = &task.started_by {
                     by.mark(&mut message, &task.brief);
                 }
@@ -544,12 +558,12 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         shared_folders: std::collections::BTreeMap::new(),
         ..task.setup.over(&fallback::threads(cfg))
     };
-    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+    as_side(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
 }
 
 /// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
-/// here, a group reply thread in `chat::group::thread`).
-pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+/// here, a group chat in `chat::group::chats`).
+pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),
@@ -745,6 +759,8 @@ mod tests {
         assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit, "off unless turned on");
         let slows = BotConfig { slow_near_limit: true, ..full_speed };
         assert!(super::capacity(&hub, &slows, &[], None).near_limit);
+        let later = BotConfig { slow_near_limit_percent: 95, ..slows };
+        assert!(!super::capacity(&hub, &later, &[], None).near_limit, "the user's percent, not 75");
     }
 
     #[test]

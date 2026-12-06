@@ -7,8 +7,17 @@ export const MAX_FALLBACKS = 3
 /** A login of the chain: an agent on one of its login profiles, or (none) on the login the computer already has. */
 export type Login = { backend: string; loginProfile?: string | null }
 
-/** Two steps are the same when they run the same agent on the same login. */
+/** Two steps are on the same login when they run the same agent on the same login. */
 export const sameLogin = (a: Login, b: Login) => a.backend === b.backend && (a.loginProfile ?? null) === (b.loginProfile ?? null)
+
+/** A step of the chain: a login and the model it runs (none: the agent's default). */
+export type Step = Login & { model?: string | null }
+
+/** A model as the chain compares it: none, empty and `default` are all the agent's default (the host's `step_key`). */
+const chainModel = (model?: string | null) => (model && model !== 'default' ? model : null)
+
+/** Two steps are the same when they run the same login on the same model: one login comes again on another model. */
+export const sameStep = (a: Step, b: Step) => sameLogin(a, b) && chainModel(a.model) === chainModel(b.model)
 
 /** `login`'s rest, while it lasts: the whole login's (a rest of one of its models leaves the login free). */
 export const restOf = (bot: Bot, login: Login, now: number): Resting | null =>
@@ -28,48 +37,49 @@ export function seatRest(resting: Resting[], login: Login, now: number): (Fallba
 /** A model family as the user reads it: "fable" → "Fable". */
 export const familyName = (family: string) => family.charAt(0).toUpperCase() + family.slice(1)
 
-/** The step the bot runs on right now, as a login; null on its own agent. */
-export const stepLogin = (bot: Bot): Login | null => bot.agentStep && { backend: bot.agentStep.agent, loginProfile: bot.agentStep.loginProfile }
-
-/** The logins of agent `backend` a new step can still take: its login profiles that are signed in and, first as `null`, the computer's own, without the ones the chain has. */
-export function freeLogins(backend: Backend, taken: Login[]): (string | null)[] {
+/** The logins of agent `backend` a step can run on: its login profiles that are signed in and, first as `null`, the computer's own. */
+export function agentLogins(backend: Backend): (string | null)[] {
   const own: (string | null)[] = [null]
-  const all = own.concat((backend.loginProfiles ?? []).filter((p) => p.signedIn).map((p) => p.id))
-  return all.filter((loginProfile) => !taken.some((t) => sameLogin(t, { backend: backend.id, loginProfile })))
+  return own.concat((backend.loginProfiles ?? []).filter((p) => p.signedIn).map((p) => p.id))
 }
 
-/** The agents a step can use: each with a login the rest of the chain (`taken`) doesn't have, and the ones `keep` is on
- * while no other step has that login (a step keeps its own login, even one that has signed out since). */
-export const stepAgents = (backends: Backend[], taken: Login[], keep: (Login | null)[] = []): Backend[] =>
-  backends.filter((b) => keep.some((k) => k?.backend === b.id && !taken.some((t) => sameLogin(t, k))) || freeLogins(b, taken).length > 0)
+/** The logins of agent `backend` the chain (`taken`) doesn't have yet. A login it has comes again only on another model. */
+export function freeLogins(backend: Backend, taken: Login[]): (string | null)[] {
+  return agentLogins(backend).filter((loginProfile) => !taken.some((t) => sameLogin(t, { backend: backend.id, loginProfile })))
+}
 
-/** The logins `step` can pick on its agent: the free ones, and its own, even one that has signed out since. */
-export function stepLogins(agent: Backend, step: Login, taken: Login[]): (string | null)[] {
-  const free = freeLogins(agent, taken)
+/** The logins `step` can pick on its agent: every signed-in one (a login the chain has, on another model), and its own,
+ *  even one that has signed out since. */
+export function stepLogins(agent: Backend, step: Login): (string | null)[] {
+  const all = agentLogins(agent)
   const own = step.loginProfile ?? null
-  return free.includes(own) ? free : [...free, own]
+  return all.includes(own) ? all : [...all, own]
 }
 
-/** A step on `agent`: `own` (the step before it changed agent) when it's on that agent and its login isn't elsewhere in the
- * chain (`taken`), else the agent's first free login with its default model. */
+/** A step on `agent`: `own` (the step before it changed agent) when it's on that agent, else the agent's first login
+ *  the chain (`taken`) doesn't have (else its first: the user picks another model there) with its default model. */
 export const stepOn = (agent: Backend, taken: Login[], own: Fallback | null = null): Fallback =>
-  own?.backend === agent.id && !taken.some((t) => sameLogin(t, own))
+  own?.backend === agent.id
     ? own
     : { backend: agent.id, loginProfile: freeLogins(agent, taken)[0] ?? null, model: null, modelOptions: {} }
 
 /** One choice of the fallback editor's +: the step it adds, and whether it is suggested (another login of the head's
- *  agent, which picks up the same session, so nothing of the conversation is lost). */
+ *  agent, which picks up the same session, so nothing of the conversation is lost). One that isn't opens on its pickers. */
 export interface AddChoice { step: Fallback; suggested: boolean }
 
-/** What the fallback editor's + offers: first the head's agent on its other signed-in logins, each on the head's model;
- *  then every other installed agent with a login the chain (`taken`) doesn't have, on its first free one. */
-export function addChoices(backends: Backend[], head: Login & { model?: string | null; modelOptions?: Record<string, string> }, taken: Login[]): AddChoice[] {
+/** What the fallback editor's + offers: first the head's agent on its other signed-in logins the chain (`taken`) doesn't
+ *  have, each on the head's model; then the head's own login again, on another model (the agent's default, for the user
+ *  to pick: a plan that counts each model's usage apart, Opus then Sonnet); then every other installed agent, on its
+ *  first login the chain doesn't have. None the chain has already. */
+export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[]): AddChoice[] {
   const own = backends.find((b) => b.id === head.backend)
   // The computer's own login of the agent is offered only while it's signed in.
   const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
-  const others = stepAgents(backends.filter((b) => b.id !== head.backend && b.available), taken).map((b) => ({ step: stepOn(b, taken), suggested: false }))
-  return [...suggested, ...others]
+  const again = own && head.backend !== 'custom' ? [{ step: { backend: head.backend, loginProfile: head.loginProfile ?? null, model: null, modelOptions: {} }, suggested: false }] : []
+  const others = backends.filter((b) => b.id !== head.backend && b.available).map((b) => ({ step: stepOn(b, taken), suggested: false }))
+  // A step the chain has already (the head's own login on its own model, an agent with no login left) the host would drop.
+  return [...suggested, ...again, ...others].filter((c) => !taken.some((t) => sameStep(t, c.step)))
 }
 
 /** The agent a bot runs on right now: its fallback's while it's on one. */
@@ -113,21 +123,28 @@ export interface FallbackPhrase {
 /** A chat or thread on a fallback step: the step, the login heading its chain, that one's rest, and whether it is back
  *  (it rests no more: the next message goes back to it). */
 export interface FallbackState {
-  step: Login
-  head: Login
+  step: Step
+  head: Step
   headRest: { until: number; reason: FallbackReason } | null
   headBack: boolean
 }
 
 /** A bot's chat on a fallback, as a `FallbackState`; null on its own agent. */
 export function chatFallback(bot: Bot, now: number): FallbackState | null {
-  const step = stepLogin(bot)
-  return step && { step, head: bot, headRest: restOf(bot, bot, now), headBack: bot.agentStep?.headBack === true }
+  const step = bot.agentStep && { backend: bot.agentStep.agent, loginProfile: bot.agentStep.loginProfile, model: bot.agentStep.model }
+  // The host says how the head rests, its own model's rest on its login included; an older host, the login's alone.
+  const headRest = bot.agentStep?.headRest !== undefined ? bot.agentStep.headRest : restOf(bot, bot, now)
+  return step && { step, head: { backend: bot.backend, loginProfile: bot.loginProfile, model: bot.model }, headRest, headBack: bot.agentStep?.headBack === true }
 }
 
 /** The names a fallback's lines put in: the step and the head. `name` says what to call a login ("Claude Code (Work)" on
- *  a login profile); `own` asks for the computer's own login by its name too, which tells two logins of one agent apart. */
-export function fallbackNames(state: FallbackState, name: (login: Login, own: boolean) => string) {
+ *  a login profile); `own` asks for the computer's own login by its name too, which tells two logins of one agent apart.
+ *  Two models of one login are told apart by their models ("Claude Code · opus"; `defaultModel`: the agent's default). */
+export function fallbackNames(state: FallbackState, name: (login: Login, own: boolean) => string, defaultModel = 'Default') {
+  if (sameLogin(state.step, state.head)) {
+    const named = (s: Step) => `${name(s, false)} · ${chainModel(s.model) ?? defaultModel}`
+    return { to: named(state.step), own: named(state.head) }
+  }
   const same = state.step.backend === state.head.backend
   return { to: name(state.step, same), own: name(state.head, same) }
 }
@@ -137,8 +154,8 @@ export function fallbackNames(state: FallbackState, name: (login: Login, own: bo
  * it), resets at a time (a usage limit), rests for another reason (signed out, rate limited…), or can't answer.
  * Translating the phrase before the names go in keeps a name that holds " while " from being read as the sentence's own word.
  */
-export function fallbackPhrase(state: FallbackState, name: (login: Login, own: boolean) => string, now: number): FallbackPhrase {
-  const { to, own } = fallbackNames(state, name)
+export function fallbackPhrase(state: FallbackState, name: (login: Login, own: boolean) => string, now: number, defaultModel = 'Default'): FallbackPhrase {
+  const { to, own } = fallbackNames(state, name, defaultModel)
   if (state.headBack) return { key: '{own} has recovered; your next message goes back to it', values: { own } }
   const rest = state.headRest && state.headRest.until > now ? state.headRest : null
   if (!rest) return { key: "Using {to} while {own} can't answer", values: { to, own } }
@@ -149,9 +166,9 @@ export function fallbackPhrase(state: FallbackState, name: (login: Login, own: b
 }
 
 /** The Agent card's first line while the bot runs on a fallback (`fallbackPhrase`); null on its own agent. */
-export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number): FallbackPhrase | null {
+export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number, defaultModel = 'Default'): FallbackPhrase | null {
   const state = chatFallback(bot, now)
-  return state && fallbackPhrase(state, name, now)
+  return state && fallbackPhrase(state, name, now, defaultModel)
 }
 
 /** A resend notice's line: when the turn goes out again, or that it went or was called off. */
@@ -187,22 +204,28 @@ export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]
   return first ? { ...d, threadAgent: stepOn(first, []), threadFallbacks: [] } : d
 }
 
-/** Its threads on `login`, as `withBackend` puts the bot on one: a threads' fallback on that login goes. */
+/** Its threads on `login`, as `withBackend` puts the bot on one: a threads' fallback on that login goes (`behind`). */
 export function withThreadBackend(d: BotDraft, login: Login): BotDraft {
   const on = d.threadAgent
   if (on && sameLogin(on, login)) return d
   const loginProfile = login.loginProfile ?? null
   const threadAgent = on?.backend === login.backend ? { ...on, loginProfile } : { backend: login.backend, loginProfile, model: null, modelOptions: {} }
-  return { ...d, threadAgent, threadFallbacks: d.threadFallbacks?.filter((f) => !sameLogin(f, login)) }
+  return { ...d, threadAgent, threadFallbacks: d.threadFallbacks && behind(d.threadFallbacks, threadAgent) }
 }
 
-/** The bot on `login` (an agent on one of its logins, by default the computer's own): a fallback on that login goes (a
- * login is in the chain once, as the host keeps it). Another agent starts on its default model and keeps the picked
- * mode, which one that lacks it runs in its freest mode no freer than that (the host's stand-in). */
+/** `list` behind a head now on `head`, as the host's `chain::behind` keeps it: its steps on the head's login go, but a
+ *  login it has more than once (the user's steps from one model to another) keeps its steps on other models. */
+function behind(list: Fallback[], head: Step): Fallback[] {
+  const onLogin = list.filter((f) => sameLogin(f, head)).length
+  return list.filter((f) => !sameLogin(f, head) || (onLogin > 1 && !sameStep(f, head)))
+}
+
+/** The bot on `login` (an agent on one of its logins, by default the computer's own): a fallback on that login goes
+ * (`behind`; a login and model are in the chain once, as the host keeps them). Another agent starts on its default model
+ * and keeps the picked mode, which one that lacks it runs in its freest mode no freer than that (the host's stand-in). */
 export function withBackend(d: BotDraft, login: Login): BotDraft {
   if (sameLogin(d, login)) return d
   const loginProfile = login.loginProfile ?? null
-  const fallbacks = d.fallbacks?.filter((f) => !sameLogin(f, login))
-  if (d.backend === login.backend) return { ...d, loginProfile, fallbacks }
-  return { ...d, backend: login.backend, loginProfile, model: null, modelOptions: {}, fallbacks }
+  const next = d.backend === login.backend ? { ...d, loginProfile } : { ...d, backend: login.backend, loginProfile, model: null, modelOptions: {} }
+  return { ...next, fallbacks: d.fallbacks && behind(d.fallbacks, next) }
 }

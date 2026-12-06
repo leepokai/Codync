@@ -29,9 +29,10 @@ class MailboxTest {
         }
         override fun close(code: Int) { incoming.close() }
     }
+    private val boxKey = XWing.publicKey(ByteArray(32) { 2 })
     private suspend fun connect(relay: Relay): EncryptedChannel {
         val key = RelayCrypto.signingPublic(ByteArray(32) { 1 })
-        val computer = Computer(RelayCrypto.computerId(key), "Computer", key.base64Url(), RelayCrypto.agreementPublic(ByteArray(32) { 2 }).base64Url())
+        val computer = Computer(RelayCrypto.computerId(key), "Computer", key.base64Url(), boxKey.base64Url())
         val channel = EncryptedChannel(relay, HostRoute.Relay, computer, DeviceIdentity(ByteArray(32) { 3 }, ByteArray(32) { 4 }), false)
         return channel.start()
     }
@@ -41,9 +42,11 @@ class MailboxTest {
         try {
             assertTrue(channel.state.value is LinkState.ComputerOffline)
             val send = PendingSend("stable", "bot", text = "message", createdAt = 1)
-            withTimeout(3_000) { channel.enqueue(send); channel.enqueue(send) }
+            withTimeout(3_000) { channel.enqueue(send, boxKey); channel.enqueue(send, boxKey) }
             assertEquals(2, relay.blobs.size)
-            assertNotEquals(relay.blobs[0], relay.blobs[1])
+            // Each seal is a fresh X-Wing encapsulation: the KEM ciphertexts differ, not only the blobs.
+            val (first, second) = relay.blobs.map { it.decodeBase64Url().copyOf(XWing.CIPHERTEXT_SIZE).base64Url() }
+            assertNotEquals(first, second)
             val queued = channel.queued()
             assertTrue(queued.getValue("items").jsonArray.isEmpty())
             assertEquals("delivering", channel.cancelQueued(send.nonce))
@@ -64,7 +67,7 @@ class MailboxTest {
         val relay = Relay().apply { enqueueError = "hostOnline" }
         val channel = connect(relay)
         try {
-            try { channel.enqueue(PendingSend("stable", "bot", text = "message", createdAt = 1)); fail("Expected hostOnline") }
+            try { channel.enqueue(PendingSend("stable", "bot", text = "message", createdAt = 1), boxKey); fail("Expected hostOnline") }
             catch (failure: IOException) { assertEquals("hostOnline", failure.message) }
         } finally { channel.close() }
     }

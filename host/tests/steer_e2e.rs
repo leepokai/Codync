@@ -8,6 +8,22 @@ use common::{eventually, python_missing};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+/// Starts a workflow whose one step has `bot` do `task`: a turn in `bot`'s chat that isn't the user's, queued
+/// behind whatever runs there.
+async fn workflow_step(host: &Host, bot: &str, task: &str) {
+    let created = host.call("createWorkflow", json!({"title": task})).await;
+    let id = created["workflow"]["id"].as_str().expect("the workflow's id").to_owned();
+    let graph = json!({
+        "nodes": [
+            {"id": "t", "kind": "trigger", "at": {"x": 80, "y": 80}, "fields": {"trigger": "manual"}},
+            {"id": "a", "kind": "agent", "at": {"x": 480, "y": 80}, "fields": {"botId": bot, "task": task}}
+        ],
+        "edges": [{"id": "t>a:text", "from": "t", "to": "a", "type": "text"}]
+    });
+    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    host.call("startWorkflowRun", json!({"id": id, "requestId": task})).await;
+}
+
 #[tokio::test]
 async fn a_steered_message_joins_the_running_turn() {
     if python_missing() {
@@ -126,19 +142,13 @@ async fn behind_other_work_a_steered_message_goes_first_in_line() {
     }
     let host = Host::start().await;
     let bot = host.fixture_bot("Behind", "steer_agent.py", "steer 5").await;
-    // Routine runs as turns in the chat are what this is about; in a box they wouldn't hold the chat.
-    host.works_in_chat(&bot).await;
-    let mut routines = vec![];
-    for name in ["The running routine", "The waiting routine"] {
-        let body = json!({"botId": bot, "name": name, "instruction": name, "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
-        routines.push(host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned());
-    }
-    host.call("runRoutine", json!({"botId": bot, "id": routines[0]})).await;
-    eventually("the routine's turn runs", Duration::from_mins(1), async || {
+    // Workflow steps are turns in the chat that aren't the user's.
+    workflow_step(&host, &bot, "The running step").await;
+    eventually("the step's turn runs", Duration::from_mins(1), async || {
         host.requests(&bot, "session/prompt").len() == 1
     })
     .await;
-    host.call("runRoutine", json!({"botId": bot, "id": routines[1]})).await;
+    workflow_step(&host, &bot, "The waiting step").await;
     let second = host.call("send", json!({"botId": bot, "text": "second"})).await["entry"].clone();
     assert_eq!(second["data"]["status"], "queued");
     host.call("steer", json!({"botId": bot, "entryId": second["id"]})).await;
@@ -149,7 +159,7 @@ async fn behind_other_work_a_steered_message_goes_first_in_line() {
 
     let prompts: Vec<String> =
         host.requests(&bot, "session/prompt").iter().map(|r| r["params"]["prompt"][0]["text"].to_string()).collect();
-    for (prompt, said) in prompts.iter().zip(["The running routine", "second", "The waiting routine"]) {
+    for (prompt, said) in prompts.iter().zip(["The running step", "second", "The waiting step"]) {
         assert!(prompt.contains(said), "{said}: {prompts:?}");
     }
     assert_eq!(host.requests(&bot, "_session/steering"), Vec::<Value>::new(), "not the user's turn to join");
@@ -194,7 +204,13 @@ async fn a_new_session_stops_the_running_turn_and_the_queued_message_opens_it() 
     assert_eq!(host.requests(&bot, "session/new").len(), 2, "the queued message runs in the new session");
     let prompt = &host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"];
     assert!(prompt.as_str().unwrap().contains("second"), "{prompt}");
-    assert_eq!(status(&host, &bot, &second).await, "sent");
+    // The queued message moved below the New session divider (a new entry; the old one is taken back), and ran there.
+    assert!(gone(&host, &bot, &second).await, "the message left its place above the divider");
+    let chat = entries(&host, &bot).await;
+    let divider = chat.iter().position(|e| e["data"]["newSession"] == true).expect("a New session divider");
+    let moved = chat.iter().position(|e| e["data"]["text"] == "second").expect("the queued message is in the chat");
+    assert!(moved > divider, "the queued message sits below the divider");
+    assert_eq!(chat[moved]["data"]["status"], "sent");
     host.call("stop", json!({"botId": bot})).await;
 }
 
@@ -308,15 +324,11 @@ async fn a_message_the_agent_leaves_for_later_goes_before_other_work() {
     }
     let host = Host::start().await;
     // The first turn outlasts the setup below even on a slow CI runner: a steer that only arrives after it ended
-    // finds the routine's turn running, and the message rightly waits behind it.
+    // finds the step's turn running, and the message rightly waits behind it.
     let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 15").await;
-    // Its routine runs as a turn of its chat, behind the message (a bot that manages the team): a run in a thread of
-    // its own starts beside the chat when the first turn ends, and which prompt went out first would be a race.
-    host.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
     turn_running(&host, &bot).await;
-    let body = json!({"botId": bot, "name": "Other work", "instruction": "Other work", "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
-    let routine = host.call("saveRoutine", body).await["routine"]["id"].clone();
-    host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
+    // A workflow step waits in the chat behind the running turn, as the message does.
+    workflow_step(&host, &bot, "Other work").await;
     let second = host.call("send", json!({"botId": bot, "text": "second"})).await["entry"]["id"].clone();
     host.call("steer", json!({"botId": bot, "entryId": second})).await;
     eventually("all three had their turns", Duration::from_mins(1), async || {

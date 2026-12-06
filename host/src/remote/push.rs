@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use x25519_dalek::StaticSecret;
 
 /// Alert kinds (wire values double as the APNs category).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -88,7 +87,7 @@ fn post(url: String, body: Value) {
                 if let Some(notifications) = body["notifications"].as_array() {
                     match r.json::<Value>().await {
                         Ok(reply) => record_batch_results(notifications, &reply),
-                        Err(error) => tracing::warn!(%error, "invalid relay batch response"),
+                        Err(error) => tracing::warn!(error = format!("{error:#}"), "invalid relay batch response"),
                     }
                 }
             }
@@ -98,7 +97,7 @@ fn post(url: String, body: Value) {
                 }
             }
             Ok(r) => tracing::warn!(%url, status = %r.status(), "relay rejected push"),
-            Err(error) => tracing::warn!(%url, %error, "relay unreachable"),
+            Err(error) => tracing::warn!(%url, error = format!("{error:#}"), "relay unreachable"),
         }
     });
 }
@@ -118,7 +117,7 @@ fn record_batch_results(notifications: &[Value], reply: &Value) {
 fn purge_dead_tickets(hub: &Hub) {
     for t in std::mem::take(&mut *GONE.locked()) {
         if let Err(error) = hub.store.remove_push_ticket(&t) {
-            tracing::warn!(%error, "couldn't forget a dead push ticket");
+            tracing::warn!(error = format!("{error:#}"), "couldn't forget a dead push ticket");
         }
     }
 }
@@ -145,9 +144,78 @@ fn alert_text(title: &str, body: &str) -> (String, String) {
     (codync_agent::acp::truncate(title, 80), codync_agent::acp::truncate(body, 400))
 }
 
+/// The most a sealed alert's JSON may take. Sealing adds the X-Wing ciphertext and a tag
+/// (`crypto::PUSH_OVERHEAD`), base64 a third, and the relay's APNs or FCM payload around it
+/// (generic text, ids, a workflow's link) stays under 800 bytes: under the 4 KiB both allow.
+const SEALED_MAX: usize = 1300;
+const _: () = assert!((SEALED_MAX + crypto::PUSH_OVERHEAD).div_ceil(3) * 4 + 800 <= 4096);
+
+/// What [`fit`] had to leave out of an alert (`push_trimmed.cut`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trim {
+    Faces,
+    Body,
+}
+
+impl Trim {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Faces => "faces",
+            Self::Body => "body",
+        }
+    }
+}
+
+/// `secret` as the JSON to seal, within [`SEALED_MAX`]: first without the faces (the phone draws them from its
+/// own roster copy), then with the body cut shorter.
+fn fit(mut secret: Value) -> (String, Option<Trim>) {
+    let text = secret.to_string();
+    if text.len() <= SEALED_MAX {
+        return (text, None);
+    }
+    if let Some(o) = secret.as_object_mut() {
+        o.remove("faces");
+    }
+    let text = secret.to_string();
+    if text.len() <= SEALED_MAX {
+        return (text, Some(Trim::Faces));
+    }
+    trim_body(&mut secret);
+    (secret.to_string(), Some(Trim::Body))
+}
+
+/// Cuts `secret`'s body to its longest prefix (plus an ellipsis) whose JSON fits [`SEALED_MAX`]; when not even
+/// the ellipsis fits, shortens the subtitle too.
+fn trim_body(secret: &mut Value) {
+    let body = secret["body"].as_str().unwrap_or_default().trim_end_matches('…').to_owned();
+    // The first `n` characters plus an ellipsis.
+    let cut = |n: usize| -> Value {
+        if body.is_empty() {
+            return "".into();
+        }
+        let end = body.char_indices().nth(n).map_or(body.len(), |(i, _)| i);
+        format!("{}…", &body[..end]).into()
+    };
+    let (mut lo, mut hi) = (0usize, body.chars().count());
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        secret["body"] = cut(mid);
+        if secret.to_string().len() <= SEALED_MAX {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    secret["body"] = cut(lo);
+    if secret.to_string().len() > SEALED_MAX {
+        secret["subtitle"] = codync_agent::acp::truncate(secret["subtitle"].as_str().unwrap_or_default(), 40).into();
+    }
+}
+
 /// What an alert seals for the phone: its text, the faces to draw and the unread total for the app icon.
 fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: &str, subtitle: &str, body: &str) -> Value {
     let (title, body) = alert_text(title, body);
+    let subtitle = codync_agent::acp::truncate(subtitle, 80);
     let mut secret = json!({"title": title, "subtitle": subtitle, "body": body});
     if let Some(from) = from.filter(|f| *f != bot.id) {
         secret["from"] = from.into();
@@ -240,7 +308,10 @@ pub fn notify(
         AlertKind::NeedsInput => "Response needed",
         AlertKind::Failed => "Task failed",
     };
-    let secret = sealed_alert(hub, bot, from, title, subtitle, body).to_string();
+    let (secret, trimmed) = fit(sealed_alert(hub, bot, from, title, subtitle, body));
+    if let Some(cut) = trimmed {
+        crate::analytics::push_trimmed(hub, cut);
+    }
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
     for t in hub.store.push_tickets() {
@@ -258,9 +329,11 @@ pub fn notify(
                 data["runId"] = run.clone().into();
             }
         }
-        if let Some(key) = t.push_key.as_deref().and_then(|k| crypto::unb64_n::<32>(k).ok()) {
-            let eph = StaticSecret::from(crypto::random::<32>());
-            match crypto::seal_push(&hub.identity.cid_raw(), &key, secret.as_bytes(), &eph) {
+        // A ticket without an X-Wing key (registered by an app from before them) gets the generic text only.
+        if let Some(key) =
+            t.push_key.as_deref().and_then(|k| crypto::unb64(k).ok()).filter(|k| crypto::check_kem_public(k).is_ok())
+        {
+            match crypto::seal_push(&hub.identity.cid_raw(), &key, secret.as_bytes(), &crypto::random()) {
                 Ok(sealed) => data["sealed"] = sealed.into(),
                 Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't seal a notification"),
             }
@@ -327,6 +400,35 @@ mod tests {
     }
 
     #[test]
+    fn a_sealed_alert_fits_the_relay_payload_with_its_x_wing_ciphertext() {
+        let face = json!({"id": "b", "kind": "group", "members": vec!["m"; 40], "name": "n".repeat(60)});
+        let full = json!({"title": "t".repeat(80), "subtitle": "s", "body": "長".repeat(133), "faces": vec![face; 4]});
+        let (text, cut) = fit(full.clone());
+        assert_eq!(cut, Some(Trim::Faces), "the faces go first");
+        assert!(text.len() <= SEALED_MAX && text.contains(&"長".repeat(133)), "the body stays whole");
+
+        let escaped = json!({"title": "t", "subtitle": "s", "body": "\u{1}".repeat(400)});
+        let (text, cut) = fit(escaped);
+        assert_eq!(cut, Some(Trim::Body));
+        assert!(text.len() <= SEALED_MAX);
+        // Binary search keeps ~200 escaped chars rather than collapsing the whole body to "…".
+        let kept: Value = serde_json::from_str(&text).unwrap();
+        assert!(kept["body"].as_str().unwrap().chars().count() > 150);
+
+        let small = json!({"title": "t", "subtitle": "s", "body": "b"});
+        assert_eq!(fit(small.clone()), (small.to_string(), None));
+
+        // The worst whole payload: sealed at the budget, plus a workflow alert's ids and the relay's own fields.
+        let sealed = crypto::b64(&vec![0u8; SEALED_MAX + crypto::PUSH_OVERHEAD]);
+        let id = "x".repeat(64);
+        let payload = json!({"aps": {"alert": {"title": "Codync", "body": "Response needed"}, "mutable-content": 1,
+            "thread-id": format!("{}:{id}", "c".repeat(22)), "category": "needsInput"},
+            "botId": id, "computerId": "c".repeat(22), "ctx": id, "threadId": id, "workflowId": id, "stepId": id,
+            "nodeId": id, "runId": id, "sealed": sealed});
+        assert!(payload.to_string().len() < 4096, "{} bytes", payload.to_string().len());
+    }
+
+    #[test]
     fn an_alert_seals_what_waits_on_the_user_and_the_unread_total() {
         let hub = hub();
         let card = json!({"status": "pending", "title": "Run it?"});
@@ -355,7 +457,7 @@ mod tests {
     fn a_threads_face_is_its_bots() {
         let hub = hub();
         let owner = bot("b1", "Bot", "/tmp");
-        let thread = crate::chat::work::as_thread(&owner, owner.clone(), "thread-1".into(), 0);
+        let thread = crate::chat::work::as_side(&owner, owner.clone(), "thread-1".into(), 0);
         assert_eq!(faces(&hub, &thread, None)[0]["id"], "b1");
     }
 

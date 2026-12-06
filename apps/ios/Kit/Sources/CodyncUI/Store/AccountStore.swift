@@ -132,6 +132,7 @@ public final class AccountStore {
         saved.removeAll { $0.id == id }
         persist()
         close(id)
+        storage.eraseDraftFiles(id)
         accessPolls.removeValue(forKey: id)?.cancel()
         setPending(id, nil)
         if selection?.computerId == id { selection = nil }

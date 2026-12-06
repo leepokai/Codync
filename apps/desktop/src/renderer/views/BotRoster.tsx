@@ -26,6 +26,8 @@ import { useTr } from '../lib/use-language'
 import { AppFloorCard, UpdateNeededCard } from './UpdateNeededCard'
 import { canOpenWorkflows } from './workflows/pins'
 import { WorkflowPins } from './workflows/WorkflowPins'
+import { computerReconnect } from '../store/computer-reconnect'
+import { useSSH } from './settings/ssh-model'
 
 /** A bot being dragged among its block's bots (its computer's, or the merged list's), and the order (`refKey`s) it has made so far. */
 interface BotDrag {
@@ -63,6 +65,12 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
   openWorkflows: (computerId: string, workflowId?: string) => void
 }) {
   const app = useApp()
+  const ssh = useSSH()
+  /** Its heading's Reconnect while it reads Offline (`computer_heading_tapped` reconnect). */
+  const headingReconnect = (store: BotStore) => {
+    const { reconnect, connecting } = computerReconnect(store, ssh.state, (id) => window.codync.ssh.connect(id))
+    return { connecting, reconnect: reconnect && (() => { analytics.track({ event: 'computer_heading_tapped', target: 'reconnect' }); reconnect() }) }
+  }
   const tr = useTr()
   const selected = app.selection
   const [agentLogos] = usePref(prefs.agentLogos)
@@ -265,6 +273,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (!roster.grouped) return <div key={computer.id}>{pins}{notice}{rows}{hiddenRows(computer.id)}</div>
     return (
       <ComputerRosterSection key={computer.id} store={store} dot={chatsDot(items.map((item) => item.bot))}
+        {...headingReconnect(store)}
         openExtensions={store.shownConnection.kind === 'online' && !store.mismatch ? () => openExtensions(computer.id) : undefined}
         openScreen={app.canOpenScreen(store) ? () => app.openScreen(computer.id) : undefined}
         openWorkflows={canOpenWorkflows(store) ? () => openWorkflows(computer.id) : undefined}

@@ -30,7 +30,7 @@ import SwiftUI
         if let pr = task.pr { go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") { openPull(pr) }) }
         // The box of threads without a bot has no chat of its own.
         if !bot.plain, let openChat {
-            go.append(MenuItem(task.status == .needsYou ? "Answer in chat" : "Open chat", icon: "bubble.left", action: openChat))
+            go.append(MenuItem(task.asksInChat ? "Answer in chat" : "Open chat", icon: "bubble.left", action: openChat))
         }
         if !bot.plain, let details { go.append(MenuItem("Details", icon: "sidebar.right", action: details)) }
         let back = switchBack.map { [MenuItem($0.title, icon: "arrow.uturn.backward", verbatim: true, enabled: enabled, action: $0.action)] } ?? []

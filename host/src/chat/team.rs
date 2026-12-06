@@ -28,7 +28,6 @@ mod requests;
 pub mod restart;
 pub use ceilings::Ceilings;
 pub(crate) use remote::expire_loop;
-use requests::MAX_PENDING_MESSAGES_PER_SENDER;
 pub use requests::{Requests, Turn};
 
 const MAX_MESSAGE_BYTES: usize = 32_000;
@@ -75,7 +74,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "message_bot",
-            "description": format!("Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. At most {MAX_PENDING_MESSAGES_PER_SENDER} of your requests wait for their recipients to start them at a time (one that runs no longer counts). Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request."),
+            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued. The recipient works with its own tools, folder and permissions; its final reply (or why it couldn't finish) comes back to you later as a new turn in your own chat, with replies that arrive while you are busy taken together. Don't wait or poll for it. If the user set a limit on your requests waiting for their recipients to start them, a request past it is refused (one that runs no longer counts). Stopping you does not cancel accepted requests; stopping the recipient does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: its notice ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -90,8 +89,7 @@ pub fn tools() -> Value {
     ])
 }
 
-/// Why a request got no reply, as the asking bot reads it: the same from a turn in the recipient's chat and from an
-/// task in its box.
+/// Why a request got no reply, as the asking bot reads it from the task that worked it in the recipient's box.
 pub mod no_reply {
     use anyhow::{Error, anyhow};
 
@@ -112,10 +110,9 @@ pub mod no_reply {
     }
 }
 
-/// Sent through the recipient's normal actor queue, but never merged with user messages or
-/// another request. It owns the exchange notices and the reply that goes back to the sender.
+/// Sent to the recipient's actor, which puts it in its box as a task of its own (`chat::work::add_request`). It owns
+/// the exchange notices and the reply that goes back to the sender.
 pub struct BotRequest {
-    pub entry_id: String,
     pub prompt: String,
     /// What this computer's rules allow its sender: the ceiling its turn works under (`Ceilings::set`).
     access: Access,
@@ -297,13 +294,11 @@ impl MessageLifetime {
         }
     }
 
-    /// Hands the request to `target`'s actor, which owns this lifetime from then on. The last
-    /// notice is the recipient's.
+    /// Hands the request to `target`'s actor, which puts it in its box and owns this lifetime from then on.
     fn deliver(mut self, target: &str, access: Access, prompt: String) -> Result<()> {
         let hub = self.hub.clone();
-        let entry_id = self.entries.last().cloned().unwrap_or_default();
         let was = std::mem::replace(&mut self.admitted, true);
-        hub.offer_cmd(target, Cmd::BotRequest(BotRequest { entry_id, prompt, access, lifetime: self })).map_err(|cmd| {
+        hub.offer_cmd(target, Cmd::BotRequest(BotRequest { prompt, access, lifetime: self })).map_err(|cmd| {
             if let Cmd::BotRequest(mut request) = *cmd {
                 request.lifetime.admitted = was;
             }
@@ -311,8 +306,8 @@ impl MessageLifetime {
         })
     }
 
-    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's own queue (one
-    /// turn at a time, or its `maxThreads`) bounds the work, as on another computer.
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's `maxThreads`
+    /// bounds the work, as on another computer.
     fn start(&mut self) {
         if !std::mem::replace(&mut self.started, true)
             && let Back::Local { sender } = &self.back
@@ -325,7 +320,7 @@ impl MessageLifetime {
         for id in &self.entries {
             if let Some(mut e) = self.hub.store.entry(id) {
                 let heading = e.data["heading"].as_str().unwrap_or("Bot request");
-                e.data["text"] = format!("{heading}\nRunning in {}'s chat…", self.target_name).into();
+                e.data["text"] = format!("{heading}\n{} is working on it…", self.target_name).into();
                 e.data["status"] = json!(RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
             }
@@ -496,6 +491,15 @@ fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
     hub.store.bot(id)?.filter(visible).map(|r| r.config).ok_or_else(|| anyhow!("unknown or hidden bot"))
 }
 
+/// A bot a request may go to: a visible one, and not a thread, which has no box to take it.
+fn recipient_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
+    let bot = visible_bot(hub, id)?;
+    if bot.is_thread() {
+        bail!("unknown or hidden bot");
+    }
+    Ok(bot)
+}
+
 /// This computer's bots others may see and message.
 pub(crate) fn visible_bots(store: &Store) -> Result<Vec<BotConfig>> {
     Ok(store.bots()?.into_iter().filter(visible).map(|r| r.config).collect())
@@ -579,21 +583,33 @@ fn check_request(hub: &Hub, turn: &str, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes one of `source`'s places for a message from `turn`'s running turn; a chain stopped at the hop limit leaves
-/// the user a notice to continue it.
-fn reserve(hub: &Hub, source: &BotConfig, turn: &str) -> Result<u8> {
-    hub.team.reserve_message_in(&source.id, turn).inspect_err(|error| {
-        if hub.team.at_hop_limit(turn) {
-            limit::stopped(hub, &source.id, turn, limit::Via::Message);
-        } else if let Some(full) = error.downcast_ref::<requests::Full>() {
-            let properties = Map::from_iter([("queue".into(), json!(full)), ("agent".into(), json!(source.backend))]);
-            analytics::capture(hub, Event::BotMessageQueueFull, properties);
-        } else if hub.team.replied(turn) {
-            // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
-            let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
-            analytics::capture(hub, Event::BotMessageAfterTurn, properties);
-        }
-    })
+/// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
+/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit.
+fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
+    let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
+        .map_err(|why| anyhow!(why))?;
+    let hops = hub
+        .team
+        .reserve_message_in(&source.id, turn, source.limits.count(crate::store::LimitKey::WaitingRequests))
+        .inspect_err(|error| {
+            if let Some(full) = error.downcast_ref::<requests::Full>() {
+                let properties = Map::from_iter([
+                    ("queue".into(), json!("sender")),
+                    ("limit".into(), json!(full.0)),
+                    ("agent".into(), json!(source.backend)),
+                ]);
+                analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
+            }
+        })?
+        // The chain's hops so far, also when they came through work (`limit::hops`).
+        .max(hops.saturating_add(1));
+    let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
+    analytics::capture(hub, Event::BotMessageSent, properties);
+    Ok(hops)
 }
 
 fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
@@ -601,8 +617,8 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     if source.id == to {
         bail!("a bot cannot message itself");
     }
-    let target = visible_bot(hub, to)?;
-    let hops = reserve(hub, source, turn)?;
+    let target = recipient_bot(hub, to)?;
+    let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.
     let back = Back::Local { sender: source.id.clone() };

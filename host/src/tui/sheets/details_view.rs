@@ -3,12 +3,14 @@
 
 use serde_json::Value;
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, s, theme, u};
+use super::{
+    App, Buffer, Rect, centered, footer, frame_box, name_of, outside_note, page_tabs, put, row, rput, s, theme, u,
+};
 
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{DetailRow, DetailSection, DetailsPage, Offers, Page, WorkAct};
 use crate::tui::md::truncate;
-use crate::tui::view::{when_future, work_row};
+use crate::tui::view::{reply_row, when_future, work_row};
 
 /// What the page draws, top to bottom, and the rows it takes.
 enum Part<'a> {
@@ -30,7 +32,8 @@ impl Part<'_> {
     }
 }
 
-/// The page's parts: each section under its heading, a gap between two.
+/// The page's parts: each section under its heading, a gap between two. In Threads the free rows follow the seated
+/// threads, and a gap sets the rows outside the limit apart under them.
 fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>> {
     let mut out = vec![];
     let mut at = 0;
@@ -39,11 +42,19 @@ fn parts<'a>(l: &DetailsPage, sections: &'a [DetailSection<'a>]) -> Vec<Part<'a>
             out.push(Part::Gap);
         }
         out.push(Part::Heading(section));
-        for row in &section.rows {
+        let (seated, outside): (Vec<_>, Vec<_>) = section.rows.iter().partition(|row| !row.outside());
+        for row in seated {
             out.push(Part::Row(at, row));
             at += 1;
         }
         out.extend((0..section.free).map(|_| Part::Free));
+        if !outside.is_empty() {
+            out.push(Part::Gap);
+        }
+        for row in outside {
+            out.push(Part::Row(at, row));
+            at += 1;
+        }
         if section.title == "Routines" && section.rows.is_empty() {
             let none = "No routines. n sets one up here, or ask the bot in chat.";
             out.push(Part::Note(if l.routines.is_some() { none } else { "Loading…" }));
@@ -70,11 +81,14 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
     let title = name_of(app, &l.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Details);
-    let (work, max_threads) = app.box_of(&l.bot);
-    let sections = l.sections(work, max_threads);
+    let sections = l.sections(app.box_of(&l.bot));
     let parts = parts(l, &sections);
+    let picked = parts.iter().find_map(|part| match part {
+        Part::Row(at, row) if *at == l.cursor => Some(*row),
+        _ => None,
+    });
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
-    let room = usize::from(inner.height.saturating_sub(2));
+    let room = usize::from(outside_note(buf, inner, picked).saturating_sub(inner.y));
     let mut end = 0;
     for part in &parts {
         end += part.height();
@@ -104,6 +118,11 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
             Part::Row(i, DetailRow::FollowUp(follow_up)) => follow_up_row(buf, inner, at, *i == l.cursor, follow_up),
             Part::Row(i, DetailRow::Routine(it)) => routine_row(buf, inner, at, *i == l.cursor, it, &l.runs),
+            Part::Row(i, DetailRow::GroupChat(reply)) => {
+                let selected = *i == l.cursor;
+                let base = row(buf, inner, at, selected);
+                reply_row(buf, inner, at, (selected, base), app, reply);
+            }
             Part::Row(i, item) => {
                 let selected = *i == l.cursor;
                 let base = row(buf, inner, at, selected);
@@ -111,10 +130,6 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             }
         }
     }
-    let picked = parts.iter().find_map(|part| match part {
-        Part::Row(at, row) if *at == l.cursor => Some(*row),
-        _ => None,
-    });
     footer(buf, inner, None, &keys(picked, Offers::of(app.bots.get(&l.bot))));
 }
 
@@ -257,6 +272,42 @@ mod tests {
         assert!(
             lines.iter().any(|line| line.contains("Threads  2 / 2")) && !lines.iter().any(|line| line.contains("Free"))
         );
+    }
+
+    #[tokio::test]
+    async fn rows_outside_the_limit_follow_the_free_rows_after_a_blank_line_with_an_info_mark() {
+        let mut app = test_app();
+        let group = json!({"type": "bot", "bot": {"id": "g", "name": "Crew", "kind": "group", "members": ["b"]}});
+        app.on_msg(Msg::Event(group));
+        let work = json!([
+            {"id": "u", "title": "Mine", "status": "working", "thread": "thread-u", "seat": false},
+            {"id": "w", "title": "Write docs", "status": "working", "thread": "thread-w", "seat": true},
+        ]);
+        let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
+        let bot = json!({"id": "b", "name": "B", "work": work, "maxThreads": 2, "groupChats": replies});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        let mut list = DetailsPage { bot: "b".into(), routines: Some(vec![]), ..Default::default() };
+        let lines = page(&app, &list);
+        let at = |lines: &[String], text: &str| {
+            lines.iter().position(|line| line.contains(text)).unwrap_or_else(|| panic!("{text}: {lines:?}"))
+        };
+        let threads = at(&lines, "Threads  1 / 2");
+        assert_eq!(at(&lines, "Write docs"), threads + 1);
+        assert!(!lines[threads + 1].contains('ⓘ'), "a seated thread has no mark");
+        assert_eq!(at(&lines, "· Free"), threads + 2);
+        assert_eq!(lines[threads + 3].trim_matches(|c| c == '│' || c == ' '), "", "a blank line");
+        assert_eq!(at(&lines, "Mine"), threads + 4);
+        assert_eq!(at(&lines, "Crew"), threads + 5);
+        assert!(lines[threads + 4].trim_end_matches(['│', ' ']).ends_with('ⓘ'), "{}", lines[threads + 4]);
+        assert!(lines[threads + 5].trim_end_matches(['│', ' ']).ends_with('ⓘ'));
+        assert!(!lines.iter().any(|line| line.contains("It doesn't take")), "only for a picked row outside");
+
+        // Picking one says what its mark means; the cursor goes seated, then outside.
+        list.cursor = 1;
+        let lines = page(&app, &list);
+        let note = at(&lines, "ⓘ Outside the limit: It doesn't take one of the bot's seats");
+        assert!(lines[note + 1].contains("beside the threads that do."), "the whole note: {lines:?}");
+        assert_eq!(at(&lines, "↵ opens · X stops · esc"), note + 2, "over the keys");
     }
 
     #[tokio::test]

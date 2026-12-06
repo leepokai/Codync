@@ -7,12 +7,20 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// Who started a bot's new session (`Cmd::NewSession`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartedBy {
+    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
+    User,
+    /// A group member's group chat that took its most turns (`chat::group::chats`): nobody reads that chat.
+    Rollover,
+}
+
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
-    Routine(String),
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
     FollowUp(String),
     /// One of the bot's tasks ended (`chat::work`): its report, for a turn in the bot's chat.
@@ -27,8 +35,8 @@ pub enum Cmd {
     },
     /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
     Watchdog(crate::chat::work::Stuck),
-    /// A thread answered the bot's `ask_thread` after the call gave up waiting, or asks the bot something
-    /// (`ask_chat`): a turn in its chat with it.
+    /// A thread answered the bot's question (`tell_thread`'s `reply`), or asks the bot something (`ask_chat`): a turn
+    /// in its chat with it.
     TaskAnswer {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
@@ -99,13 +107,15 @@ pub enum Cmd {
         chat: String,
     },
     Stop,
-    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, the call waiting.
+    /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
+    /// unanswered.
+    TaskOver,
+    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
+    /// `reply` gets the card's id once it is up.
     Ask {
         data: Value,
         started_at: i64,
-        /// When the call's own timeout gives up (`chat::decision::WAIT` from its start).
-        deadline: std::time::Instant,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: tokio::sync::oneshot::Sender<Result<String>>,
     },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
@@ -124,7 +134,8 @@ pub enum Cmd {
         detail: String,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    NewSession,
+    /// The bot's main session starts over: who asked decides whether the chat shows it.
+    NewSession(StartedBy),
     /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
     /// reply carries the message's text for their message box.
     Rewind {
@@ -139,7 +150,7 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
-    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// A room turn of one of the bot's group chats ended (`chat::group::chats`): the user's words there and
     /// its reply, for the bot's dreaming as its own chat's turns are.
     Dream(crate::chat::naming::Turn),
     /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.
@@ -148,7 +159,6 @@ pub enum Cmd {
 }
 
 pub(super) enum Queued {
-    Routine(String),
     FollowUp(String),
     TaskReport(crate::chat::work::Report),
     WorkflowStep(String),
@@ -162,7 +172,6 @@ pub(super) enum Queued {
         entry_id: String,
         text: String,
     },
-    BotRequest(crate::chat::team::BotRequest),
     BotReply(crate::chat::team::BotReply),
     Prompt {
         text: String,
@@ -190,8 +199,8 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A thread's answer to the bot's `ask_thread` that came after the call gave up, or a thread's question
-    /// (`ask_chat`) (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
+    /// A thread's answer to the bot's question (`tell_thread`'s `reply`), or a thread's question (`ask_chat`)
+    /// (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
 }
 

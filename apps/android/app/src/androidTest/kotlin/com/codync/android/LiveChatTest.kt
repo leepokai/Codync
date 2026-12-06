@@ -39,8 +39,8 @@ class LiveChatTest {
         val prompts = savedReviewPrompts(context)
         compose.onNode(hasSetTextAction()).performTextReplacement(message)
         compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow once").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Allow once").performScrollTo().performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Allow").performScrollTo().performClick()
         try {
             compose.waitUntil(30_000) {
                 val entries = mirror.snapshot().entries
@@ -66,8 +66,8 @@ class LiveChatTest {
                 compose.onNodeWithText("Paste").performClick()
                 compose.waitUntil(10_000) { compose.onAllNodes(hasText(source.name, substring = true)).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithContentDescription("Send").performClick()
-                compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow once").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText("Allow once").performScrollTo().performClick()
+                compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Allow").performScrollTo().performClick()
                 var sent: Entry? = null
                 compose.waitUntil(30_000) {
                     val entries = mirror.snapshot().entries

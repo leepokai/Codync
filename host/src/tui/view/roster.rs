@@ -11,8 +11,9 @@ use super::super::app::{
 };
 use super::super::l10n::tr;
 use super::super::md::{self, truncate, width as w};
+use super::avatar::{avatar, avatar_large};
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
-use super::style::{avatar, glyph, theme};
+use super::style::{glyph, theme};
 use super::time::{elapsed, when};
 
 pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
@@ -36,7 +37,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
             let mut m = vec![(e.clone(), t.amber)];
-            if app.url.contains("127.0.0.1") || app.url.contains("localhost") {
+            if app.offers_install() {
                 m.push(("Press I to install and start it here.".into(), t.bold));
             }
             m
@@ -157,15 +158,17 @@ pub(in crate::tui) fn dot_style(dot: Dot) -> Style {
     }
 }
 
-/// A bot's two rows: avatar, name, status glyph and time, then its preview and unread badge; the
-/// lead's star below its avatar.
+/// A bot's two rows: its two-row avatar (the lead's star in its corner), name, status glyph and time, then its
+/// preview and unread badge.
 fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Style>) {
     let t = theme();
     let (x0, y) = (row.x, row.y);
     if let Some(bar) = bar {
         mark_cursor(buf, row, bar);
     }
-    put_line(buf, x0 + 2, y, 2, &avatar(app, b));
+    let [top, bottom] = avatar_large(app, b);
+    put_line(buf, x0 + 2, y, 4, &top);
+    put_line(buf, x0 + 2, y + 1, 4, &bottom);
     let mark = b.roster_mark();
     let time = if b.status == Status::Working { elapsed(b.started_at) } else { when(b.last_at) };
     let tx = rput(buf, row.right() - 1, y, &time, if b.unread > 0 { t.bold } else { t.dim });
@@ -175,17 +178,16 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
         let (g, gs) = glyph(app, mark);
         put(buf, gx, y, 1, g, gs);
     }
-    // The badge sits below the avatar, leaving activity and unread indicators visible.
+    // The lead's star is the avatar's bottom-right corner.
     if b.lead {
-        put(buf, x0 + 3, y + 1, 1, "★", t.amber);
-        app.hits.clicks.push((Rect::new(x0 + 3, y + 1, 1, 1), Click::LeadAgent));
+        app.hits.clicks.push((Rect::new(x0 + 5, y + 1, 1, 1), Click::LeadAgent));
     }
-    let name_x = x0 + 5;
+    let name_x = x0 + 7;
     put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
     let (pv, ps) = preview(b);
     let badge = if b.dot.is_some() { DOT } else { "" };
-    let room = usize::from(row.width.saturating_sub(7)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
-    put(buf, x0 + 5, y + 1, u(room), &truncate(&pv, room), ps);
+    let room = usize::from(row.width.saturating_sub(9)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
+    put(buf, x0 + 7, y + 1, u(room), &truncate(&pv, room), ps);
     if let Some(dot) = b.dot {
         rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
     }

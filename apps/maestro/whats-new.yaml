@@ -1,9 +1,10 @@
 # What's new after an update (docs/features/whats-new.md): the window opens once with the version in its header, each
 # highlight's title and body under its clip, scrolls to the last one, closes, and stays away on the next launch. The
-# titles and bodies are the current announcement's (announcements.json): they change with it. Whether the clips play
-# and their corners are round is checked by eye. The phone must already be signed in and paired, so run it apart from
-# `welcome`. The iPhone gets its last seen version from the launch argument (`-<key>` reaches UserDefaults for that
-# launch only), Android from its preference file, written before the run:
+# titles and bodies are the current announcement's (announcements.json): they change with it, as does the play button
+# asserted for a highlight with a film. Whether the clips play and their corners are round is checked by eye. The
+# phone must already be signed in and paired, so run it apart from `welcome`. The iPhone gets its last seen version
+# from the launch argument (`-<key>` reaches UserDefaults for that launch only), Android from its preference file,
+# written before the run:
 #   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"whatsNewSeen\">0.0.0</string></map>" > shared_prefs/codync-whats-new.xml'
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags whats-new apps/maestro
 appId: com.pokai.Codync.ios.dev
@@ -29,16 +30,11 @@ tags:
     visible: "What's new"
     timeout: 30000
 - assertVisible: "\\d+\\.\\d+\\.\\d+"
-- assertVisible: "Codync Cloud"
-- assertVisible: "Beta"
+- assertVisible: "Post-quantum encryption"
+# The film's play button (not tapped: it leaves the app for the browser).
+- assertVisible: "Watch the full video"
 - scrollUntilVisible:
-    element: "Start a cloud computer on your own Boat or InstaBox account.*"
-    direction: DOWN
-- scrollUntilVisible:
-    element: "Login profiles"
-    direction: DOWN
-- scrollUntilVisible:
-    element: "Sign an agent in to several accounts or add API keys.*"
+    element: "Everything between your devices and computers.*"
     direction: DOWN
 - takeScreenshot: whats-new
 - tapOn: "Close"

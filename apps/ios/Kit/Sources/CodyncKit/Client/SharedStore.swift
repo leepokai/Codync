@@ -33,6 +33,7 @@ public enum SharedStore {
         DeviceIdentity.deleteAll()
         do { try ActivityIconCache.eraseAll() } catch { log.error("Cannot erase activity icons: \(error.localizedDescription)") }
         for file in Context.mirrorCaches(id: nil) { try? FileManager.default.removeItem(at: file) }
+        try? FileManager.default.removeItem(at: Context.draftFilesRoot)
     }
 
     public struct Context: Sendable {
@@ -48,7 +49,7 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "computerOrder", "shortcutLeadComputer",
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -99,6 +100,24 @@ public enum SharedStore {
         public var composerDrafts: [ComputerID: [String: String]] {
             get { read([ComputerID: [String: String]].self, "composerDrafts") ?? [:] }
             nonmutating set { write(newValue, "composerDrafts") }
+        }
+        /// The files of those drafts, by computer and draft: their copies are in `draftFilesFolder`.
+        public var composerDraftFiles: [ComputerID: [String: [SavedDraftFile]]] {
+            get { read([ComputerID: [String: [SavedDraftFile]]].self, "composerDraftFiles") ?? [:] }
+            nonmutating set { write(newValue, "composerDraftFiles") }
+        }
+
+        /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
+        /// (the draft then comes back without them).
+        public func draftFilesFolder(_ computer: ComputerID) -> URL {
+            Self.draftFilesRoot.appending(path: id).appending(path: computer)
+        }
+        fileprivate static var draftFilesRoot: URL { URL.cachesDirectory.appending(path: "codync-draft-files") }
+
+        /// A forgotten computer's draft files, references and copies.
+        public func eraseDraftFiles(_ computer: ComputerID) {
+            composerDraftFiles[computer] = nil
+            try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 
         /// Whom the share sheet sent to lately, the most recent first (`ShareRecipient.remembered(in:)`).
@@ -157,6 +176,7 @@ public enum SharedStore {
             do { try ActivityIconCache.erase(context: id) }
             catch { Logger(subsystem: "com.pokai.Codync", category: "CustomIcon").error("Cannot erase activity icons: \(error.localizedDescription)") }
             for file in Self.mirrorCaches(id: id) where !kept.contains(file) { try? FileManager.default.removeItem(at: file) }
+            try? FileManager.default.removeItem(at: Self.draftFilesRoot.appending(path: id))
         }
 
         /// Mirror caches (`BotStore.saveCache`), `codync-mirror-<app>-<id>-<computer>.json`: context `id`'s, or every one.
@@ -197,6 +217,7 @@ public extension SharedStore.Context {
             }
             for name in Self.names { defaults.set(local.defaults.object(forKey: local.key(name)), forKey: key(name)) }
             unmoved = moveMirrorCaches(from: local)
+            moveDraftFiles(from: local)
             return Adoption(computers: moving.count, keys: .moved)
         }
         return merge(moving, from: local, unmoved: &unmoved)
@@ -222,6 +243,18 @@ public extension SharedStore.Context {
             }
         }
         return unmoved
+    }
+
+    /// The drafts came along (`names`): so do their files, or they would go with `erase()`.
+    private func moveDraftFiles(from local: Self) {
+        let from = Self.draftFilesRoot.appending(path: local.id), to = Self.draftFilesRoot.appending(path: id)
+        guard FileManager.default.fileExists(atPath: from.path()) else { return }
+        do {
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: from, to: to)
+        } catch {
+            log.error("Cannot move the drafts' files: \(error.localizedDescription)")
+        }
     }
 
     /// This context has its own key, so the computers ask to be paired again; their chats and waiting messages come along.

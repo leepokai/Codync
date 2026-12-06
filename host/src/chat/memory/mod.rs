@@ -1,5 +1,5 @@
-//! Bot memory ([design](../../../../docs/design/bot-memory.md)): it records the person, not the work, in Markdown
-//! files the bot keeps itself. The rules (checks, who wrote what, the opening, dreaming) live in the `codync_mem`
+//! Bot memory ([design](../../../../docs/design/bot-memory.md)): it records what makes the bot better next time (how
+//! the user wants work done, decisions, fixes, the person), in Markdown files the bot keeps itself. The rules (checks, who wrote what, the opening, dreaming) live in the `codync_mem`
 //! crate; this module runs them in the host: the files on disk, the session opening, the bot's memory tools, the
 //! apps' read-only view, dreaming, and the one-time moves from the memory Codync kept before.
 
@@ -10,6 +10,7 @@ mod file_api;
 mod file_tools;
 pub mod files;
 mod import;
+mod projects;
 mod tools;
 pub mod turns;
 
@@ -17,6 +18,7 @@ pub use api::call;
 pub use dates::ymd;
 pub use dream::{DreamEvent, spawn_dreamer};
 pub use import::{add_facts, import_old_memory};
+pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, call as tool_call, tools};
 
 use crate::hub::Hub;
@@ -36,7 +38,7 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    format!("{memory}\n\n{}\n{UPDATES}", files::index(store, cfg))
+    format!("{memory}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
 }
 
 /// How a session hears of memory changed elsewhere after its opening (`change_notice`).

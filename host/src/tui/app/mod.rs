@@ -41,7 +41,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, ModelOption, OwnMemory};
+pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
@@ -64,8 +64,8 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, Folder, MAX_THREADS, Origin, Sections, Source, Threads, WorkStatus, WorkTask, can_cut_in, counts,
-    is_shared, threads_at_once, word,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
+    WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -106,6 +106,8 @@ pub struct App {
     pub url: String,
     /// Whether the host is this computer's. Attached with `--url` nothing tells: a tunnel's address looks local.
     pub on_this_computer: bool,
+    /// This computer's host port (`--port`), which `I` installs the host on.
+    pub port: u16,
     pub host: String,
     pub home: String,
     /// The host's version (`hello`): features newer than `MIN_HOST` check it.
@@ -235,6 +237,8 @@ pub struct App {
     pub unlimited_threads: bool,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
+    pub plan_threads: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
@@ -250,6 +254,7 @@ impl App {
             tx,
             url,
             on_this_computer: true,
+            port: crate::service::DEFAULT_PORT,
             host: String::new(),
             home: String::new(),
             host_version: String::new(),
@@ -326,6 +331,7 @@ impl App {
             worktree_fill: false,
             unlimited_threads: false,
             rename_threads: false,
+            plan_threads: false,
             keeps_work: false,
             seen: analytics::Seen::default(),
         }

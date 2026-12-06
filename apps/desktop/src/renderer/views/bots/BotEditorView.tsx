@@ -6,6 +6,7 @@ import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STE
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -20,9 +21,10 @@ import { ThreadsAgentRow } from './ThreadsAgentRow'
 import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, usePlugins, type Plugins } from './drafts'
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
-import { AnchoredPanel, AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
+import { AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
 import { FolderPicker } from './FolderPicker'
 import { GitStateLine } from './GitStateLine'
+import { LimitsSection } from './Limits'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
@@ -197,7 +199,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ) : null
 
   return (
-    <div className="bot-form">
+    <div className="bot-form scroll-edges">
       <div className="bot-form-content">
         <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
         <CardSection title="Agent" fold="bot.agent">
@@ -277,15 +279,6 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               />
             </ValueRow>
           ) : null}
-          {/* Only from a host that has the usage guard (its bots say). */}
-          {saved && saved.slowNearLimit !== null ? (
-            <SwitchRow
-              title="Slow down near usage limit"
-              detail="Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once."
-              on={draft.slowNearLimit ?? saved.slowNearLimit}
-              onChange={(on) => set('slowNearLimit', on)}
-            />
-          ) : null}
           {/* Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in
               one place), from a host that has it and no projects. */}
           {!store.hasProjects && saved?.gitRepo && !saved.managedWorkspace && saved.threadWorktrees !== null ? (
@@ -297,6 +290,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             />
           ) : null}
         </CardSection>
+
+        {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />

@@ -24,11 +24,8 @@ pub(in crate::tui) fn step_label(app: &App, f: &Fallback) -> String {
 pub(in crate::tui) fn step_item(app: &App, bot: Option<&Bot>, i: usize, f: &Fallback, chat: bool) -> String {
     let login_profile = f.login_profile.as_deref();
     let item = format!("{} {}", i + 1, step_label(app, f));
-    if chat
-        && bot.is_some_and(|b| {
-            b.agent_step.as_deref() == Some(f.backend.as_str()) && b.step_login_profile.as_deref() == login_profile
-        })
-    {
+    // By its place: two steps on one login, on two models, are two steps.
+    if chat && bot.is_some_and(|b| b.agent_step.is_some() && b.step == Some(i + 1)) {
         format!("{item} (in use)")
     } else if let Some(note) = bot.and_then(|b| rest_note(b, &f.backend, login_profile)) {
         format!("{item} ({note})")
@@ -64,11 +61,12 @@ fn login_name(app: &App, agent: &str, login_profile: Option<&str>, same: bool) -
     on.map_or_else(|| app.agent_name(agent), |on| format!("{} ({on})", app.agent_name(agent)))
 }
 
-/// A chat or a thread on a fallback: the login it runs `on`, the `head` it fell back from, how long that rests and why
-/// (`None`: it doesn't, or the host didn't say), and whether the head is back (`back`).
+/// A chat or a thread on a fallback: the login it runs `on`, the `head` it fell back from (each with its model), how
+/// long that rests and why (`None`: it doesn't, or the host didn't say), and whether the head is back (`back`).
 pub(in crate::tui) struct OnStep<'a> {
     pub on: (&'a str, Option<&'a str>),
     pub head: (&'a str, Option<&'a str>),
+    pub models: (Option<&'a str>, Option<&'a str>),
     pub rest: Option<(i64, Reason)>,
     pub back: bool,
 }
@@ -80,11 +78,20 @@ pub(in crate::tui) struct OnStep<'a> {
 /// "Work while traveling" stays whole.
 fn step_note(app: &App, step: &OnStep<'_>) -> String {
     let same = step.on.0 == step.head.0;
-    let own = login_name(app, step.head.0, step.head.1, same);
+    // Another model on the same login: the models tell them apart ("Claude Code · opus").
+    let name = |(agent, login): (&str, Option<&str>), model: Option<&str>| {
+        let login = login_name(app, agent, login, same && step.on != step.head);
+        if step.on == step.head {
+            format!("{login} · {}", model.map_or_else(|| tr("Default").into_owned(), str::to_owned))
+        } else {
+            login
+        }
+    };
+    let own = name(step.head, step.models.1);
     if step.back {
         return fill(&tr("{own} has recovered; your next message goes back to it"), &[("own", &own)]);
     }
-    let to = login_name(app, step.on.0, step.on.1, same);
+    let to = name(step.on, step.models.0);
     let (reason, time) = step.rest.map(|(until, reason)| (reason, when_future(until))).unzip();
     fill(&tr(&using_phrase(reason)), &[("to", &to), ("own", &own), ("time", &time.unwrap_or_default())])
 }
@@ -101,7 +108,11 @@ fn chat_step(bot: &Bot) -> Option<OnStep<'_>> {
     Some(OnStep {
         on: (step, bot.step_login_profile.as_deref()),
         head: (&bot.backend, bot.login_profile.as_deref()),
-        rest: bot.rests(&bot.backend, bot.login_profile.as_deref(), now_ms()).map(|r| (r.until, r.reason)),
+        models: (bot.step_model.as_deref(), bot.model.as_deref()),
+        rest: bot
+            .head_rest
+            .filter(|(until, _)| *until > now_ms())
+            .or_else(|| bot.rests(&bot.backend, bot.login_profile.as_deref(), now_ms()).map(|r| (r.until, r.reason))),
         back: bot.head_back,
     })
 }
@@ -117,6 +128,7 @@ pub(in crate::tui) fn thread_step_title(app: &App, task: &WorkTask) -> Option<St
     let on = OnStep {
         on: (&f.agent, f.login_profile.as_deref()),
         head: (&f.head_agent, f.head_login_profile.as_deref()),
+        models: (f.model.as_deref(), f.head_model.as_deref()),
         rest: f.head_rest.filter(|(until, _)| *until > now_ms()),
         back: f.head_back,
     };
@@ -154,6 +166,17 @@ mod tests {
             Some("Using Claude Code (Work) while Claude Code (Default login profile) can't answer")
         );
         assert_eq!(line(json!({"agent": "codex"})).as_deref(), Some("Using Codex while Claude Code can't answer"));
+        // Another model on the same login: the models tell them apart, and how its own model rests says why.
+        let soon = now_ms() + 3_600_000;
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "model": "opus",
+            "agentStep": {"agent": "claude", "model": "sonnet", "step": 1, "headRest": {"until": soon, "reason": "usageLimit"}}});
+        assert_eq!(
+            using_line(&app, &Bot::parse(&bot).expect("a bot")),
+            Some(format!(
+                "Using Claude Code · sonnet: Claude Code · opus reached its usage limit, resets {}",
+                when_future(soon)
+            ))
+        );
     }
 
     #[tokio::test]

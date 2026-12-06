@@ -1,5 +1,6 @@
 //! Row and wire types: bot configs, lanes, entries and their kinds.
 
+use super::limits::Limits;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -140,6 +141,10 @@ pub struct BotConfig {
     /// one only, and the thread gets them even without a bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
+    /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
+    /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -176,6 +181,14 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_idle_minutes: Option<u32>,
+    /// The user's messages that start a dreaming run without waiting for quiet, and the most one run reads;
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_batch: Option<u32>,
     /// When Codync summarizes the bot's chat ahead of time (see `agent::bot::compaction`); only for an agent it can
     /// ask to, and the apps show it only there. `null` and values from a newer app read as the default.
     #[serde(default)]
@@ -198,9 +211,23 @@ pub struct BotConfig {
     #[serde(default)]
     pub worktree_mode: WorktreeMode,
     /// Near its agent's usage limit the bot runs one thread at a time (`slowNearLimit`, see `chat::work::dispatch`):
-    /// off unless the user turns it on; off, it runs up to `max_threads` near the limit too.
+    /// off unless the user turns it on; off, it runs up to `max_threads` near the limit too. One of the bot's usage
+    /// brakes ([`BRAKE_PERCENTS`]).
     #[serde(default)]
     pub slow_near_limit: bool,
+    /// The usage (percent of a plan window) past which [`Self::slow_near_limit`] slows the bot down.
+    #[serde(default = "default_slow_percent")]
+    pub slow_near_limit_percent: u8,
+    /// Work bots hand each other without the user pauses for a Continue once an agent of the bot's is near its usage
+    /// limit (`pauseNearLimit`, see `chat::team::limit`): off unless the user turns it on.
+    #[serde(default)]
+    pub pause_near_limit: bool,
+    /// The usage (percent of a plan window) past which [`Self::pause_near_limit`] pauses.
+    #[serde(default = "default_pause_percent")]
+    pub pause_near_limit_percent: u8,
+    /// The brakes on runaway work the user turned on (`limits`, see [`Limits`]): all off unless the user turns one on.
+    #[serde(default)]
+    pub limits: Limits,
     #[serde(default)]
     pub created_at: i64,
 }
@@ -240,6 +267,25 @@ pub const MAX_THREADS: u8 = 6;
 /// The threads a bot runs at once unless the user changed it.
 pub const DEFAULT_THREADS: u8 = 3;
 
+/// The usage percents a usage brake (`slowNearLimitPercent`, `pauseNearLimitPercent`) may be set to, in steps of
+/// [`BRAKE_STEP`].
+pub const BRAKE_PERCENTS: std::ops::RangeInclusive<u8> = 50..=95;
+/// A usage brake's percent is a multiple of this: the apps step by it.
+pub const BRAKE_STEP: u8 = 5;
+/// Where Slow down near usage limit starts unless the user moved it.
+pub const DEFAULT_SLOW_PERCENT: u8 = 75;
+/// Where Pause bot-to-bot work near usage limit starts unless the user moved it: later than the slowing, since a
+/// weekly window can sit past 75% for days.
+pub const DEFAULT_PAUSE_PERCENT: u8 = 90;
+
+fn default_slow_percent() -> u8 {
+    DEFAULT_SLOW_PERCENT
+}
+
+fn default_pause_percent() -> u8 {
+    DEFAULT_PAUSE_PERCENT
+}
+
 #[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
 fn default_max_threads() -> Option<u8> {
     Some(DEFAULT_THREADS)
@@ -248,25 +294,28 @@ fn default_max_threads() -> Option<u8> {
 /// A thread bot's id starts with this; a bot's and a group's are plain UUIDs.
 pub const THREAD_PREFIX: &str = "thread-";
 
-/// A group reply thread's id starts with this (a thread bot's prefix too): `chat::group::thread`.
-pub const ROOM_PREFIX: &str = "thread-room-";
+/// A group chat's id starts with this: a bot's chat in one group (`chat::group::chats`).
+pub const GROUP_CHAT_PREFIX: &str = "groupchat-";
 
 /// A thread bot started before this release keeps the id it had: its transcript, session and cards are keyed by it.
 const OLD_THREAD_PREFIX: &str = "task-";
 
-/// SQL for "`column` is a thread bot's id", for the queries that keep thread bots and their transcripts apart.
-pub(super) fn thread_ids(column: &str) -> String {
-    format!("({column} GLOB '{THREAD_PREFIX}*' OR {column} GLOB '{OLD_THREAD_PREFIX}*')")
+/// SQL for "`column` is a side row's id" ([`is_side_id`]), for the queries that keep them and their transcripts apart.
+pub(super) fn side_ids(column: &str) -> String {
+    format!(
+        "({column} GLOB '{THREAD_PREFIX}*' OR {column} GLOB '{OLD_THREAD_PREFIX}*' OR {column} GLOB '{GROUP_CHAT_PREFIX}*')"
+    )
 }
 
-/// Whether `id` is a thread bot's (and so a chat no client lists).
-pub fn is_thread_id(id: &str) -> bool {
-    id.starts_with(THREAD_PREFIX) || id.starts_with(OLD_THREAD_PREFIX)
+/// Whether `id` is a side row's: a row a bot runs beside its own chat (a task's thread, or its chat in a group), with
+/// its own actor and transcript, which no client lists as a bot.
+pub fn is_side_id(id: &str) -> bool {
+    id.starts_with(THREAD_PREFIX) || id.starts_with(OLD_THREAD_PREFIX) || is_group_chat_id(id)
 }
 
-/// Whether `id` is a group reply thread's (`chat::group::thread`).
-pub fn is_room_id(id: &str) -> bool {
-    id.starts_with(ROOM_PREFIX)
+/// Whether `id` is a group chat's (`chat::group::chats`).
+pub fn is_group_chat_id(id: &str) -> bool {
+    id.starts_with(GROUP_CHAT_PREFIX)
 }
 
 impl BotConfig {
@@ -274,18 +323,37 @@ impl BotConfig {
         self.kind == BotKind::Group
     }
 
+    /// A side row of a bot's (`thread_of` names the bot): a task's thread, or the bot's chat in a group.
     pub fn is_thread(&self) -> bool {
         self.thread_of.is_some()
     }
 
-    /// A group reply thread (`chat::group::thread`): its bot answering one group, outside the box.
-    pub fn is_room(&self) -> bool {
-        self.is_thread() && is_room_id(&self.id)
+    /// The bot's chat in one group (`chat::group::chats`): another chat of the bot's, with its tools and rules, outside
+    /// the box.
+    pub fn is_group_chat(&self) -> bool {
+        self.is_thread() && is_group_chat_id(&self.id)
     }
 
-    /// A thread of the bot's box, on a task: a thread that isn't a group reply thread.
+    /// A thread whose cards go to its bot's chat, where only a press answers them: every thread but a plan thread,
+    /// which is a conversation with the user of its own (its cards stay in it and take typed answers, as a chat's).
+    pub fn cards_in_chat(&self) -> bool {
+        self.is_thread() && !self.plan
+    }
+
+    /// A thread of the bot's box, on a task: a side row that isn't a group chat.
     pub fn in_box(&self) -> bool {
-        self.is_thread() && !self.is_room()
+        self.is_thread() && !self.is_group_chat()
+    }
+
+    /// Which chat of its bot this is, for analytics: `group` (its chat in a group), `thread` or `chat` (its own).
+    pub fn chat_kind(&self) -> &'static str {
+        if self.is_group_chat() {
+            "group"
+        } else if self.in_box() {
+            "thread"
+        } else {
+            "chat"
+        }
     }
 
     /// The bot it is to the user: a thread's bot, else itself.
@@ -348,7 +416,7 @@ fn default_shape() -> String {
     "blob".into()
 }
 
-/// kv key for the agent session of one of a bot's routine runs (`slot`: see `routines::session_slot`).
+/// kv key for the agent session of one of a bot's workflow steps (`slot`: see `workflows::session_slot`).
 pub fn run_session_key(bot_id: &str, slot: &str) -> String {
     format!("lane.session.{bot_id}@{bot_id}/{slot}")
 }
@@ -419,8 +487,19 @@ mod tests {
 
     #[test]
     fn a_thread_bot_is_known_by_its_id_new_or_from_before_this_release() {
-        assert!(is_thread_id("thread-1") && is_thread_id("task-1") && !is_thread_id("b1"));
-        assert_eq!(thread_ids("id"), "(id GLOB 'thread-*' OR id GLOB 'task-*')");
+        assert!(is_side_id("thread-1") && is_side_id("task-1") && is_side_id("groupchat-g.b") && !is_side_id("b1"));
+        assert_eq!(side_ids("id"), "(id GLOB 'thread-*' OR id GLOB 'task-*' OR id GLOB 'groupchat-*')");
+    }
+
+    #[test]
+    fn a_chat_kind_names_the_bots_own_chat_a_thread_or_a_group_chat() {
+        let kind = |id: &str, thread_of: Option<&str>| {
+            let cfg = serde_json::json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of});
+            serde_json::from_value::<BotConfig>(cfg).expect("a bot").chat_kind()
+        };
+        assert_eq!(kind("b", None), "chat");
+        assert_eq!(kind("thread-1", Some("b")), "thread");
+        assert_eq!(kind("groupchat-g.b", Some("b")), "group");
     }
 
     #[test]

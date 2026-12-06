@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 /// How long an action waits for the user's answer on its approval card: less than Codex's MCP tool timeout (300 s;
-/// codex-acp sets none for Codync's servers), which gives up on a call without telling the server.
+/// Codync's Codex adapter sets none for Codync's servers), which gives up on a call without telling the server.
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(270);
 /// What every client shows of an approval card's details (their `PermissionCard`s cut it there), in UTF-16 units.
 pub const MAX_CARD_DETAIL: usize = 2000;

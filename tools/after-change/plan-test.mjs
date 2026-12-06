@@ -1,7 +1,7 @@
 // Self-check for the after-change tier rules and test picking, and for the workflow's routing on each tier:
 //   node tools/after-change/plan-test.mjs
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -78,6 +78,8 @@ p = run(['relay/src/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'standard' && p.e2e.walk, `a raised tier walks: ${p.e2e.walk}`)
 p = run(['host/src/api/events.rs'], { atLeast: 'full' })
 check(p.e2e.platforms === 'all', `asking for full gets every platform even when the diff already is full: ${p.e2e.platforms}`)
+p = run(['host/src/remote/crypto.rs'])
+check(p.tier === 'full', `the host's handshake, push and mailbox crypto is the wire: ${p.tier}`)
 p = run(['apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt'])
 check(p.tier === 'full', `Android's client is the wire: ${p.tier}`)
 p = run([{ path: 'host/src/import/export-skill.md', lines: 100 }])
@@ -94,7 +96,17 @@ check(!versionOnly('host/src/compat.rs', '-let version = 1\n+let version = 2'), 
 
 // Every rule names paths that exist, and every Maestro flow has a tag to be picked by.
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const tracked = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv }).split('\n')
+// The pre-commit hook runs this in a copy of the staged tree outside any repository: there every file is a tracked one.
+const listTracked = () => {
+  try {
+    return execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')
+  } catch {
+    return readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name).slice(root.length))
+  }
+}
+const tracked = listTracked()
 for (const r of RULES) check(tracked.some((f) => r.test.test(f)), `rule ${r.area} ${r.test} matches a tracked path`)
 check(classify('apps/desktop/src/main/index.ts').full, 'classify finds the main process')
 for (const f of inventory(root).flows) check(f.tags.length, `flow ${f.name} has tags`)

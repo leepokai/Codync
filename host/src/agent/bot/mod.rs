@@ -12,9 +12,9 @@
 //! its dreaming (`memory`), messages sent while it works are folded into
 //! its next turn, and a turn cut off by a host restart is resumed.
 //!
-//! Lanes: besides its own chat, a bot talks in group chats, from its reply thread for each
-//! group (an actor of its own, writing to the group's transcript; see `group::thread`). A
-//! routine run talks in its chat from a session of its own (see `session`).
+//! Lanes: besides its own chat, a bot talks in group chats, from its group chat for each
+//! group (an actor of its own, writing to the group's transcript; see `group::chats`). A
+//! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
 mod background_tasks;
@@ -28,10 +28,12 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod held;
 mod inflight;
 mod launch;
 mod lifecycle;
 mod modes;
+mod opencode_logins;
 mod queue;
 mod rewind;
 mod session;
@@ -41,14 +43,17 @@ mod tool_entry;
 mod turn;
 mod updates;
 
-pub use cmd::Cmd;
+pub use cmd::{Cmd, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
-pub use commands::{NamedSkills, listed as agent_commands, listed_skills as agent_skills};
+pub use commands::{
+    CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
+    remark_saved as remark_agent_skills,
+};
 pub use compaction::{agents_own_size, context_window, offers_threshold};
 pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
-pub(crate) use inflight::resumable;
+pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
 pub use rewind::{Rewound, point as rewind_point};
 
@@ -108,12 +113,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         lane,
         turn_session: None,
         active_group: None,
-        active_routine: None,
         active_workflow: None,
         routine_deadline: None,
         routine_timed_out: false,
-        routine_completion: None,
         session_fresh: false,
+        model_moved: false,
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
@@ -137,7 +141,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         steers_in_flight: HashMap::new(),
         held_done: None,
         joined_failure: None,
-        active_request: None,
         task_source: crate::chat::work::Source::Bot,
         reply_hops: None,
         host_turn: None,
@@ -159,6 +162,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
+        plan_mode_left: false,
+        plan_mode: None,
         stopped_for_message: false,
         cancel_deadline: None,
         exit_tail: None,
@@ -170,7 +175,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
-        background_ended_at: None,
+        own_turn_due: None,
+        detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
         rewinding: None,
@@ -219,10 +225,10 @@ pub(crate) struct Conn {
     /// Sessions already created or loaded in this process, and when each was last used (or when work
     /// its agent ran in the background last ended: `idle_from_now`).
     loaded: HashMap<String, Instant>,
-    /// A finished routine run's session it couldn't close is still open, with its MCP servers (`release_spent`).
+    /// A finished thread turn's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
     started: Instant,
-    /// A `session/new` or `session/load` is waiting for its answer. Still set when a routine's time limit cut it short:
+    /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
     /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).
     opening: bool,
     /// Each live session's Fast mode option, as the agent last listed it.
@@ -298,22 +304,25 @@ struct Actor {
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
     cfg: BotConfig,
     conn: Option<Conn>,
-    /// The main session: the bot's own chat (a group reply thread's: that group's room turns).
+    /// The main session: the bot's own chat (a group chat's: that group's room turns).
     session_id: Option<String>,
-    /// Routine run slot -> the run's session (loaded from kv on first use).
+    /// Workflow step slot -> the step's session (loaded from kv on first use).
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
     lane: Lane,
     /// The session the current turn prompts.
     turn_session: Option<String>,
     active_group: Option<GroupTurn>,
-    active_routine: Option<String>,
     active_workflow: Option<String>,
+    /// The running workflow step's time limit; a thread's routine run's, for its session's setup.
     routine_deadline: Option<Instant>,
+    /// The workflow step hit its time limit, and its agent was stopped.
     routine_timed_out: bool,
-    routine_completion: Option<RoutineCompletion>,
     /// True until the first prompt of a new ACP session has been sent.
     session_fresh: bool,
+    /// The chain moved the bot to another model on its login (`settle_model`): the session it reopens next is set to
+    /// that model even when the agent's answer lists none.
+    model_moved: bool,
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     unfiled: codex_section::Unfiled,
     /// Sessions that compacted away the `<bot-profile>` their first message carried; their next prompt carries
@@ -355,9 +364,8 @@ struct Actor {
     steers_in_flight: HashMap<String, steer::InFlight>,
     /// How the running turn ended, while the agent still owes an answer to a steer (`turn_ended`).
     held_done: Option<Done>,
-    active_request: Option<crate::chat::team::BotRequest>,
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
-    /// request keep the rules those turns have in a chat. Anything else: the bot's own.
+    /// request keep their own rules. Anything else: the bot's own.
     task_source: crate::chat::work::Source,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
@@ -397,11 +405,17 @@ struct Actor {
     files: files::FileShares,
     /// permission entry id -> who waits for the answer
     perms: HashMap<String, updates::Answer>,
-    /// Decision card id -> the live tool call or agent question (`elicitations`) waiting for this turn's choice.
+    /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
-    /// The chat's choice card whose call stopped waiting: the user's press or next message still answers it.
-    open_card: Option<String>,
+    /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
+    /// message.
+    open_card: Option<decisions::OpenCard>,
     stop_requested: bool,
+    /// A plan thread's agent left its read-only mode mid-turn: it is put back before its next request is answered
+    /// (`modes::hold_plan_mode`) and before its next turn.
+    plan_mode_left: bool,
+    /// The mode a plan thread's session is held in (its agent's id), once set.
+    plan_mode: Option<String>,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
     /// line drawn under it.
     stopped_for_message: bool,
@@ -428,24 +442,17 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
-    /// When work its agent reported running in the background last ended (`idle_from_now`, which also restarts the
-    /// idle clock), for `thread_idle_report`'s `background` minutes.
-    background_ended_at: Option<Instant>,
+    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
+    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
+    own_turn_due: Option<Instant>,
+    /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
+    detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
     prompt_id: Option<i64>,
     /// A rewind waiting for the running turn to end (`rewind`).
     rewinding: Option<rewind::Pending>,
-}
-
-struct RoutineCompletion {
-    id: String,
-    status: crate::routines::Status,
-    detail: Option<String>,
-    text: Option<String>,
-    /// It hit its time limit, so it isn't tried again on its own.
-    timed_out: bool,
 }
 
 type Done = Result<Value>;
@@ -479,17 +486,17 @@ impl Actor {
         {
             return;
         }
-        let (session, routine) = (self.turn_session.clone(), self.active_routine.is_some());
+        let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left) {
+        if self.finish_turn(&done, left.as_ref()) {
             // Its task waits on what it left running, in this session and this agent: nothing of either goes.
             return self.next_in_queue(done_tx).await;
         }
         match session {
-            // A thread's session is spent like a run's; a task that follows reopens it. A group reply thread keeps its
+            // A thread's session is spent with its turn; a task that follows reopens it. A group chat keeps its
             // agent for the room's next turn, as a bot does for its chat.
-            Some(sid) if routine || self.cfg.in_box() => self.release_spent(&sid).await,
+            Some(sid) if self.cfg.in_box() => self.release_spent(&sid).await,
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
@@ -503,14 +510,7 @@ impl Actor {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
-        if let Some(run) = self.hub.routines.recovery(&self.cfg.id) {
-            if let Some(kept) = &kept {
-                self.drop_kept(kept, Unkept::Routine).await;
-            }
-            self.active_routine = Some(run.id.clone());
-            self.routine_deadline = Some(Instant::now() + self.hub.routines.timeout(&run.id));
-            self.resume_interrupted(Lane::main(&self.cfg.id), &done_tx).await;
-        } else if let Some(lane) = interrupted {
+        if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;
@@ -533,11 +533,7 @@ impl Actor {
                         conn.acp.ack(&conn.rx).await;
                     }
                     self.expire_abandoned().await;
-                    if self.routine_completion.is_some() && self.retry_routine_completion() {
-                        self.set_inflight(false);
-                        self.next_in_queue(&done_tx).await;
-                    }
-                    if (self.active_routine.is_some() || self.active_workflow.is_some()) && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
+                    if self.active_workflow.is_some() && self.turn.is_some() && self.routine_deadline.is_some_and(|deadline| Instant::now() >= deadline) && !self.routine_timed_out {
                         self.routine_timed_out = true;
                         self.stop_requested = true;
                         self.kill_agent().await;
@@ -547,6 +543,8 @@ impl Actor {
                         self.cancel_deadline = None;
                         self.kill_agent().await;
                     }
+                    self.tend_own_turn();
+                    self.tend_detached().await;
                     self.release_idle().await;
                     // The idle check may have queued a compaction.
                     if self.turn.is_none() && !self.queue.is_empty() {
@@ -559,7 +557,6 @@ impl Actor {
         self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
-        self.complete_request(Err(anyhow!("recipient shut down")), true);
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
         self.expire_perms();
@@ -576,9 +573,9 @@ impl Actor {
         self.cfg.id.clone()
     }
 
-    /// Who the entries it writes are by: the bot itself, or a group reply thread's bot (the room shows who spoke).
+    /// Who the entries it writes are by: the bot itself, also in its chat in a group (the room shows who spoke).
     fn author(&self) -> &str {
-        if self.cfg.is_room() { self.cfg.owner() } else { &self.cfg.id }
+        if self.cfg.is_group_chat() { self.cfg.owner() } else { &self.cfg.id }
     }
 
     fn set_activity(&self, a: &str) {
@@ -592,7 +589,7 @@ impl Actor {
         }
     }
 
-    /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a reply thread signs as
+    /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as
     /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
         data["author"] = self.author().into();

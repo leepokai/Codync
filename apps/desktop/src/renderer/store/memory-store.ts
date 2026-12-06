@@ -44,9 +44,8 @@ export interface MemoryFile {
 export interface MemoryFiles {
   yours: { files: MemoryFile[]; folder: string }
   bot: { files: MemoryFile[]; folder: string }
-  /** Tokens one file may hold, and files one folder may hold. */
+  /** Tokens one file may hold. */
   cap: number
-  folderCap: number
 }
 
 /** A file as it is on disk now. */
@@ -57,12 +56,21 @@ export interface MemoryFileDetail {
   path: string
 }
 
+/** Dreaming's last failure, until a run goes through: when, why, and how many runs in a row failed. */
+export interface DreamFailure {
+  at: number
+  error: string
+  failures: number
+}
+
 export interface MemoryView {
   /** Whether this bot uses what all bots share. */
   shared: boolean
   yours: MemoryLayer
   bot: MemoryLayer
   dreams: DreamRun[]
+  /** Set while dreaming keeps failing; an older host never sends it. */
+  dreamFailure?: DreamFailure | null
   /** Claude Code's own notes for the bot's project folder, read-only. */
   projectMemory: { path: string; text: string } | null
   memoryRev: number

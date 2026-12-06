@@ -18,11 +18,13 @@ import Testing
         "updatedAt": 2, "rev": 3}], "used": 4, "cap": 400},
      "bot": {"entries": [], "used": 0, "cap": 1200},
      "dreams": [{"id": 7, "bot": "b", "at": 5, "undone": false, "added": [{"id": 1, "text": "Lives in Taipei"}], "archived": []}],
+     "dreamFailure": {"at": 5, "error": "Not logged in", "failures": 3},
      "projectMemory": null, "memoryRev": 9}
     """
     let view = try JSONDecoder().decode(MemoryView.self, from: Data(json.utf8))
     #expect(view.yours.entries.first?.text == "Lives in Taipei")
     #expect(view.dreams.first?.added.count == 1)
+    #expect(view.dreamFailure == DreamFailure(at: 5, error: "Not logged in", failures: 3))
     #expect(view.projectMemory == nil)
 }
 
@@ -58,7 +60,7 @@ import Testing
                "bot": {"files": [{"bot": "b", "name": "people.md", "hash": "ab", "size": 40, "mtime": 1,
                   "description": "The user's family", "tokens": 12, "deleted": false, "version": 3, "updatedAt": 2, "rev": 4}],
                   "folder": "/d/bots/b/bot-memory"},
-               "cap": 2000, "folderCap": 20}}
+               "cap": 2000}}
     """
     let view = try JSONDecoder().decode(MemoryView.self, from: Data(json.utf8))
     #expect(view.files?.bot.files.first?.description == "The user's family")

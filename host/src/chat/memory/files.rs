@@ -3,6 +3,7 @@
 //! is credited to is `turns`. The rules (names, checks, who wrote each fact, what a bot may change, the index) are
 //! `codync_mem::files`.
 
+use super::projects;
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
@@ -43,21 +44,29 @@ pub fn folders(cfg: &BotConfig) -> Vec<PathBuf> {
         .map(|layer| {
             let dir = folder(layer.as_deref());
             if let Err(error) = std::fs::create_dir_all(&dir) {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't create a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't create a memory folder");
             }
             dir
         })
         .collect()
 }
 
-/// The index of the notes a bot sees, for its opening.
-pub fn index(store: &Store, cfg: &BotConfig) -> String {
-    match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
-        Ok(index) => index.render(|bot| folder(bot).display().to_string()),
+/// The index of the notes a bot sees, for its opening, and where each of its projects keeps its own. `cwd`: where the
+/// session works (a thread's task folder); its project's notes are listed first, else the bot's default project's.
+pub fn index(store: &Store, cfg: &BotConfig, cwd: Option<&str>) -> String {
+    let projects = store.bot(cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default();
+    let slugs = projects::slugs(&projects);
+    let focus = cwd.or(projects.first().map(String::as_str)).and_then(|cwd| projects::of(&slugs, cwd));
+    let index = match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
+        Ok(index) => index.render(|bot| folder(bot).display().to_string(), focus),
         Err(error) => {
             tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't read the memory files");
-            String::new()
+            return String::new();
         }
+    };
+    match projects::line(&slugs) {
+        Some(line) => format!("{index}\n{line}"),
+        None => index,
     }
 }
 
@@ -127,7 +136,7 @@ fn scan_layer(hub: &Hub, layer: Option<&str>) -> Result<bool> {
         let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
             Err(error) => {
-                tracing::warn!(file = %name, error = %error, "couldn't read a memory file");
+                tracing::warn!(file = %name, error = format!("{error:#}"), "couldn't read a memory file");
                 continue;
             }
         };
@@ -170,7 +179,7 @@ fn listing(dir: &Path) -> (Vec<(String, PathBuf)>, Vec<String>) {
         });
         if let Err(error) = read {
             if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't read a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't read a memory folder");
             }
             unread.push(prefix);
         }
@@ -395,6 +404,25 @@ pub fn remove_bot(id: &str) {
     if let Err(error) = std::fs::remove_dir_all(folder(Some(id)))
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %error, "couldn't remove a deleted bot's memory files");
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's memory files");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A group chat's turn only adds to memory (no user's message in the bot's own chat started it), and a new note
+    /// of what the room settled is an addition: it may write one, never change or drop one.
+    #[test]
+    fn a_turn_that_only_adds_may_write_a_new_note_for_its_group() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: What the Crew group settled\n---\n- Alice ships the release on Friday\n";
+        let name = "groups/crew.md";
+        assert!(mf::valid_name(name));
+        assert!(admit(&hub, Some("a"), name, None, Some(note), false).is_ok(), "a new note");
+        let changed = note.replace("Friday", "Monday");
+        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false).is_err(), "not a change");
+        assert!(admit(&hub, Some("a"), name, Some(note), None, false).is_err(), "nor a delete");
     }
 }

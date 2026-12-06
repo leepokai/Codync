@@ -46,6 +46,24 @@ class WorkTest {
         assertEquals(listOf("Cursor", null), work.map { it.startedBy?.label })
     }
 
+    @Test fun `a task started from a group names it, and a group that doesn't read never loses the task`() {
+        val work = work("""[{"id":"a","status":"working","group":{"id":"g","name":"Crew"}},{"id":"b","status":"working","group":"Crew"},
+            {"id":"c","status":"working","group":{"id":"g","name":""}},{"id":"d","status":"working"}]""")
+        assertEquals(listOf("a", "b", "c", "d"), work.map { it.id })
+        assertEquals(listOf(FromGroup("g", "Crew"), null, null, null), work.map { it.group })
+    }
+
+    @Test fun `a member's line about its task in a group reads, and one that doesn't is its text`() {
+        fun entry(data: String) = Entry("e", 1, "g", 1, "agent", data = Json.parseToJsonElement(data).jsonObject)
+        assertEquals(GroupTask("m1", "t1", "Fix login", GroupTaskStatus.Done, "Patched auth.rs"),
+            entry("""{"text":"Finished: Fix login","groupTask":{"bot":"m1","task":"t1","title":"Fix login","status":"done","summary":"Patched auth.rs"}}""").groupTask)
+        assertEquals(GroupTaskStatus.Started, entry("""{"groupTask":{"bot":"m1","task":"t1","title":"x","status":"started"}}""").groupTask?.status)
+        assertNull("a status this app doesn't know", entry("""{"groupTask":{"bot":"m1","task":"t1","status":"paused"}}""").groupTask)
+        assertNull("no bot", entry("""{"groupTask":{"task":"t1","status":"done"}}""").groupTask)
+        assertNull(entry("""{"groupTask":"nope"}""").groupTask)
+        assertNull(entry("""{"text":"Hi"}""").groupTask)
+    }
+
     @Test fun `a host from before the box has no work and no ceiling`() {
         assertEquals(emptyList<WorkTask>(), bot().work)
         assertNull(bot().maxThreads)
@@ -132,7 +150,7 @@ class WorkTest {
         // More running than the ceiling (it was just lowered): none free, and the heading says what is true, `3 / 2`.
         assertEquals(0 to 2, workSections(work, 2).let { it.free to it.atOnce })
         // A host that sends no ceiling counts as three.
-        assertEquals(WorkSections(emptyList(), 0, 3, emptyList(), emptyList()), workSections(emptyList(), null))
+        assertEquals(WorkSections(emptyList(), emptyList(), 0, 3, emptyList(), emptyList()), workSections(emptyList(), null))
         assertEquals(0 to 3, workSections(work, null).let { it.free to it.atOnce })
     }
 
@@ -145,13 +163,44 @@ class WorkTest {
         // An older host that lent the asking thread's seat says so, and is believed.
         val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"needsYou","seat":false},{"id":"c","status":"waiting","seat":false}]""")
         val sections = workSections(work, 2)
-        assertEquals(Triple(2, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))
+        assertEquals(Triple(1, 1, 1), Triple(sections.threads.size, sections.inUse, sections.free))
+        assertEquals(listOf("b"), sections.outside.map { it.id })
         // A seat is free: nothing has to give way.
         assertFalse(canCutIn(work, 2))
         // An older host says nothing: every live task takes one.
         val old = listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou), task("c", WorkStatus.Waiting))
         assertEquals(2, workSections(old, 2).inUse)
         assertTrue(canCutIn(old, 2))
+    }
+
+    @Test fun `threads in a seat and outside the limit split, each needs-you first`() {
+        val work = work("""[{"id":"a","status":"working","seat":true},{"id":"b","status":"working","seat":false},{"id":"c","status":"needsYou","seat":false},
+            {"id":"d","status":"needsYou","seat":true},{"id":"e","status":"waiting","seat":false},{"id":"f","status":"done","seat":false}]""")
+        val sections = workSections(work, 3)
+        assertEquals(listOf("d", "a"), sections.threads.map { it.id })
+        assertEquals(listOf("c", "b"), sections.outside.map { it.id })
+        assertEquals(2 to 1, sections.inUse to sections.free)
+        // An older host says nothing: every live task takes a seat, none is outside.
+        assertTrue(workSections(listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou)), 3).outside.isEmpty())
+    }
+
+    @Test fun `Threads show with work or a group chat, and a row to show`() {
+        val mine = work("""[{"id":"u","status":"working","seat":false}]""")
+        val waiting = listOf(task("w", WorkStatus.Waiting))
+        assertFalse("an idle bot has no Threads", workSections(emptyList(), 3).showsThreads(replying = false))
+        assertTrue("a group chat alone shows them", workSections(emptyList(), 3).showsThreads(replying = true))
+        assertTrue(workSections(emptyList(), UNLIMITED_THREADS).showsThreads(replying = true))
+        assertTrue("a thread outside the limit alone", workSections(mine, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertFalse("no row to show", workSections(waiting, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertTrue("its free seats", workSections(waiting, 2).showsThreads(replying = false))
+    }
+
+    @Test fun `a bot's group chats decode, leniently, and none from an older host`() {
+        val bot = bot(""","groupChats":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},
+            {"group":"g2","status":"needsYou","activity":""},{"group":"","status":"working"},{"group":"g3","status":"done"},{"status":"working"},"x",null]""")
+        assertEquals(listOf(GroupChat("g1", WorkStatus.Working, "Reading", 5), GroupChat("g2", WorkStatus.NeedsYou)), bot.groupChats)
+        assertTrue(bot().groupChats.isEmpty())
+        for (malformed in listOf("null", "{}", "\"x\"")) assertTrue(malformed, bot(""","groupChats":$malformed""").groupChats.isEmpty())
     }
 
     @Test fun `only the tasks a thread has are live`() {
@@ -214,6 +263,15 @@ class WorkTest {
         assertEquals("false", BotDraft.from(slow).copy(slowNearLimit = false).body().getValue("slowNearLimit").toString())
         val base = BotDraft.from(slow)
         assertEquals(false, base.rebased(base, BotDraft.from(bot(""","slowNearLimit":false"""))).slowNearLimit)
+    }
+
+    @Test fun `a bot's usage brakes and their percents are saved only to a host that has them`() {
+        val old = BotDraft.from(bot())
+        assertFalse(listOf("pauseNearLimit", "pauseNearLimitPercent", "slowNearLimitPercent").any { it in old.body() })
+        val brakes = bot(""","slowNearLimit":false,"slowNearLimitPercent":75,"pauseNearLimit":false,"pauseNearLimitPercent":90""")
+        assertEquals(listOf<Any?>(false, 90, 75), listOf(brakes.pauseNearLimit, brakes.pauseNearLimitPercent, brakes.slowNearLimitPercent))
+        val body = BotDraft.from(brakes).copy(pauseNearLimit = true, pauseNearLimitPercent = 80).body()
+        assertEquals(listOf("true", "80"), listOf(body.getValue("pauseNearLimit").toString(), body.getValue("pauseNearLimitPercent").toString()))
     }
 
     @Test fun `the threads list puts what needs you first, groups folders and routines, and keeps the rest newest first`() {
@@ -538,6 +596,13 @@ class WorkTest {
             bot.work.single().background)
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
         assertTrue(work("""[{"id":"w","status":"working"}]""").single().background.isEmpty())
+    }
+
+    @Test fun `a working thread's phase decodes, one this app doesn't know is none, and it survives the mirror's copy`() {
+        val bot = bot(""","work":[{"id":"a","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},
+            {"id":"b","status":"working","phase":"future","awaiting":"someone"}]""")
+        assertEquals(listOf(ThreadPhase.Awaiting to ThreadAwaiting.Chat, null to null), bot.work.map { it.phase to it.awaiting })
+        assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
     }
 
     @Test fun `a thread's pull request decodes, one it can't read is none, and it survives the mirror's copy`() {

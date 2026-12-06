@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach } from './sandbox.ts'
 
-type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string } }
+type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string; decisionId?: string } }
 
 test('choice buttons preserve numeric labels and show the same answer after a language switch', async ({}, testInfo) => {
   const { browser, page } = await attach()
@@ -43,7 +43,8 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     expect(decision?.data.selected).toBe('2')
     const replies = history.entries.filter((e) => e.kind === 'user' && e.data.from === 'decision')
     expect(replies).toHaveLength(1)
-    expect(replies[0].turn).toBe(decision?.turn)
+    // The card returns at once and stays open past its turn: the press is the user's next message, a turn of its own.
+    expect(replies[0].turn).toBeGreaterThan(decision?.turn ?? Infinity)
     await api(page, 'send', { botId, text: `ASK Wait for the build?|Yes|${'x'.repeat(200)}` })
     const expiring = page.locator('.decision-card').last()
     await expect(expiring.locator('button.decision-option')).toHaveCount(2)
@@ -64,7 +65,9 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     const ownCard = after.entries.filter((e) => e.data.decision).at(-1)
     expect(ownCard?.data.status).toBe('answered')
     expect(ownCard?.data.selected).toBe('Neither, go up')
-    expect(after.entries.filter((e) => e.kind === 'user' && e.data.from === 'decision')).toHaveLength(2)
+    // Own words stay the user's ordinary message (the bot's call already returned), marked as the card's answer.
+    const ownWords = after.entries.filter((e) => e.kind === 'user' && e.data.decisionId === ownCard?.id)
+    expect(ownWords.map((e) => e.data.from)).toEqual([undefined])
     await page.evaluate(() => localStorage.setItem('appLanguage', JSON.stringify('zh')))
     await page.reload()
     await page.locator('.roster-row', { hasText: name }).click()

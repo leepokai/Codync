@@ -415,7 +415,7 @@ async fn run(
                 // Keystrokes are small; a PTY takes them without blocking.
                 Some(Input::Data(bytes)) => {
                     if let Err(error) = writer.write_all(&bytes) {
-                        tracing::info!(%error, "setup terminal write failed");
+                        tracing::info!(error = format!("{error:#}"), "setup terminal write failed");
                     }
                 }
                 Some(Input::Resize(cols, rows)) => {

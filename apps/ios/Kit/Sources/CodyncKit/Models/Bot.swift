@@ -107,12 +107,23 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var work: [WorkTask] = []
     /// The most threads it runs at once. Nil from an older host: no setting to show.
     public var maxThreads: ThreadLimit?
+    /// Its group chats that work now (or wait on the user in their group), oldest first: threads outside its
+    /// box and its seats. Empty from an older host.
+    public var groupChats: [GroupChat] = []
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
-    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
-    /// from an older host: no setting to show.
+    /// Usage limits (the bot's usage brakes, off by default). Near its agent's usage limit (past
+    /// `slowNearLimitPercent` of a window) it runs one thread at a time; off, up to `maxThreads`. Nil from an older
+    /// host: no setting to show.
     public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    /// Work bots hand each other without the user pauses for a Continue once an agent is past `pauseNearLimitPercent`
+    /// of a window. Nil from an older host: no setting to show.
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
+    /// Its brakes on runaway work (`Limit.Key`), each off by default, by wire key. Nil from an older host: none shows.
+    public var limits: [String: Limit]?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -244,14 +255,18 @@ extension Bot {
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
-        // Hosts before 2.51.0 (`maxAgents`, `taskWorktrees`): goes when minHost reaches 2.51.0.
         // Null is no ceiling; no field, a host before the box.
         maxThreads = c.contains(.maxThreads) && (try? c.decodeNil(forKey: .maxThreads)) == true ? .unlimited
-            : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
+            : (try? c.decodeIfPresent(Int.self, forKey: .maxThreads)).map {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
-        threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        groupChats = (try? c.decodeIfPresent(GroupChatList.self, forKey: .groupChats))?.threads ?? []
+        threadWorktrees = try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
+        slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)
+        pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)
+        pauseNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .pauseNearLimitPercent)
+        limits = Limit.decodeMap(try? c.decodeIfPresent([String: LenientLimit].self, forKey: .limits))
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []

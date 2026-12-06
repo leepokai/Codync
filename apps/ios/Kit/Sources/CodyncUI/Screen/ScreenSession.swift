@@ -50,7 +50,7 @@ public final class ScreenSession {
     private static let maxRecoveryAttempts = 3
 
     static let factory: RTCPeerConnectionFactory = {
-        RTCInitializeSSL()
+        WebRtcSupport.prepare()
         return RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
     }()
 

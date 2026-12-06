@@ -31,6 +31,9 @@ import kotlinx.serialization.Serializable
     @Serializable data class FileNote(val name: String, val shared: Boolean = false, val version: Long = 0)
 }
 
+/** Dreaming's last failure, until a run goes through: when, why, and how many runs in a row failed. */
+@Serializable data class DreamFailure(val at: Long, val error: String = "", val failures: Int = 0)
+
 /** A long-form memory note: a Markdown file on one topic, as the host last recorded it. */
 @Serializable data class MemoryFile(val bot: String? = null, val name: String, val description: String? = null, val tokens: Int = 0,
     val deleted: Boolean = false, val updatedAt: Long = 0)
@@ -38,8 +41,8 @@ import kotlinx.serialization.Serializable
 /** One layer's folder of notes, and where it is on the computer. */
 @Serializable data class MemoryFolder(val files: List<MemoryFile> = emptyList(), val folder: String = "")
 
-/** Both layers' notes, with the caps the host marks: tokens per note, notes per folder. */
-@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0, val folderCap: Int = 0)
+/** Both layers' notes, with the cap the host marks: tokens per note. */
+@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0)
 
 /** A note as it is on disk now; [content] null when it's gone. */
 @Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null, val path: String = "")
@@ -51,6 +54,8 @@ import kotlinx.serialization.Serializable
     val yours: MemoryLayer,
     val bot: MemoryLayer,
     val dreams: List<DreamRun>,
+    /** Set while dreaming keeps failing; an older host never sends it. */
+    val dreamFailure: DreamFailure? = null,
     /** Claude Code's own notes for the bot's project folder, read-only. */
     val projectMemory: Project? = null,
     val files: MemoryFiles? = null,

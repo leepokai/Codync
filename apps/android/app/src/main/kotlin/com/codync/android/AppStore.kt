@@ -68,6 +68,8 @@ class AppStore internal constructor(
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
+    /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
+    internal var olderThreadsOpened = false
     /** Section moves shown but not answered yet, oldest first. */
     internal val pendingSectionMoves = mutableListOf<SectionMove>()
     /** Queued messages taken back here, by the `rev` they had; the state leaves them out until a newer one (`withRemovals`). */
@@ -103,13 +105,30 @@ class AppStore internal constructor(
             val mirror = requireNotNull(database)
             // Only pending sends and the drafts' message ids matter here; refresh() right after loads the rows to show.
             val pending = mirror.snapshot(Residency(emptySet(), preview = 0)).pending
-            val restored = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val recovered = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val (restored, lost) = book.withoutMissingFiles(recovered)
+            if (lost > 0) Analytics.capture(AnalyticsEvent.DraftFilesRestoreFailed(lost))
             savedDrafts = restored.associateBy { it.botId }
-            mutableState.update { it.copy(drafts = restored.associateBy { draft -> draft.botId }) }
+            val threads = mirror.threadList()
+            mutableState.update {
+                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+            }
         }
         draftBook = book
+        keepThreadList()
         refresh()
         mutableState.update { it.copy(loading = false) }
+    }
+
+    /** Saves what the Threads list goes by as it changes, so the next launch opens it in this order before the hello comes. */
+    @OptIn(FlowPreview::class)
+    private fun keepThreadList() {
+        val mirror = database ?: return
+        contextScope.launch {
+            state.map { ThreadListCopy(it.knownBotThreadStatus, it.olderThreads) }
+                .distinctUntilChanged().drop(1).debounce(1_000)
+                .collect { copy -> withContext(Dispatchers.IO) { mirror.saveThreadList(copy) } }
+        }
     }
 
     /** The files this computer's queued messages and drafts still need, so starting up keeps them. */
@@ -229,7 +248,7 @@ class AppStore internal constructor(
             cantWait(link)?.let { throw it }
             delay(100)
         }
-        @Suppress("UNREACHABLE_CODE") error("Unreachable")
+        @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
     } ?: throw waitedTooLong(channel?.state?.value)
 
     /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */

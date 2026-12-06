@@ -77,11 +77,7 @@ fn move_bot(hub: &Hub, mut cfg: BotConfig, session: Option<String>) -> Result<()
     let home = crate::agent::workspace::path(&cfg.id);
     std::fs::create_dir_all(&home).context("creating the bot's own folder")?;
     move_uploads(&crate::chat::uploads::data_root(&cfg.id), &home.join("uploads"))?;
-    // A bot whose routines run in its chat (computer use, Manage the team) keeps them there, with those tools; a
-    // folder would move each run into a thread without them. They run at home from here.
-    if crate::chat::work::boxed(&cfg) {
-        crate::routines::stamp_folder(&hub.store, &cfg.id, &old)?;
-    }
+    crate::routines::stamp_folder(&hub.store, &cfg.id, &old)?;
     crate::agent::bot::owe_move(&hub.store, &cfg, session)?;
     // As a move by the user does (`restart_agent`): the next turn starts new sessions in the new folder.
     hub.store.set_session(&cfg.id, None)?;
@@ -111,7 +107,7 @@ fn move_uploads(from: &Path, to: &Path) -> Result<()> {
         std::fs::rename(entry.path(), &target).context("moving an upload")?;
     }
     if let Err(error) = std::fs::remove_dir(from) {
-        tracing::info!(error = %error, "left the bot's old uploads folder");
+        tracing::info!(error = format!("{error:#}"), "left the bot's old uploads folder");
     }
     Ok(())
 }

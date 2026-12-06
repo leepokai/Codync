@@ -11,7 +11,7 @@
 //! it temporary.
 
 use crate::LockExt;
-use crate::store::{Store, now_ms};
+use crate::store::{Limit, Scale, Store, now_ms};
 use anyhow::{Context, Result, bail};
 use codync_network::AgentKind;
 use codync_network::sessions::{Info, info};
@@ -26,8 +26,11 @@ const KV_MAIL: &str = "network_mail";
 const MAIL_MAX: usize = 100;
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const DAY_MS: i64 = 24 * HOUR_MS;
-/// Pushes that may wake one session in an hour.
-pub const WAKES_PER_HOUR: usize = 12;
+/// The computer's limit on pushes waking one session in an hour (`networkStatus.sessionWakes`, `setSessionWakes`): off
+/// by default. A computer-wide setting, not a bot's: these sessions belong to no bot.
+const KV_WAKES: &str = "network_session_wakes";
+/// How [`KV_WAKES`] may be set: 2 to 60 wakes an hour, in steps of 2, 12 unless the user moved it.
+pub const WAKES: Scale = Scale { min: 2, max: 60, step: 2, default: 12 };
 /// A session keyed by its process is forgotten this long after its last call.
 const TEMPORARY_FOR_MS: i64 = DAY_MS;
 /// A session with an id and no mail waiting is forgotten this long after its last call.
@@ -53,6 +56,21 @@ pub fn registry(kind: AgentKind) -> Option<&'static str> {
         AgentKind::Antigravity => "antigravity-acp",
         AgentKind::Codync | AgentKind::Terminal | AgentKind::Cloud | AgentKind::Other => return None,
     })
+}
+
+/// The computer's limit on a session's wakes by push, as the user set it; off at [`WAKES`]' default until then.
+pub fn wake_limit(store: &Store) -> Limit {
+    let saved = store.kv_get(KV_WAKES).and_then(|v| serde_json::from_str(&v).ok());
+    saved.unwrap_or(Limit { on: false, at: WAKES.default })
+}
+
+/// `setSessionWakes`: the user's limit on a session's wakes by push, refused off [`WAKES`]' scale.
+pub fn set_wake_limit(store: &Store, limit: Limit) -> Result<()> {
+    let Scale { min, max, step, .. } = WAKES;
+    if !WAKES.holds(limit.at) {
+        bail!("at is {min} to {max} in steps of {step}");
+    }
+    store.kv_set(KV_WAKES, &serde_json::to_string(&limit)?)
 }
 
 /// Who calls, as its MCP server tells (`mcp::identity`).
@@ -281,7 +299,7 @@ struct Wakes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wake {
     Allowed,
-    /// Woken `WAKES_PER_HOUR` times this hour: the first refusal for this letter.
+    /// Woken as often this hour as the computer's limit allows: the first refusal for this letter.
     Limited,
     /// Refused for this letter already.
     StillLimited,
@@ -401,7 +419,6 @@ impl Sessions {
     }
 
     /// Every letter in the mailbox at `key`, read or not, without reading it.
-    #[cfg(test)]
     pub fn letters(&self, store: &Store, key: &str) -> Vec<Mail> {
         let _one = self.lock.locked();
         load_mail(store).remove(key).unwrap_or_default()
@@ -489,15 +506,16 @@ impl Sessions {
         Ok(Some(Hooked { unread: if newest.is_some() { waiting.len() } else { 0 }, newest, raised }))
     }
 
-    /// Whether a push may wake the session at `key` now for `letter`: at most `WAKES_PER_HOUR` times
-    /// an hour, so two sessions that answer each other's letters can't keep each other working
-    /// unattended. Asking spends nothing: a wake counts once it was told (`woke`).
-    pub fn may_wake(&self, key: &str, letter: &str) -> Wake {
+    /// Whether a push may wake the session at `key` now for `letter`: at most `per_hour` times an
+    /// hour when the user set that ([`wake_limit`]), so two sessions that answer each other's letters
+    /// can't keep each other working unattended. Asking spends nothing: a wake counts once it was
+    /// told (`woke`).
+    pub fn may_wake(&self, key: &str, letter: &str, per_hour: Option<usize>) -> Wake {
         let now = now_ms();
         let mut wakes = self.wakes.locked();
         let w = wakes.entry(key.to_owned()).or_default();
         w.at.retain(|at| now - at < HOUR_MS);
-        if w.at.len() < WAKES_PER_HOUR {
+        if per_hour.is_none_or(|max| w.at.len() < max) {
             return Wake::Allowed;
         }
         if w.limited.as_deref() == Some(letter) {

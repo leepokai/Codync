@@ -46,6 +46,11 @@ pub enum Reported {
     WindowOpened,
     /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
     ComposerPageupScrolledChat,
+    /// A message box's saved draft came back without some of its files: their kept copies were gone or unreadable.
+    DraftFilesRestoreFailed {
+        /// How many of its files were left out (0: the whole store of kept files couldn't be read).
+        files: u32,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -126,6 +131,24 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    /// A member's line in a group about a task it started there was opened (desktop click).
+    GroupTaskOpened {
+        /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
+        found: bool,
+    },
+    /// A chat's `Planning · …` notice opened its plan thread (desktop click).
+    PlanNoticeOpened {
+        /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
+        panel: bool,
+    },
+    /// A row of a task that needs the user was opened (desktop click, phone tap, terminal Return).
+    NeedsYouOpened {
+        target: NeedsYouTarget,
+    },
+    /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
+    OutsideThreadOpened {
+        kind: OutsideThread,
+    },
     VoiceCallStarted {
         engine: Engine,
     },
@@ -148,6 +171,12 @@ pub enum Reported {
         outcome: WindowRecoveryOutcome,
     },
     SshStepAfterDisconnect,
+    SshConnectProblem {
+        problem: SshProblem,
+    },
+    ComputerHeadingTapped {
+        target: ComputerHeadingTarget,
+    },
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -245,6 +274,10 @@ pub enum Reported {
     BotDragRefused {
         grouped: bool,
     },
+    /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
+    ChannelVersionRefused {
+        needs: VersionNeeds,
+    },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
         open: bool,
@@ -306,6 +339,26 @@ pub enum ChipPlace {
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// What a tap on a computer's heading did; the desktop sends only Reconnect (an offline computer tried again at once).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerHeadingTarget {
+    Reconnect,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH computer isn't connected: it doesn't answer, a computer that had the host no longer runs it, or it never had it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshProblem {
+    Unreachable,
+    HostMissing,
+    NotInstalled,
     #[serde(other)]
     Other,
 }
@@ -718,6 +771,42 @@ pub enum SetupFailure {
     Other,
 }
 
+/// Which kind of thread outside a bot's seats a row opened (`outside_thread_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutsideThread {
+    /// A task's thread that takes no seat: one the user or an outside app started.
+    Thread,
+    /// A group chat: the row opens its group.
+    Reply,
+    #[serde(other)]
+    Other,
+}
+
+/// What opening a row of a task that needs the user showed (`needs_you_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeedsYouTarget {
+    /// Its thread, where the card it waits on shows.
+    Thread,
+    /// The bot's chat at its card (a task with no thread).
+    Card,
+    /// The bot's chat, with no card there to show: the row led nowhere (fixed in 2.58.1).
+    NoCard,
+    #[serde(other)]
+    Other,
+}
+
+/// Which side has to update after a refused handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionNeeds {
+    Host,
+    App,
+    #[serde(other)]
+    Other,
+}
+
 /// What the apps do with a dev server on their own (the host's methods report the rest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -834,6 +923,7 @@ mod tests {
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
+            (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -886,6 +976,10 @@ mod tests {
                 Event::ConversationFindSearched,
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
+            (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
+            (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,
@@ -913,6 +1007,18 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),
+                Event::ComputerHeadingTapped,
+            ),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),
             (json!({"event": "kofi_invite_shown", "app": "tui", "ask": 2}), Event::KofiInviteShown),
@@ -945,6 +1051,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (
+                json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
+                Event::ChannelVersionRefused,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),

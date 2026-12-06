@@ -2,11 +2,12 @@ import Foundation
 
 /// A file going out with the next message: picked in the composer, or shared from another app.
 public struct OutgoingFile: Identifiable, Sendable {
-    public let id = UUID()
+    public let id: UUID
     public let name: String
     public let data: Data
 
-    public init(name: String, data: Data) {
+    public init(id: UUID = UUID(), name: String, data: Data) {
+        self.id = id
         self.name = name
         self.data = data
     }
@@ -26,5 +27,16 @@ public struct OutgoingFile: Identifiable, Sendable {
     /// A name for a file that came without one (pasted or dragged image data).
     public static func unnamed(_ ext: String) -> String {
         "pasted-\(Int(Date.now.timeIntervalSince1970)).\(ext)"
+    }
+}
+
+/// A file of an unsent draft, kept as a copy named by its id (`SharedStore.Context.draftFilesFolder`).
+public struct SavedDraftFile: Codable, Equatable, Sendable {
+    public let id: UUID
+    public let name: String
+
+    public init(id: UUID, name: String) {
+        self.id = id
+        self.name = name
     }
 }

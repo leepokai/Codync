@@ -13,25 +13,7 @@ use anyhow::Result;
 const SAVED: &str = "voice-server.openai";
 
 /// A server that wasn't saved, with why for analytics (`category`): the message can hold what the server said.
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub(crate) fn error(category: &'static str, message: impl Into<String>) -> anyhow::Error {
-        Self { category, message: message.into() }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// The saved compatible server, or `None` while the engine talks to `OpenAI`.
 pub(super) fn saved(store: &Store) -> Option<String> {

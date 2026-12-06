@@ -1,7 +1,8 @@
 import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { basename, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
@@ -50,17 +51,79 @@ export function sandbox() {
   return { name, home, port, cdp: port + 10000, headless }
 }
 
+/** The sandbox host's bearer header, for its loopback API. */
+export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
+
+/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. */
+export function hostStore<T>(run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
+  try {
+    return run(db)
+  } finally {
+    db.close()
+  }
+}
+
+/** Claude Code's status line on the sandbox host, for `loginProfile`'s session or the default login's: what its
+ * five-hour (and weekly) windows have used, for an hour more. */
+export async function claudeStatusline(fiveHour: number, weekly?: number, loginProfile?: string | null) {
+  const { port } = sandbox()
+  const resets_at = Math.floor(Date.now() / 1000) + 3600
+  const rate_limits = { five_hour: { used_percentage: fiveHour, resets_at }, ...(weekly === undefined ? {} : { seven_day: { used_percentage: weekly, resets_at } }) }
+  const res = await fetch(`http://127.0.0.1:${port}/ingest/statusline${loginProfile ? `?loginProfile=${loginProfile}` : ''}`, {
+    method: 'POST',
+    headers: hostAuth(),
+    body: JSON.stringify({ rate_limits }),
+  })
+  expect(res.status).toBe(204)
+}
+
+/**
+ * Sets whether the Usage page shows agent `id` (`setUsageShown`) and returns what puts back the sandbox's own choice: none
+ * at all when it had made none, so the agent follows its bots again. Put back as an explicit value instead, a choice of
+ * "off" taken while no bot ran the agent hid its rings from every later spec.
+ */
+export async function withUsageShown(page: Page, id: string, shown: boolean) {
+  const key = `usage.shown.${id}`
+  const before = hostStore((db) => (db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string } | undefined)?.v ?? null)
+  await api(page, 'setUsageShown', { id, shown })
+  return async () => {
+    if (before === null) hostStore((db) => db.prepare('DELETE FROM kv WHERE k = ?').run(key))
+    else await api(page, 'setUsageShown', { id, shown: before === '1' })
+    // A refresh lists the agents again, from the choice now in the store.
+    await api(page, 'usage', { refresh: true })
+  }
+}
+
 /** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */
 export function d1(sql: string): unknown[] {
   const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local', '--persist-to', join(sandbox().home, 'cloud/wrangler'), '--json', '--command', sql], { cwd: join(root, 'cloud'), encoding: 'utf8' })
   return (JSON.parse(out.slice(out.indexOf('['))) as { results: unknown[] }[]).flatMap((r) => r.results)
 }
 
+/** The note a frozen host leaves in the sandbox (its pid), so a spec stopped by its timeout before it thawed the host
+ * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
+const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
+
 /** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
 export function freezeHost() {
   const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())
+  writeFileSync(frozenNote(), String(pid))
   process.kill(pid, 'SIGSTOP')
-  return () => process.kill(pid, 'SIGCONT')
+  return thawHost
+}
+
+/** Lets a host `freezeHost` froze go on. */
+function thawHost() {
+  if (!existsSync(frozenNote())) return
+  const pid = Number(readFileSync(frozenNote(), 'utf8'))
+  rmSync(frozenNote(), { force: true })
+  try {
+    process.kill(pid, 'SIGCONT')
+  } catch (error) {
+    // The host it froze has gone since (the sandbox restarted): nothing to thaw.
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+  }
 }
 
 /** Connects to the sandbox app over the DevTools protocol and finds its main window, as it is: nothing set, nothing loaded. */
@@ -80,6 +143,8 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /** Attaches to the sandbox app's main window, ready for a spec. */
 export async function attach(): Promise<{ browser: Browser; page: Page }> {
+  // A spec stopped by its timeout while the host was frozen never thawed it.
+  thawHost()
   const { browser, page } = await connect()
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
@@ -92,8 +157,15 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
     if (await notNow.isVisible()) await notNow.click()
   }
   // A spec that failed or timed out may never have reached its own cleanup: a menu, model panel, sheet or sign-in it
-  // left open would take every later spec's clicks. Only then is the page loaded again, which closes them all.
-  if (await page.locator(LEFT_OPEN).count()) {
+  // left open would take every later spec's clicks, and a language it set (other than `useEnglish`'s) every later
+  // spec's English text. Only then is the page loaded again, which closes them all.
+  const otherLanguage = await page.evaluate(() => {
+    const set = localStorage.getItem('appLanguage')
+    if (set === null || set === JSON.stringify('en')) return false
+    localStorage.removeItem('appLanguage')
+    return true
+  })
+  if (otherLanguage || await page.locator(LEFT_OPEN).count()) {
     await page.reload()
     await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
   }
@@ -186,10 +258,13 @@ export async function agents(page: Page) {
   return (await api<{ backends: Agent[] }>(page, 'hello', {})).backends
 }
 
+/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
+export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
+
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
 export async function standInAgent(page: Page, id: string) {
   const agent = (await agents(page)).find((b) => b.id === id)
-  if (agent?.path !== join(standIns, id)) throw new Error(`The sandbox host doesn't run the stand-in ${id}: start it with \`npm run dev -- --cdp\`.`)
+  if (!agent || !isStandIn(agent)) throw new Error(`The sandbox host doesn't run the stand-in ${id}: start it with \`npm run dev -- --cdp\`.`)
   return agent
 }
 
@@ -197,6 +272,9 @@ export async function standInAgent(page: Page, id: string) {
 export async function loginProfilesOf(page: Page, id: string) {
   return (await agents(page)).find((b) => b.id === id)?.loginProfiles ?? []
 }
+
+/** The row of login profile `id` on its agent's Login profiles card. */
+export const loginProfileRow = (page: Page, id: string) => page.locator(`.login-profile[data-login-profile="${id}"]`)
 
 /** Opens one of the window's pages from its rail (Settings is the account's avatar). */
 export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers' | 'Network' | 'Extensions' | 'Usage' | 'Settings') {
@@ -211,6 +289,23 @@ export const appPage = (page: Page) => page.locator('.app-page')
 /** The Bots list's row for the bot named `name`. */
 export const rosterRow = (page: Page, name: string) =>
   page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })
+
+/**
+ * Drags the Bots list's row titled `held` onto the one titled `target` with the pointer, as a person would. A reorder
+ * slides the rows into place (`useSlide`, 420 ms): measured mid-slide, the pointer took the row sliding past instead,
+ * so the drag waits for the list to hold still, with both rows on screen.
+ */
+export async function dragRow(page: Page, held: string, target: string) {
+  const [from, to] = [held, target].map((title) => page.locator(`[data-roster-row][title="${title}"]`))
+  await to!.scrollIntoViewIfNeeded()
+  await from!.scrollIntoViewIfNeeded()
+  await animationsDone(page.locator('[data-roster-row]'))
+  const [a, b] = [(await from!.boundingBox())!, (await to!.boundingBox())!]
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
+  await page.mouse.up()
+}
 
 /** The side panel shown (a hidden one stays in the page, inert). */
 export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })
@@ -264,7 +359,8 @@ export async function addAccount(page: Page, agent: Agent, made: (id: string) =>
   if (!id) throw new Error('Add account made no login profile.')
   made(id)
   await signInBack(page).click()
-  await expect(card.locator('.login-profile', { hasText: 'New login profile' })).toContainText('Not signed in')
+  await expect(loginProfileRow(page, id)).toContainText('New login profile')
+  await expect(loginProfileRow(page, id)).toContainText('Not signed in')
   return id
 }
 
@@ -274,17 +370,31 @@ export async function addAccount(page: Page, agent: Agent, made: (id: string) =>
  */
 export async function signedInAccount(page: Page, agent: Agent, label: string, made: (id: string) => void) {
   const id = await addAccount(page, agent, made)
-  const card = page.locator(`[data-agent="${agent.id}"]`)
-  await card.locator('.login-profile', { hasText: 'New login profile' }).getByRole('button', { name: 'Rename login profile' }).click()
+  const row = loginProfileRow(page, id)
+  await row.getByRole('button', { name: 'Rename login profile' }).click()
   await page.getByRole('textbox', { name: 'Login profile name' }).fill(label)
   await page.getByRole('textbox', { name: 'Login profile name' }).press('Enter')
-  const row = card.locator('.login-profile', { hasText: label })
+  await expect(row).toContainText(label)
   await row.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.locator('.setup-terminal-surface')).toContainText('press Enter to sign in')
-  await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'Done' }).click()
+  await finishStandInSignIn(page)
   await expect(row).toContainText('Signed in')
   return id
+}
+
+/**
+ * Signs in at the stand-in's prompt in the open sign-in terminal, then leaves it with Done. Enter goes in once the sheet
+ * has settled with the terminal focused: pressed as the prompt first shows, while the sheet still opens, the key was
+ * lost and the sign-in never finished.
+ */
+export async function finishStandInSignIn(page: Page) {
+  const terminal = page.locator('.setup-terminal-surface')
+  await expect(terminal).toContainText('press Enter to sign in')
+  await animationsDone(page.locator('.modal-content'))
+  const input = terminal.locator('.xterm-helper-textarea')
+  await expect(input).toBeFocused()
+  await input.press('Enter')
+  await expect(terminal).toContainText('Signed in.')
+  await page.getByRole('button', { name: 'Done' }).click()
 }
 
 /**
@@ -351,12 +461,19 @@ export async function frames(page: Page, count = 1) {
   }), count)
 }
 
-/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside). */
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside).
+ * One cancelled on the way (a slide that starts again from where it is) rejects its `finished` with an AbortError: the
+ * one that took its place is waited for next. */
 export async function animationsDone(locator: Locator) {
-  await locator.evaluateAll((all) => Promise.all(all
-    .flatMap((el) => el.getAnimations({ subtree: true }))
-    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-    .map((a) => a.finished)))
+  await locator.evaluateAll(async (all) => {
+    for (;;) {
+      const running = all
+        .flatMap((el) => el.getAnimations({ subtree: true }))
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
+      if (running.length === 0) return
+      await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
+    }
+  })
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's

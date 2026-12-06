@@ -3,6 +3,12 @@
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
 
+**Built since (2026-12-05):** every limit below that bounds the user's own work is now a switch with a number in the
+sender's (or the group's) Limits section, off by default ([usage brakes](../features/usage-limits.md#usage-brakes)):
+requests per sender (`limits.waitingRequests`, 16 when on), the box (`waitingTasks`, 20), routine runs
+(`routineQueue`, 16; a hidden 1000 always holds for public webhooks). The host-wide 64 is gone: only this computer's
+bots fill it. The numbers in this page are the defaults the user turns on; the rows below record what was decided.
+
 A user runs a "lead" bot that hands work to other bots on the same computer with `message_bot`. Each request held
 one of the lead's 16 slots until its recipient finished the whole job. Long jobs pinned those slots, and the lead was
 refused while nothing was actually waiting. The user asked for a higher limit, and the owner asked for a full design:
@@ -13,7 +19,7 @@ Sources of truth this builds on. Read them first; this page says only what chang
 [bot collaboration](../features/bot-collaboration.md) (§ How a message runs, § Limits),
 [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
 [work: tasks and threads](../features/work.md) (seats, [the usage guard](../features/work.md#the-usage-guard)),
-[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`MAX_QUEUED`),
+[usage limits](../features/usage-limits.md), [routines](../features/routines.md) (`routines::queue_cap`),
 [codync-network](../features/codync-network.md) (per-pair rate limits), [thread lifecycle and
 mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), [event box](event-box.md),
 [analytics](../features/analytics.md), [analytics events](../reference/analytics-events.md), and the user manual's
@@ -23,32 +29,33 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 
 | Limit | Value | Where | Counts |
 | --- | --- | --- | --- |
-| Requests per sender | 16 | `requests::MAX_PENDING_MESSAGES_PER_SENDER` | local requests, queued **and running** (before stage 1) |
-| Requests host-wide | 64 | `team::MAX_PENDING_MESSAGES` | the same, all senders |
-| Handoffs in a chain | 8 | `requests::MAX_REQUEST_HOPS`, `work::MAX_HOPS` | rounds of the sender's reply turns (below) |
+| Requests per sender | 16 when on (off by default) | `limits.waitingRequests`, `requests::reserve_message_in` | local requests waiting to start |
+| Requests host-wide | none (64 until 2026-12-05) | | |
+| Handoffs in a chain | no limit (counted) | `requests::Turn::Chat(hops)`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
 | To another computer | slot during sending only | `remote::message` | the other computer enforces 8 hops, a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
 | To a coding agent's session | slot released at once | `remote::to_local_session` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
 | Recipient's work | `maxThreads` (1–6, default 3, or unlimited) seats; one turn at a time for a bot that answers in its chat | `dispatch::seats_left` | requests wait in the box for a seat, like any task |
-| Box | 20 waiting tasks | `work::MAX_WAITING` | `add_task` only; requests and routine runs are always added |
-| Routine runs | 16 queued per routine | `routines::MAX_QUEUED` | a running run doesn't count |
+| Box | 20 waiting tasks when on (off by default) | `limits.waitingTasks`, `work::tools::place_task` | `add_task` only; requests and routine runs are always added |
+| Routine runs | 16 queued per routine when on (off by default); 1000 always | `limits.routineQueue`, `routines::queue_cap`, `HARD_QUEUED` | a running run doesn't count |
 
 **How hops actually count.** A bot that answers a request can't message anyone (`Turn::Request`). A chain goes on only
 from the sender's **reply turn**, which starts at the highest hop count of the replies it takes
 (`Turn::Chat(reply_hops)`), and each `message_bot` from it adds one. So "hops" counts **rounds of the lead**, not
 depth. A lead that sends 10 requests in one turn uses one hop. A lead that works in steps (dispatch, read the
-replies, dispatch again) uses one hop per round and stops after **8 rounds** without the user. "Sub-workers" don't
-exist through `message_bot`: a worker that needs help says so in its reply, and the lead asks.
+replies, dispatch again) uses one hop per round. Until 2026-12 a chain stopped after **8 rounds** without the user; it now goes on and
+pauses only near the usage limit (decision 3). Requests don't
+nest through `message_bot`: a bot that needs help says so in its reply, and the lead asks.
 
 ## What each limit protects against
 
 | Risk | Right mechanism | Today | After this plan |
 | --- | --- | --- | --- |
-| **Runaway loop** (bots passing work around forever) | rounds without the user (hops) | 8 hops | unchanged, plus the measurements to tune it ([Q2](#open-questions)) |
+| **Runaway loop** (bots passing work around forever) | what a loop actually costs: usage | 8 hops | no hop limit; the usage brake (off by default) pauses a chain without the user past 90% (decision 3) |
 | **Fan-out burst** (one turn sends hundreds of requests) | a bound on requests **waiting to start**, per sender and host-wide | 16 / 64, but running requests counted too | 16 / 64 on waiting requests only (stage 1) |
 | **Concurrent work, processes, memory** | the recipient's own capacity: `maxThreads`, or one chat turn | seats, plus slots pinned by running work | seats only, the same rule as `add_task`, routines and requests from another computer |
 | **Recipient queue depth** | the same bound on waiting requests, which all sit in some recipient's queue | 16 / 64 | unchanged |
-| **Usage burn** (tokens and plan limits) | the usage reading the host already has (`usage::near_limit`) and the usage guard | nothing on the request path | stage 3 ([Q3](#open-questions)) |
+| **Usage burn** (tokens and plan limits) | the usage reading the host already has (`usage::above`) and the usage guard | nothing on the request path | the usage brake (decision 3) |
 | **Host memory per request** | a 32,000-byte message, notices in SQLite | | unchanged |
 
 A slot is a counter. It never measured resources: a running request costs the same whether or not its sender holds
@@ -58,8 +65,8 @@ a slot. It belongs on the one thing a counter can bound cheaply, the queue of re
 
 ### 1. A request holds its sender's slot only until it starts (built: stage 1)
 
-`MessageLifetime::start` gives the slot back when the recipient starts the request: either its chat turn takes it
-(`queue.rs`, `Queued::BotRequest`) or a thread of its box does (`sources::begin`). This matches what already happens
+`MessageLifetime::start` gives the slot back when the recipient starts the request: a thread of its box takes it
+(`sources::begin`). This matches what already happens
 for another computer (`remote::message`) and for a coding agent's session. A request that never starts (cancelled,
 recipient deleted, host shutting down) gives the slot back when it is dropped, as before. After a host restart a
 request that hadn't started is sent again with its slot (`restart`). One that had started fails at once and gives its
@@ -100,16 +107,32 @@ recipient starts it now or later. The exchange notice shows *Waiting for a reply
 X's chat…*. "Queued" and "refused" are the only two answers. A refused request leaves nothing behind, so no notice is
 added to the user's chat. The user sees the lead's own account of it.
 
-### 3. Hops stay a count of rounds without the user; Continue grants a fresh budget
+### 3. No hop limit: a usage brake pauses a chain without the user (built, #617)
 
-- **Fan-out and depth are already separate**: fan-out within one turn costs one hop and is bounded by decision 1.
-  Depth can only grow through the lead's reply turns, so the hop count measures exactly what a loop does.
-- **Replies don't add a hop**: the reply turn inherits the count, and the next `message_bot` adds one. Counting
-  replies too would halve the rounds a lead gets for no added safety.
-- **Continue** already sends "Continue" as the user's own message, which starts a fresh budget of 8. That stays.
-- **Is 8 right?** For a lead that works in rounds, 8 rounds without the user is a reasonable autonomous stretch, and
-  fan-out isn't limited by it. Change it from data, not guesses: `chain_limit_reached` already counts the stops, and
-  `bot_message_sent` (below) records the hop at each send ([Q2](#open-questions)).
+*Decided 2026-12-04, replacing "keep 8 rounds".* Watching real chains, a lead and the bots it asks go one answer per
+question, and leads that work overnight (each report leading to the next task) stalled at 8 until the user woke up
+(#617, a Discord user). The 8 stopped legitimate work and bounded nothing a loop really costs. So:
+
+- **Hops are counted, not capped**: `Turn::Chat(hops)` and the work chain's hops still travel with replies and
+  reports (saturating at 255), for analytics (`bot_message_sent.hops`, `chain_paused.hops`). `MAX_REQUEST_HOPS` and
+  `work::MAX_HOPS` are gone.
+- **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: the larger of the reply and the work chain counts, so a turn has one chain length): a turn the user didn't start (hops ≥ 1) that would
+  `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
+  recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
+  later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that
+  bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Limits
+  section, as every brake is ([usage brakes](../features/usage-limits.md#usage-brakes)). The user's own turn (hop 0)
+  always goes.
+- **Continue** keeps its notice and button (`continueChain`), with new words ("This work paused because its agent
+  is near its usage limit…"). It sends "Continue" as the user, so the next round goes; while usage stays past the
+  percent the round after pauses again.
+- **Known ceiling**: an agent whose plan Codync doesn't read (a custom agent, a stale reading) never brakes, so a
+  ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the bot's **Limit waiting requests to bots** when the user turns it on (the host-wide 64 is gone). No loop
+  detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
+  other are two such chains, not a new path), and a lead's round is the work the user asked for.
+- **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
+  a chain to one checks only the sender's usage, and one already 8 handoffs in is refused before sending
+  (`remote::message`: no request opened, the bot told to ask its user), so it has no Continue.
 
 ### 4. Not a user setting now
 
@@ -121,15 +144,16 @@ Android, desktop and the terminal UI together ([cross-platform rule](../../CLAUD
 
 ### 5. Usage, not counters, is the heavy user's real risk
 
-Codync already reads each agent's plan windows (`usage::near_limit`, 75% headroom, per login and model) and has a
+Codync already reads each agent's plan windows (`usage::above`, per login and model) and has a
 per-bot **Slow down near usage limit** guard that holds box work to one thread. Requests in a box are tasks, so a
-recipient with the guard on already slows down. What's missing is the **sender's** view: a lead keeps dispatching
-while the workers' accounts run dry. Stage 3 proposes ([Q3](#open-questions)):
+recipient with the guard on already slows down. What was missing is the **sender's** view: a lead keeps dispatching
+while the accounts of the bots it asks run dry. The usage brake (decision 3) now pauses that past 90%; stage 3 still proposes a
+softer warning below it ([Q3](#open-questions)):
 
 - `message_bot`'s result for a recipient whose agent is near its limit adds `"usage": "near"` and a note ("b's agent
   is near its usage limit: it may run slowly or stop"). The request is still queued; this is a warning, not a
   refusal.
-- `list_bots` shows the same flag, so a lead can pick a worker on another agent or login.
+- `list_bots` shows the same flag, so a lead can pick a bot on another agent or login.
 - No usage "budget" per chain: Codync doesn't see per-turn token counts for every agent, and the plan windows are
   shared by every bot on that login. The near-limit flag uses data we already trust.
 
@@ -148,9 +172,9 @@ Per [adding a feature](../features/analytics.md#adding-a-feature) and [fixing a 
 | Event | Stage | Properties | Answers |
 | --- | --- | --- | --- |
 | `bot_message_queue_full` (built) | 1 | `queue`: `sender` \| `host`, `agent` | do users still hit 16 / 64 now that running work doesn't count? The *Bug fixes* insight for the pinned-slot bug |
-| `bot_message_sent` | 2 | `hops`, `fanout` (requests this turn so far), `boxed`, `remote` | real chain lengths and fan-out per turn, to tune 8 and 16 |
+| `bot_message_sent` (built: `hops`, `agent`) | 2 | `hops`, `agent`; proposed: `fanout` (requests this turn so far), `boxed`, `remote` | real chain lengths now that nothing caps them, and fan-out per turn, to tune 16 |
 | `bot_request_started` | 2 | `waitedMs` (queued → start), `running` (the recipient's threads working, with it), `unlimited` | queue waits, how often unlimited recipients run many at once ([Q6](#open-questions)) |
-| `chain_limit_reached` (exists) | | `via` | how often 8 stops real work; set against `chain_continued` |
+| `chain_paused` (built; was `chain_limit_reached`) | | `via`, `hops` | how often the usage brake pauses real work, and how far in; set against `chain_continued` |
 | `bot_message_usage_near` | 3 | `agent` | how often leads dispatch into a nearly spent account |
 
 ## Stages
@@ -158,7 +182,7 @@ Per [adding a feature](../features/analytics.md#adding-a-feature) and [fixing a 
 | Stage | Builds | Status |
 | --- | --- | --- |
 | 1. Slots bound only waiting requests | `MessageLifetime::start` releases the slot; typed `Full` refusal; `message_bot` description; `bot_message_queue_full`; docs and manual | **Built** |
-| 2. Measure | `bot_message_sent`, `bot_request_started` | proposed |
+| 2. Measure | `bot_message_sent` (built), `bot_request_started` | in part |
 | 3. Usage warning | `usage: near` on `message_bot` and `list_bots` | proposed, [Q3](#open-questions) |
 | 4. Tune | defaults from stage 2's data; a setting only if [Q1](#open-questions) says so | after data |
 
@@ -171,9 +195,7 @@ before. Stages 2 and 3 are host-only too.
    setting (16 / 32 / 64), in Settings on every client; (c) per bot, with "unlimited". *Recommended: (a). The
    reported pain was running work, which no longer counts. If `bot_message_queue_full` stays common, (b) without
    "unlimited", since the waiting queue is the only guard against a looping model.*
-2. **The hop limit.** (a) keep 8 rounds; (b) raise it to 16 for reply turns only; (c) make it a per-bot setting for
-   leads. *Recommended: (a) until `bot_message_sent.hops` and `chain_limit_reached` against `chain_continued` show
-   whether users keep pressing Continue. If most stops are continued, (b).*
+2. **The hop limit.** *Decided: none; the usage brake instead (decision 3).*
 3. **Usage near the limit.** (a) warn the lead (`usage: near` on `message_bot` / `list_bots`); (b) also hold the
    request until the window resets; (c) nothing new, leaving it to the recipient's guard. *Recommended: (a). Holding
    (b) only when the recipient has Slow down near usage limit on, which the box already does.*

@@ -146,3 +146,8 @@ func bottomPinningPreservesNativeOverscrollDuringInteraction(_ phase: String) {
     override var collectionViewContentSize: CGSize { CGSize(width: 320, height: 200) }
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? { [] }
 }
+
+/// A status bar tap (the system's scroll to top) never throws a chat back to its oldest message.
+@MainActor @Test func aConversationIgnoresTheStatusBarScrollToTop() {
+    #expect(!ConversationCollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout()).scrollsToTop)
+}

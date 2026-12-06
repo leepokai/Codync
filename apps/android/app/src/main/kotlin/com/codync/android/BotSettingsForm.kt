@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        BotLimits(draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)
@@ -196,13 +197,6 @@ private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft
                 Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
                     label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
             }
-        }
-    }
-    // From a host that has the setting (its bots say).
-    draft.slowNearLimit?.let { on ->
-        row {
-            SwitchRow("Slow down near usage limit", "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.", on,
-                { change(draft.copy(slowNearLimit = it)) })
         }
     }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one

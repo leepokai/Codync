@@ -81,8 +81,7 @@ fn release(hub: &Hub, task: &mut Task, front: i64) -> Option<String> {
     let thread = task.thread.clone();
     if let Some(thread) = &thread {
         super::thread::carry(&hub.store, task, thread);
-        super::ask::forget(hub, thread);
-        super::ask_chat::forget(hub, thread);
+        super::task_over(hub, thread);
     }
     task.set_aside(front);
     thread
@@ -255,7 +254,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
         Standing::Wait(Wait::Usage) => {
             return Some(format!(
                 "It would start now, but the agent is near its usage limit: {}",
-                dispatch::usage_guard_note()
+                dispatch::usage_guard_note(&cfg)
             ));
         }
         Standing::Wait(Wait::After) => FOLLOWS,
@@ -365,10 +364,16 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
     })?;
     if dropped.status == Status::Waiting {
         sources::deliver(hub, bot, &dropped);
+        // The group it came from last heard that it started, and no report will tell it more.
+        if let Some(group) = dropped.chat.group() {
+            let line = crate::chat::group::work::Line::Stopped;
+            crate::chat::group::work::ended(hub, bot, group, &dropped.id, &dropped.title, line, None);
+        }
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
     super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));
     super::plain::forget_folders(std::slice::from_ref(&dropped));
+    super::plan::forget(std::slice::from_ref(&dropped));
     settle(hub, bot, None);
     Ok(())
 }
@@ -399,6 +404,10 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         task.restarted = false;
         Ok(())
     })?;
+    // The group it came from heard how it ended: now that it starts again.
+    if let Some(group) = task.chat.group() {
+        crate::chat::group::work::started(hub, bot, group, &task.id, &task.title);
+    }
     settle(hub, bot, None);
     Ok(())
 }

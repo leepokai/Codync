@@ -20,6 +20,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
@@ -232,9 +233,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** The bot's agent starts over with a fresh context; the chat stays. */
-  newSession(botId: string) {
-    this.perform((c) => c.call('newSession', { botId }))
+  /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
+  newSession(botId: string, via: 'menu' | 'command' = 'menu') {
+    this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
@@ -313,6 +314,11 @@ export class BotStore extends BotSync {
   /** A new thread can name its place in a git project here (`startThread` with `setup.place`). */
   get startsThreadsInPlace() {
     return this.hello?.threadPlace === true
+  }
+
+  /** Plan threads here: `/plan`, the + menu's Plan, `readPlan`. */
+  get hasPlanThreads() {
+    return this.hello?.planThreads === true
   }
 
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
@@ -448,6 +454,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -515,8 +522,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })
@@ -621,7 +628,7 @@ export class BotStore extends BotSync {
     if (runId) this.answer(entry, 'retry', (c) => c.call('retryRoutineRun', { botId: entry.botId, runId }))
   }
 
-  /** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+  /** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
   continueChain(entry: Entry) {
     this.answer(entry, 'continue', (c) => c.call('continueChain', { entryId: entry.id }))
   }
@@ -716,7 +723,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()
@@ -764,6 +771,12 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */
+  async readPlan(botId: string, taskId: string, version?: number): Promise<PlanText> {
+    const raw = await (await this.ready()).call('readPlan', { botId, taskId, ...(version === undefined ? {} : { version }) })
+    return normalizePlanText(raw)
   }
 
   /** Stops one working task of the bot's box, or all of them without `taskId`. */

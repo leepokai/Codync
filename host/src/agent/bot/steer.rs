@@ -4,7 +4,7 @@ use super::{Actor, Cmd, Done, Queued};
 use crate::analytics::{self, Steer, TurnSource};
 use crate::chat::team::RequestStatus;
 use crate::chat::uploads;
-use crate::store::Lane;
+use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::Steered;
 use serde_json::{Value, json};
@@ -87,7 +87,7 @@ impl Actor {
         // What the agent writes from here may answer it: a reply of its own, after the message in the chat.
         self.close_seg();
         // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
-        crate::chat::work::ask::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
+        crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
@@ -166,7 +166,7 @@ impl Actor {
         let how = steer_outcome(outcome);
         analytics::message_steered(&self.hub, &self.cfg.backend, how);
         if how != Steer::Joined {
-            crate::chat::work::ask::unheard(&self.hub, &self.cfg, entry_id);
+            crate::chat::work::reply::unheard(&self.hub, &self.cfg, entry_id);
         }
         // A Stop meanwhile dropped it from the queue (and marked it cancelled).
         let Some(at) = self.queued_at(entry_id) else { return };
@@ -247,9 +247,30 @@ impl Actor {
             e.data["status"] = json!(RequestStatus::Cancelled);
             e.data["removed"] = true.into();
             self.hub.set_entry(entry_id, &e.data);
+            crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
             self.delete_uploads(&e.data);
             // The roster previews the chat's newest message.
             self.hub.emit_bot(&self.cfg.id);
+        }
+    }
+
+    /// The user's messages still queued in the bot's own chat, written again as its newest entries (the old copies
+    /// removed), so they read below what was just added there: the *New session* divider.
+    pub(super) fn requeue_below(&mut self) {
+        let main = Lane::main(&self.cfg.id);
+        for queued in &mut self.queue {
+            let Queued::User { lane, entry_id, .. } = queued else { continue };
+            let Some(old) = self.hub.store.entry(entry_id).filter(|_| *lane == main) else { continue };
+            let mut data = old.data.clone();
+            // The clients' optimistic copy already gave way to the old entry.
+            if let Some(fields) = data.as_object_mut() {
+                fields.remove("clientNonce");
+            }
+            let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
+            let mut gone = old.data;
+            gone["removed"] = true.into();
+            self.hub.set_entry(entry_id, &gone);
+            *entry_id = moved.id;
         }
     }
 

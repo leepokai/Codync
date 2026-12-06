@@ -1,7 +1,7 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
 use super::entries::NOT_REMOVED;
-use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, thread_ids};
+use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
 use anyhow::Result;
@@ -20,7 +20,7 @@ fn parse_bot((id, cfg, rev, deleted, session_id, read_rev): RawBot) -> Option<Bo
     match serde_json::from_str(&cfg) {
         Ok(config) => Some(BotRow { config, rev, deleted, session_id, read_rev }),
         Err(error) => {
-            tracing::warn!(bot = %id, %error, "skipping unreadable bot config");
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "skipping unreadable bot config");
             None
         }
     }
@@ -57,12 +57,12 @@ const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
 impl Store {
     /// The roster's rows: bots and groups, deleted ones included. Thread bots aren't among them (`thread_bots`).
     pub fn bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("NOT {}", thread_ids("id")))
+        self.bots_where(&format!("NOT {}", side_ids("id")))
     }
 
     /// The thread bots (`chat::work`), deleted ones left out.
     pub fn thread_bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("{} AND deleted = 0", thread_ids("id")))
+        self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
     }
 
     fn bots_where(&self, condition: &str) -> Result<Vec<BotRow>> {
@@ -105,7 +105,7 @@ impl Store {
     }
 
     /// Removes the row of bot `id`, deleted already, for good: a bot that comes back under the same id (a group reply
-    /// thread, `chat::group::thread`) is saved anew.
+    /// thread, `chat::group::chats`) is saved anew.
     pub fn purge_bot(&self, id: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM bots WHERE id = ?1 AND deleted = 1", [id])?;
         Ok(())
@@ -119,6 +119,8 @@ impl Store {
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
+        // A plan thread's plans (`chat::plan`).
+        c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
         // Its dreaming bookmark, notices' revisions and the record of its moved memory.
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
@@ -290,6 +292,7 @@ mod tests {
             position: 0,
             hidden: false,
             plain: false,
+            plan: false,
             workflow: None,
             section: None,
             notify: None,
@@ -305,12 +308,18 @@ mod tests {
             created_by: None,
             shared_memory: None,
             harness_memory: false,
+            dream_idle_minutes: None,
+            dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

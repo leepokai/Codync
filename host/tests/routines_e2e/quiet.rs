@@ -1,6 +1,6 @@
 //! A routine whose answer ends in a parting `(pass)` says nothing; one that only mentions
-//! the word still posts. Both runs are real host turns over ACP, as #506 happened, and both
-//! places a run happens are covered: a task in the box and a turn in the chat.
+//! the word still posts. Both runs are real host turns over ACP, as #506 happened, each a task
+//! in the bot's box.
 
 use super::*;
 
@@ -31,14 +31,4 @@ async fn a_routine_that_ends_in_a_pass_posts_nothing_and_one_that_mentions_it_po
     let host = Host::start().await;
     let bot = host.stable_bot("quiet").await;
     quiet_then_loud(&host, &bot, "quiet").await;
-}
-
-/// The other place a run happens: a bot that manages the team has no box (`chat::work::boxed` is
-/// false), so its run is a turn in its chat and `active_routine` is what tells the rule it is a
-/// routine. `stable_bot` above covers the box, whose thread is the `Source::Routine` half.
-#[tokio::test]
-async fn a_chat_routine_that_ends_in_a_pass_says_nothing_and_one_that_mentions_it_posts() {
-    let host = Host::start().await;
-    let bot = host.chat_run_bot("quiet-chat").await;
-    quiet_then_loud(&host, &bot, "quiet-chat").await;
 }

@@ -29,6 +29,8 @@ struct ModelPanel: View {
     var status: RunStatusRow?
     /// The rests of the chain's logins and models (`Bot.resting`), shown beside them.
     var resting: [AgentRest] = []
+    /// A plan thread's: its permissions show as Read only, not a choice.
+    var readOnly = false
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -208,7 +210,7 @@ struct ModelPanel: View {
     /// is summarized (middle) and the permission control (right): one card.
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
-        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || compaction != nil || showsFast {
+        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsFast {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(shownOptions) { option in
                     if option.isReasoning {
@@ -229,7 +231,7 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.catalog)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

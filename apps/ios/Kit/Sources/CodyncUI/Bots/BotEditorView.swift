@@ -246,12 +246,6 @@ struct BotSettingsForm: View {
                         }
                     }
                 }
-                // From a host that has the setting (its bots say).
-                if let slow = draft.slowNearLimit {
-                    SwitchRow("Slow down near usage limit",
-                              detail: "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
-                              isOn: Binding(get: { slow }, set: { draft.slowNearLimit = $0 }))
-                }
                 // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
                 // from a host that has the setting.
                 if model.hello?.projects != true, bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
@@ -259,6 +253,8 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
                 }
             }
+
+            BotLimits(draft: $draft)
 
             // Under Projects, when the default project has agent config (or it is on), from a host that says.
             if model.hello?.projects == true, let bot, let settings = bot.projectSettings {

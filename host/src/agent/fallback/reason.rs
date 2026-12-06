@@ -1,5 +1,5 @@
 //! Which failures move a bot on to its next agent, read from what the agent answered over ACP: the JSON-RPC code,
-//! the adapter's category (`errorKind`, codex-acp's `codexErrorInfo`), and the host's own `Failure`. The agents
+//! the adapter's category (`errorKind`), and the host's own `Failure`. The agents
 //! retry what is worth retrying before they answer with an error, so Codync never asks the same agent again in that
 //! turn. The one exception is a failure while the computer is offline, which no category tells apart (Claude's adapter
 //! calls a refused connection `server_error`): the actor checks the network first (`network`), and then the turn
@@ -98,13 +98,22 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     None
 }
 
+/// The agent can't run until the user signs in or installs it, so retrying won't help: the same tests
+/// `analytics::turns::failure_kind` sorts into `not_installed` and `sign_in`.
+pub fn needs_setup(error: &anyhow::Error) -> bool {
+    if let Some(f) = error.downcast_ref::<Failure>() {
+        return matches!(f.kind, FailureKind::NotSetUp);
+    }
+    codync_agent::acp::needs_sign_in(error) || of(error) == Some(Reason::SignedOut)
+}
+
 /// Why an agent's error answer moves the bot on (see [`of`]).
 pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     if signed_out(r) {
         return Some(Reason::SignedOut);
     }
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
-    // Claude's adapter sends the Agent SDK's assistant error (`rate_limit`…); codex-acp its `codexErrorInfo`
+    // Claude's adapter sends Claude Code's error category (`rate_limit`…); Codex's its turn's `codexErrorInfo`
     // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same; CodeBuddy its
     // `category` (`auth`…).
     Some(match r.kind.as_deref() {
@@ -174,6 +183,15 @@ mod tests {
         assert_eq!(of(&no_model), Some(Reason::ModelMissing));
         let no_mode = Failure::error(FailureKind::ModeMissing, "OpenCode doesn't have bypassPermissions");
         assert_eq!(of(&no_mode), Some(Reason::ModeMissing));
+    }
+
+    #[test]
+    fn only_a_missing_install_or_sign_in_needs_setup() {
+        assert!(needs_setup(&Failure::error(FailureKind::NotSetUp, "Codex isn't set up")));
+        assert!(needs_setup(&rpc(AUTH_REQUIRED, "Authentication required", None)));
+        assert!(!needs_setup(&Failure::error(FailureKind::Exited, "agent process exited")));
+        assert!(!needs_setup(&rpc(-32603, "Internal error", Some("overloaded"))));
+        assert!(!needs_setup(&anyhow::anyhow!("anything else")));
     }
 
     #[test]

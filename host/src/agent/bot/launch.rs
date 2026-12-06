@@ -40,6 +40,10 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
+    // A plan thread: no writing tools, every command asked about (`chat::work::plan`).
+    if cfg.plan {
+        codync_agent::readonly::claude_settings(&mut settings);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
 
@@ -47,6 +51,9 @@ fn claude_options(cfg: &BotConfig) -> Value {
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
     let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    if cfg.plan {
+        codync_agent::readonly::codex_config(&mut config);
+    }
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -134,18 +141,22 @@ fn split_variant<'a>(res: &Value, model: &'a str) -> (&'a str, Vec<(&'a str, &'a
 /// and whether another is left after it. An OpenCode older than 2 never ends a turn its model refused
 /// ([OpenCode](../../../../docs/upstream-agents/opencode.md)): it runs only when nothing after it starts, and the
 /// registry build standing in for it keeps a database of its own, since on the user's its first start would migrate
-/// their 1.x sessions one way.
+/// their 1.x sessions one way; logins added to `auth.json` since that database was made are imported into it again
+/// ([`opencode_logins`](super::opencode_logins)).
 pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
+    hub: &crate::hub::Hub,
     candidates: Vec<Candidate>,
     env: &[(String, String)],
     mut start: impl FnMut(Candidate, Vec<(String, String)>, bool) -> F,
 ) -> Result<Conn> {
     let mut env = env.to_vec();
-    let (mut last_err, mut superseded) = (None, None::<Conn>);
+    let (mut last_err, mut superseded, mut importing) = (None, None::<Conn>, None);
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
         let fallback_left = i + 1 < count;
-        match start(candidate, env.clone(), fallback_left).await {
+        let started = start(candidate, env.clone(), fallback_left).await;
+        drop(importing.take());
+        match started {
             Ok(conn) if conn.superseded() && fallback_left => {
                 // A login profile keeps that database with its login: the shared one would sign every one of them in
                 // as whoever signed in last (OpenCode 2 keeps its logins there).
@@ -161,7 +172,9 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                     return Ok(conn);
                 }
                 tracing::info!("OpenCode 1.x: starting the registry build");
-                env.push(("OPENCODE_DB".into(), dir.join("opencode.db").to_string_lossy().into_owned()));
+                let db = dir.join("opencode.db");
+                importing = Some(super::opencode_logins::import_new(hub, &db, &env).await);
+                env.push(("OPENCODE_DB".into(), db.to_string_lossy().into_owned()));
                 superseded = Some(conn);
             }
             Ok(conn) => {
@@ -306,12 +319,13 @@ mod tests {
     /// Starts each candidate as an agent answering `initialize` as the OpenCode version its command names ("broken"
     /// doesn't start). Returns whether the agent that runs is superseded, and whether each start got its own database.
     #[cfg(unix)]
-    async fn first_of(versions: &[&str]) -> (bool, Vec<bool>) {
+    async fn first_of(versions: &[&str], env: &[(String, String)]) -> (bool, Vec<bool>) {
         const AGENT: &str = r#"read l; id=$(echo "$l" | sed 's/.*"id":\([0-9]*\).*/\1/'); printf '{"jsonrpc":"2.0","id":%s,"result":{"agentInfo":{"name":"OpenCode","version":"%s"}}}\n' "$id" "$0""#;
         let candidates =
             versions.iter().map(|v| Candidate::Ready(Cmd { program: (*v).to_owned(), args: String::new() })).collect();
+        let hub = crate::chat::calls::context::tests::hub();
         let mut own_db = Vec::new();
-        let conn = start_first(candidates, &[], |candidate, env, _| {
+        let conn = start_first(&hub, candidates, env, |candidate, env, _| {
             own_db.push(env.iter().any(|(k, _)| k == "OPENCODE_DB"));
             async move {
                 let Candidate::Ready(Cmd { program: version, .. }) = candidate else { unreachable!() };
@@ -329,12 +343,42 @@ mod tests {
     #[tokio::test]
     async fn an_opencode_before_2_runs_only_when_nothing_after_it_starts() {
         assert_eq!(
-            first_of(&["1.19.5", "2.2.6"]).await,
+            first_of(&["1.19.5", "2.2.6"], &[]).await,
             (false, vec![false, true]),
             "the registry build, on its own database"
         );
-        assert!(first_of(&["1.19.5", "broken"]).await.0, "the registry build didn't start");
-        assert!(first_of(&["1.19.5"]).await.0, "a custom command, or no registry build");
+        assert!(first_of(&["1.19.5", "broken"], &[]).await.0, "the registry build didn't start");
+        assert!(first_of(&["1.19.5"], &[]).await.0, "a custom command, or no registry build");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_login_profiles_registry_build_imports_the_logins_added_since() {
+        let slot = std::env::temp_dir().join(format!("codync-start-first-{}", uuid::Uuid::new_v4()));
+        let data = slot.join("opencode");
+        std::fs::create_dir_all(data.join("registry")).unwrap();
+        std::fs::write(
+            data.join("auth.json"),
+            r#"{"a": {"type": "api", "key": "1"}, "b": {"type": "api", "key": "2"}}"#,
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(data.join("registry/opencode.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL);
+             CREATE TABLE credential (id TEXT PRIMARY KEY, integration_id TEXT);
+             INSERT INTO credential VALUES ('a', 'a');",
+        )
+        .unwrap();
+        db.execute("INSERT INTO migration VALUES (?1, 1)", [codync_agent::opencode::IMPORT]).unwrap();
+        let env = [
+            (crate::agent::login_profiles::PROFILE_VAR.to_owned(), "p".to_owned()),
+            ("XDG_DATA_HOME".to_owned(), slot.to_string_lossy().into_owned()),
+        ];
+
+        assert_eq!(first_of(&["1.19.5", "2.2.6"], &env).await, (false, vec![false, true]));
+        let left: i64 = db.query_row("SELECT COUNT(*) FROM migration", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "the registry build imports `b` on its start");
+        let _ = std::fs::remove_dir_all(&slot);
     }
 
     #[test]

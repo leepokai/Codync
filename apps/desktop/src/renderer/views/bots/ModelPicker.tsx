@@ -2,7 +2,7 @@ import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Menu'
+import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -38,7 +38,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, compaction, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -49,6 +49,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
   seats: Seat[]
   /** How it is approved, as the footer's menu. */
   modes?: { items: () => MenuItem[]; label: string; icon: string }
+  /** Its permissions are Read only, not a choice (a plan thread): the footer says so in the place of `modes`. */
+  readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
@@ -127,7 +129,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>
       )}
-      <AnchoredMenu open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
           <div className="model-picker-status">
             <HStack gap={8} align="flex-start">
@@ -214,7 +216,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {fast || modes || compaction ? (
+        {fast || modes || readOnly || compaction ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -232,14 +234,19 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
               </CompactionMenu>
             ) : null}
             {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
-            {modes ? (
+            {readOnly ? (
+              <span className="model-picker-footer-menu model-picker-permissions static" title={`${tr('Permissions')}: ${tr('Read only')}`}>
+                <Icon name="lock" size={11} />
+                <Text size="caption" tone="secondary" truncate>{tr('Read only')}</Text>
+              </span>
+            ) : modes ? (
               <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
               </DropdownMenu>
             ) : null}
           </div>
         ) : null}
-      </AnchoredMenu>
+      </AnchoredPanel>
       {/* Outside the panel, which closes first: a dialog would sit under it. */}
       {compaction?.sizes ? (
         <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />

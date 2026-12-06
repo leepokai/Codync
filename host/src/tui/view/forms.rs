@@ -6,18 +6,19 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
 use super::super::sheets::page_tabs;
+use super::avatar::{Mood, avatar, large};
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
 use super::chat::composer_lines;
 use super::overlay::input_line;
 use super::project_settings;
 use super::set_cursor;
-use super::style::{FACE, avatar, bot_color, face_style, theme};
+use super::style::{bot_color, theme};
 use super::time::{MONTHS, local, month_day};
-use crate::store::WorktreeMode;
+use crate::store::{Limit, LimitKey, WorktreeMode};
 use codync_mem::compaction::Threshold;
 
 /// A worktree mode's name and its one line.
@@ -41,6 +42,73 @@ fn folder_name(path: &str) -> String {
 /// A switch field's value.
 fn switch(on: bool) -> &'static str {
     if on { "◉ On   ○ Off" } else { "○ On   ◉ Off" }
+}
+
+/// A usage brake's value: the switch, then the percent it starts at while it's on.
+fn brake_value(brake: Option<super::super::app::Brake>) -> String {
+    match brake {
+        Some(super::super::app::Brake { on: true, percent: Some(p) }) => {
+            format!("{}   {} ‹ {p}% ›", switch(true), tr("Starts at"))
+        }
+        b => switch(b.is_some_and(|b| b.on)).to_owned(),
+    }
+}
+
+/// A limit's title and its one line.
+pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
+    match key {
+        LimitKey::BackgroundNearLimit => (
+            "Hold background work near usage limit",
+            "Near the agent's usage limit, dreaming, the lead's scheduled check-ins and watchdog wake-ups wait. Off: they run at any usage.",
+        ),
+        LimitKey::WaitingRequests => {
+            ("Limit waiting requests to bots", "Refuse the bot's requests to other bots while this many wait to start.")
+        }
+        LimitKey::WaitingTasks => {
+            ("Limit waiting tasks", "The bot can't add more tasks to its box while this many wait to start.")
+        }
+        LimitKey::FollowUpChain => (
+            "Limit follow-ups in a row",
+            "After this many follow-ups in a row without a word from you, the bot stops and asks you.",
+        ),
+        LimitKey::WaitingFollowUps => {
+            ("Limit waiting follow-ups", "The bot can't set more follow-ups while this many wait.")
+        }
+        LimitKey::RoutineQueue => (
+            "Limit queued routine runs",
+            "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.",
+        ),
+        LimitKey::CreatedBots => (
+            "Limit bots it creates",
+            "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.",
+        ),
+        LimitKey::CreatedRoutines => (
+            "Limit routines per change",
+            "With Manage team on, one change by the bot saves at most this many routines.",
+        ),
+        LimitKey::WatchdogWakes => (
+            "Space out watchdog wake-ups",
+            "Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.",
+        ),
+        LimitKey::GroupRounds => (
+            "Limit rounds",
+            "A room turn stops after this many rounds of members answering each other. Off: it goes on until no one is asked.",
+        ),
+        LimitKey::GroupReplies => ("Limit replies", "A room turn stops after this many replies in all."),
+    }
+}
+
+/// A limit's value: the switch, then its number while it's on (a percent, minutes, or a count).
+pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
+    if !l.on {
+        return switch(false).to_owned();
+    }
+    let (label, n) = match key {
+        LimitKey::BackgroundNearLimit => (tr("Starts at"), format!("{}%", l.at)),
+        LimitKey::WatchdogWakes => (tr("Every"), fill(&tr("{count} min"), &[("count", &l.at.to_string())])),
+        _ => (tr("At most"), l.at.to_string()),
+    };
+    format!("{}   {label} ‹ {n} ›", switch(true))
 }
 
 /// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
@@ -122,8 +190,20 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
         }
-        Field::SlowNearLimit => {
-            tr("Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.").into_owned()
+        // The Limits fields have no headings: each line names its group.
+        Field::SlowNearLimit => format!(
+            "{} · {}",
+            tr("Near usage limit"),
+            tr("Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.")
+        ),
+        Field::PauseNearLimit => format!(
+            "{} · {}",
+            tr("Near usage limit"),
+            tr("Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.")
+        ),
+        Field::Limit(key) => {
+            let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
+            format!("{group} · {}", tr(limit_text(key).1))
         }
         Field::WorktreeMode => tr(worktree_mode_text(f.worktree_mode).1).into_owned(),
         Field::ProjectSettings => [
@@ -154,13 +234,18 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Settings);
     let wide = inner.width >= 70;
-    let fx = if wide { inner.x + 18 } else { inner.x };
+    let fx = if wide { inner.x + 20 } else { inner.x };
     if wide {
-        for (i, row) in FACE.iter().enumerate() {
-            put(buf, inner.x + 1, inner.y + 1 + u(i), 13, row, face_style(COLORS[f.color]).patch(t.panel));
+        // The face and its captions stay above the footer in a short terminal.
+        let bottom = inner.bottom().saturating_sub(FOOTER);
+        for (y, row) in (inner.y + 1..bottom).zip(large(SHAPES[f.shape], COLORS[f.color], Mood::Idle)) {
+            put_line(buf, inner.x + 1, y, 17, &row.patch_style(t.panel));
         }
-        put(buf, inner.x + 1, inner.y + 9, 16, COLORS[f.color], t.secondary.patch(t.panel));
-        put(buf, inner.x + 1, inner.y + 10, 16, SHAPES[f.shape], t.dim.patch(t.panel));
+        for (dy, caption, style) in [(11, COLORS[f.color], t.secondary), (12, SHAPES[f.shape], t.dim)] {
+            if inner.y + dy < bottom {
+                put(buf, inner.x + 1, inner.y + dy, 18, caption, style.patch(t.panel));
+            }
+        }
     }
     let label_w = 23u16;
     let vx = fx + label_w;
@@ -200,6 +285,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
+            Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
+            Field::Limit(key) => limit_text(*key).0,
             Field::Permissions => "Permissions",
             Field::Compaction => "Summarize",
             Field::Notify => "Notify",
@@ -496,8 +583,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 };
                 put(buf, vx, y, vw, &format!("‹ {n} ›"), t.text.patch(base));
             }
-            Field::SlowNearLimit => {
-                put(buf, vx, y, vw, switch(f.slow_near_limit == Some(true)), t.text.patch(base));
+            Field::SlowNearLimit | Field::PauseNearLimit => {
+                put(buf, vx, y, vw, &brake_value(f.brake(*field)), t.text.patch(base));
+            }
+            Field::Limit(key) => {
+                let value = f.limit(*field).map(|l| limit_value(*key, l)).unwrap_or_default();
+                put(buf, vx, y, vw, &value, t.text.patch(base));
             }
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
@@ -593,6 +684,11 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::SharedFolders => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
         Field::Connectors => "←→ move · space toggle · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
+        Field::SlowNearLimit | Field::PauseNearLimit if f.brake(f.current()).is_some_and(|b| b.on) => {
+            "space on / off · ←→ starts at · tab next"
+        }
+        Field::Limit(_) if f.limit(f.current()).is_some_and(|l| l.on) => "space on / off · ←→ change · tab next",
+        Field::SlowNearLimit | Field::PauseNearLimit | Field::Limit(_) => "space on / off · tab next",
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",
@@ -605,7 +701,6 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::SelfFallbacks
         | Field::ThreadSettings
         | Field::MaxThreads
-        | Field::SlowNearLimit
         | Field::ThreadWorktrees
         | Field::WorktreeMode
         | Field::Color
@@ -629,7 +724,9 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let bots = app.group_candidates(&g.members);
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();
-    let top = if about { 4 } else { 2 };
+    let limits: Vec<(LimitKey, Limit)> = g.limits.iter().map(|(k, l)| (*k, *l)).collect();
+    let limit_y = if about { 4 } else { 2 };
+    let top = limit_y + if limits.is_empty() { 0 } else { u(limits.len()) + 1 };
     let r = centered(area, 74, u(bots.len() + 8).saturating_add(top).max(16));
     let title = tr(if about { "Group chat" } else { "New group chat" });
     let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
@@ -660,6 +757,12 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             false,
         );
     }
+    // Its limits, one row each: title, then the switch and number.
+    for (y, (key, l)) in (inner.y + limit_y..).zip(&limits) {
+        let on = g.field == GroupField::Limit(*key);
+        put(buf, inner.x, y, 22, &tr(limit_text(*key).0), label(on));
+        put(buf, inner.x + 22, y, inner.width.saturating_sub(22), &limit_value(*key, *l), t.text.patch(t.panel));
+    }
     put(buf, inner.x, inner.y + top, inner.width, &format!("Bots · {}", g.members.len()), label(on_bots));
     let list_h = usize::from(inner.height.saturating_sub(top + 5));
     let off = g.cursor.saturating_sub(list_h.saturating_sub(1));
@@ -689,6 +792,8 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let by = inner.bottom() - 1;
     if let Some(e) = &g.error {
         put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
+    } else if let GroupField::Limit(key) = g.field {
+        put(buf, inner.x, by - 1, inner.width, &tr(limit_text(key).1), t.dim.patch(t.panel));
     } else {
         put(
             buf,
@@ -712,7 +817,14 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
         buf,
         inner.right(),
         by,
-        if on_bots { "↑↓ move · space pick · tab name" } else { "tab next field" },
+        match g.field {
+            GroupField::Bots => "↑↓ move · space pick · tab name",
+            GroupField::Limit(key) if g.limits.get(&key).is_some_and(|l| l.on) => {
+                "space on / off · ←→ change · tab next"
+            }
+            GroupField::Limit(_) => "space on / off · tab next",
+            _ => "tab next field",
+        },
         t.dim.patch(t.panel),
     );
 }

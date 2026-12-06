@@ -236,7 +236,7 @@ actor FakeRemote: RemoteTransport {
 func randomComputer(_ name: String) -> Computer {
     let sk = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
     return Computer(id: RelayCrypto.computerId(signKey: sk), name: name, signKey: sk.base64URLForTests,
-                    boxKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation.base64URLForTests,
+                    boxKey: (try! XWingMLKEM768X25519.PrivateKey()).publicKey.rawRepresentation.base64URLForTests,
                     cloud: URL(string: "https://cloud.example.dev"))
 }
 

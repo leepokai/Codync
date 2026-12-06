@@ -220,7 +220,8 @@ test('a bot on an agent Codync does not summarize for has no Summarize long chat
     await expect(menu, 'none in Settings\' panel').toHaveCount(0)
     await page.keyboard.press('Escape')
     await page.locator('.thread-option[title="Model"]').click()
-    await expect(page.locator('.model-picker')).toBeVisible()
+    // The open panel: Settings' one fades out beside it for a moment.
+    await expect(page.locator('.model-picker[data-open]')).toBeVisible()
     await expect(page.locator('.model-picker-compaction'), 'nor a menu in the model panel').toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

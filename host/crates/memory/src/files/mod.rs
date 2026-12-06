@@ -10,7 +10,7 @@ mod facts;
 mod index;
 
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
-pub use index::{Index, index};
+pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -25,8 +25,6 @@ use crate::tokens;
 pub const MAIN: &str = "MEMORY.md";
 /// The most one note may hold, in estimated tokens.
 pub const FILE_CAP: usize = 2_000;
-/// The most notes one layer may hold, its topic folders included.
-pub const FOLDER_CAP: usize = 20;
 /// The longest note name, its folders and `.md` included.
 const NAME_MAX: usize = 128;
 /// The most topic folders a note may sit in, one inside the other.
@@ -175,9 +173,10 @@ fn frontmatter(content: &str) -> Option<&str> {
 }
 
 /// The checks a change a bot or dreaming makes to a file (`before`: `None` when there was none) passes, on what it
-/// brings in: what memory may say, and the caps. Lines the file had aren't checked again, and a file over its cap
-/// may still shrink, so a line the user wrote never blocks the bot's changes around it. `MEMORY.md` holds one short
-/// fact per line within its layer's cap (it may be empty); a note needs the description its index line comes from.
+/// brings in: what memory may say (a note's lines less strictly than `MEMORY.md`'s), and the caps. Lines the file
+/// had aren't checked again, and a file over its cap may still shrink, so a line the user wrote never blocks the
+/// bot's changes around it. `MEMORY.md` holds one short fact per line within its layer's cap (it may be empty); a
+/// note needs the description its index line comes from.
 /// In a turn the user started in the bot's own chat (`asked`), `MEMORY.md` may grow to twice its cap, so what the
 /// user asks to remember is never turned away for space: dreaming then moves its detail out into notes.
 pub fn check_change(
@@ -188,8 +187,10 @@ pub fn check_change(
     asked: bool,
 ) -> std::result::Result<(), Refusal> {
     let new = facts::gained(before, Some(after));
+    // A note's description reaches every session through the index, which checks it fully (`Index::render`).
+    let line_check = if name == MAIN { check::content } else { check::note_line };
     for line in &new {
-        check::content(line)?;
+        line_check(line)?;
     }
     let size = tokens::estimate(after);
     let grows = size > before.map_or(0, tokens::estimate);

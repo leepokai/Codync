@@ -50,12 +50,17 @@ impl Host {
     }
 
     async fn bot(&self, name: &str) -> String {
+        self.bot_on(name, "custom").await
+    }
+
+    /// A bot on the scripted agent standing in for `backend`, whose usage the host reads as that agent's.
+    async fn bot_on(&self, name: &str, backend: &str) -> String {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         let result = self
             .call(
                 "createBot",
                 json!({
-                    "name": name, "backend": "custom", "notify": false,
+                    "name": name, "backend": backend, "notify": false,
                     "command": common::python_agent(&agent),
                 }),
             )
@@ -124,7 +129,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
+    // Managing the team or not, a request is a task in the reviewer's box.
     host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
     let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
@@ -156,14 +161,18 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(conversation["entries"].as_array().unwrap().len(), 1);
     let recipient_history = host.call("history", json!({"botId": reviewer})).await;
     assert_eq!(finals(&recipient_history), Vec::<&str>::new(), "the answer is the lead's, not the reviewer's chat's");
+    // The request was a task in the reviewer's box: its trace is its thread's, not the reviewer's chat's.
     assert!(recipient_history["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "user"));
+    let row = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == reviewer).expect("the reviewer's row");
+    let thread = row["work"][0]["thread"].as_str().expect("the request's thread").to_owned();
+    let trace = host.call("history", json!({"botId": thread})).await;
     assert!(
-        recipient_history["entries"]
+        trace["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|e| e["kind"] == "agent" && e["data"]["text"] == "reply: PERMISSION review the changes"),
-        "the reply remains available in the trace"
+            .any(|e| e["data"]["text"] == "reply: PERMISSION review the changes"),
+        "the reply remains available in the thread's trace"
     );
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
@@ -177,8 +186,6 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
-    host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
     host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["text"] == "Relayed: Answer for the requesting bot")
         .await;
@@ -197,12 +204,10 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
 }
 
 #[tokio::test]
-async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat() {
+async fn a_user_turn_beside_a_request_reports_in_the_recipient_chat() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
-    host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
     let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     host.call("send", json!({"botId": reviewer, "text": "REPORT"})).await;
@@ -213,7 +218,7 @@ async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat(
     .await;
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: reply: PERMISSION review the changes").await;
     let sync = host.wait_finished().await;
-    // The request's limits were its turn's: the user's own turn after it reports as usual.
+    // The request's limits were its thread's: the user's own turn in the chat reports as usual.
     let entries: Vec<_> = sync["entries"].as_array().unwrap().iter().filter(|e| e["botId"] == reviewer).collect();
     let reports: Vec<_> = entries
         .iter()
@@ -228,47 +233,50 @@ async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat(
     assert_eq!(prompts.len(), 2);
     assert!(prompts[0].as_str().unwrap().contains("Your final reply goes back to lead"));
     assert_eq!(prompts[1], "REPORT");
-    assert_eq!(host.fixture_log("reviewer", "sessions.jsonl").len(), 1, "the existing session must be reused");
+    assert_eq!(
+        host.fixture_log("reviewer", "sessions.jsonl").len(),
+        2,
+        "the chat's session and the request's thread's"
+    );
 }
 
 #[tokio::test]
-async fn message_ping_pong_stops_at_the_hop_limit_and_a_new_user_turn_can_delegate() {
+async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let host = Host::start().await;
-    let first = host.bot("first").await;
+    let first = host.bot_on("first", "claude").await;
     let second = host.bot("second").await;
     for (name, target) in [("first", &second), ("second", &first)] {
         std::fs::write(common::folder(&host.home, name).join("handoff.json"), json!({"target": target}).to_string())
             .unwrap();
     }
-    let mut previous_rev = 0;
-    // `first` passes the chain on from each reply turn and `second` hands it back, so only the hops each reply
-    // carries stop it. The second user turn must start a fresh budget after the first chain ends.
-    for chain in 1..=2 {
-        host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
-        let stopped = host
-            .wait_for(&first, |e| {
-                e["rev"].as_i64().unwrap_or(0) > previous_rev
-                    && e["kind"] == "agent"
-                    && e["data"]["text"].as_str().is_some_and(|s| s.contains("hop limit (8)"))
-            })
-            .await;
-        assert!(stopped["data"]["text"].as_str().unwrap().contains("Chain stopped"));
-        let sync = host.wait_finished().await;
-        // The streamed text can precede finish_turn. Read its final state only
-        // after both bots and all request notices have completed.
-        let entries = sync["entries"].as_array().unwrap();
-        let completed = entries.iter().find(|e| e["id"] == stopped["id"]).expect("completed stop entry");
-        assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
-        let notices = entries.iter().filter(|e| e["data"]["delegationId"].is_string()).count();
-        assert_eq!(notices, chain * 8 * 2, "the ninth handoff must never be queued");
-        previous_rev = sync["rev"].as_i64().unwrap();
-    }
-    // Each stopped chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
-    let sync = common::snapshot(&host.base, &host.token).await;
+    // `first` passes the chain on from each reply turn and `second` hands it back: with no usage reading nothing
+    // stops it, well past the 8 handoffs that once did (#617).
+    host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
+    let handoffs = || async {
+        let sync = common::snapshot(&host.base, &host.token).await;
+        sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).count()
+    };
+    common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
+    // With the brake off (the default) `first`'s plan at 95% stops nothing; turned on, it pauses its next reply turn.
+    common::claude_statusline(&host.base, &host.token, 95.0).await;
+    let past = handoffs().await;
+    common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 4)
+        .await;
+    host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
+    let paused = host
+        .wait_for(&first, |e| {
+            e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))
+        })
+        .await;
+    assert!(paused["data"]["text"].as_str().unwrap().contains("Chain stopped"));
+    let sync = host.wait_finished().await;
     let entries = sync["entries"].as_array().unwrap();
+    let completed = entries.iter().find(|e| e["id"] == paused["id"]).expect("completed pause entry");
+    assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
+    // The paused chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
     let continues: Vec<_> = entries.iter().filter(|e| e["data"]["continueChain"] == true).collect();
-    assert_eq!(continues.len(), 2, "one notice a stopped chain");
-    let sent = host.call("continueChain", json!({"entryId": continues[1]["id"]})).await;
+    assert_eq!(continues.len(), 1, "one notice a paused chain");
+    let sent = host.call("continueChain", json!({"entryId": continues[0]["id"]})).await;
     assert_eq!(sent["entry"]["kind"], "user");
     assert_eq!(sent["entry"]["data"]["text"], "Continue");
     host.wait_finished().await;

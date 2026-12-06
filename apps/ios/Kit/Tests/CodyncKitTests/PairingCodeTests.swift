@@ -15,7 +15,7 @@ private final class PairingCodeCloudStub: URLProtocol {
         let request = request
         Self.requests.withLock { $0.append(request) }
         let known = request.url?.path == "/v1/pairing-codes/QRTX-4821"
-        let json = known ? #"{"link":"codync://pair?v=3"}"#
+        let json = known ? #"{"link":"codync://pair?v=4"}"#
             : #"{"error":{"code":"notFound","message":"That code isn't valid. Check it on the computer."}}"#
         let response = HTTPURLResponse(url: request.url!, statusCode: known ? 200 : 404, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -29,7 +29,7 @@ private final class PairingCodeCloudStub: URLProtocol {
     for typed in ["QRTX-4821", "qrtx4821", " Qrtx 4821\n", "QRTX4821"] {
         #expect(Pairing.shortCode(typed) == "QRTX-4821")
     }
-    for other in ["QRT-4821", "QRTX-482", "QRTX--4821", "QRTX_4821", "1234-QRTX", "QRTXX4821", "codync://pair?v=3", ""] {
+    for other in ["QRT-4821", "QRTX-482", "QRTX--4821", "QRTX_4821", "1234-QRTX", "QRTXX4821", "codync://pair?v=4", ""] {
         #expect(Pairing.shortCode(other) == nil)
     }
 }
@@ -38,10 +38,10 @@ private final class PairingCodeCloudStub: URLProtocol {
 @Test func aPairingCodeResolvesToItsLinkThroughTheCloud() async throws {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [PairingCodeCloudStub.self]
-    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: .init()),
+    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: try! .init()),
                             session: URLSession(configuration: config)) { "token" }
 
-    #expect(try await cloud.pairingLink(code: "QRTX-4821") == "codync://pair?v=3")
+    #expect(try await cloud.pairingLink(code: "QRTX-4821") == "codync://pair?v=4")
     let request = try #require(PairingCodeCloudStub.requests.withLock { $0.last })
     #expect(request.httpMethod == "GET")
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")

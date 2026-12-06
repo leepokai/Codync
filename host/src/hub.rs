@@ -290,6 +290,7 @@ impl Hub {
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
+        crate::chat::schedule::start(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -599,6 +600,30 @@ impl Hub {
         Ok((entry, added))
     }
 
+    /// [`Self::add_entry_once`] keyed by the message's `clientNonce` instead of an id: a retry that races the
+    /// first save finds it instead of saving a second copy, and only the copy that was saved is broadcast.
+    pub fn add_entry_once_nonce(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        client_nonce: &str,
+    ) -> Result<(Entry, bool)> {
+        let (entry, added) = {
+            let _guard = self.emit_lock.locked();
+            let (entry, added) = self.store.insert_entry_once_nonce(lane, kind, turn, data, client_nonce)?;
+            if added {
+                let _ = self.events.send(entry_event(&entry));
+            }
+            (entry, added)
+        };
+        if added {
+            self.order_on_message(&entry);
+        }
+        Ok((entry, added))
+    }
+
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)
@@ -650,6 +675,18 @@ impl Hub {
                 None
             }
         }
+    }
+
+    /// Updates an entry that must still be `scheduled` at the rev the caller read (a fire, an edit, a cancel,
+    /// a send-now) and broadcasts it; `Ok(None)` means something else moved it first — including an edit that
+    /// kept it `scheduled` — and the caller reports that like any refusal.
+    pub fn flip_scheduled(&self, id: &str, turn: Option<i64>, data: &Value, expect_rev: i64) -> Result<Option<Entry>> {
+        let _g = self.emit_lock.locked();
+        let e = self.store.flip_scheduled(id, turn, data, expect_rev)?;
+        if let Some(e) = &e {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(e)
     }
 
     /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every

@@ -12,10 +12,17 @@ export function traceTurns(entries: Entry[]): [number, Entry[]][] {
   return [...turns.entries()].sort((a, b) => a[0] - b[0])
 }
 
-/** The turn running now while the bot works in this chat; a queued message already holds the next turn. */
+/** A message that hasn't gone out, though its turn number is already the next one: it waits behind the running
+ * turn's own, never in it. */
+function holdsLaterTurn(e: Entry): boolean {
+  return e.data.status === 'queued' || e.data.status === 'scheduled'
+}
+
+/** The turn running now while the bot works in this chat; a queued or scheduled message already holds the next
+ * turn (`save_scheduled` numbers it `max_turn + 1`), so it is not this one. */
 export function runningTurn(entries: Entry[], working: boolean): number | undefined {
   if (!working) return undefined
-  return entries.reduce((t, e) => (e.data.status === 'queued' ? t : Math.max(t, e.turn)), -1)
+  return entries.reduce((t, e) => (holdsLaterTurn(e) ? t : Math.max(t, e.turn)), -1)
 }
 
 /** What the running turn has done so far, in order: the steps the working indicator unfolds. */

@@ -2,9 +2,9 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canSteer } from '../src/renderer/views/chat/queued-messages.ts'
-import { api, attach, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, echoBot, heldMessage, steerBot, typeMessage } from './sandbox.ts'
 
-type History = { entries: { kind: string; data: { text?: string; status?: string } }[] }
+type History = { entries: { id: string; seq: number; createdAt: number; kind: string; data: { text?: string; status?: string; notBefore?: number } }[] }
 
 /** Whether the turn answering `text` has started. */
 async function started(page: Page, botId: string, text: string): Promise<boolean> {
@@ -119,6 +119,182 @@ test('a message that joined a turn its agent then drops without a word goes out 
     await expect(queued).toHaveCount(0)
     const { entries } = await api<History>(page, 'history', { botId })
     expect(entries.filter((e) => e.kind === 'user' && e.data.text === 'second').map((e) => e.data.status)).toEqual(['sent'])
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('schedule edits preserve lines and IME composition, reject stale clear-time, and cancel without returning', async () => {
+  const { browser, page } = await attach()
+  const name = `Schedule edit e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await echoBot(page, name)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const { row } = await heldMessage(page, botId, 'first\nsecond')
+    await expect(row).toContainText('first')
+    await expect(row.locator('.schedule-text, .schedule-time, .queued-edit')).toHaveCount(0)
+
+    // The expanded editor and the inline editor both keep a multiline message as multiline.
+    await row.getByRole('button', { name: 'Edit schedule' }).click()
+    const sheet = page.locator('.schedule-sheet')
+    await sheet.locator('.schedule-text').fill('edited\nin the sheet')
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(sheet).toBeHidden() // saved: the sheet closes
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries[0]?.data.text
+    }).toBe('edited\nin the sheet')
+
+    await row.getByRole('button', { name: 'Edit', exact: true }).click()
+    const inline = row.locator('.queued-edit')
+    await expect(inline).toHaveValue('edited\nin the sheet')
+    await inline.fill('edited\ninline')
+    await inline.dispatchEvent('compositionstart')
+    await inline.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229, which: 229, isComposing: true, bubbles: true, cancelable: true })
+    // Enter selected an IME candidate: it neither committed nor closed the field.
+    await expect(inline).toBeVisible()
+    await expect(inline).toHaveValue('edited\ninline')
+    await inline.dispatchEvent('compositionend')
+    await inline.press('Enter')
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries[0]?.data.text
+    }).toBe('edited\ninline')
+
+    // A second window's save makes this sheet stale. Clear-time must not send its older words.
+    await row.getByRole('button', { name: 'Edit schedule' }).click()
+    await api(page, 'updateScheduled', { botId, entryId: (await api<History>(page, 'history', { botId })).entries[0]!.id, text: 'newer from another window' })
+    await sheet.getByRole('button', { name: 'Clear the time' }).click()
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return [entries[0]?.data.text, entries[0]?.data.status]
+    }).toEqual(['newer from another window', 'scheduled'])
+    await expect(row).toHaveCount(1)
+    const refusal = page.getByRole('alertdialog')
+    await expect(refusal).toContainText('changed underneath you')
+    // The refusal dialog takes focus, and Escape closes that dialog rather than the sheet under it.
+    await expect(refusal.getByRole('button', { name: 'OK', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(refusal).toBeHidden()
+    await expect(sheet).toBeVisible()
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.schedule-sheet'))).toBe(true)
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+    // A refused Save keeps the sheet, and the words in it: a stale revision is corrected, not thrown away.
+    await row.getByRole('button', { name: 'Edit schedule' }).click()
+    await sheet.locator('.schedule-text').fill('typed here, then refused')
+    await api(page, 'updateScheduled', { botId, entryId: (await api<History>(page, 'history', { botId })).entries[0]!.id, text: 'newer still, from the other window' })
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(sheet).toBeVisible()
+    await expect(sheet.locator('.schedule-text')).toHaveValue('typed here, then refused')
+    await expect(refusal).toContainText('changed underneath you')
+    await refusal.getByRole('button', { name: 'OK', exact: true }).click()
+    // The newer words are what the message holds; the refused draft is still the user's to correct.
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries[0]?.data.text
+    }).toBe('newer still, from the other window')
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(sheet).toBeHidden()
+
+    await row.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    const { entries } = await api<History>(page, 'history', { botId })
+    expect(entries).toHaveLength(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a delivered schedule moves behind the chat written after it was scheduled', async () => {
+  const { browser, page } = await attach()
+  const name = `Schedule order e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await echoBot(page, name)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const { row } = await heldMessage(page, botId, 'scheduled first, delivered last')
+    await api(page, 'send', { botId, text: 'written second, delivered second' })
+    await expect(page.locator('.transcript')).toContainText('written second, delivered second')
+    await row.getByRole('button', { name: 'Send now', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    await expect(page.locator('.transcript .message.user').last()).toContainText('scheduled first, delivered last')
+
+    const { entries } = await api<History>(page, 'history', { botId })
+    const scheduled = entries.find((e) => e.data.text === 'scheduled first, delivered last')!
+    const ordinary = entries.find((e) => e.data.text === 'written second, delivered second')!
+    expect(scheduled.seq).toBeGreaterThan(ordinary.seq)
+    expect(scheduled.createdAt).toBeGreaterThanOrEqual(ordinary.createdAt)
+    expect(entries.filter((e) => e.kind === 'user').at(-1)?.id).toBe(scheduled.id)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('the schedule clock opens a named sheet, keeps tab inside it, and returns focus as it closes', async () => {
+  const { browser, page } = await attach()
+  const name = `Schedule clock e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await echoBot(page, name)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
+    await box.fill('hello later')
+    const clock = page.locator('.composer-schedule')
+    await clock.click()
+    const sheet = page.locator('.schedule-sheet')
+    const dialog = page.getByRole('dialog', { name: 'Schedule send…', exact: true })
+    await expect(dialog).toBeVisible()
+    await expect(sheet.locator('.schedule-time')).toBeFocused()
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => {
+        const open = document.querySelector('[role="dialog"]')
+        return !!open && open.contains(document.activeElement)
+      })).toBe(true)
+    }
+    await page.evaluate(() => {
+      const mark = { saw: false }
+      ;(window as unknown as { __scheduleEnding: { saw: boolean } }).__scheduleEnding = mark
+      const obs = new MutationObserver((records) => {
+        for (const record of records) {
+          const target = record.target
+          if (record.attributeName === 'data-ending-style' && target instanceof Element && target.classList.contains('modal-content')) mark.saw = true
+        }
+      })
+      obs.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-ending-style'] })
+    })
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(sheet).toBeHidden()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __scheduleEnding?: { saw: boolean } }).__scheduleEnding?.saw === true)).toBe(true)
+    await expect(clock).toBeFocused()
+
+    await clock.click()
+    await expect(dialog).toBeVisible()
+    await sheet.locator('.schedule-time').fill('2027-06-15T09:30')
+    await sheet.getByRole('button', { name: 'Schedule send', exact: true }).click()
+    await expect(sheet).toBeHidden()
+    await expect(box).toBeFocused()
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries.some((e) => e.data.text === 'hello later' && e.data.status === 'scheduled')
+    }).toBe(true)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

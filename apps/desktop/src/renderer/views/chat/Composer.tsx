@@ -13,8 +13,12 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
 import { analytics } from '../../store/analytics'
+import { canSchedule } from './queued-messages'
+import { scheduleClick, sheetStaysMounted } from './schedule-sheet'
 import { ComposerField } from './ComposerField'
 import { replaceOffsets } from './capsule-editor'
+import { ScheduleSheet } from './ScheduleSheet'
+import './schedule-sheet.css'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
@@ -86,6 +90,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const [voiceSettings, setVoiceSettings] = useState(false)
   const dictation = useDictation((change) => drafts.set(draftKey, change(drafts.get(draftKey))), () => setVoiceSettings(true))
   const field = useRef<HTMLDivElement>(null)
+  /** The clock that opened the schedule sheet, so Cancel returns focus to it. */
+  const scheduleOpener = useRef<HTMLButtonElement>(null)
   /** Where the caret is in the draft; null while the box isn't focused (a query then ends the draft). */
   const [caret, setCaret] = useState<Caret | null>(null)
   /** Text pasted into this draft since the last send. */
@@ -99,6 +105,14 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
   const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
+  // "Schedule send…": an online 1:1 chat with a typed draft and no files (files and calls send immediately).
+  const [scheduling, setScheduling] = useState(false)
+  const canScheduleHere =
+    !!bot && !thread && !isGroup(bot) && canSchedule(store.hello) && store.connection.kind === 'online'
+  // Mounted whenever this chat can schedule, so the first open is a close-to-open transition.
+  // After it has opened, a connection drop during Cancel must not unmount the exit transition.
+  const scheduleSheetHeld = useRef(false)
+  if (scheduling) scheduleSheetHeld.current = true
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 
@@ -182,6 +196,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     void waits.then(sent, () => {}).finally(() => setStarting(false))
   }
   const submitLater = useSubmitAfterRender(submit)
+  // Same one-render delay as Send, so the sheet mounts holding the last dictated words.
+  const openScheduleLater = useSubmitAfterRender(() => setScheduling(true))
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())
 
   const trailing: Trailing = onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
@@ -260,6 +276,24 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
                 <DictationEngineMenu />
               </HStack>
             ) : null}
+            {canScheduleHere ? (
+              <button
+                ref={scheduleOpener}
+                className="press composer-schedule"
+                disabled={!draft.trim() || files.length > 0}
+                aria-label={tr('Schedule send…')}
+                title={tr('Schedule send…')}
+                onClick={() => scheduleClick(
+                  dictation.busy,
+                  draft.trim().length > 0 && files.length === 0,
+                  (done) => dictation.finish(done),
+                  openScheduleLater,
+                  () => setScheduling(true),
+                )}
+              >
+                <Icon name="clock" size={13} weight="medium" />
+              </button>
+            ) : null}
             <button
               className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
@@ -286,6 +320,23 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
       <Sheet open={voiceSettings} onClose={() => setVoiceSettings(false)}>
         <VoiceChatSettingsView />
       </Sheet>
+      {sheetStaysMounted(scheduling, canScheduleHere || scheduleSheetHeld.current) ? (
+        <ScheduleSheet
+          open={scheduling}
+          botId={botId}
+          draft={draft}
+          replyTo={reply ?? (about && artifactQuote(about))}
+          pasted={pasted.current}
+          returnFocus={field}
+          openerRef={scheduleOpener}
+          onClose={() => setScheduling(false)}
+          onScheduled={() => {
+            setDraft('')
+            pasted.current = []
+            cancelReply?.()
+          }}
+        />
+      ) : null}
     </VStack>
   )
 }

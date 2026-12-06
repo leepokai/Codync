@@ -62,6 +62,20 @@ pub enum Cmd {
     Unqueue {
         entry_id: String,
     },
+    /// The user edits a queued message of theirs while it waits, or holds it for a later time
+    /// (`updateScheduled`): with `not_before` it leaves the live queue to fire when its time comes
+    /// (`chat::schedule`); without it only the text changes. `expected_rev` is the revision the caller read:
+    /// the actor refuses the write when another edit landed since, rather than overwriting it.
+    Hold {
+        entry_id: String,
+        text: Option<String>,
+        not_before: Option<i64>,
+        expected_rev: Option<i64>,
+        /// Blocks pasted in this edit. The actor unions them onto marks the row already has.
+        pasted: Vec<String>,
+        /// The API waits on this: a hold that writes nothing tells the caller instead of looking successful.
+        reply: tokio::sync::oneshot::Sender<Result<()>>,
+    },
     BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),

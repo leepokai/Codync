@@ -72,12 +72,14 @@ function socketFor(address: string): Socket | null {
 }
 
 /**
- * A channel on whichever of the computer's addresses answers first. `dial` runs again on every reconnect, so a
- * Wi-Fi address that went away hands the next attempt to NetBird or Tailscale instead of pinning the dead one.
- * A pairing dials one address at a time: each attempt that reaches the host asks its user, so racing would ask twice.
+ * The setup for one direct channel. Its `dial` runs again on every reconnect, and walks to the next saved address
+ * each time: a Wi-Fi address that went away hands the retry to NetBird or Tailscale instead of pinning the dead one.
+ * A pairing channel is given the one address it is trying (each attempt that reaches the host asks its user, so it
+ * must not race), so its rotation has nowhere to go.
  */
-function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pairing?: boolean; address?: string } = {}) {
-  const addresses = options.address ? [options.address] : computer.urls
+function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pairing?: boolean; addresses?: string[] } = {}) {
+  const addresses = options.addresses ?? computer.urls
+  let next = 0
   const setup: ChannelSetup = {
     computerId: computer.id,
     signKey: computer.signKey,
@@ -85,7 +87,9 @@ function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pair
     route: 'direct',
     pairing: options.pairing,
     dial: () => {
-      const socket = socketFor(addresses[0] ?? '')
+      const address = addresses[next % Math.max(addresses.length, 1)] ?? ''
+      next += 1
+      const socket = socketFor(address)
       if (!socket) throw { status: 0, message: "This computer's address isn't usable." } satisfies ChannelError
       return socket
     },
@@ -100,7 +104,8 @@ function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pair
 /** The first address that completes the handshake wins; the sockets of the rest are closed as they arrive. */
 async function firstAnswering(computer: SavedRemote, deviceKey: DeviceKey): Promise<RelayChannel> {
   const attempts = computer.urls.map((address) => {
-    const { setup } = channelFor(computer, deviceKey, { address })
+    // Every racer starts on its own address but knows the rest: the one that wins keeps rotating on reconnect.
+    const { setup } = channelFor(computer, deviceKey, { addresses: [address, ...computer.urls.filter((u) => u !== address)] })
     const channel = new RelayChannel(setup)
     return new Promise<{ channel: RelayChannel } | { error: ChannelError }>((resolve) => {
       const timer = setTimeout(() => resolve({ error: { status: 0, message: "Can't reach your computer." } }), DIAL_BUDGET)
@@ -241,7 +246,7 @@ async function addRemote(link: string): Promise<ReturnType<typeof publicRemote>>
   let failure: ChannelError | null = null
   // One address at a time: each attempt that reaches the host asks its user, so racing would ask several times.
   for (const address of computer.urls) {
-    const { setup } = channelFor(computer, deviceKey, { pairing: true, address })
+    const { setup } = channelFor(computer, deviceKey, { pairing: true, addresses: [address] })
     const channel = new RelayChannel(setup)
     try {
       await channel.call('pair', { code, name: app.getName(), platform: platform() }, 150_000)

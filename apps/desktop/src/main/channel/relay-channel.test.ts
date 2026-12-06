@@ -163,6 +163,41 @@ test('a pairing channel sends no keepalive: the host answers nothing while it as
   ch.close()
 })
 
+test('a direct channel dials the next address on each reconnect', async () => {
+  const dialed: string[] = []
+  const ch = new RelayChannel({
+    computerId: b64url(computerIdRaw(hostPub)),
+    signKey: b64url(hostPub),
+    device,
+    route: 'direct',
+    dial: () => {
+      dialed.push(`ws://host-${dialed.length + 1}/channel?v=1`)
+      const socket = new FakeRelay()
+      sockets.push(socket)
+      return socket
+    },
+    onRefused: () => {},
+    onPresence: () => {},
+  })
+  const sockets: FakeRelay[] = []
+  const first = ch.call('hello', {}, 5000)
+  await tick()
+  sockets[0]!.emit('open', {})
+  await tick()
+  sockets[0]!.answer({ id: 1, ok: {} })
+  await first
+  // The socket drops (as the browser reports it): the channel reconnects, and the dial runs again.
+  sockets[0]!.emit('close', { code: 1006 })
+  const retry = ch.call('hello', {}, 5000)
+  await new Promise((r) => setTimeout(r, 1200))
+  assert.equal(dialed.length, 2, 'a reconnect dials again rather than reusing the old socket')
+  sockets[1]!.emit('open', {})
+  await tick()
+  sockets[1]!.answer({ id: 2, ok: {} })
+  assert.deepEqual(await retry, {})
+  ch.close()
+})
+
 test('a direct channel sends no JSON ping, which the host would take as a bad frame', async () => {
   const { ch, sockets } = directChannel()
   const answer = ch.call('hello', {}, 5000)

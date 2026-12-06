@@ -15,7 +15,7 @@ enum class GroupTaskStatus(val wire: String, val template: String) {
 }
 
 /**
- * A member's line in a group chat about a task it started there (`add_task` in its reply; iOS `GroupTask`): the host's
+ * A member's line in a group chat about a task it started there (`add_task` in its chat there; iOS `GroupTask`): the host's
  * `data.groupTask` on that member's message. The message's text is the English line an older app shows; this app words it
  * from [status] and opens the member's ([bot]) thread of [task].
  */

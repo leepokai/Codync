@@ -448,10 +448,27 @@ test("a thread the user started runs outside the limit and never gives way: the 
     await expect.poll(() => statuses(page, botId!)).toEqual({ [`Mine ${HOLD}`]: 'working', 'Long job': 'working', 'Urgent job': 'waiting' })
 
     const details = await openDetailsFromCapsule(page)
-    // The user's thread runs outside the limit: in the dashed card, not in Threads, and it holds no seat.
-    await expect(row(details, 'Outside the limit', 'Mine')).toBeVisible()
-    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
-    await expect(row(details, 'Threads', 'Mine')).toHaveCount(0)
+    // The user's thread runs outside the limit: under Threads with an info button that says so, holding no seat.
+    const mine = row(details, 'Threads', 'Mine')
+    await expect(mine).toBeVisible()
+    // Its card is the dashed one, below the seats' solid card.
+    await expect(mine.locator('xpath=..')).toHaveClass(/outlined-card dashed/)
+    await expect(row(details, 'Threads', 'Long job').locator('xpath=..')).not.toHaveClass(/dashed/)
+    // In light and dark alike its dashes show in the border colour.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const outline = await mine.locator('xpath=..').evaluate((el) => { const css = getComputedStyle(el); return { borderTopStyle: css.borderTopStyle, borderTopColor: css.borderTopColor } })
+      expect(outline.borderTopStyle).toBe('dashed')
+      expect(outline.borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+      await section(details, 'Threads').screenshot({ path: test.info().outputPath(`outside-${scheme}.png`) })
+    }
+    await page.emulateMedia({ colorScheme: null })
+    await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
+    await mine.getByRole('button', { name: 'Outside the thread limit' }).click()
+    await expect(page.locator('.outside-info')).toContainText("doesn't take one of the bot's seats")
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.outside-info')).toHaveCount(0)
+    await expect(details.locator('.details-section-title', { hasText: /^Outside the limit$/ })).toHaveCount(0)
     await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('1 / 1')
     await row(details, 'Event box', 'Urgent job').getByRole('button', { name: 'Cut in' }).click()
     const ask = page.getByRole('alertdialog')
@@ -737,10 +754,8 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await section.getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
     await expect(start).toContainText(`New thread with ${name}`)
-    // What it runs on starts as the bot's own, each a chip in the box's row (and Plan first, off); how it is approved is
-    // in the model's panel.
-    await expect(start.locator('.thread-option')).toHaveCount(4)
-    await expect(start.getByRole('button', { name: 'Plan first' })).toHaveAttribute('aria-pressed', 'false')
+    // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
+    await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
     // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
@@ -1301,23 +1316,23 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
   try {
     botId = await openBot(page, name, 1)
     groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
-    // The member's reply holds on `PAUSE:e2e` until released, so its reply thread is at work meanwhile.
+    // The member's reply holds on `PAUSE:e2e` until released, so its group chat is at work meanwhile.
     await api(page, 'send', { botId: groupId, text: 'PAUSE:e2e hello' })
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).map((r) => r.group), { timeout: 20_000 })
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).map((r) => r.group), { timeout: 20_000 })
       .toEqual([groupId])
 
     const details = await openDetails(page, 'Details')
-    const reply = row(details, 'Outside the limit', groupName)
+    // Under Threads, with the info button that says it takes no seat; the seats stay free.
+    const reply = row(details, 'Threads', groupName)
     await expect(reply).toBeVisible()
     await expect(reply).toHaveAttribute('data-work-status', 'working')
-    await expect(section(details, 'Outside the limit').locator('.outlined-card')).toHaveClass(/dashed/)
-    // It takes no seat: Threads has none of it.
-    await expect(row(details, 'Threads', groupName)).toHaveCount(0)
+    await expect(reply.getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+    await expect(section(details, 'Threads').locator('.work-section-count')).toHaveText('0 / 1')
 
     await reply.locator('.work-row-open').click()
     await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)
     release()
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).length, { timeout: 20_000 }).toBe(0)
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).length, { timeout: 20_000 }).toBe(0)
   } finally {
     if (botId) { try { release() } catch { /* the folder may be gone */ } }
     if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})

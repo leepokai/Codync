@@ -9,11 +9,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 
 /**
- * One of a bot's group reply threads at work (`bot.replyThreads`, desktop `ReplyThread`): it answers in [group] (a
- * group bot's id), takes none of the bot's seats and has no task. Its row sits in the Details' Outside the limit card.
+ * One of a bot's group chats at work (`bot.groupChats`, desktop `GroupChat`): it answers in [group] (a
+ * group bot's id), takes none of the bot's seats and has no task. Its row sits in the Details' Threads card, outside the limit.
  */
 @Serializable
-data class ReplyThread(
+data class GroupChat(
     val group: String,
     /** [WorkStatus.Working], or [WorkStatus.NeedsYou] while a card waits on the user in the group. */
     val status: WorkStatus,
@@ -24,17 +24,17 @@ data class ReplyThread(
 )
 
 /**
- * A bot's `replyThreads`, read leniently: none from a host before them, and one this app can't read (no group, a
+ * A bot's `groupChats`, read leniently: none from a host before them, and one this app can't read (no group, a
  * status other than working or needs you) is left out rather than failing the bot.
  */
-internal object ReplyThreadsSerializer : KSerializer<List<ReplyThread>> {
-    private val list = ListSerializer(ReplyThread.serializer())
+internal object GroupChatsSerializer : KSerializer<List<GroupChat>> {
+    private val list = ListSerializer(GroupChat.serializer())
     override val descriptor = list.descriptor
-    override fun serialize(encoder: Encoder, value: List<ReplyThread>) = list.serialize(encoder, value)
-    override fun deserialize(decoder: Decoder): List<ReplyThread> {
+    override fun serialize(encoder: Encoder, value: List<GroupChat>) = list.serialize(encoder, value)
+    override fun deserialize(decoder: Decoder): List<GroupChat> {
         val json = decoder as? JsonDecoder ?: return list.deserialize(decoder)
         return (json.decodeJsonElement() as? JsonArray).orEmpty().mapNotNull { item ->
-            runCatching { json.json.decodeFromJsonElement(ReplyThread.serializer(), item) }.getOrNull()
+            runCatching { json.json.decodeFromJsonElement(GroupChat.serializer(), item) }.getOrNull()
                 ?.takeIf { it.group.isNotEmpty() && it.status.live }
         }
     }

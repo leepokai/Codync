@@ -84,7 +84,7 @@ export function BotConversationView({ botId, peerId }: { botId: string; peerId: 
   return (
     <div className="bot-conversation">
       <ModalHeader title={<BotPair botId={botId} peer={peer} />} />
-      <div className="bot-conversation-scroll" ref={scroller}>
+      <div className="bot-conversation-scroll scroll-edges" ref={scroller}>
         <div className="bot-conversation-rows">
           {error ? <Text as="div" size="footnote" tone="danger" className="bot-conversation-note">{error}</Text> : null}
           {!error && fetched && rows.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="bot-conversation-note">{tr(`No messages yet.`)}</Text> : null}

@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub enum StartedBy {
     /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
     User,
-    /// A group member's reply thread that took its most turns (`chat::group::thread`): nobody reads that chat.
+    /// A group member's group chat that took its most turns (`chat::group::chats`): nobody reads that chat.
     Rollover,
 }
 
@@ -108,13 +108,15 @@ pub enum Cmd {
         chat: String,
     },
     Stop,
-    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, the call waiting.
+    /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
+    /// unanswered.
+    TaskOver,
+    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
+    /// `reply` gets the card's id once it is up.
     Ask {
         data: Value,
         started_at: i64,
-        /// When the call's own timeout gives up (`chat::decision::WAIT` from its start).
-        deadline: std::time::Instant,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: tokio::sync::oneshot::Sender<Result<String>>,
     },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
@@ -149,7 +151,7 @@ pub enum Cmd {
     CallEnded {
         call: String,
     },
-    /// A room turn of one of the bot's group reply threads ended (`chat::group::thread`): the user's words there and
+    /// A room turn of one of the bot's group chats ended (`chat::group::chats`): the user's words there and
     /// its reply, for the bot's dreaming as its own chat's turns are.
     Dream(crate::chat::naming::Turn),
     /// The user wrote in one of the bot's groups: its dreaming counts that, whether or not the bot answers there.

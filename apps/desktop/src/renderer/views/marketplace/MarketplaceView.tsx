@@ -278,7 +278,7 @@ function InstalledView({ back }: { back: () => void }) {
     <SheetPage>
       <ScreenHeader title="Connectors & skills" onBack={back} />
       <div className="market-installed-body">
-        <div className="market-scroll">
+        <div className="market-scroll scroll-edges">
           <div className="market-page-content">
             {empty ? <EmptyState icon="shippingbox" title="Nothing installed" detail="Connectors and skills you add show up here." /> : null}
             {plugins.installedConnectors.length ? (

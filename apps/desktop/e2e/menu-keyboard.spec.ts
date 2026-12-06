@@ -35,6 +35,9 @@ test('A dialog a menu row opens keeps the focus once the menu is gone', async ()
     await move.focus()
     await page.keyboard.press('ArrowRight')
     await expect(openMenu(page), 'the submenu opened beside').toHaveCount(2)
+    // ← closes the submenu once it has the focus, as a person sees it does; pressed while the focus is still on the
+    // row (the submenu takes it a frame after opening, later under load), ← reaches the menu instead and does nothing.
+    await expect.poll(() => menuHasFocus(page.getByRole('menu', { name: 'Move to section', exact: true })), 'the submenu took the focus').toBe(true)
     await page.keyboard.press('ArrowLeft')
     await expect(openMenu(page), '← closed the submenu').toHaveCount(1)
     await page.keyboard.press('Escape')

@@ -184,12 +184,23 @@ class WorkTest {
         assertTrue(workSections(listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou)), 3).outside.isEmpty())
     }
 
-    @Test fun `a bot's group reply threads decode, leniently, and none from an older host`() {
-        val bot = bot(""","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},
+    @Test fun `Threads show with work or a group chat, and a row to show`() {
+        val mine = work("""[{"id":"u","status":"working","seat":false}]""")
+        val waiting = listOf(task("w", WorkStatus.Waiting))
+        assertFalse("an idle bot has no Threads", workSections(emptyList(), 3).showsThreads(replying = false))
+        assertTrue("a group chat alone shows them", workSections(emptyList(), 3).showsThreads(replying = true))
+        assertTrue(workSections(emptyList(), UNLIMITED_THREADS).showsThreads(replying = true))
+        assertTrue("a thread outside the limit alone", workSections(mine, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertFalse("no row to show", workSections(waiting, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertTrue("its free seats", workSections(waiting, 2).showsThreads(replying = false))
+    }
+
+    @Test fun `a bot's group chats decode, leniently, and none from an older host`() {
+        val bot = bot(""","groupChats":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},
             {"group":"g2","status":"needsYou","activity":""},{"group":"","status":"working"},{"group":"g3","status":"done"},{"status":"working"},"x",null]""")
-        assertEquals(listOf(ReplyThread("g1", WorkStatus.Working, "Reading", 5), ReplyThread("g2", WorkStatus.NeedsYou)), bot.replyThreads)
-        assertTrue(bot().replyThreads.isEmpty())
-        for (malformed in listOf("null", "{}", "\"x\"")) assertTrue(malformed, bot(""","replyThreads":$malformed""").replyThreads.isEmpty())
+        assertEquals(listOf(GroupChat("g1", WorkStatus.Working, "Reading", 5), GroupChat("g2", WorkStatus.NeedsYou)), bot.groupChats)
+        assertTrue(bot().groupChats.isEmpty())
+        for (malformed in listOf("null", "{}", "\"x\"")) assertTrue(malformed, bot(""","groupChats":$malformed""").groupChats.isEmpty())
     }
 
     @Test fun `only the tasks a thread has are live`() {

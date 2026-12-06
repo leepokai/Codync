@@ -40,17 +40,38 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. A thread on a routine run or on
-/// another bot's request is its bot there, as that turn was when it ran in the chat (a run saves its progress and
-/// sets follow-ups; an asked bot runs its own routine); a thread on the bot's own work is refused.
+/// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
+/// the bot there, as its own chat is, but for `message_bot`: the room is a conversation in the open, where bots talk by
+/// @-mention. A thread on a routine run or on another bot's request is its bot there, as that turn was when it ran in
+/// the chat (a run saves its progress and sets follow-ups; an asked bot runs its own routine); a thread on the bot's own
+/// work is refused.
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
     };
+    if cfg.is_group_chat() {
+        if what == MESSAGE_BOT {
+            analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
+            bail!(
+                "message_bot isn't available in a group chat: the room talks in the open. @-mention the bot in your \
+                 message here instead; it answers in the room."
+            );
+        }
+        return Ok(cfg.owner().to_owned());
+    }
     if sources::source_of(&hub.store, &cfg).own() {
         refuse_in_thread(hub, bot, what)?;
     }
     Ok(cfg.owner().to_owned())
+}
+
+/// The team server's tool that asks another bot in private: refused in a group chat ([`acting_as`]).
+const MESSAGE_BOT: &str = "message_bot";
+
+/// The bot whose box, profile and skills a `chat` server's call works on: the bot itself, or the bot whose group chat
+/// calls.
+pub fn chat_owner(hub: &Hub, bot: &str) -> String {
+    if crate::store::is_group_chat_id(bot) { super::owner(&hub.store, bot) } else { bot.to_owned() }
 }
 
 /// The `chat` server's tools a thread neither lists (`mcp::chat_tools`) nor may call: `send_message` (its last message
@@ -64,19 +85,18 @@ fn chat_only(name: &str) -> bool {
         || fallbacks::TOOLS.contains(&name)
 }
 
-/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, a thread's none of the
-/// [`chat_only`] ones but, for a group reply thread, `react` (it answers its room's messages) and `add_task` (the
-/// room's conclusion becomes the member's own work, `chat::group::work`).
+/// Whether `chat`'s `chat` server lists and answers tool `name`: a bot's every tool, in its own chat or a group's, a
+/// thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
     use super::plan::tools::{IN_PLAN, OPEN, PLAN_ONLY};
     match chat {
         // A plan thread: its plan tools and what reads, and anything added later is refused until listed.
         ChatOf::Plan => IN_PLAN.contains(&name),
         _ if PLAN_ONLY.contains(&name) => false,
-        // The bot's own chat with the user (only the lead bot's call goes through).
-        ChatOf::Bot => true,
+        // The bot's chats with the user (only the lead bot's call to open a plan goes through).
+        ChatOf::Bot | ChatOf::Group => true,
         _ if name == OPEN => false,
-        _ => !chat_only(name) || (chat == ChatOf::Room && [crate::chat::reactions::TOOL, ADD].contains(&name)),
+        ChatOf::Thread => !chat_only(name),
     }
 }
 
@@ -95,22 +115,6 @@ pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
         bail!("{name} works only in a plan thread");
     }
     refuse_in_thread(hub, bot, name)
-}
-
-/// `add_task` as a group reply thread lists it: the room's conclusion handed to the member's own work. No `after`:
-/// the room doesn't see the member's box.
-pub fn room_add_tool() -> Value {
-    json!({
-        "name": ADD,
-        "description": "Start real work from this group chat: when the room has settled on something that is yours to do, put it in your own event box as a task. One of your threads does it away from this room, as your own work (your agent, settings and folders), and the user sees it in your own chat. The room sees a line that you started it, and one with its result when it ends; your own chat gets its report. Only for work the room decided you should do, not to ask or tell anyone: @-mention members for that.",
-        "inputSchema": {"type": "object", "properties": {
-            "title": {"type": "string", "description": "A few words the user sees while it works, e.g. \"Fix the login redirect\"."},
-            "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (the thread sees nothing of this room or your chat): the goal, what the room decided and why, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
-            "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. Leave out for your default project (your own folder when you have none)."},
-            "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself. worktree: in a git worktree of its own from the last commit, away from the user's checkout. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
-        }, "required": ["title", "brief"]},
-        "annotations": {"readOnlyHint": false, "idempotentHint": false},
-    })
 }
 
 pub fn tools() -> Vec<Value> {
@@ -169,17 +173,18 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-/// A work tool's call from `bot`'s chat, on a blocking thread. None waits for a thread: what a thread answers comes
-/// back later as a turn of its own.
-pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
-    let (hub, bot, name, args) = (hub.clone(), bot.to_owned(), name.to_owned(), args.clone());
-    tokio::task::spawn_blocking(move || call_now(&hub, &bot, &name, &args)).await?
+/// A work tool's call from `chat` (a bot's own chat, or its chat in a group), on a blocking thread. None waits for a
+/// thread: what a thread answers comes back later as a turn of its own. Both chats work on the bot's one box.
+pub async fn call(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
+    let (hub, chat, name, args) = (hub.clone(), chat.to_owned(), name.to_owned(), args.clone());
+    tokio::task::spawn_blocking(move || call_now(&hub, &chat, &name, &args)).await?
 }
 
-fn call_now(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
+fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
+    let bot = &chat_owner(hub, chat);
     match name {
-        ADD => add(hub, bot, args),
-        "steer_task" => steer_task(hub, bot, args),
+        ADD => add(hub, chat, args),
+        "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
         TELL => tell(hub, bot, args),
         super::ask_chat::ANSWER => super::ask_chat::answer(hub, bot, args),
         "work_status" => status(hub, bot),
@@ -203,25 +208,25 @@ enum Admission {
     Failed,
 }
 
-fn add(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
-    let added = admit(hub, bot, args);
+fn add(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Value> {
+    let added = admit(hub, chat, args);
     let outcome = added.as_ref().map_or_else(|(reason, _)| *reason, |_| Admission::Added);
     let folder = added.as_ref().ok().map(|i| i.folder);
     let place = added.as_ref().ok().and_then(|i| i.place);
-    let from_group = added.as_ref().map_or_else(|_| crate::store::is_room_id(bot), |i| i.group.is_some());
-    let source = if from_group { "group" } else { "bot" };
+    let source = if crate::store::is_group_chat_id(chat) { "group" } else { "bot" };
     let properties = json!({"outcome": outcome, "after": args["after"].is_string(), "source": source, "folder": folder,
         "place": place});
     analytics::capture(hub, Event::WorkAdded, properties.as_object().cloned().unwrap_or_default());
-    let Admitted { id, owner, group, title, brief, place_note, .. } = added.map_err(|(_, error)| error)?;
+    let Admitted { id, owner, group, title, place_note, .. } = added.map_err(|(_, error)| error)?;
     // The group's Started line comes first: a dispatch that fails at once ends the task, and the room hears that too.
+    // A group's task starts at once: no turn of the bot's own chat ends to start it (`work::turn_over`).
     if let Some(group) = &group {
-        crate::chat::group::work::started(hub, &owner, group, &id, &title, &brief);
+        crate::chat::group::work::started(hub, &owner, group, &id, &title);
+        dispatch(hub, &owner);
     }
-    dispatch(hub, &owner);
     let note = match group {
         Some(_) => {
-            "It starts as soon as one of your threads is free. The room sees that you started it and, when it ends, its result; its report comes to your own chat."
+            "It starts as soon as one of your threads is free. The room sees that you started it; its report comes back to you here, in this group chat, as a message by itself: no follow-up needed."
         }
         None => {
             "It starts when this turn ends and a thread is free. Its report comes back to you later as a message by itself: no follow-up needed."
@@ -238,13 +243,12 @@ fn add(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
 #[derive(Debug)]
 struct Admitted {
     id: String,
-    /// The bot whose box it is in: the caller, or a group reply thread's member.
+    /// The bot whose box it is in: the caller, or the bot whose group chat called.
     owner: String,
-    /// The group chat it was started from, for a group reply thread's.
+    /// The group chat it was started from.
     group: Option<tasks::FromGroup>,
     /// What it was stored with.
     title: String,
-    brief: String,
     /// What its folder is to the bot.
     folder: FolderKind,
     /// Where it asked to work, as it will.
@@ -308,50 +312,49 @@ fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Resu
     Ok(id)
 }
 
-/// Where a task `add_task` adds goes: the box it lands in, the bot whose setup it runs on, the group it came from, the
+/// Where a task `add_task` adds goes: the box it lands in, the bot whose setup it runs on, the chat it reports to, the
 /// user's words it carries, and its hops.
 struct Target {
     owner: BotConfig,
-    group: Option<tasks::FromGroup>,
+    chat: tasks::TaskChat,
     words: Option<String>,
     hops: u8,
 }
 
-/// Where a call of `bot`'s puts its task, or why it can't: only the bot's own chat with the user, and a group reply
-/// thread's room turn (the member's box; the room and the member's chat hear of it, `chat::group::work`).
-fn target(hub: &Hub, bot: &str) -> Result<Target, Refusal> {
+/// Where a call of `chat`'s puts its task, or why it can't: only from a chat of the bot's with the user, its own or
+/// one of its group chats while it answers there (the task reports back to that chat).
+fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
     let failed = |error: anyhow::Error| (Admission::Failed, error);
-    let row = hub.store.bot(bot).map_err(failed)?.filter(|r| !r.deleted);
+    let row = hub.store.bot(chat).map_err(failed)?.filter(|r| !r.deleted);
     let cfg = row.ok_or_else(|| failed(anyhow!("unknown bot")))?.config;
-    let lane = hub.runtime(bot).lane;
-    if cfg.is_room() {
-        let group = lane.and_then(|lane| crate::chat::group::work::of_room(hub, &cfg, &lane.chat));
+    if cfg.is_group_chat() {
+        let group = crate::chat::group::chats::answering(hub, chat);
         let owner = hub.store.bot(cfg.owner()).map_err(failed)?.filter(|r| !r.deleted).map(|r| r.config);
         let (Some(group), Some(owner)) = (group, owner) else {
-            let why = anyhow!("add_task works only while you answer this group chat");
+            let why = anyhow!("add_task works only while you answer in this group chat");
             return Err((Admission::Elsewhere, why));
         };
-        let hops = super::next_hop(hub, &owner, bot).map_err(|why| (Admission::Usage, anyhow!(why)))?;
-        return Ok(Target { owner, group: Some(group), words: None, hops });
+        // A pause near the usage limit tells the user in the group, where the chain runs.
+        let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(|why| (Admission::Usage, anyhow!(why)))?;
+        let words = users_words(hub, chat);
+        return Ok(Target { owner, chat: tasks::TaskChat::Group(group), words, hops });
     }
     // Another bot's request, a routine run: their reply goes elsewhere, and so would the report's.
-    let own_chat = lane.is_some_and(|lane| lane.chat == bot);
-    if !own_chat || hub.team.answering(bot) || hub.routines.running(bot) {
+    let own_chat = hub.runtime(chat).lane.is_some_and(|lane| lane.chat == chat);
+    if !own_chat || hub.team.answering(chat) || hub.routines.running(chat) {
         let why = anyhow!("add_task works only in your own chat with the user: its report comes back there");
         return Err((Admission::Elsewhere, why));
     }
-    let hops = super::next_hop(hub, &cfg, bot).map_err(|why| (Admission::Usage, anyhow!(why)))?;
-    Ok(Target { words: users_words(hub, bot), owner: cfg, group: None, hops })
+    let hops = super::next_hop(hub, &cfg, chat, chat).map_err(|why| (Admission::Usage, anyhow!(why)))?;
+    Ok(Target { words: users_words(hub, chat), owner: cfg, chat: tasks::TaskChat::Own, hops })
 }
 
-/// Puts a task in the box of `bot` (of its member, for a group reply thread), or says why not: the refusal's
-/// `work_added` outcome and its words for the bot.
-fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
+/// Puts a task in the box of the bot `chat` is a chat of, or says why not: the refusal's `work_added` outcome and its
+/// words for the bot.
+fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
-    let Target { owner: cfg, group, words, hops } = target(hub, bot)?;
+    let Target { owner: cfg, chat: from, words, hops } = target(hub, chat)?;
     let (title, brief) = checked(text("title"), text("brief"))?;
-    // A room doesn't see the member's box, so its task follows none.
-    let after = if group.is_some() { None } else { text("after") };
     let folder = text("folder").map(checked_folder).transpose()?;
     let asked = match &args["place"] {
         Value::Null => None,
@@ -359,10 +362,11 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
             PlaceChoice::deserialize(place).map_err(|_| (Admission::Invalid, anyhow!("place is here or worktree")))?,
         ),
     };
-    let (title, brief) = (title.to_owned(), brief.to_owned());
-    let mut task = Task::waiting(&title, &brief, words, after, hops);
+    let title = title.to_owned();
+    let mut task = Task::waiting(&title, brief, words, text("after"), hops);
     task.setup.cwd = folder;
-    task.group.clone_from(&group);
+    let group = from.group().cloned();
+    task.chat = from;
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
     let kind = FolderKind::of(&cfg, &folder);
     let (place, place_note) = placed(asked, kind, &folder, task.after.is_some());
@@ -371,11 +375,11 @@ fn admit(hub: &Hub, bot: &str, args: &Value) -> Result<Admitted, Refusal> {
     let owner = cfg.id;
     let id = tasks::change(hub, &owner, |tasks| Ok(place_task(tasks, task, cap)))
         .map_err(|error| (Admission::Failed, error))??;
-    // Stopping the chat's turn that added it drops it; a room's task starts at once (its room turn takes no seat).
+    // Stopping the chat's turn that added it drops it; a group's task starts at once (its room turn takes no seat).
     if group.is_none() {
         hub.work.added.locked().entry(owner.clone()).or_default().push(id.clone());
     }
-    Ok(Admitted { id, owner, group, title, brief, folder: kind, place, place_note })
+    Ok(Admitted { id, owner, group, title, folder: kind, place, place_note })
 }
 
 /// A folder `add_task` names: the full path of one that exists (any folder: the bot proposes its projects).
@@ -397,7 +401,8 @@ pub(super) fn the_bots(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     tasks::load(&hub.store, bot).iter().filter(|i| i.id == id).try_for_each(thread::bots_own)
 }
 
-fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
+/// `steer_task` from a chat of `bot`'s, while it answers the user's `words` there.
+fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) -> Result<Value> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let id = text("task").ok_or_else(|| anyhow!("task is required: its id, from work_status"))?;
     the_bots(hub, bot, id)?;
@@ -417,7 +422,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         Steer::Drop | Steer::Retry | Steer::Anyway => return Err(refused()),
     }
     // What the user said about it stays with it: a thread that starts it again reads it.
-    if let Some(words) = users_words(hub, bot) {
+    if let Some(words) = words {
         tasks::change(hub, bot, |tasks| {
             if let Some(task) = tasks.iter_mut().find(|i| i.id == id && i.notes.last() != Some(&words)) {
                 task.notes.push(words);

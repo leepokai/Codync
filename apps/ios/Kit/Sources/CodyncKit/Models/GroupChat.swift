@@ -1,8 +1,9 @@
 import Foundation
 
-/// A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes none of the bot's seats and
-/// has no task. The bot's details list it under Outside the limit, a row that opens the group's chat.
-public struct ReplyThread: Codable, Identifiable, Hashable, Sendable {
+/// A bot's group chat at work (`bot.groupChats`): it answers in `group`, takes none of the bot's seats and
+/// has no task. The bot's details list it under Threads, after the threads in its seats, as a row outside the limit that
+/// opens the group's chat.
+public struct GroupChat: Codable, Identifiable, Hashable, Sendable {
     public enum Status: String, Codable, Sendable {
         case working, needsYou
 
@@ -42,11 +43,11 @@ public struct ReplyThread: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// A bot's `replyThreads` as the host sent them, each one that doesn't read (a status a newer host adds) left out.
-struct ReplyThreadList: Decodable {
-    var threads: [ReplyThread]
+/// A bot's `groupChats` as the host sent them, each one that doesn't read (a status a newer host adds) left out.
+struct GroupChatList: Decodable {
+    var threads: [GroupChat]
 
     init(from decoder: Decoder) throws {
-        threads = try decoder.singleValueContainer().decode([Lenient<ReplyThread>].self).compactMap(\.value)
+        threads = try decoder.singleValueContainer().decode([Lenient<GroupChat>].self).compactMap(\.value)
     }
 }

@@ -35,7 +35,7 @@ struct ThreadsTab: View {
             Group {
                 if found?.isEmpty == true {
                     EmptyState(title: "No results", systemImage: "magnifyingglass")
-                } else if found == nil && sections.needsYou.isEmpty && sections.plans.isEmpty && sections.groups.isEmpty && sections.recent.isEmpty {
+                } else if found == nil && sections.needsYou.isEmpty && sections.groups.isEmpty && sections.byStatus.isEmpty && sections.recent.isEmpty {
                     EmptyState(title: "No threads right now", systemImage: "checklist",
                                message: "Tasks your bots work on show up here.")
                 } else {

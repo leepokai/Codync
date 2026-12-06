@@ -335,7 +335,7 @@ class CardRows internal constructor() {
 
 /**
  * How `CardSection` draws its group: filled (Settings style), outlined on the page like Grok Bot's routine cards (the bot
- * details sheet), or that outline in dashes with no fill, for what runs outside the bot's seats (its Outside the limit card).
+ * details sheet), or that outline in dashes with no fill, for what runs outside the bot's seats (under Threads).
  */
 enum class CardStyle { Filled, Outlined, Dashed }
 

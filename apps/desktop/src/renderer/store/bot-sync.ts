@@ -447,6 +447,7 @@ export class BotSync extends BotMirror {
     this.floors = new Map()
     this.screen = null
     this.refetched = null
+    this.olderThreads.forget()
     this.saveCache()
   }
 

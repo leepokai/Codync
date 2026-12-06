@@ -56,10 +56,12 @@ pub enum Event {
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
-    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group reply thread).
+    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group chat).
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
+    PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     NeedsYouOpened,
     BotCreated,
@@ -239,6 +241,9 @@ pub enum Event {
     ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
+    /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
+    SignInAskedBeforeFirst,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -276,8 +281,11 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
-    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
+    /// first.
+    ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
@@ -308,6 +316,12 @@ pub enum Event {
     WatchdogFlagged,
     /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
     GroupTurnLimited,
+    /// A member spoke up in a group by itself (`chat::group::speak`): `why` (`report`, `followUp`), `outcome`
+    /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
+    /// instead), `asked` (the members its words @-mentioned, each asked once).
+    GroupSpoke,
+    /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
+    GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
@@ -327,6 +341,10 @@ pub enum Event {
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
     SshStepAfterDisconnect,
+    /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
+    SshConnectProblem,
+    /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
+    ComputerHeadingTapped,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -484,6 +502,7 @@ impl Event {
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
             Self::GroupTaskOpened => "group_task_opened",
+            Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
@@ -574,6 +593,7 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
@@ -587,6 +607,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
+            Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
@@ -603,6 +624,8 @@ impl Event {
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
+            Self::GroupSpoke => "group_spoke",
+            Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -613,6 +636,8 @@ impl Event {
             Self::VoiceCallQuality => "voice_call_quality",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
+            Self::SshConnectProblem => "ssh_connect_problem",
+            Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",

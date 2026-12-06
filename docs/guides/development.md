@@ -24,7 +24,7 @@ pkill -x "Codync Dev"
 
 `pkill` can return nonzero when no process exists.
 
-The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change.
+The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change. Its fake host (`demo/fake-host.ts`, data in `story.ts`, `network.ts`, `catalog.ts`, …) answers every screen's reads with demo data; what only the installed app can do (sign in, pair a phone, install an agent) shows the demo's notice ("Install Codync to do this", `demo/notice.ts`) and does nothing, never an error dialog. A new host method a screen reads on open needs a demo answer there, or the page opens with that notice.
 
 ### Replace an installed macOS build completely
 
@@ -151,8 +151,7 @@ The same setting turns on `post-checkout`, which seeds each new worktree's Rust 
 
 Every commit first goes through `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit changes as the index holds them; well under a second), and `commit-msg` checks the message against [the commit rules](../../AGENTS.md#commit--pull-request-guidelines) (`tools/commit-msg.mjs`).
 Then it runs CI's checks for each part a commit touches, so a failure shows up before the push:
-host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
-270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
+host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile; install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
 relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`; a commit that changes only iPhone, Android or terminal UI sources runs just the desktop's
 `catalogs.test.ts`, which checks their `tr()` phrases against the catalogs), the Android app (detekt, core and app unit tests, and a Kotlin compile of
 the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks (when `shellcheck` is installed), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
@@ -191,7 +190,7 @@ sides (resolved conflicts, or both sides' changes put together); what the merge 
 when it landed.
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
-retry shows as FLAKY; the six tests that wait out a deadline run beside the rest, in a nextest run of their own), iOS Kit retries a failing test up to twice, Android builds the minified release
+retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
@@ -252,6 +251,15 @@ A release runs through the `release-pr` workflow (`.claude/workflows/release-pr.
 Agents never deploy by hand in a release: they only run `tools/release-deploy.py` and read its failures. `node tools/release-pr-test.mjs` checks the workflow's routing with canned agent results, and runs the deploy script through it for real against fake `gh`, `npm` and wrangler and a fake production (`tools/release-deploy-fixture.mjs`, `tools/release-deploy-fake.mjs`: deploy, failed deploy, rollback, a missing new route, failed rollback, moved head, a gate below 4/5, `main` changing `cloud/`, a dirty tree, bad arguments, dry run); `python3 tools/release-deploy-test.py` checks its route parsing and probe verdicts against the real `cloud/src/index.ts`. The pre-commit hook runs both when the workflow, these tools or `cloud/src/index.ts` change ([pre-commit checks](#pre-commit-checks)).
 
 Auto Tag (`.github/workflows/auto-tag.yml`) creates each `v*` release right after pushing the tag, before the host and desktop jobs upload to it. Releases go up without GitHub's *latest* mark: the release gate gives it to the newest fully uploaded release the App Store's iPhone app and Google Play's Android app work with, so downloads, updaters and Homebrew wait for both stores' reviews when a release needs a newer phone app ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)). Its description comes from `tools/release-notes.sh`: the `## Summary` of the PR that merged the version bump into `main` (or the PR's opening text without that heading), else the `feat`/`fix` commits since the previous tag, followed by GitHub's generated PR list and compare link. Write the release PR's Summary for people reading the release page. The same description is posted to the Discord server's #releases channel through the webhook in the `DISCORD_RELEASES_WEBHOOK` secret (a failed post only leaves a warning on the run); each `@login` there whose GitHub account is linked on the Discord Cloudflare Worker becomes a mention that pings them (`DISCORD_MENTIONS_SECRET`, [discord/README.md](../../discord/README.md)).
+
+### Windows signing
+
+The Windows installers are signed by [SignPath](https://signpath.io) with the SignPath Foundation's free open source certificate ([code signing policy](https://www.codync.dev/code-signing)). In `release-desktop.yml` the `windows` jobs build and install-test the unsigned installers; `windows-sign` (Ubuntu) uploads both as one artifact and submits it with `signpath/github-action-submit-signing-request`, so a release needs one approval. It then checks the signatures with `osslsigncode`, rebuilds each installer's `.blockmap`, the SHA-512 and size in `latest.yml` (`apps/desktop/tools/windows-update-feed.mjs <x64.yml> <arm64.yml> <out.yml> <signed dir>`) and the `.sha256`, and uploads `latest.yml` last.
+
+- SignPath organization *Codync [OSS]* (`be2616c6-7c8e-4ce1-8b0a-a16d43795711`), project `Codync` (repository `github.com/leepokai/Codync`, trusted build system GitHub.com), artifact configuration `windows-installers` (a zip of `codync-windows-x64.exe` and `codync-windows-arm64.exe`, ProductName `Codync`, ProductVersion the `version` parameter, which the job reads from `apps/desktop/package.json`). The CI user's token is `SIGNPATH_API_TOKEN` ([secrets](../reference/secrets.md)). SignPath's connector fetches the artifact through the [SignPath GitHub App](https://github.com/apps/signpath), installed on `leepokai/Codync` only; without it every request fails with *Failed to retrieve GitHub App token*.
+- `test-signing` (self-signed test certificate, no approval) signs manual runs (`workflow_dispatch`, `windows_only` for just Windows); those installers are never published. PRs build unsigned.
+- `release-signing` (the Foundation's certificate in SignPath's HSM, approver leepokai) is for tags. Until the Foundation issues that certificate (its CSR is pending, so the policy shows INVALID) tags publish unsigned installers: once it is VALID, change the tag branch of `SIGNING_POLICY` in `windows-sign` to `release-signing` (and consider test-signing same-repo release PRs into `main` as a rehearsal). Check on the first release-signed run that `osslsigncode verify` passes without `-CAfile` on the runner and that a `v*` tag ref passes the policy's allowed branch names (`**`): the docs don't say whether tags match, and a failure holds the whole release. From then on every tag waits in `windows-sign` (up to 2 hours) for leepokai to approve the request in SignPath; the release gate holds the release until `latest.yml` is up. A request that times out fails the job: rerun it (SignPath evaluates at most 3 reruns).
+- electron-updater checks only `latest.yml`'s SHA-512 until `win.signtoolOptions.publisherName` is set in `electron-builder.yml`: set it to the signed installer's exact subject DN after the first signed release, and only then, since every installed app refuses an update that isn't signed by that publisher.
 
 ## Dev release channel
 

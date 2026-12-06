@@ -1,10 +1,10 @@
 import CodyncKit
 import SwiftUI
 
-/// What a bot does, on its details: Threads (the ones that run now in its seats, and the seats not in use), Outside
-/// the limit (dashed: the threads that take no seat, and its group reply threads) and the event box (what waits for
-/// one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
-/// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a reply thread's opens
+/// What a bot does, on its details: Threads (a card of the ones that run now in its seats and the seats not in use,
+/// then one of the ones outside the limit, each with an ⓘ that says so: the threads that take no seat and its group
+/// group chats) and the event box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
+/// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a group chat's opens
 /// its group's chat.
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
@@ -24,28 +24,30 @@ struct WorkTimeline<Between: View>: View {
     var body: some View {
         let work = WorkSections(bot.work)
         VStack(alignment: .leading, spacing: 28) {
-            // Only with a row to show: threads that take no seat alone leave an unlimited bot none.
-            if !work.isIdle, !work.seated.isEmpty || work.free(maxThreads: bot.maxThreads) > 0 {
-                CardSection("Threads") {
-                    rows(work.seated, in: work)
-                    ForEach(0..<work.free(maxThreads: bot.maxThreads), id: \.self) { _ in FreeRow() }
-                } accessory: {
-                    count(work.threadsCount(maxThreads: bot.maxThreads))
+            if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.groupChats.isEmpty) {
+                let free = work.free(maxThreads: bot.maxThreads)
+                let seats = !work.seated.isEmpty || free > 0
+                // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
+                // rows; with no seats to list, the heading's own card is the dashed one).
+                VStack(alignment: .leading, spacing: 10) {
+                    CardSection("Threads", style: seats ? nil : .dashed) {
+                        if seats {
+                            rows(work.seated, in: work)
+                            ForEach(0..<free, id: \.self) { _ in FreeRow() }
+                        } else {
+                            outsideRows(work)
+                        }
+                    } accessory: {
+                        count(work.threadsCount(maxThreads: bot.maxThreads))
+                    }
+                    if seats, !work.outside.isEmpty || !bot.groupChats.isEmpty {
+                        CardSection(style: .dashed) { outsideRows(work) }.transition(.opacity)
+                    }
                 }
-                .transition(.opacity)
-            }
-            if !work.outside.isEmpty || !bot.replyThreads.isEmpty {
-                CardSection("Outside the limit") {
-                    rows(work.outside, in: work, counted: true)
-                    ForEach(bot.replyThreads) { reply in ReplyRow(reply: reply) { openGroup(reply) } }
-                } accessory: {
-                    count("\(work.outside.count + bot.replyThreads.count)")
-                }
-                .environment(\.cardStyle, .dashed)
                 .transition(.opacity)
             }
             if !work.waiting.isEmpty {
-                CardSection("Event box") { rows(work.waiting, in: work, numbered: true) } accessory: { count("\(work.waiting.count)") }
+                CardSection("Event box") { rows(work.waiting, in: work, as: .numbered) } accessory: { count("\(work.waiting.count)") }
                     .transition(.opacity)
             }
             between
@@ -55,18 +57,22 @@ struct WorkTimeline<Between: View>: View {
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.id))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.replyThreads.map(\.group))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.groupChats.map(\.group))
         .workQuestion($question)
     }
 
-    /// `numbered`: the order the box is taken in, in the mark's place. `counted`: rows outside the seats, whose
-    /// opening is counted.
-    private func rows(_ tasks: [WorkTask], in work: WorkSections, numbered: Bool = false, counted: Bool = false) -> some View {
+    /// The rows outside the limit: the threads that take no seat, then the group chats.
+    @ViewBuilder private func outsideRows(_ work: WorkSections) -> some View {
+        rows(work.outside, in: work, as: .outside)
+        ForEach(bot.groupChats) { reply in GroupChatRow(reply: reply) { openGroup(reply) } }
+    }
+
+    private func rows(_ tasks: [WorkTask], in work: WorkSections, as list: WorkRowList = .plain) -> some View {
         ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
             let card = task.status == .needsYou ? model.chat(bot.id).card(for: task) : nil
-            WorkRow(task: task, number: numbered ? index + 1 : nil, subtitle: card?.ask ?? task.line(),
+            WorkRow(task: task, number: list == .numbered ? index + 1 : nil, outside: list == .outside, subtitle: card?.ask ?? task.line(),
                     actions: work.actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit),
-                    open: opener(task, counted: counted)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
+                    open: opener(task, counted: list == .outside)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
         }
     }
 
@@ -94,9 +100,9 @@ struct WorkTimeline<Between: View>: View {
         return nil
     }
 
-    /// The group's chat, where the reply thread's words and cards are: the details close and the chat opens as the
+    /// The group's chat, where the group chat's words and cards are: the details close and the chat opens as the
     /// bot list opens any bot (`BotStore.selection`).
-    private func openGroup(_ reply: ReplyThread) {
+    private func openGroup(_ reply: GroupChat) {
         Self.track(.reply)
         dismiss()
         model.selection = reply.group
@@ -107,33 +113,59 @@ struct WorkTimeline<Between: View>: View {
     }
 }
 
-/// A group reply thread at work: the group's name and what it does, its time; it opens the group's chat.
-private struct ReplyRow: View {
-    let reply: ReplyThread
+/// How a card lists its tasks: `numbered` with each row's turn in the mark's place (the event box); `outside` for the
+/// threads that take no seat, each with its ⓘ, whose opening is counted (`outside_thread_opened`).
+private enum WorkRowList {
+    case plain, numbered, outside
+}
+
+/// The ⓘ at the end of a row outside the limit: what that means, in a dialog.
+private struct OutsideLimitInfo: View {
+    @State private var explaining = false
+
+    var body: some View {
+        IconButton("Outside the thread limit", systemImage: "info.circle") { explaining = true }
+            // Its target in a row of the card's height.
+            .padding(.vertical, -6)
+            .codyncDialog("Outside the limit", isPresented: $explaining,
+                          message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."),
+                          cancel: "OK") { [] }
+    }
+}
+
+/// A group chat at work: the group's name and what it does, its time, its ⓘ (it is outside the limit); it opens
+/// the group's chat.
+private struct GroupChatRow: View {
+    let reply: GroupChat
     let open: () -> Void
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 10) {
-                WorkMark(status: reply.status.mark)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
-                            .accessibilityLabel(L10n.tr("Group chat"))
-                        Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
-                    }
-                    Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let started = reply.startedAt {
-                    Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
-                }
-            }
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
+        HStack(spacing: 8) {
+            Button(action: open) { line }.buttonStyle(.plain)
+            // The glyph near the card's edge.
+            OutsideLimitInfo().padding(.trailing, -8)
         }
-        .buttonStyle(.plain)
+    }
+
+    private var line: some View {
+        HStack(spacing: 10) {
+            WorkMark(status: reply.status.mark)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
+                        .accessibilityLabel(L10n.tr("Group chat"))
+                    Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
+                }
+                Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let started = reply.startedAt {
+                Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -143,6 +175,8 @@ private struct WorkRow: View {
     let task: WorkTask
     /// Its place in the event box, shown where the mark is.
     var number: Int?
+    /// It takes no seat: its ⓘ says so.
+    var outside = false
     let subtitle: String
     let actions: [WorkAction]
     let open: (() -> Void)?
@@ -153,6 +187,8 @@ private struct WorkRow: View {
         let offline = model.isOffline
         HStack(spacing: 8) {
             if let open { Button(action: open) { line }.buttonStyle(.plain) } else { line }
+            // The glyph near the card's edge, unless an action is there.
+            if outside { OutsideLimitInfo().padding(.trailing, actions.isEmpty ? -8 : 0) }
             if let primary = actions.first { button(primary).disabled(offline) }
         }
         .contextActions {

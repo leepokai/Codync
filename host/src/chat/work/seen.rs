@@ -131,13 +131,13 @@ mod tests {
         json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/tmp"})
     }
 
-    /// Bot `bot` (`b`) with thread `thread` made as a task's is (`as_thread`: its own alerts off), on task `t1`,
+    /// Bot `bot` (`b`) with thread `thread` made as a task's is (`as_side`: its own alerts off), on task `t1`,
     /// `status` and started by `source` (none: the bot's `add_task`), ended a second ago (after dots began) unless it
     /// is still live.
     fn on_thread(hub: &Hub, bot: &Value, thread: &str, status: &str, source: Option<Value>) -> BotConfig {
         let bot = config(bot);
         hub.store.save_bot(&bot).unwrap();
-        let thread = super::super::as_thread(&bot, bot.clone(), thread.into(), 0);
+        let thread = super::super::as_side(&bot, bot.clone(), thread.into(), 0);
         hub.store.save_bot(&thread).unwrap();
         // Dots began before it ended.
         hub.store.kv_set(super::SINCE, &json!({"rev": 0, "at": 0}).to_string()).unwrap();

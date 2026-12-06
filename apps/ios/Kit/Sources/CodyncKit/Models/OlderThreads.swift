@@ -1,7 +1,7 @@
 import Foundation
 
 /// An ended thread older than its bot's `work` carries (`olderThreads`): a `work` row and the bot whose box it is in.
-public struct OlderThread: Decodable, Hashable, Sendable {
+public struct OlderThread: Codable, Hashable, Sendable {
     public var botId: String
     public var task: WorkTask
 
@@ -15,6 +15,13 @@ public struct OlderThread: Decodable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         botId = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .botId)
         task = try WorkTask(from: decoder)
+    }
+
+    /// As the host sends it: the `work` row with `botId` beside its fields (the phone's mirror keeps it so).
+    public func encode(to encoder: Encoder) throws {
+        try task.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(botId, forKey: .botId)
     }
 }
 
@@ -52,16 +59,49 @@ public struct OlderThreadList: Equatable, Sendable {
     public private(set) var more = true
     /// Threads dropped here: their bot's next `work` without them doesn't keep them.
     private var dropped: Set<String> = []
+    /// Listed as last read (the mirror's copy, or before a reconnect): still shown, so the list keeps its order, until
+    /// the first page asked again replaces them.
+    public private(set) var stale = false
 
     public init() {}
 
-    /// Where the next page starts: the oldest `endedAt` held, nil for the first page.
-    public var cursor: Int64? { rows.compactMap(\.task.endedAt).min() }
+    /// The rows the phone's mirror kept (`shown`), shown until the first page replaces them.
+    public init(cached: [OlderThread]) {
+        rows = cached
+        stale = true
+    }
 
-    /// A page that doesn't reach further back ends the paging, so a host that repeats itself never loops.
+    /// Every row listed, a kept one over its paged row, as the mirror saves them.
+    public var shown: [OlderThread] {
+        let kept = Set(kept.map { "\($0.botId)/\($0.task.id)" })
+        return self.kept + rows.filter { !kept.contains("\($0.botId)/\($0.task.id)") }
+    }
+
+    /// Whether the Threads list should ask for the first page: none yet, or only the stale ones.
+    public var wantsFirstPage: Bool { stale || rows.isEmpty }
+
+    /// Where the next page starts: the oldest `endedAt` held, nil for the first page (stale rows count for none).
+    public var cursor: Int64? { stale ? nil : rows.compactMap(\.task.endedAt).min() }
+
+    /// What was read may be stale (a new `hello`, another keep choice): it stays listed until the first page comes.
+    /// The rows kept from `work` so far join the stale ones; one kept from here on stays over the first page.
+    public mutating func restart() {
+        rows = shown
+        kept = []
+        stale = true
+        more = true
+    }
+
+    /// A page that doesn't reach further back ends the paging, so a host that repeats itself never loops. The first
+    /// page after `restart` replaces the stale rows.
     public mutating func add(_ page: OlderThreadsPage) {
+        if stale {
+            stale = false
+            rows = []
+        }
         let before = cursor
-        rows += page.threads
+        // A thread dropped meanwhile (the page may have been asked before the drop reached the computer) stays out.
+        rows += page.threads.filter { !dropped.contains("\($0.botId)/\($0.task.id)") }
         more = page.more && cursor != nil && cursor != before
     }
 

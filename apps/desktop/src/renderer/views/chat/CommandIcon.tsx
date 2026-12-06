@@ -1,5 +1,5 @@
 import { useStore } from '../../store/context'
-import { AgentIcon, agentTint } from '../../components/AgentIcon'
+import { AgentIcon } from '../../components/AgentIcon'
 import { Icon, type Weight } from '../../components/Icon'
 import { markedAgent } from './slash-commands'
 
@@ -9,5 +9,5 @@ export function CommandIcon({ icon, size, color, weight }: { icon: string; size:
   const agent = markedAgent(icon)
   if (agent === null) return <Icon name={icon} size={size} color={color} weight={weight} />
   const registry = store.agentRegistry(agent)
-  return <AgentIcon registry={registry} size={size} color={agentTint(registry)} />
+  return <AgentIcon registry={registry} size={size} />
 }

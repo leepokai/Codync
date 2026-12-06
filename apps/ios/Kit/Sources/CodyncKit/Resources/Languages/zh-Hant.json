@@ -2708,6 +2708,8 @@
   "Waiting to resend": "等待重新傳送",
   "Writing its report": "正在寫報告",
   "Outside the limit": "不佔名額",
+  "Outside the thread limit": "不佔 thread 名額",
+  "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.": "它不佔用 bot「同時幾個 thread」的名額：它在佔名額的 thread 之外另外執行。",
   "Replying in the group": "在群組中回覆",
   "Working · {title}": "工作中 · {title}",
   "From plan · {title} · v{version}": "來自計劃 · {title} · v{version}",

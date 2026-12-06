@@ -695,7 +695,7 @@ result takes no turn of the bot's**: the user reads it in the thread. Only a bot
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, `startThread {…, plan: true}`, or the user's yes to the
-lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Outside the limit), its
+lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
 own Plans section in the threads list,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`
@@ -1207,21 +1207,23 @@ The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers
 Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
 
-**Outside the limit.** The Details' **Threads** card lists only the live tasks that take a seat (`work[].seat`, the
+**Outside the limit.** The Details' **Threads** card lists first the live tasks that take a seat (`work[].seat`, the
 host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
-`seat` counts every live task). Right under it, a card with a **dashed outline** instead of the solid one (what runs
-there isn't counted), titled **Outside the limit** with how many rows it has, lists
-what works beside the seats: the live tasks with `seat: false`, needs-you first, as the Threads rows (same actions,
-the row opens its thread or its card), then the bot's `replyThreads`, each the group's name, what it does (else
-*Replying in the group*; *Needs you* while a card waits) and its time, opening the group's chat. It is hidden when
-empty; the Threads card shows while any task is live or waits and it has a row (a seated thread or a free seat), so
-a bot with only reply threads at work, or an Unlimited one with only threads the user started, shows the dashed card
-alone. An older host (before 2.55.0) lends the seat of a thread of the bot's own that asks the user (`seat: false`
-while it asks), so on it that thread moves to this card while its card waits. The split is each client's work sections (`workSections` on the desktop, `WorkSections`
-in CodyncKit and Android's core, `Sections` in the terminal); the terminal draws the card as its heading with a
-dashed rule, and Return on a reply row opens the group. Plan threads ([plan threads](../plans/plan-threads.md)) take
-no seat (`seat: false`), so they land here with no change in the apps. Opening a row of the card counts
-`outside_thread_opened` (`kind`: `thread` or `reply`; [analytics events](../reference/analytics-events.md)).
+`seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
+rule of its own (spacing alone sets it apart; the desktop and phones draw a second card of the same style, the
+terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
+seated rows (same actions, the row opens its thread or its card), then the bot's `replyThreads`, each the group's
+name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
+chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
+terminal a dimmed marker at the row's end) whose popover says it takes none of the bot's seats under Threads at once.
+The heading's count stays the seats (`2 / 3`). Threads shows while any task is live or waits and it has a row (a
+thread of either kind or a free seat). An older host (before 2.55.0) lends the seat of a thread of the bot's own that
+asks the user (`seat: false` while it asks), so on it that thread moves to the second group while its card waits. The
+split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
+`Sections` in the terminal); Return on a reply row in the terminal opens the group. Plan threads
+([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
+apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
+[analytics events](../reference/analytics-events.md)).
 
 ## Restart and cleanup
 

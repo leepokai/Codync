@@ -144,7 +144,7 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 ### Seats, dispatch and status
 
 - A plan task never takes a seat and never waits for one, whoever opened it (`seat: false` on the wire, which lists it
-  under **Outside the limit** on the bot's Details in every app, [work](../features/work.md#in-the-apps)), as a thread
+  under **Threads**, apart from the seated ones with an info button, on the bot's Details in every app, [work](../features/work.md#in-the-apps)), as a thread
   the user started.
 - At most **3 plan threads working at once per bot** (`PLAN_LIMIT`): a further one the user opens waits
   (`plan::held` in `dispatch::standings`), and `open_plan` past it is refused.
@@ -308,7 +308,9 @@ Every client gets the same pieces; layout follows each platform.
 The Plans section sits under Needs you, whatever the grouping; a plan whose start card is open lists under Needs
 you until it is answered, and plans list in no other section of the threads list. On a bot's Details a working plan
 lists under **Outside the limit** (dashed, `seat: false`) on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
-open the plan thread on every client.
+open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
+conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
+opens it in the bot's details sheet and the terminal opens its thread sheet.
 
 ## Notifications
 

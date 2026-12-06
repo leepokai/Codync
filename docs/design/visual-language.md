@@ -12,9 +12,10 @@ module; this page says how to use them. Placement rules (which control, which me
 2. **Fill steps, not lines.** A surface is set off by a fill a step from what is behind it: the page, the bubble
    (`bubble-agent`), then tints of the ink over it (`group` 4 %, `field` 6 %, hover/pressed about 9 %). Fill **or**
    border, never both; only floating layers (sheets, dialogs, menus, the message box) get the 1px `outline`. A
-   dashed outline marks a card that isn't counted like its neighbours: a bot's **Outside the limit** threads, what
-   runs without taking a seat ([work](../features/work.md#in-the-apps)), and its follow-ups under **Later**
-   ([follow-ups](../features/follow-ups.md)).
+   dashed outline marks a card that is there only until it happens: a bot's follow-ups under **Later**
+   ([follow-ups](../features/follow-ups.md)). What runs without taking a seat is told by spacing and an info button,
+   not a line: a bot's threads outside the limit sit under **Threads** in a card of their own, a small gap below its
+   seats ([work](../features/work.md#in-the-apps)).
 3. **Three levels of type per block.** A card or row uses at most a headline, the body and a caption.
 4. **One radius scale, one spacing grid.** No value outside the tokens below.
 5. **Every element has a job.** If its job can't be said in one sentence, or the same fact is already shown elsewhere

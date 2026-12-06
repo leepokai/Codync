@@ -2708,6 +2708,8 @@
   "Waiting to resend": "再送信を待っています",
   "Writing its report": "レポートを作成中",
   "Outside the limit": "上限外",
+  "Outside the thread limit": "thread 上限外",
+  "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.": "bot の「同時 thread 数」の枠を使いません。枠を使う thread とは別に並行して動きます。",
   "Replying in the group": "グループで返信中",
   "Working · {title}": "作業中 · {title}",
   "From plan · {title} · v{version}": "計画から · {title} · v{version}",

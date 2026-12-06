@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
 
-// Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it on the Threads page,
+// Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
+// the chat (the Threads page has it too),
 // it lists under Plans (Needs you while its start card waits), shows its plan in the panel beside it with the version
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
@@ -32,15 +33,20 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(notice).toBeVisible()
     await expect.poll(async () => (await work()).find((t) => t.kind === 'plan')?.status).toBe('needsYou')
 
-    // A plan takes no seat: the bot's Details lists it in the dashed Outside the limit card, not under Threads.
+    // A plan takes no seat: the bot's Details lists it under Threads with the info button that says so.
     await page.locator('.work-capsule .work-capsule-open').click()
     const details = page.locator('.details-panel')
-    const outside = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Outside the limit$/ }) })
-    await expect(outside.locator('.work-row[data-work-status]', { hasText: topic })).toBeVisible()
-    await expect(outside.locator('.outlined-card')).toHaveClass(/dashed/)
+    const threads = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Threads$/ }) })
+    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic }).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+
+    // The notice opens the plan thread in the panel beside the chat, as its tab: the window stays on Bots.
     await notice.click()
+    await expect(page.locator('.nav-rail-entry[data-page="bots"]')).toHaveAttribute('aria-current', 'page')
+    await expect(details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
 
     // On the Threads page: the plan, under Needs you while its start card waits.
+    await openPage(page, 'Threads')
+    await page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic }).click()
     const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true }).first()
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await expect(thread.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()

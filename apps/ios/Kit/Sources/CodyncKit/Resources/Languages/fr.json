@@ -2708,6 +2708,8 @@
   "Waiting to resend": "En attente de renvoi",
   "Writing its report": "Rédige son rapport",
   "Outside the limit": "Hors limite",
+  "Outside the thread limit": "Hors limite de threads",
+  "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.": "N'occupe aucune des places du bot sous « Threads en même temps » : il tourne à côté des threads qui en occupent une.",
   "Replying in the group": "Répond dans le groupe",
   "Working · {title}": "En cours · {title}",
   "From plan · {title} · v{version}": "Depuis le plan · {title} · v{version}",

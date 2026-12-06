@@ -2,7 +2,7 @@ import { hasLibrary } from '@shared/artifacts'
 import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, showChooser, showView, threadTab, toggleSplit, type PanelView } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton } from '../../components/Controls'
@@ -38,7 +38,11 @@ const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubbl
 const anyTab = (tab: string) => isThreadTab(tab) || tab === SIDE_CHAT.id || tab === PLAN_VIEW.id || PANEL_VIEWS.some((v) => v.id === tab)
 
 /** Shows `view` of the panel, in the pane that has its tab or as a new tab of the first. */
-export const showPanelView = (view: PanelView | 'chat' | 'plan') => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+export const showPanelView = (view: PanelView | 'chat' | 'plan' | ReturnType<typeof threadTab>) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+
+/** Opens one of the chat's bot's threads as a tab of the panel beside the chat (a chat's `Planning · …` notice):
+ * false when the thread isn't among the bot's work, so the panel has no tab for it. */
+export const OpenPanelThread = createContext<((taskId: string) => boolean) | null>(null)
 
 /** Splits the panel into two panes, or joins them. */
 export function splitPanel() {

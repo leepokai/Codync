@@ -277,7 +277,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
         override val properties get() = mapOf("target" to target.json)
     }
-    /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
+    /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group reply thread. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
         override val properties get() = mapOf("kind" to kind.json)
@@ -294,7 +294,7 @@ internal interface CatalogValue { val wire: String }
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
 
-/** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
+/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 

@@ -184,6 +184,17 @@ class WorkTest {
         assertTrue(workSections(listOf(task("a", WorkStatus.Working), task("b", WorkStatus.NeedsYou)), 3).outside.isEmpty())
     }
 
+    @Test fun `Threads show with work or a reply thread, and a row to show`() {
+        val mine = work("""[{"id":"u","status":"working","seat":false}]""")
+        val waiting = listOf(task("w", WorkStatus.Waiting))
+        assertFalse("an idle bot has no Threads", workSections(emptyList(), 3).showsThreads(replying = false))
+        assertTrue("a reply thread alone shows them", workSections(emptyList(), 3).showsThreads(replying = true))
+        assertTrue(workSections(emptyList(), UNLIMITED_THREADS).showsThreads(replying = true))
+        assertTrue("a thread outside the limit alone", workSections(mine, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertFalse("no row to show", workSections(waiting, UNLIMITED_THREADS).showsThreads(replying = false))
+        assertTrue("its free seats", workSections(waiting, 2).showsThreads(replying = false))
+    }
+
     @Test fun `a bot's group reply threads decode, leniently, and none from an older host`() {
         val bot = bot(""","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},
             {"group":"g2","status":"needsYou","activity":""},{"group":"","status":"working"},{"group":"g3","status":"done"},{"status":"working"},"x",null]""")

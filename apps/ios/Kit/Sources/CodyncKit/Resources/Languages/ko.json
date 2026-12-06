@@ -2708,6 +2708,8 @@
   "Waiting to resend": "다시 보내기 대기 중",
   "Writing its report": "보고서 작성 중",
   "Outside the limit": "한도 외",
+  "Outside the thread limit": "thread 한도 외",
+  "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.": "bot의 '동시 thread 수' 자리를 차지하지 않습니다. 자리를 차지하는 thread와 별도로 함께 실행됩니다.",
   "Replying in the group": "그룹에서 답장 중",
   "Working · {title}": "작업 중 · {title}",
   "From plan · {title} · v{version}": "계획에서 · {title} · v{version}",

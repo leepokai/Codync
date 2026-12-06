@@ -32,7 +32,8 @@ import { outsideQueue } from './queued-messages'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, showPanelView, type DetailsTab } from './DetailsPanel'
+import { DetailsPanel, OpenPanelThread, showPanelView } from './DetailsPanel'
+import { threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
 import { workingSteps } from './trace-turns'
@@ -125,10 +126,16 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     if (covers) setShowSettings(false)
   }, [covers])
 
-  const showDetails = useCallback((tab: DetailsTab) => {
+  const showDetails = useCallback((tab: Parameters<typeof showPanelView>[0]) => {
     showPanelView(tab)
     setShowSettings(true)
   }, [])
+  // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
+  const openPanelThread = useCallback((taskId: string) => {
+    const found = !!store.bots.get(botId)?.work?.some((t) => t.id === taskId && t.thread)
+    if (found) showDetails(threadTab(taskId))
+    return found
+  }, [store, botId, showDetails])
 
   const presentRoutine = useCallback((id: string | null) => {
     setRoutineId(id)
@@ -190,7 +197,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           </>, bar.title) : null}
         </div>
         {/* An update card takes the composer's place, so there's nothing to reply with. */}
-        <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openBotChat={setBotChat} openArtifact={openArtifact} openCall={setCallLine} />
+        <OpenPanelThread.Provider value={openPanelThread}>
+          <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openBotChat={setBotChat} openArtifact={openArtifact} openCall={setCallLine} />
+        </OpenPanelThread.Provider>
         <div className="composer-dock" ref={dock}>
           <div className="composer-fade" />
           {store.mismatch ? (

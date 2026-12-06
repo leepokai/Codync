@@ -80,7 +80,7 @@ quotes itself.
 - A member answers in its **reply thread** for the group (`host/src/chat/group/thread.rs`), never in its
   own chat: a thread bot (`thread-room-<group>.<member>`, `BotConfig::is_room`) with its own actor, agent
   process and session, outside the bot's box (no task, no seat under `maxThreads`, no report, never
-  ended by the dispatcher; while it works the member's Details list it under **Outside the limit**, `bot.replyThreads`,
+  ended by the dispatcher; while it works the member's Details list it under **Threads**, apart from the seated threads with an info button, `bot.replyThreads`,
   [work](work.md#in-the-apps)). So the room never waits for the member's own chat, and the member's own
   chat (and its threads, routines and watchdog) never waits for the room. One thread per (member,
   group); its session goes on across room turns so it remembers the room, and starts over after 60

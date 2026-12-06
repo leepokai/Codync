@@ -2708,6 +2708,8 @@
   "Waiting to resend": "Ждёт повторной отправки",
   "Writing its report": "Пишет отчёт",
   "Outside the limit": "Вне лимита",
+  "Outside the thread limit": "Вне лимита threads",
+  "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.": "Не занимает ни одного из мест бота в «Threads одновременно»: работает рядом с threads, которые их занимают.",
   "Replying in the group": "Отвечает в группе",
   "Working · {title}": "В работе · {title}",
   "From plan · {title} · v{version}": "Из плана · {title} · v{version}",

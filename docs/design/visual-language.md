@@ -110,6 +110,33 @@ two cards next to each other read as one family:
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
 
+## Slash commands
+
+Every `/` command shows as a **capsule** (a `field` pill: its source's symbol and its name; no line) wherever it
+acts: in the `/` list's row icon, in the message box and in a sent bubble, the same symbol in all three and on every
+client (on the phones the box and a skill later in a bubble draw only the fill: see below). A capsule means "this does something here", so it is drawn where the command acts: any command leading the
+message, and a skill (Codync's, or the agent's own with `skill`) anywhere. The one exception: a command that only runs
+at the start (`/plan`, an agent's `/compact`) written later in the text stays plain text. Rules and behavior:
+[commands](../features/marketplace.md#commands).
+
+The symbol says where the command comes from. The host decides an agent command's source (`agentCommands[].source`,
+`host/src/agent/bot/commands.rs` `CommandSource`); clients only map it to a symbol (desktop `Icon`, Android `Symbol`).
+
+| Source | How the host knows | Symbol |
+| --- | --- | --- |
+| Codync's built-in command | the client's own list | its own: `/plan` `list.bullet.clipboard`, `/side` `questionmark.circle`, `/new` `arrow.counterclockwise`, the terminal's `/servers` `server.rack` |
+| Codync skill (Extensions, bot settings) | `bot.skills` | `book.pages` |
+| The agent's own command (`/compact`, a bundled skill without a file Codync knows) | `source: "command"` | `terminal` |
+| The agent's own skill (`~/.claude/skills`, the project's `.agents/skills` …) | `source: "skill"` | `doc.text` |
+| A plugin's skill or command (`<plugin>:<name>`) | `source: "plugin"` | `puzzlepiece.extension` |
+| An MCP server's prompt (`mcp:<server>:<prompt>`) | `source: "mcp"` | `point.3.connected.trianglepath.dotted` (Extensions' connectors) |
+
+A host older than `source` sends none: a command marked `skill` then counts as `skill`, any other as `command`. The
+terminal has no symbols: its capsule is the word in the chip style, and its `/` list names the source in words
+(Codync, skill, plugin, MCP, the agent's name for its commands). The phones keep their box the platform's own text
+field, so there a capsule is the `field` fill behind the `/<name>` text with no symbol, as is a skill later in a sent
+bubble; only a bubble's leading capsule shows the symbol ([command capsule](../features/marketplace.md#commands)).
+
 ## Review
 
 Before a UI change is done, for each new or changed element:

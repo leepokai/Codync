@@ -73,7 +73,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
-        UsageBrakes(draft, change)
+        BotLimits(draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)

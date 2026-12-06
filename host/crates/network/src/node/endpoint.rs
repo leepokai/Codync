@@ -88,6 +88,8 @@ fn builder(key: SecretKey, connector: &Connector) -> Result<Builder> {
         }
         Connector::Private => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
     };
+    #[cfg(feature = "tls-aws-lc-rs")]
+    let builder = builder.crypto_provider(std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
     Ok(builder.secret_key(key))
 }
 
@@ -198,5 +200,44 @@ mod tests {
         again.close().await;
         other.close().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(feature = "tls-aws-lc-rs")]
+    #[tokio::test]
+    async fn computers_agree_on_ml_kem() {
+        const ALPN: &[u8] = b"codync-network/pq-test";
+        let group = |conn: &iroh::endpoint::Connection| {
+            conn.handshake_data()
+                .expect("an established connection")
+                .downcast::<noq_proto::crypto::rustls::HandshakeData>()
+                .expect("rustls handshake data")
+                .negotiated_key_exchange_group
+        };
+        let server = builder(SecretKey::generate(), &Connector::Private)
+            .expect("builder")
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .expect("server endpoint");
+        let client = builder(SecretKey::generate(), &Connector::Private)
+            .expect("builder")
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .expect("client endpoint");
+        let addr = server.addr();
+        let accept = tokio::spawn(async move {
+            let conn = server.accept().await.expect("a connection").await.expect("a handshake");
+            (group(&conn), server)
+        });
+        let conn = tokio::time::timeout(Duration::from_secs(10), client.connect(addr, ALPN))
+            .await
+            .expect("connects within 10 s")
+            .expect("connects");
+        let (accepted, server) = accept.await.expect("the accepting side");
+        assert_eq!(group(&conn), Some(rustls::NamedGroup::X25519MLKEM768));
+        assert_eq!(accepted, Some(rustls::NamedGroup::X25519MLKEM768));
+        client.close().await;
+        server.close().await;
     }
 }

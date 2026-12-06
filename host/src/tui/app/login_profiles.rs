@@ -38,6 +38,7 @@ impl App {
             Field::ThreadWorktrees => f.thread_worktrees.is_some(),
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::PauseNearLimit => f.pause_near_limit.is_some(),
+            Field::Limit(key) => f.limits.contains_key(&key),
             Field::Projects => f.projects.is_some(),
             Field::ProjectSettings => {
                 f.projects.is_some() && self.bots.get(&f.bot_id).is_some_and(|b| b.project_settings.is_some())
@@ -49,6 +50,7 @@ impl App {
             }
             Field::ThreadSettings => f.has_thread_settings,
             Field::ThreadAgent | Field::ThreadFallbacks => f.thread_agent.is_some(),
+            Field::Paused => self.bot_pause,
             _ => true,
         }
     }

@@ -1,4 +1,4 @@
-import type { CallError, RelayAbsence, RelayPresence } from '../../shared/ipc'
+import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '../../shared/ipc'
 import { deviceHello, FrameCodec, unb64url, type DeviceKey } from './crypto.ts'
 
 // One end-to-end encrypted channel to an account computer over the Codync relay (docs/reference/remote-relay.md
@@ -67,6 +67,18 @@ const asleep = (presence: RelayAbsence): ChannelError => ({
   message: presence === 'waking' ? 'Still waking the computer: try again in a moment.' : 'Your computer is offline.',
   presence,
 })
+
+/**
+ * `reject unsupportedVersion`'s `version` and `minApp` (§6.1): a host from 2.58.1 sends both, one before it neither, and
+ * no fallback follows (§6.2): the refusal only picks which update the app asks for. Unsigned, like every `reject`.
+ */
+function versionRefusal(wire: Record<string, unknown>): VersionRefusal {
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
+  return { version: text(wire.version), minApp: text(wire.minApp) }
+}
+
+/** A handshake the computer turned down for a version. */
+const versionRefused = (versionRefusal: VersionRefusal): ChannelError => ({ status: 426, message: 'Update Codync to keep using this computer.', versionRefusal })
 
 export class RelayChannel {
   /** `offline`, `waking`: the relay says the computer isn't connected (`RelayPresence`). */
@@ -224,9 +236,9 @@ export class RelayChannel {
         break
       }
       case 'welcome':
-        return this.welcome(wire as { ek: string; sig: string })
+        return this.welcome(wire as { ct: string; sig: string })
       case 'reject':
-        return this.rejected(String(wire.code ?? ''), typeof wire.message === 'string' ? wire.message : null)
+        return this.rejected(wire)
       case 'f':
         return this.frame(wire as { c: number; d: string })
     }
@@ -241,7 +253,7 @@ export class RelayChannel {
     this.handshakeTimer = setTimeout(() => this.hello && this.socket === socket && socket?.close(1000), HANDSHAKE)
   }
 
-  private welcome(wire: { ek: string; sig: string }) {
+  private welcome(wire: { ct: string; sig: string }) {
     const hello = this.hello
     if (!hello) return
     this.hello = null
@@ -257,9 +269,10 @@ export class RelayChannel {
     for (const sub of this.subs) if (sub.id === null) this.sendSub(sub)
   }
 
-  private rejected(code: string, message: string | null) {
-    if (code === 'unauthorized' || code === 'revoked') return this.refuse({ status: 401, message: message ?? "This device isn't allowed on that computer anymore." })
-    if (code === 'unsupportedVersion') return this.refuse({ status: 426, message: 'Update Codync to keep using this computer.' })
+  private rejected(wire: Record<string, unknown>) {
+    const message = typeof wire.message === 'string' ? wire.message : null
+    if (wire.code === 'unauthorized' || wire.code === 'revoked') return this.refuse({ status: 401, message: message ?? "This device isn't allowed on that computer anymore." })
+    if (wire.code === 'unsupportedVersion') return this.refuse(versionRefused(versionRefusal(wire)))
     this.socket?.close(1000)
   }
 
@@ -297,7 +310,8 @@ export class RelayChannel {
     this.socket = null
     this.stopTimers()
     if (code === 4001 || code === 4003) return this.refuse({ status: 401, message: "This device isn't allowed on that computer anymore." })
-    if (code === 4400) return this.refuse({ status: 426, message: 'Update Codync to keep using this computer.' })
+    // Closed `4400` without a `reject` first: a host that says nothing of its version, as one before 2.58.1.
+    if (code === 4400) return this.refuse(versionRefused({ version: null, minApp: null }))
     this.drop(this.lost())
     this.state = 'idle'
     if (this.attended && (this.calls.size || this.subs.size)) this.again()

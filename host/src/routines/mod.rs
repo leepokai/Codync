@@ -366,6 +366,7 @@ impl Routines {
         delivery: Option<String>,
         test: bool,
     ) -> Result<Value> {
+        let cap = queue_cap(store, bot);
         self.change(store, |s| {
             let r = own(&s.routines, bot, id)?;
             if !r.enabled && !test {
@@ -387,7 +388,7 @@ impl Routines {
                 waiting.not_before = None;
                 return Ok(json!({"run":waiting}));
             }
-            if busy(s, id) {
+            if busy(s, id, cap) {
                 bail!(Refused::Busy);
             }
             let run = new_run(r, event, delivery);
@@ -447,7 +448,7 @@ impl Routines {
         }
         self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| {
             let refused = e.downcast::<Refused>().unwrap_or_else(|e| Refused::Invalid(format!("{e:#}")));
-            // Issue #702 marker: `busy` with fewer than `MAX_QUEUED` queued means a run under way refused it again.
+            // Issue #702 marker: `busy` with fewer queued than the routine's cap means a run under way refused it again.
             let props = json!({"reason": refused.code(), "queued": pending(&self.state.locked(), id)});
             crate::analytics::capture(
                 hub,
@@ -518,14 +519,22 @@ fn may_run(routine: &Routine, event: &Value) -> bool {
     routine.enabled || event["source"] == "test"
 }
 
-/// Most runs one routine holds queued and not yet started (webhook deliveries waiting for a busy bot, retries).
-// ponytail: fixed ceiling per routine, whatever the payload sizes; make it a setting if a sender bursts more.
-pub const MAX_QUEUED: usize = 16;
+/// Most runs one routine holds queued and not yet started, whatever its bot's limits: anyone with the webhook's URL can
+/// deliver, so with `limits.routineQueue` off this keeps a flood from filling the disk. Not a brake (the user's limit
+/// is), and no app shows it.
+pub const HARD_QUEUED: usize = 1000;
 
-/// Whether `routine` takes no new run now: `MAX_QUEUED` of its runs wait to start. A run under way doesn't
+/// The most runs `bot`'s routines may each hold waiting to start: its `limits.routineQueue` when on, else
+/// [`HARD_QUEUED`].
+fn queue_cap(store: &Store, bot: &str) -> usize {
+    let limit = store.bot(bot).ok().flatten().and_then(|r| r.config.limits.count(crate::store::LimitKey::RoutineQueue));
+    limit.map_or(HARD_QUEUED, |n| n.min(HARD_QUEUED))
+}
+
+/// Whether `routine` takes no new run now: `cap` of its runs wait to start. A run under way doesn't
 /// block: new ones queue behind it and run once each, in the order they came (issues #502, #702).
-fn busy(s: &State, routine: &str) -> bool {
-    pending(s, routine) >= MAX_QUEUED
+fn busy(s: &State, routine: &str, cap: usize) -> bool {
+    pending(s, routine) >= cap
 }
 
 /// How many runs of `routine` wait to start.

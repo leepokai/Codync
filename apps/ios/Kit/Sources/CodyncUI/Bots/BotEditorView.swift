@@ -254,7 +254,7 @@ struct BotSettingsForm: View {
                 }
             }
 
-            UsageBrakes(draft: $draft)
+            BotLimits(draft: $draft)
 
             // Under Projects, when the default project has agent config (or it is on), from a host that says.
             if model.hello?.projects == true, let bot, let settings = bot.projectSettings {

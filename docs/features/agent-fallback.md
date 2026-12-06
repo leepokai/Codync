@@ -87,15 +87,15 @@ What their issues taught, and the answer here:
 
 ## When the bot moves on (`fallback::reason`)
 
-Read from the ACP answer: the JSON-RPC code, the adapter's category (Claude's `data.errorKind`; codex-acp's
-`data.codexErrorInfo`, kept as `usage_limit_exceeded`; Mistral Vibe's exhausted allowance, read as the same), the
+Read from the ACP answer: the JSON-RPC code, the adapter's category (Claude's `data.errorKind`; Codync's Codex
+adapter passes the turn's `codexErrorInfo` on as `data.errorKind`, in snake case: `usage_limit_exceeded`; Mistral Vibe's exhausted allowance, read as the same), the
 host's own `Failure`:
 
 | Reason | How Codync knows | Rest |
 |---|---|---|
 | `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` (a plain -31001 rate limit doesn't move the bot on; [mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the reset the agent reported (`usage` windows at 100%); unknown: 1 h |
 | `outOfCredits` | Claude `billing_error`, `account_on_hold` | 6 h |
-| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; codex-acp `rateLimitExceeded`, `serverOverloaded` (mapped, but codex-acp sends these as reply text today, so they never arrive: [codex-acp](../upstream-agents/codex-acp.md)); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
+| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded` (its `codexErrorInfo`, as `rate_limit_exceeded` and `server_overloaded`); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
 | `notStarting` | `FailureKind::NotSetUp`, `Timeout`, `Exited` | 5 min |
 | `modelMissing` | `model_not_found`, or the agent refusing the step's model (`FailureKind::NoModel`) | None: it's the bot's setup, not the agent's. The bot skips that step until its settings change |
@@ -110,8 +110,7 @@ signed-out WorkBuddy moves on. A refusal whose streamed text opens with a quota 
 `Usage Limit Reached`, or another phrase in `acp::refusal`) counts as `usageLimit` in a bot's turn, and one that
 opens with a rate-limit notice (`Too many requests`) as `rateLimited`: the agent rests and the next one carries on. A
 background job (`chat::oneshot`: naming, dreaming, side questions) has no chain: it fails with that error instead of
-returning the notice as its reply. A refusal that only mentions a limit later stays a refusal. codex-acp still sends its 429s and overloads as reply text ([codex-acp#647](https://github.com/agentclientprotocol/codex-acp/issues/647)),
-so only its usage limit moves a Codex bot on today.
+returning the notice as its reply. A refusal that only mentions a limit later stays a refusal.
 
 ### The network
 
@@ -265,7 +264,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   back** (`switchBack {botId}`, or `{botId, taskId}` for a thread) ends the head's rest (its model's too) and moves an
   idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
-  first among its fallbacks (nothing the user set up is dropped). Either way a picked login that rests stops resting and
+  first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
+  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login that rests stops resting and
   an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
 
 ## The handover ledger
@@ -404,7 +404,7 @@ All additive (no `minApp` change):
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
-- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback}`; `agent_returned {agent,
+- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.

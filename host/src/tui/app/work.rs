@@ -70,6 +70,8 @@ pub struct WorkTask {
     pub seat: Option<bool>,
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
+    /// The name of the group chat its bot started it from (`add_task` there).
+    pub from_group: Option<String>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -256,6 +258,7 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),

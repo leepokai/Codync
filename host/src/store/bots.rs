@@ -318,6 +318,7 @@ mod tests {
             slow_near_limit_percent: 75,
             pause_near_limit: false,
             pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.

@@ -37,7 +37,7 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
         on.rename?.takeIf { task.canRename }?.let { MenuItem("Rename", icon = "pencil", enabled = on.enabled, action = it) },
         task.pr?.let { pr -> MenuItem("Open pull request", icon = "arrow.triangle.pull") { on.openLink(pr.url) } },
         // The box of threads without a bot has no chat of its own.
-        on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.status == WorkStatus.NeedsYou) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
+        on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.asksInChat) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
         on.details?.takeIf { !bot.plain }?.let { MenuItem("Details", icon = "sidebar.right", action = it) },
         on.switchBack?.takeIf { task.fallback != null }?.let { MenuItem(it.title, icon = "arrow.counterclockwise", enabled = on.enabled, action = it.run) },
     )

@@ -489,3 +489,14 @@
     animation: fade-in 0.12s both;
   }
 }
+/* A member's task line in a group (`GroupTaskMessage`): it opens the task's thread. */
+.group-task-line {
+  display: block;
+  max-width: 100%;
+  text-align: start;
+  border-radius: var(--radius-xs);
+  transition: opacity var(--hover);
+}
+.group-task-line:hover {
+  opacity: 0.7;
+}

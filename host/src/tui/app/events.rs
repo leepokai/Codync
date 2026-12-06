@@ -19,8 +19,9 @@ impl App {
             Msg::Online(on) => {
                 self.online = on;
                 if !on {
-                    // The next connection may reach another host: nothing goes by this one's version.
+                    // The next connection may reach another host: nothing goes by this one's version or pause support.
                     self.host_version.clear();
+                    self.bot_pause = false;
                 }
                 if !on && self.error.is_none() && self.bots.is_empty() {
                     // Say why instead of spinning on "Connecting…".
@@ -199,6 +200,31 @@ impl App {
         }
     }
 
+    /// A successful bot, new-bot, or group save: close that editor.
+    fn close_saved(&mut self, v: &Value) {
+        let saved =
+            self.overlays.iter().rposition(|o| matches!(o, Overlay::Form(_) | Overlay::NewBot(_) | Overlay::Group(_)));
+        // A new bot or group opens ready to type; an edit goes back to where it was.
+        let created = saved.is_some_and(|i| match &self.overlays[i] {
+            Overlay::NewBot(_) => true,
+            Overlay::Group(g) => g.group_id.is_none(),
+            _ => false,
+        });
+        if let Some(i) = saved {
+            self.overlays.truncate(i);
+        }
+        if let Some(id) = v["bot"]["id"].as_str() {
+            let id = id.to_owned();
+            self.upsert_bot(&v["bot"]);
+            if created {
+                self.select(&id);
+                self.chat_page = true;
+                self.focus = Focus::Chat;
+                self.typing = true;
+            }
+        }
+    }
+
     fn on_reply(&mut self, after: After, r: Result<Value, String>) {
         if let After::Connection(id, step) = after {
             self.connection_reply(&id, step, r);
@@ -250,7 +276,7 @@ impl App {
                     }
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
-                    After::Saved => match self.overlays.last_mut() {
+                    After::Saved | After::BotSaved { .. } => match self.overlays.last_mut() {
                         Some(Overlay::Form(f)) => {
                             f.saving = false;
                             f.error = Some(e);
@@ -306,6 +332,8 @@ impl App {
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
                 v["version"].as_str().unwrap_or_default().clone_into(&mut self.host_version);
+                // Only an explicit true. A newer version number does not mean this host can pause.
+                self.bot_pause = v["botPause"] == true;
                 v["home"].as_str().unwrap_or_default().clone_into(&mut self.home);
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
                 self.analytics_hello(&v);
@@ -397,31 +425,28 @@ impl App {
                     p.error = None;
                 }
             }
-            After::Saved => {
-                let saved = self
-                    .overlays
-                    .iter()
-                    .rposition(|o| matches!(o, Overlay::Form(_) | Overlay::NewBot(_) | Overlay::Group(_)));
-                // A new bot or group opens ready to type; an edit goes back to where it was.
-                let created = saved.is_some_and(|i| match &self.overlays[i] {
-                    Overlay::NewBot(_) => true,
-                    Overlay::Group(g) => g.group_id.is_none(),
-                    _ => false,
-                });
-                if let Some(i) = saved {
-                    self.overlays.truncate(i);
-                }
-                if let Some(id) = v["bot"]["id"].as_str() {
-                    let id = id.to_owned();
-                    self.upsert_bot(&v["bot"]);
-                    if created {
-                        self.select(&id);
-                        self.chat_page = true;
-                        self.focus = Focus::Chat;
-                        self.typing = true;
+            After::BotSaved { id, pause } => {
+                if let Some(requested) = pause {
+                    let echoed = v["bot"]["paused"].as_bool();
+                    let same = v["bot"]["id"].as_str() == Some(id.as_str());
+                    if !same || echoed != Some(requested) {
+                        if same {
+                            self.upsert_bot(&v["bot"]);
+                        }
+                        if let Some(Overlay::Form(f)) =
+                            self.overlays.iter_mut().rev().find(|o| matches!(o, Overlay::Form(f) if f.bot_id == id))
+                        {
+                            f.saving = false;
+                            // A missing flag is not a confirmed pause or resume.
+                            f.paused = echoed.filter(|_| same).unwrap_or(false);
+                            f.error = Some("Not applied on this computer".into());
+                        }
+                        return;
                     }
                 }
+                self.close_saved(&v);
             }
+            After::Saved => self.close_saved(&v),
             After::Connectors | After::Skills => {
                 let connectors = matches!(after, After::Connectors);
                 let list = self.set_plugins(connectors, v["items"].as_array().cloned().unwrap_or_default());

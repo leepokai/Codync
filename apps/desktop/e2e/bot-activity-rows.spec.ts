@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, d1, echoBot, openDetails, openPage, sandbox } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, openPage, sandbox } from './sandbox.ts'
+import { moveComputerTo } from './app-model.ts'
 
 type View = { networks: { id: string; name: string }[]; assistants?: boolean }
 
@@ -16,15 +17,14 @@ test("bot settings' Activity shows the network and cloud assistant switches as r
   const before = await api<View>(page, 'networkView', {})
   let made: string | undefined
   let botId: string | undefined
+  let computer: Awaited<ReturnType<typeof moveComputerTo>> | undefined
   try {
     // Direct only: the network stays on this computer, with no relay to reach.
     const network = `e2e-${Date.now()}`
     await api(page, 'networkCreate', { network, connector: 'private' })
     made = (await api<View>(page, 'networkView', {})).networks.find((n) => n.name === network)?.id
     // Cloud assistants need the computer in an account: the sandbox's computer joins one, and a new connection pulls it.
-    const [computer] = d1('SELECT id FROM computers LIMIT 1') as { id: string }[]
-    d1(`INSERT OR IGNORE INTO accounts(user_id, email, created_at) VALUES ('${USER}', NULL, ${Date.now()});
-      UPDATE computers SET owner_user_id = '${USER}', claimed_at = ${Date.now()} WHERE id = '${computer!.id}'`)
+    computer = await moveComputerTo(page, USER)
     await api(page, 'setCloud', { enabled: false })
     await api(page, 'setCloud', { enabled: true })
     await expect.poll(() => api(page, 'setAssistants', { enabled: true }).then(() => true, () => false), { timeout: 30_000 }).toBe(true)
@@ -47,6 +47,7 @@ test("bot settings' Activity shows the network and cloud assistant switches as r
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (made) await api(page, 'networkLeave', { network: made }).catch(() => {})
     await api(page, 'setAssistants', { enabled: before.assistants ?? false }).catch(() => {})
+    await computer?.restore()
     await browser.close()
   }
 })

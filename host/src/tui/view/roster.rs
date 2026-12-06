@@ -36,7 +36,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
             let mut m = vec![(e.clone(), t.amber)];
-            if app.url.contains("127.0.0.1") || app.url.contains("localhost") {
+            if app.offers_install() {
                 m.push(("Press I to install and start it here.".into(), t.bold));
             }
             m

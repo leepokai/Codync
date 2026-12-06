@@ -108,8 +108,9 @@ pub async fn ready(base: &str, home: &Path) -> Result<(), String> {
 /// test's own limit (launchd gives `HOST_EXIT`, 40 s): an agent's background program keeps the host
 /// waiting its whole 10 s exit grace.
 pub fn stop(child: &mut Child) {
-    // Where no `kill` delivers it (Windows), waiting would only delay the kill.
-    let signalled = Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
+    // Windows has no signal to ask with, and Git Bash's `kill` reads the number as one of its own process ids, so it
+    // can end another process (the test runner itself): there the child is killed at once.
+    let signalled = cfg!(unix) && Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
     let deadline = Instant::now() + if signalled { Duration::from_secs(20) } else { Duration::ZERO };
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {

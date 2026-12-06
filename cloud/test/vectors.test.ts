@@ -9,7 +9,7 @@ import * as ref from "./ref";
 
 const u = ref.unb64url;
 const hostSign = ref.signKey(u(V.keys.hostSignSeed));
-const hostBox = ref.boxKey(u(V.keys.hostBoxPriv));
+const hostBox = ref.boxKey(u(V.keys.hostBoxSeed));
 const device = ref.signKey(u(V.keys.deviceSignSeed));
 const cid = ref.cidRaw(hostSign.pub);
 
@@ -17,6 +17,7 @@ describe("keys", () => {
   it("derives the public keys and computerId", async () => {
     expect(ref.b64url(hostSign.pub)).toBe(V.keys.hostSignPub);
     expect(ref.b64url(hostBox.pub)).toBe(V.keys.hostBoxPub);
+    expect(hostBox.pub.length).toBe(ref.XWING_PUBLIC);
     expect(ref.b64url(device.pub)).toBe(V.keys.deviceSignPub);
     expect(ref.computerId(hostSign.pub)).toBe(V.keys.computerId);
     expect(await computerIdFor(hostSign.pub)).toBe(V.keys.computerId);
@@ -25,21 +26,23 @@ describe("keys", () => {
 
 describe("handshake", () => {
   const h = V.handshake;
-  const ekD = ref.boxKey(u(h.deviceEphPriv));
-  const ekH = ref.boxKey(u(h.hostEphPriv));
+  const ekD = ref.boxKey(u(h.deviceEphSeed));
   const n = u(h.n);
 
   it("matches every intermediate value", () => {
     expect(ref.b64url(ekD.pub)).toBe(h.deviceEphPub);
-    expect(ref.b64url(ekH.pub)).toBe(h.hostEphPub);
     const hs1 = ref.hs1Input(cid, device.pub, ekD.pub, n);
     expect(ref.b64url(hs1)).toBe(h.hs1SignInput);
     expect(ref.b64url(ref.sign(device, hs1))).toBe(h.hs1Sig);
-    const th = ref.transcriptHash(cid, device.pub, ekD.pub, n, ekH.pub);
+    const { kct: ct, ss } = ref.encaps(ekD.pub, u(h.hostEncapsRandomness));
+    expect(ref.b64url(ct)).toBe(h.ct);
+    expect(ct.length).toBe(ref.XWING_CIPHERTEXT);
+    expect(ref.b64url(ss)).toBe(h.sharedSecret);
+    expect(ref.b64url(ref.decaps(ekD, ct))).toBe(h.sharedSecret);
+    const th = ref.transcriptHash(cid, device.pub, ekD.pub, n, ct);
     expect(ref.b64url(th)).toBe(h.transcriptHash);
     expect(ref.b64url(ref.sign(hostSign, th))).toBe(h.hs2Sig);
-    const keys = ref.channelKeys(ekD.priv, ekH.pub, th);
-    expect(ref.b64url(keys.ss)).toBe(h.sharedSecret);
+    const keys = ref.channelKeys(ss, th);
     expect(ref.b64url(keys.prk)).toBe(h.prk);
     expect(ref.b64url(keys.d2h)).toBe(h.kD2H);
     expect(ref.b64url(keys.h2d)).toBe(h.kH2D);
@@ -47,9 +50,10 @@ describe("handshake", () => {
 
   it("runs device and host sides against each other", () => {
     const d = ref.deviceHello(device, hostSign.pub, { eph: ekD, n });
+    expect(d.hello.v).toBe(2);
     expect(d.hello.sig).toBe(h.hs1Sig);
-    const hostSide = ref.hostWelcome(hostSign, d.hello as never, ekH);
-    expect(hostSide.welcome.sig).toBe(h.hs2Sig);
+    const hostSide = ref.hostWelcome(hostSign, d.hello as never, u(h.hostEncapsRandomness));
+    expect(hostSide.welcome).toEqual({ t: "welcome", v: 2, ct: h.ct, sig: h.hs2Sig });
     const keys = d.finish(hostSide.welcome);
     expect(ref.b64url(keys.d2h)).toBe(h.kD2H);
     expect(ref.b64url(hostSide.keys.h2d)).toBe(h.kH2D);
@@ -57,13 +61,14 @@ describe("handshake", () => {
 
   it("rejects a welcome signed by another key", () => {
     const d = ref.deviceHello(device, hostSign.pub, { eph: ekD, n });
-    const th = ref.transcriptHash(cid, device.pub, ekD.pub, n, ekH.pub);
-    expect(() => d.finish({ ek: h.hostEphPub, sig: ref.b64url(ref.sign(ref.signKey(), th)) })).toThrow();
-    expect(() => d.finish({ ek: h.hostEphPub, sig: h.hs2Sig })).not.toThrow();
+    const th = ref.transcriptHash(cid, device.pub, ekD.pub, n, u(h.ct));
+    expect(() => d.finish({ ct: h.ct, sig: ref.b64url(ref.sign(ref.signKey(), th)) })).toThrow();
+    expect(() => d.finish({ ct: h.ct, sig: h.hs2Sig })).not.toThrow();
   });
 
-  it("rejects an all-zero shared secret", () => {
-    expect(() => ref.channelKeys(ekD.priv, new Uint8Array(32), new Uint8Array(32))).toThrow();
+  it("refuses a classical (v1) hello", () => {
+    const d = ref.deviceHello(device, hostSign.pub, { eph: ekD, n });
+    expect(() => ref.hostWelcome(hostSign, { ...(d.hello as never as { v: number; dk: string; ek: string; n: string; sig: string }), v: 1 })).toThrow();
   });
 });
 
@@ -103,14 +108,15 @@ describe("frames", () => {
 
 describe("mailbox", () => {
   const m = V.mailbox;
+  const K = ref.XWING_CIPHERTEXT;
   it("seals the vector blob", () => {
-    const eph = ref.boxKey(u(m.ephPriv));
-    expect(ref.b64url(eph.pub)).toBe(m.ephPub);
-    const blob = ref.sealMailbox(device, hostSign.pub, hostBox.pub, m.clientNonce, m.plaintext, eph);
+    const blob = ref.sealMailbox(device, hostSign.pub, hostBox.pub, m.clientNonce, m.plaintext, u(m.encapsRandomness));
     expect(ref.b64url(blob)).toBe(m.blob);
-    expect(ref.b64url(blob.subarray(32, 96))).toBe(m.sig);
-    expect(ref.b64url(blob.subarray(96))).toBe(m.ciphertext);
-    const key = ref.mailboxKey(u(m.sharedSecret), cid, device.pub, eph.pub);
+    expect(ref.b64url(blob.subarray(0, K))).toBe(m.kemCt);
+    expect(ref.b64url(blob.subarray(K, K + 64))).toBe(m.sig);
+    expect(ref.b64url(blob.subarray(K + 64))).toBe(m.ciphertext);
+    expect(ref.b64url(ref.decaps(hostBox, u(m.kemCt)))).toBe(m.sharedSecret);
+    const key = ref.mailboxKey(u(m.sharedSecret), cid, device.pub, hostBox.pub, u(m.kemCt));
     expect(ref.b64url(key)).toBe(m.key);
   });
 
@@ -119,10 +125,10 @@ describe("mailbox", () => {
     expect(() => ref.openMailbox(hostSign.pub, hostBox, device.pub, "other", u(m.blob))).toThrow();
   });
 
-  it("uses a fresh ephemeral key for every seal", () => {
+  it("uses a fresh X-Wing encapsulation for every seal", () => {
     const a = ref.sealMailbox(device, hostSign.pub, hostBox.pub, m.clientNonce, m.plaintext);
     const b = ref.sealMailbox(device, hostSign.pub, hostBox.pub, m.clientNonce, m.plaintext);
-    expect(ref.b64url(a.subarray(0, 32))).not.toBe(ref.b64url(b.subarray(0, 32)));
+    expect(ref.b64url(a.subarray(0, K))).not.toBe(ref.b64url(b.subarray(0, K)));
   });
 });
 
@@ -147,18 +153,18 @@ describe("SAS, offer, claim, push", () => {
     const canonical = ref.claimCanonical(c.claimId, c.nonce, c.userId, c.computerId, c.boxKey);
     expect(canonical).toBe(c.canonical);
     expect(workerClaimCanonical(c.claimId, c.nonce, c.userId, c.computerId, c.boxKey)).toBe(c.canonical);
+    expect(c.boxKey).toBe(V.keys.hostBoxPub);
     expect(ref.b64url(ref.sign(hostSign, ref.enc.encode(canonical)))).toBe(c.sig);
     expect(await verifyEd25519(hostSign.pub, u(c.sig), ref.enc.encode(canonical))).toBe(true);
   });
 
   it("push", () => {
     const p = V.push;
-    const push = ref.boxKey(u(p.pushPriv));
+    const push = ref.boxKey(u(p.pushSeed));
     expect(ref.b64url(push.pub)).toBe(p.pushPub);
-    const eph = ref.boxKey(u(p.ephPriv));
-    expect(ref.b64url(eph.pub)).toBe(p.ephPub);
-    expect(ref.b64url(ref.pushKey(u(p.sharedSecret), cid, push.pub, eph.pub))).toBe(p.key);
-    expect(ref.sealPush(hostSign.pub, push.pub, p.plaintext, eph)).toBe(p.sealed);
+    expect(ref.b64url(ref.decaps(push, u(p.kemCt)))).toBe(p.sharedSecret);
+    expect(ref.b64url(ref.pushKey(u(p.sharedSecret), cid, push.pub, u(p.kemCt)))).toBe(p.key);
+    expect(ref.sealPush(hostSign.pub, push.pub, p.plaintext, u(p.encapsRandomness))).toBe(p.sealed);
     expect(ref.openPush(hostSign.pub, push, p.sealed)).toBe(p.plaintext);
   });
 });

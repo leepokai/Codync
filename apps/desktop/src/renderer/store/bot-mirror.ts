@@ -27,7 +27,6 @@ import { offersBotPause } from '../lib/host-pause'
 import { hostHasSections } from '../lib/roster-sections'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { canLoadHistory } from '@shared/mirror-window'
-import { fromOldBot, fromOldEntry } from '@shared/old-host'
 import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
 import { trNow } from '../lib/tr-now.ts'
@@ -153,6 +152,8 @@ export class BotMirror extends Observable {
   protected hostId: string | null = null
   protected retired = false
   protected unreadable = false
+  /** The computer turned the channel's handshake down for a version (`refusalMismatch`), until a `hello` gets through. */
+  protected versionRefused: VersionMismatch | null = null
   protected saveTimer: ReturnType<typeof setTimeout> | null = null
   /** What the mirror was synced under (`syncStamp`): from the cache, then from each hello. Null: nothing held yet. */
   protected cacheStamp: string | null = null
@@ -279,6 +280,7 @@ export class BotMirror extends Observable {
   }
 
   get mismatch(): VersionMismatch | null {
+    if (this.versionRefused) return this.versionRefused
     if (!this.hostVersion) return null
     const found = checkVersions(this.appVersion, this.hostVersion.version, this.hostVersion.minApp)
     if (found) return found
@@ -563,11 +565,10 @@ export class BotMirror extends Observable {
       this.cacheStamp = cache.stamp ?? ''
       this.hostId = cache.hostId ?? null
       this.rev = cache.rev
-      // A copy cached by an older app lacks the fields added since. One from before 2.51.0 has the old names
-      // (hosts before 2.51.0: `fromOld…` goes when MIN_HOST reaches 2.51.0).
-      this.bots = new Map(cache.bots.map((b) => [b.id, normalizeBot(fromOldBot(b) as Bot)]))
+      // A copy cached by an older app lacks the fields added since.
+      this.bots = new Map(cache.bots.map((b) => [b.id, normalizeBot(b)]))
       const grouped = new Map<string, Entry[]>()
-      for (const e of cache.entries.map(fromOldEntry)) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
+      for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
     } catch (error) {
       console.warn('bot cache: unreadable, starting from the host', error)

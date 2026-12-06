@@ -67,9 +67,11 @@ Between chats, the bot tidies its memory from your own words. This is called dre
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
 - **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
 
-Dreaming runs in a session of its own, away from the chat, on the bot's own agent (with Claude Code, on Haiku with no tools), so it counts toward that agent's usage. It waits while your plan's usage is above 75%.
+Dreaming runs in a session of its own, away from the chat, on the bot's own agent (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): it then waits while usage is past the percent you set (75% unless you change it).
 
 The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
+
+If dreaming fails (for example, the agent can't sign in), the **Dreams** tab says **Dreaming failed**, with when, how many times in a row, and the agent's error. Dreaming keeps trying, waiting longer each time (up to a few hours), and nothing new is remembered until a run goes through; then the notice goes away. If your Claude Code reaches Anthropic through a gateway set in the `env` of its `settings.json`, dreaming uses that too.
 
 ## The agent's own memory
 

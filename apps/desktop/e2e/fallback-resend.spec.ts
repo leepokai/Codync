@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
@@ -7,6 +7,16 @@ import { api, appPage, attach, dropLoginProfile, openDetails, openPage, sandbox,
 // The scripted agent that fails with a usage limit while `<name>.limit` is in its folder (host/tests/fixtures/relay_agent.py).
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
 
+// A bot with no fallback whose agent is at its usage limit, with resend on; its id.
+async function restedBot(page: Page, name: string): Promise<string> {
+  await api(page, 'setAutoResend', { enabled: true })
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: `${fixtureCommand(relayAgent)} primary`, connectors: [], skills: [], notify: false,
+  })
+  writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'primary.limit'), '')
+  return bot.id
+}
+
 // A bot with no fallback hits its usage limit: the message waits for the reset ("Will resend at …"), which Cancel calls
 // off (docs/features/agent-fallback.md, Every agent failed).
 test('a message every agent rested for waits for the reset, and Cancel calls the resend off', async () => {
@@ -14,13 +24,8 @@ test('a message every agent rested for waits for the reset, and Cancel calls the
   const name = `Resend e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    await api(page, 'setAutoResend', { enabled: true })
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: `${fixtureCommand(relayAgent)} primary`, connectors: [], skills: [], notify: false,
-    })
-    botId = bot.id
-    writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'primary.limit'), '')
-    await api(page, 'send', { botId: bot.id, text: 'Hello', clientNonce: `n-${Date.now()}` })
+    botId = await restedBot(page, name)
+    await api(page, 'send', { botId, text: 'Hello', clientNonce: `n-${Date.now()}` })
 
     await page.locator('.roster-row', { hasText: name }).click()
     const chat = page.getByRole('log', { name: 'Messages' })
@@ -32,6 +37,40 @@ test('a message every agent rested for waits for the reset, and Cancel calls the
     await expect(chat.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// A thread whose every agent rests needs the user until the reset (`wait: limitReset`), with no card in the chat: its
+// row on Details opens its thread, which holds the notice and its Cancel (docs/features/work.md, Fallbacks and sign-in).
+test('a thread waiting for the reset needs you, and its row opens the thread with the notice', async () => {
+  const { browser, page } = await attach()
+  const name = `Resend thread e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await restedBot(page, name)
+    await api(page, 'startThread', { botId, text: 'Tidy the docs' })
+    type Work = { title: string; status: string; wait?: { kind: string } }
+    await expect.poll(async () => {
+      const { bot: now } = await api<{ bot: { work: Work[] } }>(page, 'updateBot', { id: botId })
+      const task = now.work.find((t) => t.title === 'Tidy the docs')
+      return `${task?.status} ${task?.wait?.kind}`
+    }, { timeout: 30_000 }).toBe('needsYou limitReset')
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const details = await openDetails(page, 'Details')
+    const asking = details.locator('.work-row[data-work-status="needsYou"]', { hasText: 'Tidy the docs' })
+    await asking.locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    await expect(thread.getByText(/^Will resend at /)).toBeVisible()
+    await page.screenshot({ path: 'test-results/fallback-resend-thread.png' })
+    await thread.getByRole('button', { name: 'Cancel' }).click()
+    await expect(thread.getByText(/^Will resend at /)).toHaveCount(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
     await browser.close()
   }
 })

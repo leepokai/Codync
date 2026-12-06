@@ -22,8 +22,8 @@ import './work.css'
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
  * working ones; Stop) and its event box (the waiting ones, numbered in the order they will be taken; First, Cut in,
  * Drop; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
- * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`); one that needs the user
- * calls `openCard`.
+ * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`), one that needs the user
+ * too (the thread shows its card); one that needs the user without a thread calls `openCard`.
  *
  * On the bot's Details they are titled cards: **Threads** (`2 / 3`, the threads in its seats, with a faint row per
  * seat not in use), **Outside the limit** (dashed: the threads that take no seat, as the host says, and its group
@@ -46,15 +46,24 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       if (counted) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
       open()
     }
-    return task.status === 'needsYou' ? (
-      <WorkRow key={task.id} task={task} line={asks.get(task.id) || taskLine(task, tr)} open={opened(() => openCard(task.id))} onHover={stop(task)} />
-    ) : (
+    // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
+    // limit's resend has none in the chat); one that needs the user without a thread, the chat at its card.
+    const needsYou = task.status === 'needsYou'
+    const open = task.thread
+      ? () => {
+          if (needsYou) analytics.track({ event: 'needs_you_opened', target: 'thread' })
+          openThread(task.id)
+        }
+      : needsYou
+        ? () => openCard(task.id)
+        : undefined
+    return (
       <WorkRow
         key={task.id}
         task={task}
-        line={taskLine(task, tr)}
-        open={task.thread ? opened(() => openThread(task.id)) : undefined}
-        time={task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
+        line={(needsYou && asks.get(task.id)) || taskLine(task, tr)}
+        open={open && opened(open)}
+        time={!needsYou && task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
         onHover={stop(task)}
       />
     )

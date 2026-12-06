@@ -59,3 +59,12 @@ tags:
     element: ".*${output.session}.*"
 - assertVisible: ".*Checks its mail.*"
 - takeScreenshot: network-sessions
+# The computer's own Limits card: Limit session wake-ups, off until turned on, then its Per hour stepper.
+- scrollUntilVisible:
+    element: "Limit session wake-ups.*"
+    centerElement: true
+- tapOn: "Limit session wake-ups.*"
+- assertVisible:
+    id: "limit-sessionWakes"
+- assertVisible: "Per hour"
+- tapOn: "Limit session wake-ups.*"

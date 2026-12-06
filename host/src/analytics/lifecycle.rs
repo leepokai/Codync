@@ -172,6 +172,24 @@ pub fn phone_connected(hub: &Hub, key: &str, relayed: bool) {
     capture(hub, Event::PhoneConnected, p);
 }
 
+/// `channel_handshake_failed`: a device's `hello` got no `welcome`, counted once per device and reason per UTC day.
+pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::HandshakeFailure) {
+    if !hub.analytics.first_today(&format!("handshake:{}:{key}", reason.as_str()), chrono::Utc::now().date_naive()) {
+        return;
+    }
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.as_str().into());
+    p.insert("platform".into(), platform_of(hub, key).into());
+    capture(hub, Event::ChannelHandshakeFailed, p);
+}
+
+/// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
+pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
+    let mut p = Map::new();
+    p.insert("cut".into(), cut.as_str().into());
+    capture(hub, Event::PushTrimmed, p);
+}
+
 /// `join_from_phone_answered`: the computer answered a paired phone's Add to account.
 pub fn join_from_phone_answered(hub: &Hub, approved: bool) {
     let mut p = Map::new();

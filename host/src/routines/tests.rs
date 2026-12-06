@@ -19,6 +19,13 @@ pub(super) fn routine() -> Routine {
     }
 }
 /// An in-memory store and `Routines` holding `routine()`.
+/// Saves bot `bot` with its routines' queue limited to `at` waiting runs.
+pub(super) fn limit_queue(store: &Store, at: u32) {
+    let limits = json!({"routineQueue": {"on": true, "at": at}});
+    let bot = json!({"id": "bot", "name": "Bot", "backend": "claude", "limits": limits});
+    store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+}
+
 pub(super) fn seeded() -> (Store, Routines) {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let routines = Routines::default();
@@ -188,9 +195,11 @@ fn a_delivery_while_the_first_waits_for_its_busy_bot_is_queued() {
 fn a_delivery_is_refused_only_while_the_queue_is_full() {
     let (store, routines) = seeded();
     let deliver = |n: usize| routines.enqueue(&store, "bot", "routine", json!({"n": n}), Some(format!("d{n}")), false);
-    for n in 0..MAX_QUEUED {
+    for n in 0..20 {
         deliver(n).unwrap();
     }
+    assert_eq!(queue_cap(&store, "bot"), HARD_QUEUED, "off by default: only the hidden cap");
+    limit_queue(&store, 20);
     let refusal = |e: anyhow::Error| e.downcast::<Refused>().unwrap();
     assert_eq!(refusal(deliver(99).unwrap_err()), Refused::Busy, "the queue is full");
     assert!(deliver(0).is_ok(), "a retried delivery still finds its run");
@@ -236,10 +245,11 @@ fn a_webhook_queues_behind_a_run_under_way_and_is_retried_once_the_queue_is_full
         ]);
         hub.routines.receive(&hub, "routine", &headers, br#"{"n":1}"#)
     };
-    for n in 0..MAX_QUEUED {
+    limit_queue(&hub.store, 16);
+    for n in 0..16 {
         assert!(deliver(n).is_ok(), "delivery d{n} queued behind the run under way");
     }
-    let refused = deliver(MAX_QUEUED).unwrap_err();
+    let refused = deliver(16).unwrap_err();
     assert_eq!(refused, Refused::Busy);
     assert!(refused.retry(), "the cloud retries it later");
     let _ = std::fs::remove_dir_all(dir);

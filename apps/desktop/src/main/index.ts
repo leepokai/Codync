@@ -49,6 +49,10 @@ function computerName() {
   return hostname()
 }
 
+// Remote screen and voice calls offer hybrid ML-KEM over DTLS 1.3, as the phones and the screen helper do. Pinned here
+// instead of left to Chromium's default, so an Electron upgrade can't quietly turn it off.
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-EnableDtlsPqc/Enabled/')
+
 // UI checks drive the renderer over the DevTools protocol (development builds only).
 if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.CODYNC_REMOTE_DEBUG)

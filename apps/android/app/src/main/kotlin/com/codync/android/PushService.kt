@@ -156,7 +156,7 @@ class PushRegistrationWorker(context: Context, parameters: WorkerParameters) : C
             if (error !is TimeoutCancellationException) throw error
             return if (runAttemptCount < 8) Result.retry() else Result.failure()
         } catch (error: HostError) {
-            return if (error.status in listOf(403, 426)) Result.failure() else Result.retry()
+            return if (error.isTerminal) Result.failure() else Result.retry()
         } catch (_: Exception) { return if (runAttemptCount < 8) Result.retry() else Result.failure() }
     }
 }

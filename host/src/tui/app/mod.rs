@@ -41,7 +41,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory};
+pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
@@ -106,6 +106,8 @@ pub struct App {
     pub url: String,
     /// Whether the host is this computer's. Attached with `--url` nothing tells: a tunnel's address looks local.
     pub on_this_computer: bool,
+    /// This computer's host port (`--port`), which `I` installs the host on.
+    pub port: u16,
     pub host: String,
     pub home: String,
     /// The host's version (`hello`): features newer than `MIN_HOST` check it.
@@ -239,6 +241,8 @@ pub struct App {
     pub plan_threads: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
+    /// `hello.botPause` is true. An older host ignores `paused`, whatever version it reports.
+    pub bot_pause: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -252,6 +256,7 @@ impl App {
             tx,
             url,
             on_this_computer: true,
+            port: crate::service::DEFAULT_PORT,
             host: String::new(),
             home: String::new(),
             host_version: String::new(),
@@ -330,6 +335,7 @@ impl App {
             rename_threads: false,
             plan_threads: false,
             keeps_work: false,
+            bot_pause: false,
             seen: analytics::Seen::default(),
         }
     }

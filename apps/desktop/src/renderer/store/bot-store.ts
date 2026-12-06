@@ -19,7 +19,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pauseEcho } from '@shared/old-host'
+import { pauseEcho } from '../lib/host-pause.ts'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'

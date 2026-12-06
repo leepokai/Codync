@@ -1,5 +1,6 @@
 //! Row and wire types: bot configs, lanes, entries and their kinds.
 
+use super::limits::Limits;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -220,6 +221,9 @@ pub struct BotConfig {
     /// The usage (percent of a plan window) past which [`Self::pause_near_limit`] pauses.
     #[serde(default = "default_pause_percent")]
     pub pause_near_limit_percent: u8,
+    /// The brakes on runaway work the user turned on (`limits`, see [`Limits`]): all off unless the user turns one on.
+    #[serde(default)]
+    pub limits: Limits,
     #[serde(default)]
     pub created_at: i64,
 }

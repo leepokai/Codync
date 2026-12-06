@@ -1,8 +1,8 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now]` (passes words on to a thread), `ASKTASK title|question` (asks a working thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
-`RECALL words` (looks back at the first task `recall_task` finds with them: its status, result and thread's steps). In a thread, the brief says what it does: `HOLD:<name>`
+`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
@@ -42,8 +42,8 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`ask_thread`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 62 seconds), and
-a late answer's turn in the chat replies `Late: <the answer>`. A `no-start` file in its folder: it doesn't start.
+ends with `joined <the message>`; the bot's question (`tell_thread`'s `reply`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 3 seconds), and
+the answer's turn in the chat replies `Answered: <the answer>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
 turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
@@ -395,9 +395,9 @@ ASKED = "[Codync: the bot that gave you this task asks you this"
 
 def answer_asked(session, question):
     """The bot's question, steered into a running turn: one short message, closed by a step, then on with the task.
-    `SLOW` in it answers after the bot's call stopped waiting."""
+    `SLOW` in it answers a moment later, long after the bot's call returned."""
     if "SLOW" in question:
-        cancel.wait(62)
+        cancel.wait(3)
     for update in ({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Answer: " + question}},
                    {"sessionUpdate": "tool_call", "toolCallId": "after-answer", "title": "Go on", "status": "completed"}):
         send({"method": "session/update", "params": {"sessionId": session, "update": update}})
@@ -480,7 +480,7 @@ def answer(text, session):
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + text.split("\n\n" + ASKED, 1)[0].strip().splitlines()[-1]
     if "answered the question you asked it" in text:
-        return "Late: " + re.search(r"after your call stopped waiting\.\]\n([^\n]*)", text).group(1)
+        return "Answered: " + re.search(r"answered the question you asked it[^\n]*\n([^\n]*)", text).group(1)
     if "[Codync watchdog]" in text:
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
     if "asks you this while it works" in text:
@@ -497,7 +497,7 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if "sent you this request" in text:
         return elsewhere("Request", text)
-    command = re.search(r"^(ADD|STEER|TELL|ASKTASK|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+    command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # A user message can hold this turn open (`HOLD:<name>`), the way a routine brief does,
         # so a test can queue more work behind it. No `HOLD:` and this returns at once.
@@ -539,17 +539,15 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
+        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
         return said(chat_tool("tell_thread", arguments), "Told: ")
-    if name == "ASKTASK":
-        title, question = rest.split("|", 1)
-        return said(chat_tool("ask_thread", {"thread": task_id(title), "question": question}), "Asked: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:
             return "Recalled nothing"
         task = json.loads(chat_tool("recall_task", {"task": found[0]["taskId"]})["content"][0]["text"])
-        return f"Recalled {task['title']}: {task['status']} | {task['result']} | {len(task['steps'])} steps"
+        phase = f" | {task['phase']}, next {task['next']}" if "phase" in task else ""
+        return f"Recalled {task['title']}: {task['status']} | {task['result']} | {len(task['steps'])} steps{phase}"
     return said(chat_tool("work_status", {}), "Status: ")
 
 

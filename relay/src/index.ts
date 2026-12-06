@@ -256,14 +256,15 @@ export function fcmData(ticket: FcmTicket, body: PushBody): Record<string, strin
   if (ticket.k === "alert") {
     const data = body.data;
     if (!body.alert || typeof body.alert.title !== "string" || typeof body.alert.body !== "string" ||
-        !data || typeof data.sealed !== "string" || typeof data.botId !== "string" ||
+        !data || (data.sealed !== undefined && typeof data.sealed !== "string") || typeof data.botId !== "string" ||
         data.ctx !== ticket.c || data.computerId !== ticket.h) throw new InvalidFcmPayload();
     // An alert names where its tap opens: a workflow, its run or a step run on its own; or a thread (`threadId`).
     const link = Object.fromEntries(["workflowId", "runId", "stepId", "threadId"].flatMap(key => {
       const value = data[key];
       return typeof value === "string" && value.length <= 64 ? [[key, value]] : [];
     }));
-    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, sealed: data.sealed,
+    const sealed: Record<string, string> = typeof data.sealed === "string" ? { sealed: data.sealed } : {};
+    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, ...sealed,
       title: body.alert.title.slice(0, 120), body: body.alert.body.slice(0, 400), category: body.category ?? "", ...link };
   }
   if (!body.liveActivity || !ticket.b || !ticket.r) throw new InvalidFcmPayload();

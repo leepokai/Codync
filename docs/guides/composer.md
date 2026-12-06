@@ -12,9 +12,9 @@ the client.
   that CSS sizes from one to eight lines, then it scrolls internally; it steps a line at
   a time, without a growth animation. The draft stays plain text: Shift-Return inserts a
   `\n` into it rather than a block, a paste goes in as plain text, and copying or cutting
-  gives the draft's text. A `/<skill id>` word of a skill the bot has on draws as a chip
-  ([commands](../features/marketplace.md#commands)) that copies as its `/<id>`. Drawing a
-  chip replaces the element's children, which the browser's undo can't follow, so the
+  gives the draft's text. A `/<name>` word draws as a capsule where its command acts
+  ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
+  capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
   Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
 - The call, send, stop and interrupt actions share one button. Its symbol and
@@ -104,8 +104,8 @@ as described in [development](development.md#component-checks). Regression tests
 cover exact-text restoration, independent destinations, selective clearing,
 retired stores, and send acknowledgements arriving after new text is entered.
 
-The desktop's `e2e/skill-chips.spec.ts` walks the `/` list mid-text, picking, stepping over
-and removing a chip, undo, Shift-Return and sending.
+The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
+and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
 
 For a host-free visual check using the actual Electron renderer components:
 

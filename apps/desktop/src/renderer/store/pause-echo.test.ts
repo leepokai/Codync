@@ -54,7 +54,7 @@ function onlineStore(answer: unknown) {
   const bot = normalizeBot({ id: 'b', name: 'Ada', paused: false })
   store.bots.set(bot.id, bot)
   store.connection = { kind: 'online' }
-  store.client = new HostClient(transport, '2.50.0')
+  store.client = new HostClient(transport)
   return { store, bot, sent, called }
 }
 

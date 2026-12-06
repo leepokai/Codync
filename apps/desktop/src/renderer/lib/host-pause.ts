@@ -1,24 +1,27 @@
-import { isBelow } from '../../shared/compat.ts'
-
-/**
- * The first host release that can pause a bot even when hello omits `botPause`.
- *
- * 2.56.0, the release this feature ships in. 2.55.0 is out and its host carries no `paused` in the bot
- * config: a host reporting exactly that, and not saying `botPause`, cannot honour the field and would
- * silently ignore it. A host that does honour it says `botPause: true` and keeps its real version, so the
- * version path only has to answer for hosts too old to send the flag at all.
- */
-export const PAUSE_HOST = '2.56.0'
-
-/** Whether a host of `version` can pause a bot when it does not say otherwise. An unreadable version never is below. */
-export const hostHasPause = (version: string): boolean => !isBelow(version, PAUSE_HOST)
-
 /**
  * Whether the row menu and the editor offer Pause.
- * True when hello says `botPause`, or when the version is at least {@link PAUSE_HOST}. Missing and false are
- * the same: an older host omits the flag.
+ *
+ * Only an explicit `hello.botPause: true`. A version number is not enough: a host can report 2.58.1 and
+ * still ignore `paused`.
  */
-export function offersBotPause(version: string | null, botPause?: boolean): boolean {
-  if (botPause === true) return true
-  return version !== null && hostHasPause(version)
+export function offersBotPause(_version: string | null, botPause?: boolean): boolean {
+  return botPause === true
+}
+
+/**
+ * What an `updateBot` answer says about a pause or resume the client just asked for.
+ *
+ * A current host echoes `bot.paused` as a boolean. An older host ignores the field and still returns
+ * success, with `paused` absent. A missing or non-boolean flag was not applied.
+ */
+export type PauseEcho = { applied: boolean; paused: boolean }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function pauseEcho(requested: boolean, answer: unknown): PauseEcho {
+  const echoed = isRecord(answer) && isRecord(answer.bot) ? answer.bot.paused : undefined
+  if (typeof echoed !== 'boolean') return { applied: false, paused: false }
+  return { applied: echoed === requested, paused: echoed }
 }

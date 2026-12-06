@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, Brake, COLORS, Editor, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES, Threads,
-    Toggle, cycle, merge_toggles,
+    After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES,
+    Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -27,6 +27,12 @@ impl App {
                 name: Editor::with(&b.name),
                 about: Editor::with(&b.description),
                 members: b.members.clone(),
+                limits: b
+                    .limits
+                    .iter()
+                    .filter(|(k, _)| super::ui::GROUP_LIMITS.contains(k))
+                    .map(|(k, l)| (*k, *l))
+                    .collect(),
                 field: GroupField::Name,
                 cursor: 0,
                 error: None,
@@ -54,6 +60,12 @@ impl App {
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
             slow_near_limit: b.slow_near_limit,
             pause_near_limit: b.pause_near_limit,
+            limits: b
+                .limits
+                .iter()
+                .filter(|(k, _)| FIELDS.contains(&Field::Limit(**k)))
+                .map(|(k, l)| (*k, *l))
+                .collect(),
             projects: self.projects.then(|| b.projects.clone()),
             worktree_mode: b.worktree_mode.unwrap_or_default(),
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
@@ -206,6 +218,7 @@ impl App {
                         | Field::MaxThreads
                         | Field::SlowNearLimit
                         | Field::PauseNearLimit
+                        | Field::Limit(_)
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
@@ -268,6 +281,12 @@ impl App {
                             (false, true) => b.stepped(d),
                             (false, false) => b,
                         });
+                    }
+                    // A limit the same way: space on or off, ←→ its number while it's on.
+                    Field::Limit(key) => {
+                        if let Some(l) = f.limits.get_mut(&key) {
+                            *l = pressed(key.scale(), *l, space, d);
+                        }
                     }
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
@@ -350,10 +369,17 @@ impl App {
             return;
         }
         let mut body = f.changes();
-        body["id"] = f.bot_id.clone().into();
+        // Checked at send, not when the form opened: the connection can change. An unsupported host
+        // never receives `paused`, so the rest of the profile can still save.
+        let pause = if self.bot_pause { body.get("paused").and_then(Value::as_bool) } else { None };
+        if !self.bot_pause {
+            body.as_object_mut().map(|fields| fields.remove("paused"));
+        }
+        let id = f.bot_id.clone();
+        body["id"] = id.clone().into();
         f.saving = true;
         f.error = None;
-        self.call("updateBot", body, After::Saved);
+        self.call("updateBot", body, After::BotSaved { id, pause });
     }
 
     /// Whether bot `id` runs on a fallback now.
@@ -389,6 +415,7 @@ impl Form {
             "slowNearLimitPercent": self.slow_near_limit.and_then(|b| b.percent),
             "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
             "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
+            "limits": self.limits,
             "mode": self.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),
@@ -466,6 +493,11 @@ impl Form {
         self.compaction = Some(choices[cycle(i, d, choices.len())]);
     }
 
+    /// The limit a limit field edits; `None` for other fields or a host without it.
+    pub fn limit(&self, field: Field) -> Option<crate::store::Limit> {
+        if let Field::Limit(key) = field { self.limits.get(&key).copied() } else { None }
+    }
+
     /// The usage brake a brake field edits; `None` for other fields or a host without it.
     pub fn brake(&self, field: Field) -> Option<Brake> {
         match field {
@@ -486,6 +518,12 @@ impl Form {
         let mut body = self.body();
         if let (Some(now), Some(opened)) = (body.as_object_mut(), self.opened.as_object()) {
             now.retain(|key, value| opened.get(key) != Some(value));
+            // Only the limits that changed: the host keeps the others as they are.
+            if let (Some(limits), Some(was)) =
+                (now.get_mut("limits").and_then(Value::as_object_mut), opened["limits"].as_object())
+            {
+                limits.retain(|key, value| was.get(key) != Some(value));
+            }
         }
         body
     }
@@ -493,7 +531,7 @@ impl Form {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AgentModel, Bot, FIELDS, test_app};
+    use super::super::{AgentModel, Bot, test_app};
     use super::*;
 
     #[tokio::test]
@@ -517,6 +555,47 @@ mod tests {
         assert_eq!(f.changes()["pauseNearLimitPercent"], 85);
         let f = (0..4).fold(f, |f, _| press(f, KeyCode::Right));
         assert_eq!(f.changes()["pauseNearLimitPercent"], 95, "stops at the top");
+    }
+
+    #[tokio::test]
+    async fn a_limit_turns_on_with_space_sends_only_itself_and_steps_within_its_scale() {
+        use crate::store::{Limit, LimitKey};
+        let mut app = test_app();
+        let limits = json!({"waitingTasks": {"on": false, "at": 20}, "followUpChain": {"on": true, "at": 24},
+            "groupRounds": {"on": false, "at": 3}});
+        let bot = json!({"id": "b", "backend": "claude", "limits": limits});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::Limit(LimitKey::GroupRounds)), "a group's limit isn't a bot's");
+        assert!(!app.field_shown(&f, Field::Limit(LimitKey::RoutineQueue)), "one the host didn't send");
+        f.field = FIELDS.iter().position(|x| *x == Field::Limit(LimitKey::WaitingTasks)).expect("the limit field");
+        let mut press = |f, code| match app.form_key(f, KeyEvent::from(code)) {
+            Some(Overlay::Form(f)) => f,
+            _ => panic!("the editor stays"),
+        };
+        let f = press(f, KeyCode::Right);
+        assert_eq!(f.changes(), json!({}), "off, the arrows leave its number alone");
+        let f = press(f, KeyCode::Char(' '));
+        assert_eq!(f.changes(), json!({"limits": {"waitingTasks": {"on": true, "at": 20}}}), "only the one changed");
+        let f = (0..30).fold(f, |f, _| press(f, KeyCode::Right));
+        assert_eq!(
+            f.limit(Field::Limit(LimitKey::WaitingTasks)),
+            Some(Limit { on: true, at: 100 }),
+            "stops at the top"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_host_without_limits_shows_no_limit_fields() {
+        let mut app = test_app();
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "backend": "claude"})).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(FIELDS.iter().filter(|x| matches!(x, Field::Limit(_))).all(|x| !app.field_shown(&f, *x)));
+        assert_eq!(f.changes(), json!({}));
     }
 
     #[tokio::test]
@@ -703,8 +782,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 4,
-            "past the fields it doesn't have: this one, Worktree per thread and the two usage brakes"
+            at + 13,
+            "past the fields it doesn't have: this one, Worktree per thread, the two usage brakes and the nine limits"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
@@ -805,5 +884,30 @@ mod tests {
         assert!(request.contains(r#""loginProfile":"pro-7""#), "{request}");
         assert!(matches!(app.models_for("claude", Some("pro-7")), Some(None)), "its list is loading");
         assert!(app.models_for("claude", None).is_none(), "the default login's list is another one");
+    }
+
+    #[tokio::test]
+    async fn pause_is_hidden_without_bot_pause_and_a_missing_echo_stays_on_the_form() {
+        use super::super::Msg;
+        let mut app = test_app();
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "paused": false});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::Paused), "hello has not said botPause");
+        app.bot_pause = true;
+        assert!(app.field_shown(&f, Field::Paused));
+        let mut f = f;
+        f.paused = true;
+        app.overlays.push(Overlay::Form(f));
+        app.on_msg(Msg::Reply(
+            After::BotSaved { id: "b".into(), pause: Some(true) },
+            Ok(json!({"bot": {"id": "b", "name": "B"}})),
+        ));
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!(f.error.as_deref(), Some("Not applied on this computer"));
+        assert!(!f.paused, "a missing flag is not a confirmed pause");
+        assert!(!f.saving);
     }
 }

@@ -21,13 +21,23 @@ test('Decline unanswered approvals turns on, steps its minutes and saves limits.
     await expect(decline).toHaveAttribute('aria-checked', 'false')
     const after = card.locator('.value-row', { hasText: /^After/ })
     await expect(after).toHaveCount(0)
-    await card.screenshot({ path: 'test-results/approval-wait-off.png', animations: 'disabled' })
+    // The Limits card runs past the window: shoot the switch and its After row, scrolled into view.
+    const shot = async (file: string) => {
+      const last = (await after.count()) ? after : decline
+      await last.scrollIntoViewIfNeeded()
+      const top = await decline.boundingBox()
+      const bottom = await last.boundingBox()
+      if (!top || !bottom) throw new Error('the limit is not on screen')
+      const clip = { x: top.x - 12, y: top.y - 12, width: top.width + 24, height: bottom.y + bottom.height - top.y + 24 }
+      await page.screenshot({ path: `test-results/${file}.png`, animations: 'disabled', clip })
+    }
+    await shot('approval-wait-off')
 
     await decline.click()
     await expect(decline).toHaveAttribute('aria-checked', 'true')
     await expect(after.locator('.stepper-value')).toHaveText('30 min')
     await expect.poll(async () => (await limits(page, botId!))?.approvalWait).toEqual({ on: true, at: 30 })
-    await card.screenshot({ path: 'test-results/approval-wait-on.png', animations: 'disabled' })
+    await shot('approval-wait-on')
 
     // A step is 5 minutes; the scale ends at 5.
     await after.getByRole('button', { name: 'Increase' }).click()
@@ -39,7 +49,7 @@ test('Decline unanswered approvals turns on, steps its minutes and saves limits.
     await expect.poll(async () => (await limits(page, botId!))?.approvalWait).toEqual({ on: true, at: 5 })
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
-      await card.screenshot({ path: `test-results/approval-wait-5min-${scheme}.png`, animations: 'disabled' })
+      await shot(`approval-wait-5min-${scheme}`)
     }
     await page.emulateMedia({ colorScheme: null })
 

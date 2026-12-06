@@ -319,7 +319,9 @@ jobs:
           sudo apt-get install -y -qq osslsigncode
           for f in signed/codync-windows-{x64,arm64}.exe; do
             if [ "$SIGNING_POLICY" = release-signing ]; then
-              osslsigncode verify -in "$f" | grep -q 'CN=SignPath Foundation'
+              # Not a pipe: bash -e without pipefail would take grep's status and pass a failed verify.
+              out=$(osslsigncode verify -in "$f") || { echo "$out"; exit 1; }
+              grep -q 'CN=SignPath Foundation' <<<"$out"
             else
               # The test certificate is self-signed: trust the signer the signature carries, which still
               # checks that the signature covers these exact bytes.
@@ -328,12 +330,16 @@ jobs:
               osslsigncode verify -in "$f" -CAfile "$RUNNER_TEMP/signer.pem"
             fi
           done
-          cp signed/codync-windows-{x64,arm64}.exe release/
-      # Both architectures share latest.yml. Signed installers get new blockmaps and SHA-512s.
-      - name: Update feed and checksums
+      # Both architectures share latest.yml. Signed installers replace the unsigned ones in release/ and get
+      # new blockmaps and SHA-512s.
+      - name: Stage signed installers, update feed and checksums
         run: |
-          node tools/windows-update-feed.mjs dist/codync-windows-x64/latest.yml dist/codync-windows-arm64/latest.yml release/latest.yml \
-            ${{ env.SIGNING_POLICY != 'none' && 'release' || '' }}
+          signed=
+          if [ "$SIGNING_POLICY" != none ]; then
+            cp signed/codync-windows-{x64,arm64}.exe release/
+            signed=release
+          fi
+          node tools/windows-update-feed.mjs dist/codync-windows-x64/latest.yml dist/codync-windows-arm64/latest.yml release/latest.yml $signed
           cd release
           for f in codync-windows-*.exe; do sha256sum "$f" > "$f.sha256"; done
       - uses: actions/upload-artifact@v4

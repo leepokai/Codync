@@ -235,8 +235,7 @@ export class RelayChannel {
     if (this.setup.route === 'direct' && !this.setup.pairing) {
       // The host's pings are answered by the platform, below the message event, so a quiet but healthy channel would
       // read as silent: the heartbeat is a real round trip. No JSON ping is sent — a direct host closes on anything
-      // that isn't a frame. A pairing channel has none: while the computer asks its user, it drains what arrives
-      // without answering (`pairing.rs`), so a probe would time out and cut the approval it is waiting for.
+      // that isn't a frame.
       this.heartbeat = setInterval(() => {
         if (this.socket !== socket) return
         // Only the computer's own answer proves the link is alive: a network that stops passing traffic leaves the
@@ -255,7 +254,10 @@ export class RelayChannel {
           },
         )
       }, DIRECT_HEARTBEAT)
-    } else {
+    } else if (!this.setup.pairing) {
+      // The relay answers `{"t":"ping"}`. A pairing channel gets no keepalive of either kind: while the computer asks
+      // its user, it drains what arrives without answering (`pairing.rs`, `ask`), so any probe would time out and cut
+      // the approval it is waiting for.
       this.heartbeat = setInterval(() => {
         if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
         // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.

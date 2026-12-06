@@ -145,22 +145,32 @@ test('a pairing channel asks to be paired in the handshake', async () => {
   await new Promise((r) => setImmediate(r))
 })
 
-test('a pairing channel sends no keepalive: the host answers nothing while it asks its user', async () => {
-  // With fake timers the interval would fire; without a probe, nothing but the pair request is sent after the hello.
-  const { ch, sockets } = directChannel({ pairing: true, answersHello: false })
-  const pairing = ch.call('pair', {}, 150_000)
-  pairing.catch(() => undefined)
-  await tick()
-  const socket = sockets[0]!
-  socket.emit('open', {})
-  await tick()
-  const hello = socket.sent[0] as { t?: string }
-  socket.welcome(hello as { v: number; dk: string; ek: string; n: string })
-  await tick()
-  const before = socket.sent.length
-  await new Promise((r) => setTimeout(r, 60))
-  assert.deepEqual(socket.sent.slice(before), [], 'nothing is probed on a pairing channel')
-  ch.close()
+test('a pairing channel sends no keepalive across the approval wait', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, sockets } = directChannel({ pairing: true, answersHello: false })
+    const pairing = ch.call('pair', {}, 150_000)
+    pairing.catch(() => undefined)
+    await tick()
+    const socket = sockets[0]!
+    socket.emit('open', {})
+    await tick()
+    const hello = socket.sent[0] as { v: number; dk: string; ek: string; n: string }
+    socket.welcome(hello)
+    await new Promise((r) => setImmediate(r))
+    const before = socket.sent.length
+    // Three heartbeat intervals. A channel that probed would have sent `hello` into a host that drains it without
+    // answering (pairing.rs), timed out, and closed the socket the user is still deciding on.
+    for (let i = 0; i < 3; i++) {
+      mock.timers.tick(15_000)
+      await new Promise((r) => setImmediate(r))
+    }
+    assert.deepEqual(socket.sent.slice(before), [], 'nothing is probed while the host waits for its user')
+    assert.equal(socket.closedWith, null, 'the socket is not closed by a probe timing out')
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 // Which address a reconnect picks is `shared/address-cycle.test.ts`; this covers that a reconnect dials again at all.

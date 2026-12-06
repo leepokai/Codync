@@ -37,8 +37,9 @@ onFlowComplete:
     file: group-artifact.js
     env:
       SEND: share-file
+# Android reads the card as one label, "notes.txt, 5 bytes".
 - extendedWaitUntil:
-    visible: "notes.txt"
+    visible: "notes\\.txt.*"
     timeout: 30000
 - runScript:
     file: group-artifact.js

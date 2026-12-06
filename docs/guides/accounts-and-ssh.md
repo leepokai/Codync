@@ -286,7 +286,7 @@ stops with a message instead of retrying. The remote command searches Homebrew,
 A computer that doesn't answer is offline, never "not installed". ssh's `ConnectTimeout` covers only the TCP
 connect, so a computer that sleeps or drops off the network mid sign-in hangs ssh until `run` kills it (30 s, status
 -1): that, ssh's own 255 and an empty host-key scan retry with backoff (1 s doubling to 30 s, jittered; the user's
-*Connect* starts over at once). Only a session that ran and found no host (exit 127, or 0 with no identity) means
+*Connect*, or *Reconnect* on the computer's heading, starts over at once). Only a session that ran and found no host (exit 127, or 0 with no identity) means
 *not installed* (`readInfo` in `main/ssh-parse.ts`), and only for a computer that never connected: one whose
 `computerId` is remembered keeps retrying (`hostMissing`: "codync-host on {name} isn't answering", which names
 `codync-host install` for a host that was really removed), since a host mid-update or a computer still waking looks

@@ -301,6 +301,11 @@ export class BotMirror extends Observable {
     return this.connection.kind === 'computerOffline' && (this.isWaking || this.cloudHosting?.state === 'stopped' || this.cloudHosting?.state === 'stopping')
   }
 
+  /** Can't be reached, and not because it's updating or asleep (or waking), which come back on their own (iOS `BotStore.isUnreachable`). */
+  get isUnreachable() {
+    return this.isOffline && !this.isUpdating && !this.isAsleep
+  }
+
   /** The relay is waking this cloud computer (about 10 to 30 seconds): it's coming, not offline. Only the relay says so:
    * the account list's `starting` stays after a wake whose host never came back. */
   get isWaking() {

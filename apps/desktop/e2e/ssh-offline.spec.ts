@@ -49,7 +49,7 @@ const sshState = (page: Page) => page.evaluate(() => window.codync.ssh.state()) 
 
 test('an SSH computer that goes away shows offline in the list and comes back on its own', async () => {
   test.skip(!target || target.length < 3, 'Set CODYNC_E2E_SSH to an SSH computer with Codync Dev: see the top of this file.')
-  test.setTimeout(300_000)
+  test.setTimeout(420_000)
   const [address, user, key, hostPort = '19223'] = target!
   const [host, port] = address.split(':')
   const proxy = new Cuttable(host, Number(port ?? 22))
@@ -83,6 +83,21 @@ test('an SSH computer that goes away shows offline in the list and comes back on
 
     proxy.forwarding = true
     await expect(heading).toHaveAttribute('aria-label', /Connected$/, { timeout: 120_000 })
+
+    // Reconnect on the heading: cut again, let an attempt hang, bring the computer back, and press it. It tries at
+    // once (the hung attempt would hold on for up to 30 s), showing a spinner while it runs.
+    const section = page.locator(`[data-computer-section="${computerId}"]`)
+    const reconnect = section.getByRole('button', { name: 'Reconnect' })
+    await expect(reconnect).toHaveCount(0)
+    proxy.cut()
+    await expect(heading).toHaveAttribute('aria-label', /Offline$/, { timeout: 30_000 })
+    await expect(reconnect).toBeVisible()
+    await expect.poll(async () => (await sshState(page)).status[id]?.kind, { timeout: 60_000 }).toBe('connecting')
+    proxy.forwarding = true
+    await reconnect.click()
+    await expect(section.getByRole('status', { name: 'Reconnecting…' })).toBeVisible()
+    await expect(heading).toHaveAttribute('aria-label', /Connected$/, { timeout: 20_000 })
+    await expect(reconnect).toHaveCount(0)
   } finally {
     await page.evaluate((id) => { window.codync.ssh.disconnect(id); window.codync.ssh.remove(id) }, id).catch(() => {})
     proxy.close()

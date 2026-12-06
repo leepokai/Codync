@@ -77,7 +77,8 @@ The TUI connects to one host at a time, so it keeps its single roster.
   install/retry actions. Manage computers stays reachable throughout. The computer
   filter distinguishes connecting, attention, disconnected and opening states (an SSH
   computer that connected before is listed with the other computers as Offline while it
-  reconnects, not as a pending profile) and
+  reconnects, not as a pending profile; an Offline heading on any client has
+  Reconnect, `arrow.clockwise`, that tries at once with a spinner while it runs) and
   keeps local recovery actions reachable when a remote computer is already online.
   iOS uses direct/encrypted host connections, and the TUI connects to one host;
   neither manages desktop SSH profiles. Windows uses the native OpenSSH Client

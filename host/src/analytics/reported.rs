@@ -174,6 +174,9 @@ pub enum Reported {
     SshConnectProblem {
         problem: SshProblem,
     },
+    ComputerHeadingTapped {
+        target: ComputerHeadingTarget,
+    },
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -336,6 +339,15 @@ pub enum ChipPlace {
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// What a tap on a computer's heading did; the desktop sends only Reconnect (an offline computer tried again at once).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerHeadingTarget {
+    Reconnect,
     #[serde(other)]
     Other,
 }
@@ -1002,6 +1014,10 @@ mod tests {
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),
+                Event::ComputerHeadingTapped,
             ),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),

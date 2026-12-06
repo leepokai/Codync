@@ -130,9 +130,10 @@ class SSHComputers {
     this.changed()
   }
 
-  /** The user's Connect: tries at once, without the backoff a computer that was away built up. */
+  /** The user's Connect: tries at once, without the backoff a computer that was away built up, on a new tunnel. */
   reconnect(id: string) {
     this.backoff.delete(id)
+    this.stopTunnel(id)
     this.connect(id)
   }
 

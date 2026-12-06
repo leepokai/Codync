@@ -72,6 +72,15 @@
   flex: none;
 }
 
+/* Reconnect's attempt under way, in the button's place. */
+.computer-roster-reconnecting {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
 .computer-roster-chevron {
   flex: none;
   display: flex;

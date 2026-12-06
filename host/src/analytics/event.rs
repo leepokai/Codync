@@ -331,6 +331,8 @@ pub enum Event {
     SshStepAfterDisconnect,
     /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
     SshConnectProblem,
+    /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
+    ComputerHeadingTapped,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -619,6 +621,7 @@ impl Event {
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",
+            Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",

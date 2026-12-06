@@ -308,6 +308,9 @@ pub enum Event {
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
+    /// A task of the MCP Tasks extension (`chat::team::control::tasks`): created, its end polled, a choice answered,
+    /// cancelled, or a cloud stream of tasks opened.
+    McpTask,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
@@ -623,6 +626,7 @@ impl Event {
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",
+            Self::McpTask => "mcp_task",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::ThreadRenamed => "thread_renamed",

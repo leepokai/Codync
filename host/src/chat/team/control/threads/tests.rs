@@ -1,17 +1,23 @@
-use super::super::call;
 use super::*;
 use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::store::{EntryKind, Lane};
 use codync_network::Access;
 
-fn app(id: &str, level: Level, scopes: &[Scope]) -> Principal {
+pub(in crate::chat::team::control) fn app(id: &str, level: Level, scopes: &[Scope]) -> Principal {
     let rows = vec![Row::new(format!("app:{id}"), "*", level)];
     Principal { scopes: scopes.to_vec(), ..Principal::new(id, &format!("App {id}"), Sender::App(id.into()), rows) }
 }
 
 /// A task of `bot`'s box that `thread` works on, started by `client` at `level` (none: the user started it).
-fn put_task(hub: &Hub, bot: &str, id: &str, thread: &str, by: Option<(&str, Level)>, setup: Value) {
+pub(in crate::chat::team::control) fn put_task(
+    hub: &Hub,
+    bot: &str,
+    id: &str,
+    thread: &str,
+    by: Option<(&str, Level)>,
+    setup: Value,
+) {
     let mut task = json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 1,
         "startedAt": 2, "thread": thread, "source": {"kind": "user"}});
     task["setup"] = setup;
@@ -27,7 +33,7 @@ fn put_task(hub: &Hub, bot: &str, id: &str, thread: &str, by: Option<(&str, Leve
     hub.store.save_bot(&t).unwrap();
 }
 
-fn bot_cfg(id: &str) -> BotConfig {
+pub(in crate::chat::team::control) fn bot_cfg(id: &str) -> BotConfig {
     bot(id, "Mika", "/tmp")
 }
 
@@ -505,4 +511,9 @@ async fn thread_read_steps_show_what_a_tool_returned_held_to_the_size_asked() {
     }
     let summary = call(&hub, &a, "thread_read", &json!({"botId": "b1", "taskId": "mine"})).await.unwrap();
     assert_eq!(summary["lastReply"], "Fixed the build.", "{summary}");
+}
+
+/// A worker tool call from a client that doesn't take tasks.
+async fn call(hub: &Arc<Hub>, p: &Principal, tool: &str, args: &Value) -> Result<Value> {
+    super::super::call(hub, p, tool, args, super::super::tasks::Shape::Result).await
 }

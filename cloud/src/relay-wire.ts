@@ -3,6 +3,8 @@
 import { fromB64url } from "./auth";
 
 export const MAX_DEVICE_SOCKETS = 16;
+/** Cloud assistant task streams one computer's relay holds at once (§7.9). */
+export const MAX_LISTENERS = 32;
 export const MAX_PAIRING_SOCKETS = 2;
 export const PAIRING_TTL_MS = 120_000;
 export const PAIRING_MAX_MESSAGES = 16;
@@ -50,7 +52,17 @@ export interface DeviceAttachment {
   msgs: number;
   retired?: Retired;
 }
-export type Attachment = HostAttachment | DeviceAttachment;
+/**
+ * A Worker's end of a cloud assistant's task stream (`subscriptions/listen`, §7.9): it hears the host's `assistant.task`
+ * frames for its `sub`, and only pings (auto-answered, so it never wakes the DO).
+ */
+export interface ListenAttachment {
+  role: "listen";
+  sub: string;
+  at: number;
+  retired?: Retired;
+}
+export type Attachment = HostAttachment | DeviceAttachment | ListenAttachment;
 /** A socket the DO let go of: nothing is sent to it, and it's closed with `code` once that's free (§7.6). */
 export interface Retired {
   at: number;

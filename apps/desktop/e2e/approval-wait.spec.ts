@@ -21,13 +21,13 @@ test('Decline unanswered approvals turns on, steps its minutes and saves limits.
     await expect(decline).toHaveAttribute('aria-checked', 'false')
     const after = card.locator('.value-row', { hasText: /^After/ })
     await expect(after).toHaveCount(0)
-    await card.screenshot({ path: 'test-results/approval-wait-off.png' })
+    await card.screenshot({ path: 'test-results/approval-wait-off.png', animations: 'disabled' })
 
     await decline.click()
     await expect(decline).toHaveAttribute('aria-checked', 'true')
     await expect(after.locator('.stepper-value')).toHaveText('30 min')
     await expect.poll(async () => (await limits(page, botId!))?.approvalWait).toEqual({ on: true, at: 30 })
-    await card.screenshot({ path: 'test-results/approval-wait-on.png' })
+    await card.screenshot({ path: 'test-results/approval-wait-on.png', animations: 'disabled' })
 
     // A step is 5 minutes; the scale ends at 5.
     await after.getByRole('button', { name: 'Increase' }).click()
@@ -39,7 +39,7 @@ test('Decline unanswered approvals turns on, steps its minutes and saves limits.
     await expect.poll(async () => (await limits(page, botId!))?.approvalWait).toEqual({ on: true, at: 5 })
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
-      await card.screenshot({ path: `test-results/approval-wait-5min-${scheme}.png` })
+      await card.screenshot({ path: `test-results/approval-wait-5min-${scheme}.png`, animations: 'disabled' })
     }
     await page.emulateMedia({ colorScheme: null })
 

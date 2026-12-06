@@ -241,6 +241,9 @@ pub enum Event {
     ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
+    /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
+    SignInAskedBeforeFirst,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -584,6 +587,7 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",

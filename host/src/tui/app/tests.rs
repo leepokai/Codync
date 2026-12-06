@@ -426,10 +426,8 @@ async fn the_approval_wait_limit_draws_off_then_after_its_minutes_and_sends_only
     assert!(off.contains("Work without you · An approval card nobody answers"), "its help line under the form");
     assert_eq!(changes, json!({}));
     let (on, changes) = drawn(&[KeyCode::Char(' '), KeyCode::Right]);
-    let row = on
-        .lines()
-        .find(|l| l.contains("Decline unanswered appr"))
-        .unwrap_or_else(|| panic!("the limit's row:\n{on}"));
+    let row =
+        on.lines().find(|l| l.contains("Decline unanswered appr")).unwrap_or_else(|| panic!("the limit's row:\n{on}"));
     assert!(row.contains("◉ On   ○ Off   After ‹ 35 min ›"), "on, its minutes one step up: {row}");
     assert_eq!(changes, json!({"limits": {"approvalWait": {"on": true, "at": 35}}}), "only the one changed");
 }

@@ -162,7 +162,7 @@ refuses the rest, so anything added later is refused until listed.
 | Tool | Plan thread | Elsewhere |
 | --- | --- | --- |
 | `save_plan {text, title?}` → `{version}` | Saves a new version and posts the `Plan saved` row; ends an open start card | Refused: "works only in a plan thread" |
-| `propose_start_work {note?, parts?: [{title, brief, after?}]}` → `{proposed, version}` | Posts the start card for the latest version and returns at once; refused with no plan saved, or while a card is open; 2 to 6 parts | Refused |
+| `propose_start_work {note?, parts?: [{title, brief, after?}]}` → `{proposed, version}` | Posts the start card for the latest version and returns at once; refused with no plan saved, or while a card is open; 2 to 6 parts, whose `after` may not go round in a loop | Refused |
 | `request_decision` | Yes, its card in the plan thread | as today |
 | `list_artifacts`, `dev_server_logs`, `list_dev_servers` | Yes (reads) | as today |
 | everything else of `chat` | Refused: "isn't available in a plan thread: it reads and plans" | as today |

@@ -116,12 +116,13 @@ pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Optio
     let bin = h.bins.iter().find_map(|b| which(b))?;
     let mut command = tokio::process::Command::new(bin);
     crate::shell::apply_env(command.as_std_mut(), env);
-    let run = command
+    command
         .args(args.split_whitespace())
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    // In a block: tokio's `output()` starts the CLI as soon as it's called, before [`guarded`] could refuse it.
+    let run = async move { command.output().await };
     // Dropping `run` kills the CLI (`kill_on_drop`): at the timeout, or when the host stops.
     match guarded(tokio::time::timeout(Duration::from_secs(15), run)).await? {
         Ok(Ok(out)) => Some(out),

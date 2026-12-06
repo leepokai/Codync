@@ -409,8 +409,8 @@ struct Actor {
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
     unheard: Vec<Queued>,
     files: files::FileShares,
-    /// permission entry id -> who waits for the answer
-    perms: HashMap<String, updates::Answer>,
+    /// permission entry id -> who waits for the answer, since when
+    perms: HashMap<String, updates::Pending>,
     /// Decision card id -> the live tool call or agent question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// The chat's choice card whose call stopped waiting: the user's press or next message still answers it.

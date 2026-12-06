@@ -2773,5 +2773,8 @@
   "Every": "間隔",
   "Per hour": "1時間あたり",
   "The room stopped after {count} rounds, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} ラウンドで止まりました。",
-  "The room stopped after {count} replies, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} 件の返信で止まりました。"
+  "The room stopped after {count} replies, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} 件の返信で止まりました。",
+  "Decline unanswered approvals": "応答のない承認を拒否",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "この時間内に誰も応答しない承認カードは拒否され、ボットはその操作をせずに続けます。オフ：あなたの応答を待ちます。",
+  "After": "経過後"
 }

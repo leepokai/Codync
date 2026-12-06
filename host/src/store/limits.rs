@@ -8,7 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// One brake on runaway work. A bot's limits apply to the bot (its requests, its box, its follow-ups, its routines,
-/// the bots it makes, the watchdog's wake-ups for its threads); a group's to its room turns.
+/// the bots it makes, the watchdog's wake-ups for its threads, its and its threads' approval cards); a group's to its
+/// room turns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LimitKey {
@@ -31,6 +32,8 @@ pub enum LimitKey {
     CreatedRoutines,
     /// Minutes between two wake-ups by the watchdog for one thread of the bot's.
     WatchdogWakes,
+    /// Minutes an approval card of the bot's or its threads' waits for the user before it is declined.
+    ApprovalWait,
     /// Rounds in one of the group's room turns.
     GroupRounds,
     /// Replies in one of the group's room turns, across its rounds.
@@ -47,7 +50,7 @@ pub struct Scale {
 }
 
 impl LimitKey {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::BackgroundNearLimit,
         Self::WaitingRequests,
         Self::WaitingTasks,
@@ -57,6 +60,7 @@ impl LimitKey {
         Self::CreatedBots,
         Self::CreatedRoutines,
         Self::WatchdogWakes,
+        Self::ApprovalWait,
         Self::GroupRounds,
         Self::GroupReplies,
     ];
@@ -71,6 +75,7 @@ impl LimitKey {
             Self::WaitingFollowUps | Self::GroupReplies => (2, 50, 2, 10),
             Self::CreatedBots | Self::CreatedRoutines => (5, 50, 5, 20),
             Self::WatchdogWakes => (15, 240, 15, 60),
+            Self::ApprovalWait => (5, 240, 5, 30),
             Self::GroupRounds => (1, 10, 1, 3),
         };
         Scale { min, max, step, default }
@@ -88,6 +93,7 @@ impl LimitKey {
             Self::CreatedBots => "createdBots",
             Self::CreatedRoutines => "createdRoutines",
             Self::WatchdogWakes => "watchdogWakes",
+            Self::ApprovalWait => "approvalWait",
             Self::GroupRounds => "groupRounds",
             Self::GroupReplies => "groupReplies",
         }

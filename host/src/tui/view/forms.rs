@@ -89,6 +89,10 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
             "Space out watchdog wake-ups",
             "Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.",
         ),
+        LimitKey::ApprovalWait => (
+            "Decline unanswered approvals",
+            "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.",
+        ),
         LimitKey::GroupRounds => (
             "Limit rounds",
             "A room turn stops after this many rounds of members answering each other. Off: it goes on until no one is asked.",
@@ -105,6 +109,7 @@ pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
     let (label, n) = match key {
         LimitKey::BackgroundNearLimit => (tr("Starts at"), format!("{}%", l.at)),
         LimitKey::WatchdogWakes => (tr("Every"), fill(&tr("{count} min"), &[("count", &l.at.to_string())])),
+        LimitKey::ApprovalWait => (tr("After"), fill(&tr("{count} min"), &[("count", &l.at.to_string())])),
         _ => (tr("At most"), l.at.to_string()),
     };
     format!("{}   {label} ‹ {n} ›", switch(true))

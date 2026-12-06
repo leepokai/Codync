@@ -38,6 +38,8 @@ class LimitsTest {
         assertEquals(Json.parseToJsonElement("""{"on":true,"at":3}"""), body.getValue("limits").jsonObject["groupRounds"])
         for (spec in NEAR_LIMIT_LIMITS + WORK_LIMITS + GROUP_LIMITS + SESSION_WAKES)
             assert(spec.default in spec.min..spec.max && spec.default % spec.step == 0 && spec.min % spec.step == 0) { spec.key }
+        assertEquals("After", WORK_LIMITS.single { it.key == "approvalWait" }.label)
+        assertEquals("Every", WORK_LIMITS.single { it.key == "watchdogWakes" }.label)
         assertNull(NetworkView.decode(Json.parseToJsonElement("{}")).sessionWakes)
         assertEquals(Limit(false, 12), NetworkView.decode(Json.parseToJsonElement("""{"sessionWakes":{"on":false,"at":12}}""")).sessionWakes)
     }

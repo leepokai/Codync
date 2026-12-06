@@ -11,12 +11,13 @@ enum class LimitUnit { Percent, Count, Minutes, PerHour }
 
 /**
  * One limit the settings show (docs/features/usage-limits.md#usage-brakes): its wire key, its scale (`min..max` in
- * steps of [step], [default] until the user moves it; the host's `LimitKey::scale`) and its words (iOS `Limit.Key`).
+ * steps of [step], [default] until the user moves it; the host's `LimitKey::scale`) and its words (iOS `Limit.Key`);
+ * [stepperLabel] when its unit's usual label doesn't fit.
  */
 data class LimitSpec(val key: String, val title: String, val detail: String, val unit: LimitUnit,
-    val min: Int, val max: Int, val step: Int, val default: Int) {
+    val min: Int, val max: Int, val step: Int, val default: Int, val stepperLabel: String? = null) {
     /** The stepper's label. */
-    val label: String get() = when (unit) {
+    val label: String get() = stepperLabel ?: when (unit) {
         LimitUnit.Percent -> "Starts at"
         LimitUnit.Count -> "At most"
         LimitUnit.Minutes -> "Every"
@@ -50,6 +51,9 @@ val WORK_LIMITS = listOf(
     LimitSpec("watchdogWakes", "Space out watchdog wake-ups",
         "Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.",
         LimitUnit.Minutes, 15, 240, 15, 60),
+    LimitSpec("approvalWait", "Decline unanswered approvals",
+        "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.",
+        LimitUnit.Minutes, 5, 240, 5, 30, stepperLabel = "After"),
 )
 
 /** A group's limits on its room turns. */

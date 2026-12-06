@@ -2773,5 +2773,8 @@
   "Every": "Ogni",
   "Per hour": "All'ora",
   "The room stopped after {count} rounds, its limit in the group's settings.": "La stanza si è fermata dopo {count} turni, il suo limite nelle impostazioni del gruppo.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "La stanza si è fermata dopo {count} risposte, il suo limite nelle impostazioni del gruppo."
+  "The room stopped after {count} replies, its limit in the group's settings.": "La stanza si è fermata dopo {count} risposte, il suo limite nelle impostazioni del gruppo.",
+  "Decline unanswered approvals": "Rifiuta le approvazioni senza risposta",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "Una scheda di approvazione a cui nessuno risponde entro questo tempo viene rifiutata, e il bot prosegue senza quell'azione. Disattivato: aspetta te.",
+  "After": "Dopo"
 }

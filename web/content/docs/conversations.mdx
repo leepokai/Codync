@@ -88,7 +88,7 @@ A report or a tracker you'll come back to can come as an [artifact](/docs/artifa
 
 ## Approval cards
 
-When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and **Details** with the command or the diff. In the desktop app an answered card folds to one line; click it to read it again.
+When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and **Details** with the command or the diff. In the desktop app an answered card folds to one line; click it to read it again. A card nobody answers waits for you, unless the bot's **Decline unanswered approvals** limit is on (see [Limits](/docs/bots#limits)): then it is declined after that long, reads as expired, and the bot goes on without that action.
 
 Each answer reads as the agent words it, since only its words say what it covers (for example **Always allow `create_issue`** or **Yes, allow all edits during this session**). Codync's own words show only when the agent gives an answer no name. Whatever their words, the answers come in this order:
 

@@ -2773,5 +2773,8 @@
   "Every": "每隔",
   "Per hour": "每小时",
   "The room stopped after {count} rounds, its limit in the group's settings.": "房间在 {count} 轮后停止了，这是群组设置里的上限。",
-  "The room stopped after {count} replies, its limit in the group's settings.": "房间在 {count} 条回复后停止了，这是群组设置里的上限。"
+  "The room stopped after {count} replies, its limit in the group's settings.": "房间在 {count} 条回复后停止了，这是群组设置里的上限。",
+  "Decline unanswered approvals": "拒绝无人回应的批准",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "批准卡片在这段时间内无人回应就会被拒绝，bot 会跳过这项操作继续。关闭：一直等你回应。",
+  "After": "超过"
 }

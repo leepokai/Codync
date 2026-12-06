@@ -22,3 +22,8 @@ test('every limit starts on its scale', () => {
     assert.ok(s.default >= s.min && s.default <= s.max && s.default % s.step === 0 && s.min % s.step === 0, s.key)
   }
 })
+
+test("an approval card's wait reads as after its minutes", () => {
+  const wait = WITHOUT_YOU.find((s) => s.key === 'approvalWait')
+  assert.deepEqual([wait?.unit, wait?.label], ['minutes', 'After'])
+})

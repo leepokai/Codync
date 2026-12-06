@@ -21,7 +21,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
-- Bot 接力工作不再連續 8 步就停。Bot 設定新增「限制」區塊，收進所有自動剎車（放慢、暫停、背景工作、等待中的請求與任務、跟進、例行任務、建立 bot、看門狗），每個都預設關閉、數值可調；群組與「網路」也有自己的限制。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「限制」區塊，收進所有自動剎車（放慢、暫停、背景工作、等待中的請求與任務、跟進、例行任務、建立 bot、看門狗），每個都預設關閉、數值可調；群組與「網路」也有自己的限制。新的「拒絕無人回應的批准」會在你設定的時間後拒絕沒人回應的批准卡片，讓 bot 略過那項操作繼續。
 - Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
 - App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
@@ -40,7 +40,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Approval answers use the agent's own words.
 - Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
-- Bot chains no longer stop at 8 steps. New Limits section in bot settings holds every automatic brake (slow down, pause, background work, waiting requests and tasks, follow-ups, routines, bots it creates, watchdog), each off by default and adjustable; groups and Network have their own.
+- Bot chains no longer stop at 8 steps. New Limits section in bot settings holds every automatic brake (slow down, pause, background work, waiting requests and tasks, follow-ups, routines, bots it creates, watchdog), each off by default and adjustable; groups and Network have their own. A new one, Decline unanswered approvals, declines an approval card nobody answers in the time you set, so the bot goes on without that action.
 - Bot details list threads outside the limit in a dashed card.
 - The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.

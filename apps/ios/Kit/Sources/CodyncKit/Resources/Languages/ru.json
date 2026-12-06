@@ -2773,5 +2773,8 @@
   "Every": "Каждые",
   "Per hour": "В час",
   "The room stopped after {count} rounds, its limit in the group's settings.": "Комната остановилась после {count} раундов — это лимит в настройках группы.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "Комната остановилась после {count} ответов — это лимит в настройках группы."
+  "The room stopped after {count} replies, its limit in the group's settings.": "Комната остановилась после {count} ответов — это лимит в настройках группы.",
+  "Decline unanswered approvals": "Отклонять неотвеченные подтверждения",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "Карточка подтверждения, на которую никто не ответил за это время, отклоняется, и бот продолжает без этого действия. Выкл.: она ждёт вас.",
+  "After": "Через"
 }

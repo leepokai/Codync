@@ -7,10 +7,11 @@ use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
-use crate::store::{BotConfig, Entry, EntryKind, Lane};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, LimitKey};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{Event, Update};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -20,6 +21,13 @@ pub(super) enum Answer {
     Agent(Request),
     /// A Codync tool (`Cmd::Approve`): true when the user allowed it.
     Codync(oneshot::Sender<bool>),
+}
+
+/// An approval card waiting for its answer.
+pub(super) struct Pending {
+    answer: Answer,
+    /// When it was shown, for the bot's `limits.approvalWait`.
+    shown: Instant,
 }
 
 impl Actor {
@@ -296,7 +304,7 @@ impl Actor {
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
         if let Some(e) = card {
-            self.perms.insert(e.id, answer);
+            self.perms.insert(e.id, Pending { answer, shown: Instant::now() });
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
@@ -314,23 +322,66 @@ impl Actor {
         );
     }
 
-    /// A Codync card whose tool stopped waiting (it timed out, or its call was dropped) expires, buttons and all.
+    /// A Codync card whose tool stopped waiting (it timed out, or its call was dropped) expires, buttons and all; a
+    /// card past the bot's `limits.approvalWait` is declined.
     pub(super) async fn expire_abandoned(&mut self) {
         self.expire_abandoned_decisions();
         let gone: Vec<String> = self
             .perms
             .iter()
-            .filter(|(_, answer)| matches!(answer, Answer::Codync(reply) if reply.is_closed()))
+            .filter(|(_, p)| matches!(&p.answer, Answer::Codync(reply) if reply.is_closed()))
             .map(|(id, _)| id.clone())
             .collect();
         for id in gone {
             self.answer_permission(&id, None).await;
         }
+        self.decline_unanswered().await;
+    }
+
+    /// Declines the agent's cards no one answered within the bot's `limits.approvalWait` (its bot's, for a thread):
+    /// the agent hears its reject-once option and the card reads as expired. A card without one keeps waiting.
+    async fn decline_unanswered(&mut self) {
+        let now = Instant::now();
+        let shortest = Duration::from_secs(u64::from(LimitKey::ApprovalWait.scale().min) * 60);
+        if overdue(&self.perms, now, shortest).is_empty() {
+            return;
+        }
+        let cap = if self.cfg.is_thread() {
+            self.hub
+                .store
+                .bot(self.cfg.owner())
+                .ok()
+                .flatten()
+                .and_then(|row| row.config.limits.cap(LimitKey::ApprovalWait))
+        } else {
+            self.cfg.limits.cap(LimitKey::ApprovalWait)
+        };
+        let Some(minutes) = cap else { return };
+        for id in overdue(&self.perms, now, Duration::from_secs(u64::from(minutes) * 60)) {
+            // Codync's own cards time out on their own, well before the shortest limit.
+            if !matches!(self.perms.get(&id).map(|p| &p.answer), Some(Answer::Agent(_))) {
+                continue;
+            }
+            let Some(reject) = self.hub.store.entry(&id).and_then(|e| reject_option(&e.data)) else { continue };
+            tracing::info!(bot = %self.id(), minutes, "unanswered approval declined");
+            self.settle(&id, Some(reject), "expired").await;
+            let properties = json!({"minutes": minutes});
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::ApprovalDeclined,
+                properties.as_object().cloned().unwrap_or_default(),
+            );
+        }
     }
 
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
-        let Some(answer) = self.perms.remove(entry_id) else { return };
-        let mut status = if option_id.is_some() { "answered" } else { "cancelled" };
+        let status = if option_id.is_some() { "answered" } else { "cancelled" };
+        self.settle(entry_id, option_id, status).await;
+    }
+
+    /// Answers a card with `option_id` and marks it `status` (`expired` instead when its Codync tool stopped waiting).
+    async fn settle(&mut self, entry_id: &str, option_id: Option<String>, mut status: &'static str) {
+        let Some(Pending { answer, .. }) = self.perms.remove(entry_id) else { return };
         match answer {
             Answer::Agent(request) => {
                 let _ = request.choose(option_id.as_deref()).await;
@@ -493,6 +544,17 @@ impl Actor {
     }
 }
 
+/// The cards of `perms` shown at least `wait` before `now`.
+fn overdue(perms: &HashMap<String, Pending>, now: Instant, wait: Duration) -> Vec<String> {
+    perms.iter().filter(|(_, p)| now.saturating_duration_since(p.shown) >= wait).map(|(id, _)| id.clone()).collect()
+}
+
+/// A card's reject-once option: never a lasting rule the user didn't choose.
+fn reject_option(card: &Value) -> Option<String> {
+    let options = card["options"].as_array()?;
+    options.iter().find(|o| o["kind"] == "reject_once").and_then(|o| o["optionId"].as_str()).map(str::to_owned)
+}
+
 /// Told with a `send_message` refused in a room, request or routine turn, in case it came from earlier work.
 /// How much of a turn's opening text `Actor::agent_text` keeps: a limit notice opens the turn.
 const AGENT_TEXT_KEPT: usize = 1024;
@@ -512,7 +574,11 @@ fn approval_card(title: &str, detail: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::approval_card;
+    use super::{Answer, Pending, approval_card, overdue, reject_option};
+    use serde_json::json;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+    use tokio::sync::oneshot;
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
@@ -520,5 +586,21 @@ mod tests {
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
+    }
+
+    #[test]
+    fn a_card_past_the_approval_wait_is_declined_with_its_reject_option() {
+        let start = Instant::now();
+        let minute = Duration::from_secs(60);
+        let card = |shown: Instant| Pending { answer: Answer::Codync(oneshot::channel().0), shown };
+        let perms = HashMap::from([("old".to_owned(), card(start)), ("new".to_owned(), card(start + minute))]);
+        assert_eq!(overdue(&perms, start + 30 * minute, 30 * minute), ["old"]);
+        let agent = json!({"options": [
+            {"optionId": "y", "kind": "allow_once"}, {"optionId": "never", "kind": "reject_always"},
+            {"optionId": "n", "kind": "reject_once"},
+        ]});
+        assert_eq!(reject_option(&agent).as_deref(), Some("n"));
+        let lasting = json!({"options": [{"optionId": "y", "kind": "allow_once"}, {"optionId": "never", "kind": "reject_always"}]});
+        assert_eq!(reject_option(&lasting), None, "never a lasting rule");
     }
 }

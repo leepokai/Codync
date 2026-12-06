@@ -162,6 +162,7 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 | **Limit bots it creates** | With [Manage the team](/docs/teamwork#manage-the-team) on, the bot can't create another bot while this many made by it or by the bots it made are still there. | 20 | 5–50 |
 | **Limit routines per change** | With Manage the team on, one change by the bot saves at most this many routines. | 20 | 5–50 |
 | **Space out watchdog wake-ups** | The bot is woken for one stuck task at most once in this long. Off, it can be woken each time Codync looks, every 5 minutes. | 60 min | 15–240 min |
+| **Decline unanswered approvals** | An approval card nobody answers in this long is declined, and the bot goes on without that action. A task's cards follow its bot's setting. Off, it waits for you. | 30 min | 5–240 min |
 
 Two limits belong to no single bot, so they sit with what they hold: a [group](/docs/groups#who-answers)'s **Limit rounds** (1–10, 3) and **Limit replies** (2–50, 10) in the group's settings, and **Limit session wake-ups** (2–60 an hour, 12) on the [Network](/docs/teamwork#agents-that-arent-codync-bots) page. In the terminal UI, limits are fields of the bot's form: space turns one on or off and ←/→ moves its number.
 

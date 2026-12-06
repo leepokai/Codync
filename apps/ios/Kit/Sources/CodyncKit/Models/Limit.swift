@@ -14,7 +14,7 @@ public struct Limit: Codable, Hashable, Sendable {
     /// The limits this app shows, as the host names them; each one's scale (the host's `LimitKey::scale`) and copy.
     public enum Key: String, CaseIterable, Sendable {
         case backgroundNearLimit, waitingRequests, waitingTasks, followUpChain, waitingFollowUps, routineQueue
-        case createdBots, createdRoutines, watchdogWakes, groupRounds, groupReplies
+        case createdBots, createdRoutines, watchdogWakes, approvalWait, groupRounds, groupReplies
 
         public var range: ClosedRange<Int> {
             switch self {
@@ -24,13 +24,14 @@ public struct Limit: Codable, Hashable, Sendable {
             case .waitingFollowUps, .groupReplies: 2...50
             case .createdBots, .createdRoutines: 5...50
             case .watchdogWakes: 15...240
+            case .approvalWait: 5...240
             case .groupRounds: 1...10
             }
         }
 
         public var step: Int {
             switch self {
-            case .backgroundNearLimit, .waitingTasks, .createdBots, .createdRoutines: 5
+            case .backgroundNearLimit, .waitingTasks, .createdBots, .createdRoutines, .approvalWait: 5
             case .waitingRequests, .routineQueue, .followUpChain: 4
             case .waitingFollowUps, .groupReplies: 2
             case .watchdogWakes: 15
@@ -49,6 +50,7 @@ public struct Limit: Codable, Hashable, Sendable {
             case .createdBots: "Limit bots it creates"
             case .createdRoutines: "Limit routines per change"
             case .watchdogWakes: "Space out watchdog wake-ups"
+            case .approvalWait: "Decline unanswered approvals"
             case .groupRounds: "Limit rounds"
             case .groupReplies: "Limit replies"
             }
@@ -67,6 +69,8 @@ public struct Limit: Codable, Hashable, Sendable {
             case .createdRoutines: "With Manage team on, one change by the bot saves at most this many routines."
             case .watchdogWakes:
                 "Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes."
+            case .approvalWait:
+                "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you."
             case .groupRounds:
                 "A room turn stops after this many rounds of members answering each other. Off: it goes on until no one is asked."
             case .groupReplies: "A room turn stops after this many replies in all."
@@ -78,6 +82,7 @@ public struct Limit: Codable, Hashable, Sendable {
             switch self {
             case .backgroundNearLimit: "Starts at"
             case .watchdogWakes: "Every"
+            case .approvalWait: "After"
             default: "At most"
             }
         }
@@ -86,7 +91,7 @@ public struct Limit: Codable, Hashable, Sendable {
         public var unit: Unit {
             switch self {
             case .backgroundNearLimit: .percent
-            case .watchdogWakes: .minutes
+            case .watchdogWakes, .approvalWait: .minutes
             default: .count
             }
         }
@@ -94,7 +99,8 @@ public struct Limit: Codable, Hashable, Sendable {
         /// The bot editor's two groups, in order; a group's limits live in its own editor.
         public static let nearUsage: [Key] = [.backgroundNearLimit]
         public static let withoutYou: [Key] = [.waitingRequests, .waitingTasks, .followUpChain, .waitingFollowUps,
-                                               .routineQueue, .createdBots, .createdRoutines, .watchdogWakes]
+                                               .routineQueue, .createdBots, .createdRoutines, .watchdogWakes,
+                                               .approvalWait]
         public static let group: [Key] = [.groupRounds, .groupReplies]
     }
 

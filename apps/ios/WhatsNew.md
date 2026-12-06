@@ -22,6 +22,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「限制」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
 - Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
 - Bot 設定新增「限制」區塊，收進 Codync 所有自動的剎車，每一個都是開關、預設關閉，打開後可調數值：「接近用量上限」一組（放慢、暫停 bot 之間的工作、暫停背景工作，比例 50% 到 95%），「不經過你的工作」一組（等待中的請求、任務、跟進、例行任務執行、它建立的 bot 與例行任務、看門狗喚醒間隔）。群組設定也有「限制」（輪數、回覆數），「網路」有「限制工作階段喚醒」。
+- 「限制」裡新增「拒絕無人回應的批准」（預設關閉）：批准卡片在你設定的時間內（預設 30 分鐘）沒人回應，就會被拒絕，bot 略過那項操作繼續工作，不再一直等下去。
 - 遠端螢幕和語音通話的 WebRTC 連線改用後量子加密（DTLS 1.3 + X25519MLKEM768），今天被錄下的畫面和通話內容，未來的量子電腦也解不開。
 - 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
@@ -42,6 +43,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
 - A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
 - Bot settings have a new Limits section holding every brake Codync used to apply on its own, each a switch that is off by default, with its number adjustable once on: Near usage limit (slow down, pause bot-to-bot work, hold background work; 50% to 95%) and Work without you (waiting requests, tasks and follow-ups, follow-ups in a row, queued routine runs, bots and routines it creates, watchdog wake-ups). A group's settings have Limits too (rounds, replies), and Network has Limit session wake-ups.
+- A new limit, Decline unanswered approvals (off by default): an approval card nobody answers within the time you set (30 minutes unless you change it) is declined, and the bot goes on without that action instead of waiting forever.
 - Remote screen and voice call WebRTC connections now use post-quantum encryption (DTLS 1.3 with X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 - Tapping the top of the screen in a chat (the status bar, or near the chat's title) no longer jumps back to the oldest message: the chat stays where you are.
 - A thread that needs you (an approval, a choice, a sign-in, or a resend waiting for a usage limit to reset) now opens when you tap it in a bot's details, with its card inside; one waiting for a limit used to do nothing.

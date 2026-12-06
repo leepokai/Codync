@@ -2773,5 +2773,8 @@
   "Every": "Alle",
   "Per hour": "Pro Stunde",
   "The room stopped after {count} rounds, its limit in the group's settings.": "Der Raum hat nach {count} Runden angehalten, dem Limit in den Einstellungen der Gruppe.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "Der Raum hat nach {count} Antworten angehalten, dem Limit in den Einstellungen der Gruppe."
+  "The room stopped after {count} replies, its limit in the group's settings.": "Der Raum hat nach {count} Antworten angehalten, dem Limit in den Einstellungen der Gruppe.",
+  "Decline unanswered approvals": "Unbeantwortete Genehmigungen ablehnen",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "Eine Genehmigungskarte, die so lange niemand beantwortet, wird abgelehnt, und der Bot macht ohne diese Aktion weiter. Aus: Sie wartet auf dich.",
+  "After": "Nach"
 }

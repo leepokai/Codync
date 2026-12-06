@@ -47,6 +47,7 @@ export const WITHOUT_YOU: LimitSpec[] = [
   spec('createdBots', 'Limit bots it creates', "With Manage team on, the bot can't create more bots while this many made by it or by its bots are still there.", [5, 50, 5, 20]),
   spec('createdRoutines', 'Limit routines per change', 'With Manage team on, one change by the bot saves at most this many routines.', [5, 50, 5, 20]),
   spec('watchdogWakes', 'Space out watchdog wake-ups', 'Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.', [15, 240, 15, 60], 'minutes'),
+  { ...spec('approvalWait', 'Decline unanswered approvals', 'An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.', [5, 240, 5, 30], 'minutes'), label: 'After' },
 ]
 
 /** A group's limits on its room turns. */

@@ -2773,5 +2773,8 @@
   "Every": "간격",
   "Per hour": "시간당",
   "The room stopped after {count} rounds, its limit in the group's settings.": "그룹 설정의 한도대로 방이 {count}라운드 후 멈췄습니다.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "그룹 설정의 한도대로 방이 답장 {count}개 후 멈췄습니다."
+  "The room stopped after {count} replies, its limit in the group's settings.": "그룹 설정의 한도대로 방이 답장 {count}개 후 멈췄습니다.",
+  "Decline unanswered approvals": "응답 없는 승인 거절",
+  "An approval card nobody answers in this long is declined, and the bot goes on without that action. Off: it waits for you.": "이 시간 동안 아무도 응답하지 않은 승인 카드는 거절되고, 봇은 그 작업 없이 계속합니다. 끄면: 응답을 기다립니다.",
+  "After": "경과 후"
 }

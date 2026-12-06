@@ -309,6 +309,8 @@ pub enum Event {
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
+    /// An agent's approval card waited past its bot's `limits.approvalWait` and was declined (`minutes`).
+    ApprovalDeclined,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -601,6 +603,7 @@ impl Event {
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
             Self::BackgroundWaited => "background_waited",
+            Self::ApprovalDeclined => "approval_declined",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",

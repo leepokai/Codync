@@ -260,7 +260,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 41] = [
+pub const FIELDS: [Field; 42] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -297,6 +297,7 @@ pub const FIELDS: [Field; 41] = [
     Field::Limit(LimitKey::CreatedBots),
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
+    Field::Limit(LimitKey::ApprovalWait),
     Field::Notify,
     Field::Computer,
     Field::Team,

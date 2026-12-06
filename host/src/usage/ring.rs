@@ -1,10 +1,13 @@
 //! The plan window a thread's header ring shows (`work[].plan`): how much of its plan the account the thread runs on
 //! has used. The weekly window, the one Claude's apps lead with and the one that changes slowly enough to read at a
 //! glance; but once another window that holds the thread back (the 5-hour one, the model's own week) is past
-//! [`HEADROOM_PERCENT`] and fuller than the week, that one, since it is what will stop the thread first.
+//! [`NEAR_PERCENT`] and fuller than the week, that one, since it is what will stop the thread first.
 
-use super::{Checked, HEADROOM_PERCENT, Usage, Window, running};
+use super::{Checked, Usage, Window, running};
 use serde::{Deserialize, Serialize};
+
+/// Past this the ring turns amber: a look, not a brake (the brakes go by the percents each bot sets).
+const NEAR_PERCENT: f64 = 75.0;
 
 /// How close the ring's window is to its limit, which its color follows: ink, amber, coral.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub enum Level {
     /// Room left.
     Low,
-    /// Past [`HEADROOM_PERCENT`]: where the usage guard slows a bot to one thread at a time.
+    /// Past [`NEAR_PERCENT`].
     Near,
     /// Used up: the thread can't run on it until it resets.
     Exhausted,
@@ -61,13 +64,13 @@ fn ring_of(windows: &[Window], checked: Checked, now: i64) -> Option<Ring> {
     let tightest = limits.iter().copied().max_by(|a, b| a.percent.total_cmp(&b.percent))?;
     let week = limits.iter().copied().find(|w| weekly(w));
     let shown = match week {
-        Some(week) if !(tightest.percent > HEADROOM_PERCENT && tightest.percent > week.percent) => week,
+        Some(week) if !(tightest.percent > NEAR_PERCENT && tightest.percent > week.percent) => week,
         _ => tightest,
     };
     let percent = shown.percent.clamp(0.0, 100.0);
     let level = if percent >= 100.0 {
         Level::Exhausted
-    } else if percent > HEADROOM_PERCENT {
+    } else if percent > NEAR_PERCENT {
         Level::Near
     } else {
         Level::Low

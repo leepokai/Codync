@@ -52,7 +52,7 @@ struct ThreadModelChip: View {
             ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
                        model: $draft.model.id, options: $draft.model.options,
                        seats: seats, pickSeat: { draft.pick($0) },
-                       notes: notes, status: status, resting: store.bots[botId]?.resting ?? [])
+                       notes: notes, status: status, resting: store.bots[botId]?.resting ?? [], readOnly: task.isPlan)
         }
         // A switch made elsewhere (a fallback, Switch back, another device) shows here unless one is being picked.
         .onChange(of: saved) { base, fresh in

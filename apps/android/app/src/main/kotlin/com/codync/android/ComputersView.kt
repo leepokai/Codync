@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.Bot
 import com.codync.android.core.CloudComputer
 import com.codync.android.core.Computer
 import com.codync.android.core.ConnectionRoute
@@ -46,8 +45,6 @@ import com.codync.android.core.LinkState
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Computer management: every computer this phone can use or ask for (paired here and in the account,
@@ -91,10 +88,6 @@ import kotlinx.serialization.json.put
                 }
             }
             if (signedIn) CloudSettings(app, accounts)
-            val hidden = states.flatMap { state -> state.bots.filter { it.hidden && !it.plain && !it.deleted }.map { state to it } }
-            if (hidden.isNotEmpty()) CardSection("Hidden bots") {
-                for ((state, bot) in hidden) row { accounts.store(state.computer.id)?.let { HiddenBotRow(state, it, bot) } }
-            }
             CardSection(footer = if (signedIn) "Computers in your account need your OK on the computer before this phone can use them."
                 else "Each bot runs on its own computer. Sign in to see the computers in your account.") {
                 row {
@@ -359,19 +352,6 @@ private const val NETWORK_ICON = "codync.network"
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(computer.name, style = Type.body.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Older copy of this computer$seen", style = Type.subheadline, color = Palette.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable private fun HiddenBotRow(state: AppState, store: AppStore, bot: Bot) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BotAvatar(bot, state.bots, 28.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(bot.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(state.hostName, style = Type.caption, color = Palette.tertiary)
-        }
-        IconButton("Unhide", "eye") {
-            store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
         }
     }
 }

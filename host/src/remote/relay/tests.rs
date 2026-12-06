@@ -9,12 +9,24 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use ed25519_dalek::SigningKey;
 use hkdf::Hkdf;
 use sha2::Sha256;
-use x25519_dalek::StaticSecret;
 
 fn temp_hub() -> Arc<Hub> {
     let dir = std::env::temp_dir().join(format!("codync-relay-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     open_hub(&dir)
+}
+
+#[test]
+fn an_outage_is_logged_once_however_many_retries_it_takes() {
+    let mut outage = None;
+    assert!(Outage::note(&mut outage, false), "the first connection failing starts one");
+    assert!(!Outage::note(&mut outage, false), "a retry failing is the same outage");
+    assert!(!Outage::note(&mut outage, false));
+    assert_eq!(outage.unwrap().attempts, 3);
+    assert!(Outage::note(&mut outage, true), "a connection that had lasted ends: a new outage");
+    assert_eq!(outage.unwrap().attempts, 1);
+    outage = None;
+    assert!(Outage::note(&mut outage, false), "a connection that got ready ends, however soon: a new outage");
 }
 
 /// The host over `dir`'s database and identity, as `serve` opens it after a restart.
@@ -131,18 +143,17 @@ async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
 fn seal_mailbox(hub: &Hub, device: &SigningKey, nonce: &str, plain: &[u8]) -> String {
     let cid = hub.identity.cid_raw();
     let dk = device.verifying_key().to_bytes();
-    let eph = StaticSecret::from(crypto::random::<32>());
-    let epk = crypto::x25519_pub(&eph);
-    let ss = crypto::x25519(&eph, &hub.identity.box_pub()).unwrap();
-    let salt = [b"codync/mbox/v1".as_slice(), &cid, &dk, &epk].concat();
+    let box_pub = hub.identity.box_pub();
+    let (kem_ct, ss) = crypto::kem_encapsulate(&box_pub).unwrap();
+    let salt = crypto::sha256(&[b"codync/mbox/v2", &cid, &dk, &box_pub, &kem_ct]);
     let mut key = [0u8; 32];
-    Hkdf::<Sha256>::new(Some(&salt), &ss).expand(b"codync/mbox-key/v1", &mut key).unwrap();
+    Hkdf::<Sha256>::new(Some(&salt), &ss).expand(b"codync/mbox-key/v2", &mut key).unwrap();
     let aad = [dk.as_slice(), nonce.as_bytes()].concat();
     let ct = chacha20poly1305::ChaCha20Poly1305::new(&key.into())
         .encrypt(&[0u8; 12].into(), Payload { msg: plain, aad: &aad })
         .unwrap();
-    let sig = crypto::sign(device, &[b"codync/mbox/v1".as_slice(), &cid, &epk, &ct].concat());
-    b64(&[epk.as_slice(), &sig, &ct].concat())
+    let sig = crypto::sign(device, &[b"codync/mbox/v2".as_slice(), &cid, &kem_ct, &ct].concat());
+    b64(&[kem_ct.as_slice(), &sig, &ct].concat())
 }
 
 fn test_owner() -> Value {
@@ -224,7 +235,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
         json!({"t": "mbox.item", "seq": 2, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000}),
         json!({"t": "mbox.item", "seq": 3, "from": b64(stranger.verifying_key().as_bytes()), "nonce": nonce, "d": blob, "exp": 0}),
         json!({"t": "open", "link": "L1", "dk": b64(stranger.verifying_key().as_bytes()), "pair": false}),
-        json!({"t": "data", "link": "L1", "m": {"t": "hello", "v": 1, "dk": dk}}),
+        json!({"t": "data", "link": "L1", "m": {"t": "hello", "v": 2, "dk": dk}}),
     ];
 
     let base = fake_cloud(fake.clone(), hub.clone()).await;
@@ -461,6 +472,7 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         held: None,
         ready: true,
         retried: false,
+        outage: None,
     };
     (session, out_rx)
 }
@@ -512,20 +524,20 @@ impl RelayPhone {
     }
 
     async fn hello(&mut self, hub: &Hub) {
-        let ek = StaticSecret::from(crypto::random::<32>());
-        let ek_pub = crypto::x25519_pub(&ek);
+        let ek = crypto::KemSecret::generate();
+        let ek_pub = ek.public();
         let n = crypto::random::<32>();
         let dk = self.key.verifying_key().to_bytes();
         let cid = hub.identity.cid_raw();
         let sig = crypto::sign(&self.key, &crypto::hs1_input(&cid, &dk, &ek_pub, &n));
-        self.send(json!({"t": "hello", "v": 1, "dk": b64(&dk), "ek": b64(&ek_pub),
+        self.send(json!({"t": "hello", "v": 2, "dk": b64(&dk), "ek": b64(&ek_pub),
             "n": b64(&n), "sig": b64(&sig), "pair": false}))
             .await;
         let w = self.wire().await;
-        let ek_h: [u8; 32] = crypto::unb64_n(w["ek"].as_str().unwrap()).unwrap();
-        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ek_h);
+        let ct = crypto::unb64(w["ct"].as_str().unwrap()).unwrap();
+        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ct);
         crypto::verify(&hub.identity.sign_pub(), &th, &crypto::unb64_n(w["sig"].as_str().unwrap()).unwrap()).unwrap();
-        let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).unwrap(), &th);
+        let keys = crypto::channel_keys(&ek.decapsulate(&ct).unwrap(), &th);
         self.sealer = Some(crypto::Sealer::new(keys.d2h));
         self.opener = Some(crypto::Opener::new(keys.h2d, 16 << 20));
     }

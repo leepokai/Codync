@@ -1,9 +1,9 @@
 //! Every bot's work on one page: each bot's name, under it the rows of its Details page's Threads and Event box.
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, put, row, theme, u};
+use super::{App, Buffer, Rect, centered, footer, frame_box, outside_note, put, row, theme, u};
 use crate::tui::app::counts;
 use crate::tui::l10n::tr;
-use crate::tui::manage::{AllWork, AllWorkRow, Offers, WorkAct};
+use crate::tui::manage::{AllWork, AllWorkRow, DetailRow, Offers, WorkAct};
 use crate::tui::md::truncate;
 use crate::tui::view::work_row;
 
@@ -32,8 +32,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
         }
         lines.push(Some(i));
     }
+    let picked = match rows.get(cursor) {
+        Some(AllWorkRow::Task(_, task)) => Some(task),
+        _ => None,
+    };
     // The page can outgrow the sheet: it starts as far down as keeps the picked row in sight.
-    let room = usize::from(inner.height.saturating_sub(2));
+    let room = usize::from(outside_note(buf, inner, picked).saturating_sub(inner.y));
     let picked_line = lines.iter().position(|line| *line == Some(cursor)).unwrap_or(0);
     let top = (picked_line + 1).saturating_sub(room);
     for (y, line) in lines.iter().skip(top).take(room).enumerate() {
@@ -47,7 +51,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
                 put(buf, x + 2, y, inner.right().saturating_sub(x + 2), &counts(&bot.work), t.dim.patch(base));
             }
             AllWorkRow::Task(bot, task) => {
-                let under = Rect::new(inner.x + 2, inner.y, inner.width.saturating_sub(2), inner.height);
+                // A plan says so before its row: here it isn't under a Plans heading.
+                let mut x = inner.x + 2;
+                if matches!(task, DetailRow::Plan(_)) {
+                    x = put(buf, x, y, inner.width.saturating_sub(2), &tr("Plan"), t.dim.patch(base)) + 1;
+                }
+                let under = Rect::new(x, inner.y, inner.right().saturating_sub(x), inner.height);
                 work_row(buf, under, y, (selected, base), app, &bot.id, task);
             }
         }
@@ -119,6 +128,22 @@ mod tests {
         assert!(foot(&p).contains("F First · D Drop · esc"));
         p.on = Some("m1".into());
         assert!(foot(&p).contains("D Drop · esc") && !foot(&p).contains("Cut in"), "nothing of that bot's works");
+    }
+
+    #[tokio::test]
+    async fn a_picked_plan_says_what_its_info_mark_means_over_the_keys() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "Write docs", "status": "working", "thread": "thread-w"},
+            {"id": "p", "title": "Plan it", "status": "working", "thread": "thread-p", "kind": "plan", "seat": false},
+        ]);
+        bot(&mut app, "ada", 1, &work);
+        let note = |lines: &[String]| lines.iter().position(|l| l.contains("ⓘ Outside the limit: It doesn't take"));
+        assert_eq!(note(&page(&app, &AllWork { cursor: 0, on: Some("w".into()) })), None, "a seated thread's");
+        let lines = page(&app, &AllWork { cursor: 0, on: Some("p".into()) });
+        let at = note(&lines).unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(lines[at + 1].contains("beside the threads that do."), "{lines:?}");
+        assert!(lines[at + 2].contains("esc"), "over the keys");
     }
 
     #[tokio::test]

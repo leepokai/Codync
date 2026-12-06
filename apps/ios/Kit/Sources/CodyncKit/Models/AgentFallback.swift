@@ -26,6 +26,16 @@ public struct BotFallback: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case backend, command, loginProfile, model, modelOptions }
 
+    /// A model as the chain compares it: nil, empty and `default` are all the agent's default (the host's `step_key`).
+    public static func chainModel(_ model: String?) -> String? {
+        model.flatMap { $0.isEmpty || $0 == "default" ? nil : $0 }
+    }
+
+    /// Whether `other` is the same step: the same login on the same model. One login comes again on another model.
+    public func sameStep(_ other: BotFallback) -> Bool {
+        login == other.login && Self.chainModel(model) == Self.chainModel(other.model)
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         backend = try c.decode(String.self, forKey: .backend)
@@ -61,6 +71,10 @@ public struct AgentStep: Codable, Hashable, Sendable {
     public var reason: String?
     /// The bot's own login rests no more: its next message goes back to it. False from an older host.
     public var headBack: Bool
+    /// How the bot's own agent rests: its login, or its own model on it. Nil once it doesn't, and from an older host
+    /// (`hostSaysHeadRest` false), which says only the login's in `resting`.
+    public var headRest: HeadRest?
+    public var hostSaysHeadRest = false
 
     public init(step: Int, agent: String, loginProfile: String? = nil, model: String? = nil, modelOptions: [String: String] = [:],
                 since: Int64 = 0, reason: String? = nil, headBack: Bool = false) {
@@ -85,6 +99,25 @@ public struct AgentStep: Codable, Hashable, Sendable {
         since = (try? c.decodeIfPresent(Int64.self, forKey: .since)) ?? 0
         reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
         headBack = (try? c.decodeIfPresent(Bool.self, forKey: .headBack)) ?? false
+        hostSaysHeadRest = c.contains(.headRest)
+        headRest = (try? c.decodeIfPresent(HeadRest.self, forKey: .headRest)) ?? nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case step, agent, loginProfile, model, modelOptions, since, reason, headBack, headRest
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(step, forKey: .step)
+        try c.encode(agent, forKey: .agent)
+        try c.encodeIfPresent(loginProfile, forKey: .loginProfile)
+        try c.encodeIfPresent(model, forKey: .model)
+        try c.encode(modelOptions, forKey: .modelOptions)
+        try c.encode(since, forKey: .since)
+        try c.encodeIfPresent(reason, forKey: .reason)
+        try c.encode(headBack, forKey: .headBack)
+        if hostSaysHeadRest { try c.encode(headRest, forKey: .headRest) }
     }
 }
 
@@ -105,8 +138,10 @@ extension Bot {
     /// Its chat on a fallback, for the message box's ↪, dot and status row; nil on its own agent.
     public var fallbackRun: FallbackRun? {
         guard let step = agentStep else { return nil }
+        // The host says how the head rests, its own model's rest included; an older host, the login's alone.
+        let headRest = step.hostSaysHeadRest ? step.headRest : rest(of: login).map { HeadRest(until: $0.until, reason: $0.reason) }
         return FallbackRun(on: AgentLogin(backend: step.agent, loginProfile: step.loginProfile), head: login,
-                           headRest: rest(of: login).map { HeadRest(until: $0.until, reason: $0.reason) }, headBack: step.headBack)
+                           headRest: headRest, headBack: step.headBack, models: (step.model, model))
     }
 }
 
@@ -128,20 +163,25 @@ public struct FallbackRun: Hashable, Sendable {
     public var head: AgentLogin
     public var headRest: HeadRest?
     public var headBack: Bool
+    /// The step's model and the head's: what tells two steps on one login apart.
+    public var onModel: String?
+    public var headModel: String?
 
-    public init(on: AgentLogin, head: AgentLogin, headRest: HeadRest? = nil, headBack: Bool = false) {
+    public init(on: AgentLogin, head: AgentLogin, headRest: HeadRest? = nil, headBack: Bool = false,
+                models: (on: String?, head: String?) = (nil, nil)) {
         self.on = on
         self.head = head
         self.headRest = headRest
         self.headBack = headBack
+        onModel = models.on
+        headModel = models.head
     }
 
     /// The status row over a message box's model list: "Using Codex: Claude Code reached its usage limit, resets 3:00 PM",
     /// or once the head recovered, "Claude Code has recovered; your next message goes back to it". `name` says what to
     /// call a login, `own` naming the computer's own login by its login profile too (two logins of one agent).
     public func status(now: Date = .now, name: (AgentLogin, _ own: Bool) -> String) -> FallbackPhrase {
-        let same = on.backend == head.backend
-        let to = name(on, same), own = name(head, same)
+        let (to, own) = names(name)
         let rest = headRest.flatMap { Date(milliseconds: $0.until) > now ? $0 : nil }
         if headBack || (headRest != nil && rest == nil) {
             return FallbackPhrase(key: "{own} has recovered; your next message goes back to it", values: ["own": own])
@@ -153,6 +193,17 @@ public struct FallbackRun: Hashable, Sendable {
         }
         return FallbackPhrase(key: "Using {to}: {own} reached its usage limit, resets {time}",
                               values: ["to": to, "own": own, "time": RelativeTime.clock(Date(milliseconds: rest.until))])
+    }
+
+    /// What the lines call the step and the head: their logins (`name`; `own` names the computer's own login too when
+    /// both are one agent's), and two models of one login by their models ("Claude Code · opus").
+    public func names(_ name: (AgentLogin, _ own: Bool) -> String) -> (to: String, own: String) {
+        guard on == head else {
+            let same = on.backend == head.backend
+            return (name(on, same), name(head, same))
+        }
+        let login = name(on, false), fallback = L10n.tr("Default")
+        return ("\(login) · \(BotFallback.chainModel(onModel) ?? fallback)", "\(login) · \(BotFallback.chainModel(headModel) ?? fallback)")
     }
 }
 
@@ -242,18 +293,28 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
     }
 }
 
+public extension [BotFallback] {
+    /// The chain behind a head now on `head`, as the host's `chain::behind` keeps it: its steps on the head's login go,
+    /// but a login it has more than once (the user's steps from one model to another) keeps its steps on other models.
+    func behind(_ head: BotFallback) -> [BotFallback] {
+        let onLogin = filter { $0.login == head.login }.count
+        return filter { $0.login != head.login || (onLogin > 1 && !$0.sameStep(head)) }
+    }
+}
+
 public extension BotDraft {
-    /// The bot on `login` (an agent on one of its logins): a fallback on that login goes (a login is in the chain once,
-    /// as the host keeps it). Another agent starts on its default model and keeps the picked mode, which one that lacks
-    /// it runs in its freest mode no freer than that (the host's stand-in).
+    /// The bot on `login` (an agent on one of its logins): a fallback on that login goes (`behind`; a login and model are
+    /// in the chain once, as the host keeps them). Another agent starts on its default model and keeps the picked mode,
+    /// which one that lacks it runs in its freest mode no freer than that (the host's stand-in).
     mutating func setAgent(_ login: AgentLogin) {
         guard self.login != login else { return }
         loginProfile = login.loginProfile
-        fallbacks?.removeAll { $0.login == login }
-        guard backend != login.backend else { return }
-        backend = login.backend
-        model = nil
-        modelOptions = [:]
+        if backend != login.backend {
+            backend = login.backend
+            model = nil
+            modelOptions = [:]
+        }
+        fallbacks = fallbacks?.behind(BotFallback(backend: backend, loginProfile: loginProfile, model: model))
     }
 
     /// Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
@@ -274,11 +335,11 @@ public extension BotDraft {
         threadFallbacks = []
     }
 
-    /// Its threads on `login`, as `setAgent` puts the bot on one: a threads' fallback on that login goes.
+    /// Its threads on `login`, as `setAgent` puts the bot on one: a threads' fallback on that login goes (`behind`).
     mutating func setThreadAgent(_ login: AgentLogin) {
         guard threadAgent?.login != login else { return }
         if threadAgent?.backend == login.backend { threadAgent?.loginProfile = login.loginProfile }
         else { threadAgent = BotFallback(backend: login.backend, loginProfile: login.loginProfile) }
-        threadFallbacks?.removeAll { $0.login == login }
+        if let head = threadAgent { threadFallbacks = threadFallbacks?.behind(head) }
     }
 }

@@ -115,6 +115,12 @@ private class RosterBlock(private val context: Context, val key: String, private
     var naming by remember { mutableStateOf<Naming?>(null) }
     val context = LocalContext.current
     var folded by remember { mutableStateOf(FoldedSections.load(context)) }
+    var openHidden by remember { mutableStateOf(OpenHiddenSections.load(context)) }
+    val toggleHidden = { scope: String ->
+        openHidden = if (scope in openHidden) openHidden - scope else openHidden + scope
+        OpenHiddenSections.save(context, openHidden)
+        Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
+    }
     var pins by remember { mutableStateOf(0) }
     // The search field is open, and what it finds bots by.
     var searching by remember { mutableStateOf(false) }
@@ -230,7 +236,8 @@ private class RosterBlock(private val context: Context, val key: String, private
             if (!grouped) for (state in shown) state.mismatch?.let { mismatch -> item("update:${state.computer.id}") {
                 accounts.store(state.computer.id)?.let { store -> UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
             } }
-            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null }) item("empty") {
+            // Only hidden bots: the Hidden section is the list.
+            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
                 // Computers that turned this phone away count as none: the way on is in Computers.
                 EmptyRoster(canCreate = available.isNotEmpty(), hasComputer = states.any { !app.isStale(it, states) },
                     create = { (online.firstOrNull() ?: available.firstOrNull())?.let { newBot(it.computer.id) } }, showComputers = manage)
@@ -261,10 +268,15 @@ private class RosterBlock(private val context: Context, val key: String, private
                 val owner = owners[id] ?: continue
                 botLines(id, roster, { owner }, menuSections(state.bots), state.supportsSections, folded, several, byStatus, search,
                     rosterActions(roster) { listOf(store) })
+                if (search.isEmpty()) hiddenLines(id, listOf(owner), id in openHidden, several, { toggleHidden(id) }, rosterActions(roster) { listOf(store) })
             }
-            if (mergedList != null && mergedBlock != null) botLines(MERGED, mergedBlock, { bot -> mergedList.owner(bot)?.let { owners[it.computerId] } },
-                menuSections(ordered.flatMap { it.bots }), ordered.any { it.supportsSections }, folded, several, byStatus, search,
-                rosterActions(mergedBlock) { name -> ordered.filter { s -> s.bots.any { it.section == name } }.mapNotNull { accounts.store(it.computer.id) } })
+            if (mergedList != null && mergedBlock != null) {
+                botLines(MERGED, mergedBlock, { bot -> mergedList.owner(bot)?.let { owners[it.computerId] } },
+                    menuSections(ordered.flatMap { it.bots }), ordered.any { it.supportsSections }, folded, several, byStatus, search,
+                    rosterActions(mergedBlock) { name -> ordered.filter { s -> s.bots.any { it.section == name } }.mapNotNull { accounts.store(it.computer.id) } })
+                if (search.isEmpty()) hiddenLines(MERGED, ordered.mapNotNull { owners[it.computer.id] }, MERGED in openHidden, several,
+                    { toggleHidden(MERGED) }, rosterActions(mergedBlock) { emptyList() })
+            }
         }
         }
     }
@@ -292,11 +304,12 @@ private class RosterBlock(private val context: Context, val key: String, private
     toggle: () -> Unit, extensions: () -> Unit) {
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update: "No bots yet" wouldn't be true.
-        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale,
+        // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
+        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
             extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
-            drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot })
+            drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot },
+            reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
     }
 }
@@ -359,6 +372,52 @@ private fun LazyListScope.botLines(prefix: String, roster: RosterBlock, owner: (
         }
     }
 }
+
+/**
+ * The Hidden section at the bottom of a block (a computer's, or the merged list's under [prefix] [MERGED]): its heading with
+ * [owners]' hidden bots' count (no dot: a hidden bot sends no notifications) and, while [open], their dimmed rows; nothing
+ * while none is hidden. Its rows don't move.
+ */
+private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open: Boolean, several: Boolean, toggle: () -> Unit,
+    actions: RosterActions) {
+    val hidden = hiddenRoster(owners) { it.state.bots }
+    if (hidden.isEmpty()) return
+    item("$prefix:hidden") {
+        SectionHeader(RosterLine.Header(tr("Hidden"), hidden.size, null, folded = !open), toggle, emptyList(), Modifier.animateItem())
+    }
+    if (open) items(hidden, key = { (owner, bot) -> "$prefix:hidden:${owner.state.computer.id}/${bot.id}" }) { (owner, bot) ->
+        Box(Modifier.animateItem()) { HiddenBotRowItem(bot, owner.state, owner.store, several, actions) }
+    }
+}
+
+/** A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again (iOS `hiddenRow`). Never the lead,
+ *  which can't be hidden, so Delete is always offered. */
+@Composable private fun HiddenBotRowItem(bot: Bot, state: AppState, store: AppStore, grouped: Boolean, actions: RosterActions) {
+    val id = state.computer.id
+    Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, preview = {
+        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state) }
+    }) {
+        listOf(
+            MenuItem("Unhide", icon = "eye") {
+                Analytics.capture(AnalyticsEvent.BotUnhiddenFromList)
+                store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
+            },
+        ) + sharedItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
+    }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
+        BotRow(bot, state)
+    }
+}
+
+/** Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not (iOS `sharedItems`). */
+private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOfNotNull(
+    if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
+    else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
+    MenuItem("Mark as read", icon = "checkmark.message") {
+        store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
+    },
+    // A group has no agent session of its own.
+    MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
+)
 
 /**
  * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it. The order
@@ -439,13 +498,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("pinned", !bot.pinned) }, "roster:" + bot.id)
             },
             if (state.supportsSections) sectionMenu(bot, sections, { store.setSection(bot.id, it) }, { actions.newSection(id, bot) }) else null,
-            if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
-            else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
-            MenuItem("Mark as read", icon = "checkmark.message") {
-                store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
-            },
-            // A group has no agent session of its own.
-            MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
+        ) + sharedItems(bot, id, store, actions) + listOfNotNull(
             MenuItem("Make lead agent", icon = "star") {
                 store.command("setLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
             }.takeIf { !bot.lead && bot.kind != "group" && state.supportsLeadChoice },

@@ -4,9 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
-/// there. A leading `/` lists commands (a group's act on its bots), a `/` after a space mid-text the skills; in a group,
-/// typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and files where the computer takes them: no
-/// dictation, commands or call. A new thread's (`start`) takes text only, with what the thread runs on in its row.
+/// there. A leading `/` lists commands (a group's: its bots' skills), a `/` after a space mid-text the skills, each command
+/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
+/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
     /// The message the next send quotes, shown above the field until sent or cancelled.
@@ -31,13 +32,11 @@ struct Composer: View {
     @State private var input = ComposerText()
     /// Programmatic edits must discard indices into the previous string. Keyboard edits
     /// bind directly to `input.text` so SwiftUI can maintain selection and IME composition.
-    /// The draft stays the text that is sent (`/<id> rest`), its leading skill shown as a chip.
+    /// The draft is the text that is sent, its commands' `/<name>` words drawn as capsules (`commandCapsules`).
     private var draft: String {
-        get { input.draft }
-        nonmutating set { input.show(newValue, commands: chipCommands) }
+        get { input.text }
+        nonmutating set { input.replace(with: newValue) }
     }
-    /// Files going out with the next message.
-    @State private var files: [OutgoingFile] = []
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -48,6 +47,8 @@ struct Composer: View {
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
+    /// Files going out with the next message, kept with the draft.
+    private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
     /// The task a thread's box writes to.
     private var threadTask: WorkTask? { thread.flatMap { thread in bot?.work.first { $0.id == thread.taskId } } }
     /// The turn its Stop is for: the chat's own, or the thread's task while it runs.
@@ -61,6 +62,11 @@ struct Composer: View {
         if thread != nil { return !isEmpty && !model.isOffline }
         // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
+    }
+
+    /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
+    private var opensPlans: Bool {
+        thread == nil && start == nil && artifact == nil && bot?.isGroup == false && model.startsPlans
     }
 
     /// A thread takes files only where its host says so (`talkFiles`).
@@ -96,11 +102,14 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The skills a chip may stand for, among the bot's chat's whole `/` list.
-    private var chipCommands: [SlashCommand] {
+    /// The commands a capsule may stand for: the bot's chat's whole `/` list.
+    private var capsuleCommands: [SlashCommand] {
         guard thread == nil, start == nil else { return [] }
         return SlashCommands.all(for: botId, in: model)
     }
+
+    /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
+    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
     /// The `/partial` at the caret, in a bot's or group's own box.
     private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
@@ -109,7 +118,7 @@ struct Composer: View {
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version)
+                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans)
     }
 
     var body: some View {
@@ -120,7 +129,7 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
-                CommandList(commands: commands, agentRegistry: model.agentRegistry, agentName: model.backendName, pick: run)
+                CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -274,21 +283,19 @@ struct Composer: View {
     /// send / stop / call.
     private var box: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let chip = input.chip { SkillChip(command: chip).transition(.opacity) }
-                TextField(input.chip == nil ? placeholder : "", text: $input.text, selection: $input.selection, axis: .vertical)
-                    .lineLimit(1...8)
-                    .font(.body)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                    .pastesImages(pasteTarget)
-                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                    .onSubmit(newline)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .animation(Motion.reduced(Motion.morph, reduceMotion), value: input.chip?.id)
+            TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
+                .lineLimit(1...8)
+                .font(.body)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                .pastesImages(pasteTarget)
+                // Each command it names stands on a capsule where it acts (a skill anywhere, on a host that reads one there).
+                .commandCapsules(capsuleCommands, later: readsMidText, text: input.text)
+                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                .onSubmit(newline)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
             HStack(spacing: 8) {
                 if canAttach { addButton }
                 Spacer(minLength: 0)
@@ -311,12 +318,9 @@ struct Composer: View {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
-        // A draft kept with a skill's command shows its chip once the computer's skills are read (ChatView reads them).
-        .onChange(of: model.installedSkills.map(\.id)) { input.edited(from: input.text, commands: chipCommands) }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, commands: chipCommands) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, commands: capsuleCommands, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
-        .onChange(of: input.selection) { input.keepCaretAfterChipMark() }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -345,7 +349,8 @@ struct Composer: View {
         .padding(.top, 6)
     }
 
-    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too.
+    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
+    /// computer that has plan threads, then Plan, which fills in `/plan `.
     @ViewBuilder private var addButton: some View {
             DropdownMenu {
                 var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
@@ -353,6 +358,13 @@ struct Composer: View {
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
                     items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
                         attachPasted(UIPasteboard.general.itemProviders, from: .menu)
+                    })
+                }
+                if opensPlans {
+                    // What was typed already becomes the topic.
+                    items.append(MenuItem("Plan", icon: SlashCommands.plan.icon) {
+                        if !draft.hasPrefix("/plan ") { draft = "/plan " + draft }
+                        focused = true
                     })
                 }
                 return items
@@ -376,7 +388,7 @@ struct Composer: View {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
-                            files.removeAll { $0.id == file.id }
+                            model.removeComposerFile(file.id, for: draftKey)
                         }
                     }
                 }
@@ -397,16 +409,16 @@ struct Composer: View {
     /// Adds what fits; returns how many were added.
     @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
         guard canAttach else { return 0 }
-        var added = 0
+        var added: [OutgoingFile] = []
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
-            files.append(file)
-            added += 1
+            added.append(file)
         }
-        return added
+        model.addComposerFiles(added, for: draftKey)
+        return added.count
     }
 
     /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
@@ -440,12 +452,14 @@ struct Composer: View {
     private func run(_ command: SlashCommand) {
         guard let bot else { return }
         switch command.action {
-        case .fast:
-            model.toggleFastMode(bot)
-            draft = ""
         case .side:
             fill("side")
-        case .skill(let id), .agent(let id, _):
+        case .newSession:
+            model.newSession(bot.id, via: .command)
+            draft = ""
+        case .plan:
+            fill("plan")
+        case .skill(let id), .agent(let id, _, _):
             fill(id)
         }
         focused = true
@@ -468,16 +482,16 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, members: members, draft: draft, hostVersion: model.hostVersion?.version) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, hostVersion: model.hostVersion?.version,
+                                                                                                   plans: model.startsPlans) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.
         model.setComposerDraft(draft, for: draftKey)
         withAnimation(Motion.reduced(Motion.conversation, reduceMotion)) {
             guard model.sendComposerDraft(to: botId, draft: draftKey, replyTo: artifact?.replyQuote ?? replyingTo,
-                                          files: files, thread: thread) else { return }
+                                          thread: thread) else { return }
             draft = ""
-            files = []
             replyingTo = nil
         }
     }

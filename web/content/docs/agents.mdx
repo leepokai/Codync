@@ -36,7 +36,7 @@ For these agents, Codync knows the command it looks for, how to install it and h
 | OpenCode | `opencode` | `opencode auth login` |
 | Grok Build | `grok` | `grok login --device-auth` |
 | Gemini CLI | `gemini` | run `gemini` and sign in with Google |
-| GitHub Copilot | `copilot` | `copilot login` |
+| GitHub Copilot | `copilot` | `copilot login --device-code` |
 | Qwen Code | `qwen` | run `qwen`, then type `/auth` |
 | Hermes Agent | `hermes` | `hermes acp --setup` to choose a provider and model |
 | goose | `goose` | `goose configure` |
@@ -85,7 +85,7 @@ To run an agent that isn't listed, open the bot's settings, set **Agent** to **C
 
 ## How Codync finds installed agents
 
-The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). When an installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
+The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
 
 Opening **Extensions** checks again, so an agent you installed or signed in to outside Codync shows up without restarting anything.
 
@@ -109,7 +109,7 @@ When an install finishes, fails or stops at a question while its sheet is closed
 
 ### Node.js
 
-Some agents run through an adapter that needs Node.js, such as Claude Code, Codex and Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
+Some agents run through an adapter that needs Node.js, such as Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
 
 ### Signing in
 
@@ -149,7 +149,7 @@ In the bot's settings, under **Agent**:
 
 - **Model:** **Default** uses the agent's own default. The list shows the models the agent reports for the computer's sign-in. It opens on the list the computer read last and updates by itself when the agent reports a new one; to read it again now, use the refresh button on the desktop or pull the list down on the phones. If an agent doesn't report a model list, leave Default or type a model ID.
 - **Reasoning effort:** expand the Agent row to see the selected model’s supported levels. The row shows the level in use: until you change it, the agent’s own level (or the middle one if the agent doesn’t name one). Moving back to the agent’s own level removes this bot’s override, so it follows the agent again. An agent that doesn’t name one of its levels as its own, such as Claude Code, keeps the level you saved until you change the model. Each bot keeps its own choice across sessions, including when its model is Default, without changing the shared CLI settings. Available levels come from the agent, so they can differ by model.
-- **Fast mode:** a switch shown when the agent offers it for the model. Claude Code and Codex do. You can also type `/fast` in the chat.
+- **Fast mode:** a switch shown when the agent offers it for the model. Claude Code and Codex do. On the desktop it is also the Standard / Fast choice at the bottom of the model's panel in the message box, and on iPhone and Android a switch in that panel.
 
 On desktop and iPhone, the collapsed Agent row summarizes the agent, model, effort and Fast mode. Expand it to access all settings. Click the agent or model to search; selecting a model closes only the search list. The refresh control is beside the search field. In the terminal, use the Agent, Model and model-option fields with the keyboard.
 

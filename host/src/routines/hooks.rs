@@ -21,7 +21,8 @@ pub enum Refused {
     /// Unknown routine or wrong key: told apart nowhere, so ids can't be probed.
     Unauthorized,
     Paused,
-    /// `MAX_QUEUED` runs of the routine already wait; the sender (or the cloud queue) tries again later.
+    /// As many runs of the routine wait as its bot's `limits.routineQueue` (or the hidden `HARD_QUEUED`) allows; the
+    /// sender (or the cloud queue) tries again later.
     Busy,
     Invalid(String),
 }
@@ -46,7 +47,7 @@ impl std::fmt::Display for Refused {
         match self {
             Self::Unauthorized => f.write_str("invalid webhook key or signature"),
             Self::Paused => f.write_str("routine is paused"),
-            Self::Busy => write!(f, "routine has {} runs queued; try again later", super::MAX_QUEUED),
+            Self::Busy => f.write_str("routine has as many runs queued as it may hold; try again later"),
             Self::Invalid(why) => f.write_str(why),
         }
     }

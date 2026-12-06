@@ -12,7 +12,7 @@ import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
 import { Bubble } from './ChatRows'
 import { REWIND_ACTION, rewindItem } from './rewind'
-import { copyMessageText } from './use-image-actions'
+import { textCopyItem } from './use-image-actions'
 import './work.css'
 
 /**
@@ -54,18 +54,23 @@ export function ThreadReadFailed({ error, retry }: { error: string | null; retry
 
 /** What the host told the thread (its task and brief), folded under one line. */
 export function Told({ entry }: { entry: Entry }) {
+  return <Folded label="What it was told" text={entry.data.text ?? ''} />
+}
+
+/** Text the thread started with but nobody typed to it here, folded under `label` (a phrase to look up). */
+export function Folded({ label, text }: { label: string; text: string }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
   return (
     <div className="work-thread-told">
       <button className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Text size="subheadline" tone="secondary">{tr('What it was told')}</Text>
+        <Text size="subheadline" tone="secondary">{tr(label)}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
       </button>
       <Reveal show={open}>
-        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{entry.data.text ?? ''}</Text>
+        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{text}</Text>
       </Reveal>
     </div>
   )
@@ -78,7 +83,7 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={() => [{ title: 'Copy', icon: 'square.on.square', action: () => copyMessageText(entry) }, ...(rewind ? [rewindItem(rewind)] : [])]}>
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : [])]}>
           {entry.data.text}
         </Bubble>
       ) : null}

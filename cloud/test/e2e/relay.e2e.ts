@@ -41,6 +41,8 @@ async function startHost() {
     CODYNC_DEVICE_CERT_KEY: local.certPub,
     CODYNC_AGENT_CHECKS: "off",
     CODYNC_AGENT_SHIMS: "off",
+    // Online by its own port, whatever this machine's network (`fallback::network`).
+    CODYNC_NET_PROBE: `127.0.0.1:${hostPort}`,
   });
   await waitFor("host /health", () => fetch(`http://127.0.0.1:${hostPort}/health`).then((r) => r.ok || undefined).catch(() => undefined), 30_000);
 }
@@ -104,7 +106,10 @@ async function main() {
   // 6c: the normal reconnect is not a pairing socket, so it isn't capped at 16 messages.
   let ch = await phone.relay(CLOUD, computerId, pairing.signKey);
   const hello = await ch.call("hello", {});
-  check(hello.computerId === computerId && hello.boxKey === ref.b64url(pairing.boxKey), "inner hello returns computerId and boxKey");
+  // The link has no `bk` (parsePairing refuses one): the mailbox key comes from the inner hello only (§3.3).
+  const boxKey = ref.unb64url(hello.boxKey ?? "");
+  check(hello.computerId === computerId && boxKey.length === ref.XWING_PUBLIC, "inner hello returns computerId and a 1216-byte X-Wing boxKey");
+  const mailbox = { signKey: pairing.signKey, boxKey };
   for (let i = 0; i < 20; i++) await ch.call("hello", {});
   check(true, "more than 16 messages on the regular link");
 
@@ -137,9 +142,9 @@ async function main() {
   await stop(host!);
   await ch.wire.next((m) => m.t === "presence" && m.online === false, "presence offline");
   check(true, "device saw presence online:false");
-  phone.mailboxPut(ch.wire, pairing, bot, "queued hello", "e2e-mbox-1");
+  phone.mailboxPut(ch.wire, mailbox, bot, "queued hello", "e2e-mbox-1");
   check((await ch.wire.next((m) => m.t === "mbox.ok", "mbox.ok")).nonce === "e2e-mbox-1", "queued");
-  phone.mailboxPut(ch.wire, pairing, bot, "never mind", "e2e-mbox-2");
+  phone.mailboxPut(ch.wire, mailbox, bot, "never mind", "e2e-mbox-2");
   await ch.wire.next((m) => m.t === "mbox.ok", "mbox.ok 2");
   ch.wire.send({ t: "mbox.cancel", nonce: "e2e-mbox-2" });
   check((await ch.wire.next((m) => m.t === "mbox.cancelled", "cancelled")).nonce === "e2e-mbox-2", "second one cancelled");

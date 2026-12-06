@@ -54,6 +54,11 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_VAULT", "folder")
             // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
             .env("CODYNC_AGENT_SHIMS", "off")
+            // And reads itself as online, so an agent's failure never depends on the machine's network
+            // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
+            .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
+            // And keeps a plan thread's throwaway copies with `home`, out of the computer's cache folder.
+            .env("CODYNC_PLAN_COPIES", home.join("plan-copies"))
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))
@@ -103,8 +108,9 @@ pub async fn ready(base: &str, home: &Path) -> Result<(), String> {
 /// test's own limit (launchd gives `HOST_EXIT`, 40 s): an agent's background program keeps the host
 /// waiting its whole 10 s exit grace.
 pub fn stop(child: &mut Child) {
-    // Where no `kill` delivers it (Windows), waiting would only delay the kill.
-    let signalled = Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
+    // Windows has no signal to ask with, and Git Bash's `kill` reads the number as one of its own process ids, so it
+    // can end another process (the test runner itself): there the child is killed at once.
+    let signalled = cfg!(unix) && Command::new("kill").arg(child.id().to_string()).status().is_ok_and(|s| s.success());
     let deadline = Instant::now() + if signalled { Duration::from_secs(20) } else { Duration::ZERO };
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {
@@ -175,6 +181,23 @@ pub fn fixture_command(fixture: &str, args: &str) -> String {
 /// The command of a program that listens on `port` of this computer until it's stopped.
 pub fn port_server(port: u16) -> String {
     fixture_command("port_server.py", &port.to_string())
+}
+
+/// Claude Code's status line reports `five_hour` percent of its 5-hour window used, resetting in an hour.
+pub async fn claude_statusline(base: &str, token: &str, five_hour: f64) {
+    let resets_at =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is past 1970").as_secs()
+            + 3600;
+    let response = reqwest::Client::new()
+        .post(format!("{base}/ingest/statusline"))
+        .bearer_auth(token)
+        .json(
+            &serde_json::json!({"rate_limits": {"five_hour": {"used_percentage": five_hour, "resets_at": resets_at}}}),
+        )
+        .send()
+        .await
+        .expect("the request reaches the server");
+    assert!(response.status().is_success());
 }
 
 /// What a client holds after the event stream's catch-up: `{"rev", "bots": [...], "entries": [...]}`,

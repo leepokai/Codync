@@ -2,9 +2,10 @@
 
 The user's computers join private networks, and a bot on one messages a bot on another the way bots on one
 computer already do ([bot collaboration](bot-collaboration.md)). A computer can be in several networks (`home`,
-`work`), each kept apart ([several networks](#several-networks)). The apps mark it **Beta**. The network is the `codync-network` crate
+`work`), each kept apart ([several networks](#several-networks)). The network is the `codync-network` crate
 (`host/crates/network`, its own [README](../../host/crates/network/README.md)): peer to peer over QUIC
-([iroh](https://iroh.computer)), with no Codync server involved. It is off until the user creates or joins a network.
+([iroh](https://iroh.computer)), with no Codync server involved. Two computers agree on the hybrid post-quantum key
+exchange `X25519MLKEM768` (a computer on a host from before 2.58.1 falls back to classical X25519 with it). It is off until the user creates or joins a network.
 Why it is built this way, the options weighed and what comes next: [design](../design/codync-network.md).
 
 ## Set it up
@@ -144,9 +145,10 @@ that was off learns of a removal.
   elsewhere is reached by asking a local one. The network screens list them under their computer.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
-  reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop limit counts
+  reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
   across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
-  8 handoffs per chain, a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
+  8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
+  [usage brake](bot-collaboration.md#limits)), a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
   10 minutes refused. A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
@@ -226,7 +228,7 @@ that was off learns of a removal.
   session answers with `message_bot` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
   sender's request, which that computer takes since it asked; `message_bot` says `delivered`, or `queued` when the
   other computer is away or slow. A session may never answer, so a request to one (an agent that computer doesn't
-  offer as a Codync bot) doesn't hold one of the asker's 16 running slots. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
+  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `message_bot` to a session's address leaves a
   letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the bot's exchange notice
@@ -234,7 +236,7 @@ that was off learns of a removal.
   reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
-  request is checked like any other (the bot's turn, the hop limit) but holds no running slot. A bot's request to a
+  request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
   session on another computer goes as a letter like any other, and the session's answer comes back the same way.
   Kept in memory: after a host restart the session's answer reaches the bot as a new request, and an answer the bot
   hadn't taken yet (it was busy) is lost, its notice already completed.
@@ -244,8 +246,9 @@ that was off learns of a removal.
   inbox socket and token Claude Code gives its own children (`codync_network::post_to_own_claude_session`): an idle
   session starts a turn on it. A message written mid-turn didn't reach the turn in testing, so it waits for idle.
   Claude Code itself frames it as from "another Claude session" with its own rules against escalation. Confirmed
-  (`told`, `push`) only once written. A session is woken at most `WAKES_PER_HOUR` (12) times an hour, so two
-  sessions answering each other can't keep each other working unattended; a wake counts once confirmed, and past that the session isn't woken
+  (`told`, `push`) only once written. With the computer's **Limit session wake-ups** on (the Network page's Limits card, `sessionWakes`, off by default,
+  12 an hour unless moved: [usage brakes](usage-limits.md#usage-brakes)), a session is woken at most that many times
+  an hour, so two sessions answering each other can't keep each other working unattended; a wake counts once confirmed, and past that the session isn't woken
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).

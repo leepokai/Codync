@@ -49,7 +49,7 @@ private final class CertificateCloudStub: URLProtocol {
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [CertificateCloudStub.self]
-    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: .init()),
+    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: try! .init()),
                             session: URLSession(configuration: config)) { "token" }
     let storage = SharedStore.Context(accountID: "account", suite: suite)
     let accounts = AccountStore(storage: storage, cloud: cloud)

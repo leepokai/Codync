@@ -39,9 +39,24 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "The files are ready."
     timeout: 20000
-- tapOn:
-    text: "chart.png"
-    index: 0
+# The picture opens the viewer. On Android its card is one element ("chart.png, <size>") with the picture at its
+# leading edge, so the tap goes to the picture's spot once the card is there, as in image-viewer.yaml.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "chart.png"
+          index: 0
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "chart.png, .*"
+          timeout: 20000
+      - tapOn:
+          point: "25%,31%"
 - extendedWaitUntil:
     visible: "Copy image"
     timeout: 10000
@@ -58,6 +73,12 @@ onFlowComplete:
     timeout: 10000
 # Text still pastes as text and attaches nothing: copy a word typed in the field, clear it, paste it back.
 - inputText: "pastedword"
+# Android's keyboard suggests the word too: with it up, the long press can land on the suggestion, which selects nothing.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - longPressOn: "pastedword"
 - tapOn: "Select All"
 - tapOn: "Copy"

@@ -156,9 +156,9 @@ Clerk user ID on both devices.
 
 On 2026-09-30, the production dashboard confirmed a successful Apple registration
 with a private relay address. The subsequent native `/v1/devices` and
-`/v1/computers` requests failed with 401 because the Worker's `CLERK_SECRET_KEY`
+`/v1/computers` requests failed with 401 because the Cloudflare Worker's `CLERK_SECRET_KEY`
 contained the dashboard's abbreviated value. The complete key was verified
-against production JWKS and stored in the Worker. Relaunching the Release build
+against production JWKS and stored in the Cloudflare Worker. Relaunching the Release build
 on the physical iPhone restored the Apple session, and both endpoints returned
 200 without warnings. The cloud API regression tests
 cover native device registration and computer listing with both an absent email
@@ -281,12 +281,38 @@ A changed host key or a different computer ID blocks the connection. Sign-in is 
 ssh-agent only (`BatchMode`: nothing prompts for a password or passphrase); a refused key
 stops with a message instead of retrying. The remote command searches Homebrew,
 `~/.local/bin` and the Mac app bundle for `codync-host` too, since `sh -l` doesn't read
-`~/.zprofile`. At launch the app removes tunnels a crashed or force-quit copy left behind.
+`~/.zprofile`.
+
+A computer that doesn't answer is offline, never "not installed". ssh's `ConnectTimeout` covers only the TCP
+connect, so a computer that sleeps or drops off the network mid sign-in hangs ssh until `run` kills it (30 s, status
+-1): that, ssh's own 255 and an empty host-key scan retry with backoff (1 s doubling to 30 s, jittered; the user's
+*Connect*, or *Reconnect* on the computer's heading, starts over at once). Only a session that ran and found no host (exit 127, or 0 with no identity) means
+*not installed* (`readInfo` in `main/ssh-parse.ts`), and only for a computer that never connected: one whose
+`computerId` is remembered keeps retrying (`hostMissing`: "codync-host on {name} isn't answering", which names
+`codync-host install` for a host that was really removed), since a host mid-update or a computer still waking looks
+the same. While its tunnel reconnects (connecting or retrying), a remembered computer stays in the window's list with
+its bots, as **Offline** (`sshComputers` in `shared/ssh-startup.ts`; its store reads an `AwayTransport` and restarts
+its stream when the tunnel is back); Disconnect, Remove or a stop that needs the user (failed, confirm host key) takes
+it out, back to a pending row with its reason (`sshPending`). A second profile of the same computer never replaces
+the one whose tunnel is up. `ssh_connect_problem`
+(`unreachable`, `host_missing`, `not_installed`) is sent once per change of reason.
+
+At launch the app removes tunnels a crashed or force-quit copy left behind.
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,
 so development sandboxes stay separate. Windows inspects native OpenSSH
 processes and terminates only tunnels whose executable and quoted known-hosts
 path match this app. It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
+
+Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the
+post-quantum key exchanges (`mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`) ahead of the host's
+`ssh -G`-resolved `KexAlgorithms` (falling back to `^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` only
+when nothing was resolved) whenever the local `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9+; asked once per
+run of the app; `signInKex` in `ssh-process.ts`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts
+classical `ecdh-sha2-nistp256` first, so without it a Mac's tunnel was P-256 even to a server with ML-KEM; carrying the
+host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server.
+Windows' built-in OpenSSH and older Linux ones don't list it and keep their own order (an unknown name would make ssh
+refuse to start); a server without ML-KEM gets the next exchange both sides have.
 
 The remote shell decides the command lines. Before asking for the identity, the app sends one probe,
 `echo %OS% $env:OS`, that `cmd.exe`, PowerShell and a POSIX shell all accept and answer differently

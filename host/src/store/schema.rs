@@ -185,6 +185,17 @@ fn migrate_7(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A bot's room thread in a group (`thread-room-`) became its group chat there (`chat::group::chats`), under a new id: the old rows go, with
+/// their transcripts (the room's words are in the group's own) and turn counts. Each start checks, so it is cheap once
+/// none are left.
+fn drop_room_threads(c: &Connection) -> Result<()> {
+    let old = "thread-room-";
+    c.execute(&format!("DELETE FROM entries WHERE bot_id GLOB '{old}*'"), [])?;
+    c.execute(&format!("DELETE FROM bots WHERE id GLOB '{old}*'"), [])?;
+    c.execute(&format!("DELETE FROM kv WHERE k GLOB 'room.turns.{old}*' OR k GLOB 'group.work.notes.*'"), [])?;
+    Ok(())
+}
+
 fn ensure_no_account(c: &Connection) -> Result<()> {
     let has: bool =
         c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'no_account'", [], |r| {
@@ -380,7 +391,9 @@ impl Store {
              CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);",
         )?;
         c.execute_batch(super::archive::TABLES)?;
+        c.execute_batch(super::plans::TABLES)?;
         migrate(&c)?;
+        drop_room_threads(&c)?;
         codync_mem::schema::migrate(&c)?;
         let secret_key = if path == Path::new(":memory:") {
             let mut key = vec![0; 32];
@@ -429,6 +442,39 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
+    }
+
+    #[test]
+    fn only_the_old_room_rows_go_at_start() {
+        let db = temp_db();
+        {
+            let c = Connection::open(&db).unwrap();
+            Store::open(&db).unwrap();
+            for id in ["thread-room-g.b", "thread-1", "groupchat-g.b", "b"] {
+                c.execute("INSERT INTO bots(id, rev, config) VALUES(?1, 1, '{}')", [id]).unwrap();
+                c.execute(
+                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                     VALUES(?1, ?2, 1, 'agent', 0, '{}', 0, 0)",
+                    [format!("e-{id}"), id.to_owned()],
+                )
+                .unwrap();
+            }
+            c.execute_batch(
+                "INSERT INTO kv(k, v) VALUES('room.turns.thread-room-g.b', '3'), ('group.work.notes.g', 'x'),
+                   ('group.chat.turns.groupchat-g.b', '2');",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        let c = s.db.locked();
+        let ids = |sql: &str| -> Vec<String> {
+            let mut q = c.prepare(sql).unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(ids("SELECT id FROM bots ORDER BY id"), ["b", "groupchat-g.b", "thread-1"]);
+        assert_eq!(ids("SELECT bot_id FROM entries ORDER BY bot_id"), ["b", "groupchat-g.b", "thread-1"]);
+        let kv = ids("SELECT k FROM kv WHERE k GLOB '*turns*' OR k GLOB 'group.*' ORDER BY k");
+        assert_eq!(kv, ["group.chat.turns.groupchat-g.b"]);
     }
 
     #[test]

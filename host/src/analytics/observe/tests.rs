@@ -446,6 +446,27 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!(p["slowNearLimit"], json!(true));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": false})).unwrap();
     assert!(p.get("slowNearLimit").is_none(), "off already");
+    let (_, p) = observe_call(
+        &hub,
+        &Caller::Local,
+        "updateBot",
+        &json!({"id": "b1", "pauseNearLimit": true, "pauseNearLimitPercent": 80}),
+    )
+    .unwrap();
+    assert_eq!((&p["pauseNearLimit"], &p["pauseNearLimitPercent"]), (&json!(true), &json!(80)));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimitPercent": 75})).unwrap();
+    assert!(p.get("slowNearLimitPercent").is_none(), "75 already");
+    let limits = json!({"waitingTasks": {"on": true, "at": 20}, "groupRounds": {"on": false, "at": 5}, "newer": {}});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "limits": limits})).unwrap();
+    assert_eq!((&p["waitingTasks"], &p["groupRoundsAt"]), (&json!(true), &json!(5)));
+    assert!(p.get("waitingTasksAt").is_none() && p.get("groupRounds").is_none(), "unchanged: 20, off");
+    let wakes = json!({"on": true, "at": 6});
+    let (e, p) = observe_call(&hub, &Caller::Local, "setSessionWakes", &wakes).unwrap();
+    assert_eq!(
+        (e, &p["setting"], &p["on"], &p["at"]),
+        (Event::SettingChanged, &json!("session_wakes"), &json!(true), &json!(6))
+    );
 
     let card = json!({"status": "pending", "options": [{"optionId": "o1", "name": "Allow", "kind": "allow_always"}]});
     let e =
@@ -573,4 +594,17 @@ fn a_stop_says_whether_the_user_pressed_stop_or_esc_twice() {
     assert_eq!(other.1["via"], "button", "only a fixed name");
     let thread = props("stopWork", &json!({"botId": "b1", "taskId": "t", "via": "doubleEsc"})).expect("tracked");
     assert_eq!(thread.1["via"], "double_esc");
+}
+
+#[test]
+fn a_new_session_names_where_it_was_started_with_a_fixed_word() {
+    let via = |b: Value| {
+        let (event, p) = props("newSession", &b).expect("tracked");
+        assert_eq!(event, Event::SessionReset);
+        p["via"].clone()
+    };
+    assert_eq!(via(json!({"botId": "b1", "via": "command"})), "command");
+    assert_eq!(via(json!({"botId": "b1", "via": "menu"})), "menu");
+    assert_eq!(via(json!({"botId": "b1"})), "menu", "a client from before `/new`");
+    assert_eq!(via(json!({"botId": "b1", "via": "something else"})), "menu", "never the value as sent");
 }

@@ -151,7 +151,7 @@ private fun providerName(id: String) = when (id) { "claude" -> "Claude Code"; "c
 
 /** Claude keeps its orange; Codex gets its blue in gauges; everyone else is ink. */
 private fun gaugeTint(context: Context, id: String): Int = when (id) {
-    "claude" -> 0xFFD97757.toInt()
+    "claude" -> claudeOrange.toArgb()
     "codex" -> if (dark(context)) 0xFF70ACDC.toInt() else 0xFF326FAD.toInt()
     else -> ink.getColor(context).toArgb()
 }
@@ -166,9 +166,9 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val logo = agentIconRes(provider.logoRegistry)
             if (WidgetStore.originalIcons(context) && logo != null) Image(ImageProvider(logo), provider.name, GlanceModifier.size(22.dp),
-                colorFilter = ColorFilter.tint(if (provider.id == "claude") ColorProvider(day = Color(0xFFD97757), night = Color(0xFFD97757)) else ink))
+                colorFilter = ColorFilter.tint(agentBrand(provider.logoRegistry)?.let { ColorProvider(day = it.color, night = it.color) } ?: ink))
             else Face(context, if (provider.id == "codex") "hex" else "blob", "gray", 22.dp,
-                highlight = if (provider.id == "claude") 0xFFD97757.toInt() else null)
+                highlight = if (provider.id == "claude") claudeOrange.toArgb() else null)
             Spacer(GlanceModifier.width(7.dp))
             Text(provider.name, GlanceModifier.defaultWeight(), style = style(13f, ink, FontWeight.Medium), maxLines = 1)
             if (layout != ProviderLayout.Small) Text(phrase("Usage"), style = style(10f, secondary, FontWeight.Medium))

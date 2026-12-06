@@ -167,7 +167,10 @@ a warm one as a write the size of the new message.
   (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
   life plus 5 minutes (10 or 65 minutes; `CacheLife` learned from turns, or Claude's from its sign-in;
   `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
-  runs, waits or is queued, sessions that can't reopen, detached background work.
+  runs, waits or is queued, sessions that can't reopen, detached background work. Reported background work that ends
+  restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
+  ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
+  minutes (and checks every second) for tests.
 - **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
   still has an idle compaction ahead (over 100k on a one-hour cache, Early or a set size) waits past its stop until
   that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of
@@ -184,12 +187,14 @@ a warm one as a write the size of the new message.
 ## Recommendation
 
 1. **Measured** for Claude and Codex ([measured](#measured-does-a-reopened-session-read-the-cache)), written into
-   [claude-agent-acp](../upstream-agents/claude-agent-acp.md) and [codex-acp](../upstream-agents/codex-acp.md).
+   [Claude Code](../upstream-agents/claude-code.md) and [Codex](../upstream-agents/codex.md).
    Left: OpenCode, Gemini, Copilot, Cursor, and Claude on an API key.
 2. **Built** for bots' own agents ([built](#built)): `cache_life + 5 minutes` from the last turn's end (options 1 + 2),
    and 10 minutes for Claude, whose resume keeps the prefix (option 3). Left: turning `resume_reads_cache` on for
    Codex once more and larger sessions show the same.
-3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done.
+3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done. Now part of
+   [thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md#idle-stop-detach-and-kill), which also limits the
+   30-minute idle stop for working threads to those waiting on an answer (`awaiting`).
 4. **Built** as "don't stop an agent with an idle compaction coming inside the cache life" ([built](#built)), so
    compaction never relaunches an agent.
 5. **No keep-warm pings.** A per-bot override (option 4) only if users ask for it.
@@ -197,7 +202,7 @@ a warm one as a write the size of the new message.
    field on the first turn after a reopen saying whether it read the cache, so a PostHog chart shows cold resumes per
    agent. Until then the 10-minute stop for Claude is a known risk: a Claude Code release that changes the resumed
    prefix makes every next message after it cold, and only `turn usage` in `host.log` shows it
-   ([claude-agent-acp](../upstream-agents/claude-agent-acp.md#prompt-cache-across-a-reopen)).
+   ([Claude Code](../upstream-agents/claude-code.md#prompt-cache-across-a-reopen)).
 
 ## Interactions
 

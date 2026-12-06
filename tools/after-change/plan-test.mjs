@@ -1,7 +1,7 @@
 // Self-check for the after-change tier rules and test picking, and for the workflow's routing on each tier:
 //   node tools/after-change/plan-test.mjs
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -78,6 +78,8 @@ p = run(['relay/src/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'standard' && p.e2e.walk, `a raised tier walks: ${p.e2e.walk}`)
 p = run(['host/src/api/events.rs'], { atLeast: 'full' })
 check(p.e2e.platforms === 'all', `asking for full gets every platform even when the diff already is full: ${p.e2e.platforms}`)
+p = run(['host/src/remote/crypto.rs'])
+check(p.tier === 'full', `the host's handshake, push and mailbox crypto is the wire: ${p.tier}`)
 p = run(['apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt'])
 check(p.tier === 'full', `Android's client is the wire: ${p.tier}`)
 p = run([{ path: 'host/src/import/export-skill.md', lines: 100 }])
@@ -94,7 +96,17 @@ check(!versionOnly('host/src/compat.rs', '-let version = 1\n+let version = 2'), 
 
 // Every rule names paths that exist, and every Maestro flow has a tag to be picked by.
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const tracked = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv }).split('\n')
+// The pre-commit hook runs this in a copy of the staged tree outside any repository: there every file is a tracked one.
+const listTracked = () => {
+  try {
+    return execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')
+  } catch {
+    return readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name).slice(root.length))
+  }
+}
+const tracked = listTracked()
 for (const r of RULES) check(tracked.some((f) => r.test.test(f)), `rule ${r.area} ${r.test} matches a tracked path`)
 check(classify('apps/desktop/src/main/index.ts').full, 'classify finds the main process')
 for (const f of inventory(root).flows) check(f.tags.length, `flow ${f.name} has tags`)
@@ -148,26 +160,34 @@ const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
 const flow = async (args, planned, answers = {}) => {
   const calls = []
   const prompts = {}
-  const agent = async (prompt, opts) => {
-    calls.push(opts.label)
-    prompts[opts.label] = prompt
-    if (opts.label.startsWith('plan')) return planned
-    const key = Object.keys(answers).find((k) => opts.label.startsWith(k))
-    if (key) return opts.label.endsWith('(opus)') && answers[key] === null ? null : answers[key]
-    if (opts.label.startsWith('review')) return { findings: [] }
-    if (opts.label.startsWith('e2e')) return { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }] }
+  const opts = {}
+  const agent = async (prompt, o) => {
+    calls.push(o.label)
+    prompts[o.label] = prompt
+    opts[o.label] = o
+    if (o.label.startsWith('plan')) return planned
+    const key = Object.keys(answers).find((k) => o.label.startsWith(k))
+    if (key) return o.label.endsWith('(opus)') && answers[key] === null ? null : answers[key]
+    if (o.label.startsWith('review')) return { findings: [] }
+    if (o.label.startsWith('e2e')) return { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }] }
+    if (o.label === 'docs') return { status: 'none', files: [], why: 'nothing stale' }
     return { applied: [], skipped: [], tests: 'ok' }
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
   const r = await body(args, agent, parallel, () => {}, () => {})
-  return { r, calls, prompts }
+  return { r, calls, prompts, opts }
 }
 
 const lightDocs = run(['docs/a.md'])
 let w = await flow({ change: 'docs' }, lightDocs)
-check(w.calls.join() === 'plan,review:all', `docs: one reviewer, no fix or e2e: ${w.calls}`)
+check(w.calls.join() === 'plan,review:all', `docs: one reviewer, no fix, e2e or docs step: ${w.calls}`)
+check(lightDocs.docsOnly && w.r.docs.status === 'skipped', `a docs-only diff skips the docs step: ${JSON.stringify(w.r.docs)}`)
+check(/docs made stale/.test(w.prompts['review:all']) && !/Docs step after/.test(w.prompts['review:all']), 'a docs-only diff\'s reviewer checks stale docs itself')
+check(!run(['.claude/workflows/after-change.js', 'docs/a.md']).docsOnly, 'a workflow change is not docs only')
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
-check(w.calls.join() === 'plan,review:all,e2e:1', `light code without findings: one reviewer, then its specs: ${w.calls}`)
+check(w.calls.join() === 'plan,review:all,e2e:1,docs', `light code without findings: one reviewer, its specs, then the docs step: ${w.calls}`)
+check(/Docs step after/.test(w.prompts['review:all']), 'a code diff\'s reviewer leaves stale docs to the docs step')
+check(w.opts.docs.model === 'sonnet' && /web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), `a light change's docs step runs on Sonnet and covers the manual and What's New: ${JSON.stringify(w.opts.docs)}`)
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), {
   'review:all': { findings: [{ file: 'a', severity: 'high', summary: 's', failure_scenario: 'f', fix: 'x' }] },
@@ -190,8 +210,15 @@ w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplac
   'fix:e2e': { applied: ['a'], skipped: [], tests: 'ok' },
 })
 check(w.calls.includes('e2e:2') && w.prompts['e2e:2'].includes('macOS: f'), `a fixed e2e failure is walked again alone: ${w.calls}`)
+w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), { 'e2e:1': { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }] } })
+check(!w.calls.includes('docs') && w.r.docs.status === 'skipped', `a failing e2e gets no docs step: ${w.calls}`)
+w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: { status: 'updated', files: ['docs/a.md'], commit: 'abc', why: 'w' } })
+check(w.calls.at(-1) === 'docs' && w.opts.docs.model === undefined && w.r.docs.commit === 'abc', `standard runs the docs step last on the session's model: ${w.calls}`)
+w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: null })
+check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished', `a docs step that answered nothing is unfinished: ${w.r.unfinished}`)
 w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { fix: null })
 check(!w.calls.includes('e2e:1') && w.r.unfinished.includes('fix') && /did not finish/.test(w.r.fix.skipped), `a fix pass that didn't finish is reported, with no e2e after it: ${w.calls} ${w.r.unfinished}`)
+check(!w.calls.includes('docs') && w.r.docs.status === 'skipped', `a fix pass that didn't finish gets no docs step: ${w.calls}`)
 w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { 'review:correctness': null })
 check(w.r.unfinished.includes('review:correctness'), `a reviewer that answered nothing is unfinished: ${w.r.unfinished}`)
 for (const [label, prompt] of Object.entries(w.prompts)) {

@@ -44,14 +44,28 @@ pub fn installed() -> bool {
 /// `git` in `dir`, its arguments still to give.
 pub fn command(git: &Path, dir: &Path) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(git);
-    // The folder only: a `GIT_DIR`, `GIT_INDEX_FILE`… this process inherited (from a git hook, say) would point
-    // git at another repository.
-    for (key, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("GIT_")) {
+    for key in inherited() {
         cmd.env_remove(key);
     }
     // Never a prompt: nobody is there to answer one.
     cmd.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null()).kill_on_drop(true);
     cmd
+}
+
+/// [`command`] for blocking work (off the async workers, `spawn_blocking`): `git` from `PATH` in `dir`.
+pub fn blocking_command(dir: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new("git");
+    for key in inherited() {
+        cmd.env_remove(key);
+    }
+    cmd.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
+    cmd
+}
+
+/// The `GIT_*` variables this process inherited: git is run on a folder only, and a `GIT_DIR`, `GIT_INDEX_FILE`…
+/// from a git hook (say) would point it at another repository.
+fn inherited() -> Vec<std::ffi::OsString> {
+    std::env::vars_os().map(|(k, _)| k).filter(|k| k.to_string_lossy().starts_with("GIT_")).collect()
 }
 
 /// Runs `git <args>` in `dir` and gives what it printed, trimmed. An error when git isn't there, takes longer
@@ -60,6 +74,14 @@ pub async fn run(dir: &Path, args: &[&str], limit: Duration) -> Result<String> {
     tokio::time::timeout(limit, output(dir, args, true))
         .await
         .map_err(|_| anyhow!("git {} took too long", args.first().copied().unwrap_or_default()))?
+}
+
+/// The path `git rev-parse <args>` names (`--git-common-dir`, `--git-path <name>`), as [`run`] in `dir`, made
+/// absolute: git prints it relative to `dir` in a repository's own checkout and absolute in a linked worktree.
+/// Not with `--path-format=absolute`: Git before 2.31 prints that flag back as part of the path.
+pub async fn rev_parse_path(dir: &Path, args: &[&str], limit: Duration) -> Result<PathBuf> {
+    let path = run(dir, &[&["rev-parse"], args].concat(), limit).await?;
+    Ok(dir.join(path))
 }
 
 /// As [`run`], with no time limit, and never stopped, not even when the host stops: for git whose stop would leave

@@ -68,13 +68,32 @@ onFlowComplete:
       - assertVisible: "tab"
 - takeScreenshot: remote-screen-keyboard
 - tapOn: "Rotate"
+# Maestro's iOS view tree doesn't find the rotated page's buttons (its keyboard stays up, as the screenshot shows), so
+# only Android checks the keyboard after the turn.
 - runFlow:
     when:
-      notVisible: "Hide keyboard"
+      platform: Android
     commands:
-      - tapOn: "Keyboard"
-- extendedWaitUntil:
-    visible: "Hide keyboard"
-    timeout: 10000
+      - runFlow:
+          when:
+            notVisible: "Hide keyboard"
+          commands:
+            - tapOn: "Keyboard"
+      - extendedWaitUntil:
+          visible: "Hide keyboard"
+          timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: remote-screen-keyboard-landscape
-- tapOn: "Rotate"
+# Back upright: on iOS by where Rotate sits, for the same reason.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Rotate"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "94%,69%"

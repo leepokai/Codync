@@ -246,6 +246,16 @@ async fn a_failed_dream_still_deletes_its_session() {
         assert!(Instant::now() < deadline, "the failed dream's session wasn't deleted");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    // The memory view tells the failure, with its error, until a run succeeds (#772).
+    loop {
+        let failure = host.memory(&bot).await["dreamFailure"].clone();
+        if failure["failures"].as_u64() >= Some(1) {
+            assert!(failure["error"].as_str().is_some_and(|e| !e.is_empty()), "{failure}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the memory view shows no failure: {failure}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[tokio::test]

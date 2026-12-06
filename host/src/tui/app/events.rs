@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{After, App, Bot, Dir, Entry, Focus, Kind, Msg, Overlay, Status, merge_toggles};
+use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, Status, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
 /// connection began: `seq` grows with insertion, so it predates the window and only arrived because
@@ -184,7 +184,7 @@ impl App {
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
-        self.keep_details_cursor(&new.id, (&old.work, old.max_threads));
+        self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
         let watching = self.selected.as_deref() == Some(new.id.as_str()) && self.chat_visible() && self.term_focused;
         // A member's turn in a group is the group's: it alone says done / needs you.
         if !new.notify || watching || old.away().is_some() || new.away().is_some() {
@@ -319,6 +319,7 @@ impl App {
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.rename_threads = v["renameThreads"] == true;
+                self.plan_threads = v["planThreads"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they

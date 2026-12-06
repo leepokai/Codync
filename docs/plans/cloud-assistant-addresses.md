@@ -30,7 +30,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
 - **Key**: the OAuth client the Clerk token was issued to (`verifyAssistant` returns `{user, client}`). Checked
   2026-11-29 on the dev Clerk with a real Claude CIMD sign-in (Claude Code's metadata document): Clerk's `clientId` is
   the metadata URL itself (`https://claude.ai/oauth/claude-code-client-metadata`), the same for every user, so the
-  Worker keys the assistant by `(account, clientId)`. ChatGPT wasn't signed in on the test browser; OpenAI's docs say
+  Cloudflare Worker keys the assistant by `(account, clientId)`. ChatGPT wasn't signed in on the test browser; OpenAI's docs say
   its CIMD URL is `chatgpt.com/oauth/…/client.json`, one per MCP server. Should it differ per connector install, a
   reinstall shows as a second assistant (`chatgpt-2`) the user can rename or forget; the ChatGPT check runs in A's dev
   e2e once a ChatGPT sign-in is available. The label comes from the known-domain table (or the bare domain), never from
@@ -41,7 +41,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   when nothing is left. Shown as `chatgpt@cloud`, labelled "ChatGPT (chatgpt.com)" in the apps.
 - **Where the name lives**: in the account, so it is the same on every computer: D1
   `assistant_clients(owner_user_id, client_id, address, label, domain, created_at, last_seen_at)`, unique on
-  `(owner_user_id, address)`, and `assistant_retired(owner_user_id, address)`. The Worker assigns it on the client's
+  `(owner_user_id, address)`, and `assistant_retired(owner_user_id, address)`. The Cloudflare Worker assigns it on the client's
   first call, numbered on a clash (`chatgpt-2`, a second client from the same domain), and never gives a retired one
   out again (like a session's address). Per-host names would differ between computers (each host's
   `network_handles` holds different bots), which is why the account, not a host, owns this one fact.
@@ -59,7 +59,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   its mail when the user next talks to it").
 - **Seeing and renaming**: every client's Network page gets a **Cloud assistants** card: each assistant's label,
   address and domain (the unread count comes with B; never letter text). Rename and Forget are host methods
-  (`renameAssistant`, `forgetAssistant`, any paired device, phones included: decision 6), which call the Worker as the
+  (`renameAssistant`, `forgetAssistant`, any paired device, phones included: decision 6), which call the Cloudflare Worker as the
   computer (`POST /v1/host/assistants/rename|forget`, Sig(host), the computer's own account): every client, the
   terminal UI included, reaches them the same way without a Clerk session of its own. A name isn't access, and access
   rules key on the client id (section 3), so a rename changes no permission. The old address is retired. The assistant itself may call `set_name` (only when the user asks, as
@@ -80,7 +80,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   enforces as a receiver, and an assistant's mailbox is read from the cloud, so there is no `to: cloud` row. The
   sender's result says where the letter goes ("goes through Codync's cloud to ChatGPT when it reads it"). Turns
   under a ceiling can't call `message_bot` already.
-- **Reading across computers**: the Worker's `check_inbox` asks every online computer at once and merges
+- **Reading across computers**: the Cloudflare Worker's `check_inbox` asks every online computer at once and merges
   `{computers: [{computer, letters, more}]}`, as it does for `list_bots`; `computer` narrows it. Each letter says
   where it waits. Answering a letter (`message_bot` with `replyTo`) needs that `computer` when several are online,
   since the answer must start on the host that holds the request.
@@ -94,7 +94,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   (`more` for the rest); `waitSecs` at most 8 over the cloud (it shares the 10 s call timeout, like #649's
   `thread_wait`), 50 locally, waiting on every computer at once.
 - **Unread hints**: every host result already carries `you` and `unread` for sessions (`mailbox::with_notice`);
-  cloud results get the same from each host that answered, and the Worker sums them over that call's computers. A
+  cloud results get the same from each host that answered, and the Cloudflare Worker sums them over that call's computers. A
   call to one computer can't see the others' counts: the hint says "on this computer", and `check_inbox` with no
   computer is the full count. The relay DO stores nothing for this (it would keep Durable Objects busy).
 - **Retention, decided**: this reverses "replies in memory, kept off disk". Letters and replies are on the host's
@@ -109,7 +109,7 @@ the user's ChatGPT conversations are `chatgpt@cloud`.
   what's running (queued, sent), for the 16-running limit and status.
 - `read_replies` stays as an alias: it returns the running requests plus the reply letters, acknowledged like
   `check_inbox`'s (by a later call that passes its `cursor`, or any later call when it passes none), so a lost
-  response loses nothing and an acknowledged reply never shows twice. Its description says it's deprecated. The Worker and
+  response loses nothing and an acknowledged reply never shows twice. Its description says it's deprecated. The Cloudflare Worker and
   `agentCall` count it (`assistant_tool`, below); it is removed from both tool lists after one release in which it
   is under 5% of `check_inbox` calls for four weeks. Tools aren't app-facing, so no `minApp` change.
 
@@ -191,12 +191,12 @@ What stays different for cloud assistants:
   the user next talks to it.
 - **Not end-to-end encrypted**: what it reads and writes passes through Codync's cloud and its provider; the only
   sender kind the cloud can read. That's why its rows default to `deny` and need the account.
-- **Several mailboxes**: one per computer, merged by the Worker, where every other agent has one.
+- **Several mailboxes**: one per computer, merged by the Cloudflare Worker, where every other agent has one.
 - **Not offered to other computers**: nothing elsewhere can write to it; a computer's own agents can.
 
 ## 5. Wire, protocol and compatibility
 
-- **Worker** (`cloud/src/routes/assistant.ts`, `auth.ts`): `verifyAssistant` returns the client; the D1 tables
+- **Cloudflare Worker** (`cloud/src/routes/assistant.ts`, `auth.ts`): `verifyAssistant` returns the client; the D1 tables
   and migration above; `client` added to `POST /internal/assistant` and `assistant.call` (§7.9, both languages of
   the relay reference); new tools `whoami`, `check_inbox` (fan-out, `waitSecs` ≤ 8, `cursor`), `set_name`;
   `read_replies` marked deprecated; `GET`/`PATCH`/`DELETE /v1/assistants` for the apps; `assistants` in
@@ -206,7 +206,7 @@ What stays different for cloud assistants:
   network's rows (the network rule editors use it); `setAssistants` stays as an alias until cleanup.
 - **Crate**: `AgentKind::Cloud` (one minor `codync-network` bump); `cloud` stays a name a computer may take. Letters:
   `meta.cloud` only (host level; under `MAX_META`).
-- **Mixed versions**: the Worker ships first. An older host ignores `client` and keeps answering for the shared
+- **Mixed versions**: the Cloudflare Worker ships first. An older host ignores `client` and keeps answering for the shared
   `assistant`; one that answers `unknown tool` to `check_inbox` or `whoami` shows as "update Codync on <computer>"
   in that computer's slot while the others answer (#649's mapping). An older computer in the network sees
   `cloud-assistant@desk` and its switch, as now. No `minApp` change in phases A–C.
@@ -223,7 +223,7 @@ What stays different for cloud assistants:
 
 ## 7. Analytics
 
-- `assistant_client` `{action: registered | renamed | forgotten, client}` (Worker).
+- `assistant_client` `{action: registered | renamed | forgotten, client}` (Cloudflare Worker).
 - `network_session` with `kind: cloud`: `posted`, `read`, `answered`, `dropped`, plus `acked` and `redelivered`
   for the cursor.
 - `assistant_tool` `{tool, outcome}` (host, every principal), which also tracks `read_replies` for its removal.
@@ -249,7 +249,7 @@ What stays different for cloud assistants:
 
 Each PR into `dev` on its own, through `after-change`, a minor bump each (and a `codync-network` bump in B):
 
-1. **A: identity.** Worker client and D1, `client` on calls and in the state pull, a reply list per client on the
+1. **A: identity.** Cloudflare Worker client and D1, `client` on calls and in the state pull, a reply list per client on the
    host (`Asker` per client instead of the shared `assistant`, "Message from ChatGPT" in bots' chats), `whoami`,
    the Cloud assistants card with rename and Forget on every client.
 2. **B: mailboxes. Built** (codync-network 0.5.0; [mailboxes](../features/cloud-assistants.md#mailboxes)).
@@ -262,8 +262,8 @@ Each PR into `dev` on its own, through `after-change`, a minor bump each (and a 
    `thread_list` and `thread_wait` already page with `cursor`); a session's reads are acknowledged only by its MCP
    server (`ack_inbox`), so a session whose MCP server is from before B sees each letter twice, the second marked
    `again`; the 30 days apply to cloud mailboxes only (session mail keeps its rules); the assistant answers into a session's inbox only a session that wrote to it (a link kept in memory, the
-   newest 256); a call from a Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
-   Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
+   newest 256); a call from a Cloudflare Worker that doesn't name the app (`client`, `address`, `label`) is refused; the
+   Cloudflare Worker's `check_inbox` failure categories (`offline`, `timeout`, `old_host`) go to its log and the slot's
    `failed`, not PostHog (its PostHog path is for Codync Cloud machines only).
 3. **C: one table. Built** ([access rules](../features/codync-network.md#access-rules)). `access_rules`, `read`, the migration, every client's rule editor and phone view, the aliases;
    [package 4](network-request-trust.md) is done by it. Best landed before #649 reaches `main`, so its three levels
@@ -304,13 +304,13 @@ Too few calls to judge (a handful a week) counts as not yet: wait, don't remove 
 
 **Remove** (tools aren't app-facing: no `minApp` change, no version gate):
 
-- Worker: the `read_replies` entry in `cloud/src/routes/assistant-tools.ts` and its name in `FAN_OUT`; its tests in
+- Cloudflare Worker: the `read_replies` entry in `cloud/src/routes/assistant-tools.ts` and its name in `FAN_OUT`; its tests in
   `cloud/test/`. Deploy `dev` after the merge (`cloud/` changed).
 - Host: `host/src/chat/team/assistant/replies.rs` (`read_replies`), its arm in `assistant.rs` (`"read_replies" =>`)
   and its entry in the tool list there; the name in `chat/team/control/access.rs` (the Messages class) and in
   `host/src/mcp.rs` (`reads`, the acknowledging tools); the `read_replies` mentions in `network/sessions.rs` and
   `sessions/inbox.rs` (the reply letters stay: `check_inbox` returns them with `replyTo` and `status`).
-- An old caller then gets `unknown tool`, which the Worker already turns into a message; nothing else to handle.
+- An old caller then gets `unknown tool`, which the Cloudflare Worker already turns into a message; nothing else to handle.
 - Docs: this plan (D1 Built), `docs/features/cloud-assistants.md`, relay §7.9 (both languages),
   `docs/reference/analytics-events.md` (`assistant_tool` no longer "tracks `read_replies`"), the manual's Cloud
   assistants page if it names the tool.
@@ -343,10 +343,10 @@ the first app version that has C, and write its line in compatibility.md (what a
   `access_migrated` is set). Dropping `migrate.rs` itself waits until no supported host predates C.
 - The `readOnly`/`full` serde aliases on `Level` (`host/src/access.rs`) stay while stored threads may say them;
   remove them only with a one-time rewrite of stored threads, or leave them.
-- Worker: the connector schema still says `readOnly`/`ask`/`auto`/`full` (`LIMIT` and `approval` in
+- Cloudflare Worker: the connector schema still says `readOnly`/`ask`/`auto`/`full` (`LIMIT` and `approval` in
   `cloud/src/routes/assistant-tools.ts`). Switch to `read`/`allow` (with `ask`, `auto`) only once hosts before C
-  are gone, since they know only the old words and the Worker ships first; hosts from C on accept both. Check the
-  host versions still calling the Worker before switching.
+  are gone, since they know only the old words and the Cloudflare Worker ships first; hosts from C on accept both. Check the
+  host versions still calling the Cloudflare Worker before switching.
 - Tests: the older-app cases (`a_table_saved_as_shown_keeps_the_older_switch_working`,
   `the_older_switch_puts_the_cloud_rows_aside_and_brings_them_back` in `access/tests.rs`, the `set_assistants` cases in
   `remote/owner.rs`) go with what they test.

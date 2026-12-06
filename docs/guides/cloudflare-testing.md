@@ -10,11 +10,11 @@ there.
 
 | What changed | Tested against | How |
 |---|---|---|
-| `cloud/` on a branch (a worktree) | that worktree's own local Worker (`wrangler dev --env local`, a local D1, its own port); `npm run dev` in `apps/desktop` starts one for the sandbox by itself | `npm run e2e` (a real host, a fake agent, test tokens), [real phones against a local cloud](#real-phones-against-a-local-cloud), and for cloud computers `npm run e2e:cloud` or `npm run cloud:stack` ([cloud computer testing](cloud-computer-testing.md)) |
+| `cloud/` on a branch (a worktree) | that worktree's own local Cloudflare Worker (`wrangler dev --env local`, a local D1, its own port); `npm run dev` in `apps/desktop` starts one for the sandbox by itself | `npm run e2e` (a real host, a fake agent, test tokens), [real phones against a local cloud](#real-phones-against-a-local-cloud), and for cloud computers `npm run e2e:cloud` or `npm run cloud:stack` ([cloud computer testing](cloud-computer-testing.md)) |
 | only the apps or the host | the dev cloud as deployed | Codync Dev builds, or a worktree sandbox with `npm run dev -- --cloud` |
 | `cloud/` merged into `dev` | `dev-api.codync.dev` | `npm run deploy:dev` from a clean tree at `origin/dev` right after the merge is pushed (migrations first), so `dev-api` always runs what `dev` has ([releasing cloud changes](environments-and-deployment.md#releasing-cloud-changes)) |
 | `cloud/` released | `api.codync.dev` | `tools/release-deploy.py cloud` (`npm run deploy:main` and its checks) from the release PR's gated head right before its merge into `main` (`release-pr` runs it), so no host ships ahead of its cloud |
-| `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Worker that dev phones and hosts share too, with no dev env | `npm run deploy` from the merged `main` right after the merge into `main` (`release-pr` does it), then check the real path ([releasing Worker changes](environments-and-deployment.md#releasing-worker-changes)); nothing deploys them after a merge into `dev` |
+| `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Cloudflare Worker that dev phones and hosts share too, with no dev env | `npm run deploy` from the merged `main` right after the merge into `main` (`release-pr` does it), then check the real path ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)); nothing deploys them after a merge into `dev` |
 
 - **A worktree sandbox picks by itself**: `npm run dev` gives the sandbox its own local cloud when the branch changes
   `cloud/` against `origin/dev` (committed or not; not on Windows yet), and leaves the dev cloud off otherwise; `--local-cloud` and `--cloud`
@@ -22,19 +22,19 @@ there.
   certificate key in the sandbox folder, so pairings and the sandbox's account outlast a restart; it has no cloud
   computers unless started by hand with a provider key (`npm run cloud:stack`, [cloud computer testing](cloud-computer-testing.md)).
 - **Never from a branch**: `npm run deploy:dev`, `wrangler d1 migrations apply codync-dev --remote` or
-  `wrangler secret put … --env dev`. A branch's Worker on dev breaks what everyone else is testing, and the next deploy
+  `wrangler secret put … --env dev`. A branch's Cloudflare Worker on dev breaks what everyone else is testing, and the next deploy
   from `dev` takes it away again without a word. Something that must be on dev before its change merges (a binding, a
   secret) goes there only when the owner says so, and the change records it.
-- **A local Worker belongs to its worktree**: its D1 sits in a temporary folder or the worktree's `.wrangler/` and goes
+- **A local Cloudflare Worker belongs to its worktree**: its D1 sits in a temporary folder or the worktree's `.wrangler/` and goes
   with it; its keys (device certificate key, Codync Cloud sealing keys) are throwaway values the runner makes. A
   worktree sandbox's own cloud is the exception: its D1 and device certificate key stay in the sandbox folder's
   `cloud/` across runs, until `npm run dev -- --prune` deletes the sandbox. Either way it takes test tokens or dev
   Clerk sessions (`cloud:stack` and the commands below read the dev issuer's public key).
 - **Point what should use it at it** as in [real phones against a local cloud](#real-phones-against-a-local-cloud)
-  (a host also needs `CODYNC_DEVICE_CERT_KEY`, the public half of the Worker's device certificate key, to accept its phones) or
+  (a host also needs `CODYNC_DEVICE_CERT_KEY`, the public half of the Cloudflare Worker's device certificate key, to accept its phones) or
   [real apps against a local cloud](cloud-computer-testing.md#real-apps-against-a-local-cloud). A machine elsewhere
   (a cloud computer) reaches it through a tunnel (`boat forward --reverse` or a Cloudflare quick tunnel).
-- **What a local Worker can't show**: Cloudflare's edge (custom domains, rate limits across locations, cron on its real
+- **What a local Cloudflare Worker can't show**: Cloudflare's edge (custom domains, rate limits across locations, cron on its real
   schedule), the production Clerk instance, APNs and FCM. Those are checked on dev after the merge, which is why
   releasing a cloud change still tests on dev first.
 
@@ -87,14 +87,14 @@ env -u CODYNC_CLOUD npm run e2e
 
 The integration runner starts an isolated Wrangler service and real host with temporary state, generated test authentication and a fake ACP agent. `CODYNC_HOST_BIN` can select the host binary; `CODYNC_E2E_CLOUD_PORT` selects the local cloud port. It covers relay pairing/chat/reconnect, mailbox cancellation/deduplication, account claims/approval/revocation, direct channels and bearer access boundaries. Non-loopback rejection coverage can be skipped when no suitable interface exists; inspect the output.
 
-This runner does not validate a deployed Worker, actual Google consent, APNs or iOS background behavior. Cloud CI runs unit/type checks; run this integration command explicitly for the complete local scenario.
+This runner does not validate a deployed Cloudflare Worker, actual Google consent, APNs or iOS background behavior. Cloud CI runs unit/type checks; run this integration command explicitly for the complete local scenario.
 
 ### Real phones against a local cloud
 
 To walk a cloud change on the iPhone and Android apps before it is deployed (for example the device certificates and short pairing codes of 2.36.0), run Wrangler so it trusts the dev Clerk instance's tokens, and point a host and the debug apps at it. Debug builds of both apps accept plain `http` to `127.0.0.1`/`localhost` as a cloud.
 
 ```sh
-PORT=8787   # any port free on this computer: another worktree's Worker may already hold this one
+PORT=8787   # any port free on this computer: another worktree's Cloudflare Worker may already hold this one
 cd cloud && npx wrangler d1 migrations apply codync-local --env local --local
 curl -s https://sunny-mollusk-8651.clerk.accounts.dev/.well-known/jwks.json   # → CLERK_JWT_KEY as PEM
 npx wrangler dev --env local --port $PORT --var CLERK_ISSUER:https://sunny-mollusk-8651.clerk.accounts.dev \

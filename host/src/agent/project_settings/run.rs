@@ -1,8 +1,9 @@
 //! `codync-host mcp project`: one server of a project's `.mcp.json`, started for a bot's chat in the project folder.
-//! Its stdin and stdout are the agent's; what it writes to stderr is kept (the last [`TAIL`] bytes) and passed on.
+//! Its stdin and stdout are the agent's; what it writes to stderr is passed on, and its end kept ([`stderr::tail`]).
 //! When it can't start, or ends before it ever answered, the host is told (`projectMcpFailed`) and the chat says so:
 //! a project server never just goes missing.
 
+use crate::mcp::stderr;
 use anyhow::{Context as _, Result};
 use codync_agent::project_mcp::expand;
 use serde::{Deserialize, Serialize};
@@ -14,9 +15,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
-
-/// How much of the server's stderr goes with a failure.
-const TAIL: usize = 1500;
 
 /// The wrapper's variable holding the server's `env` (a JSON object, `${VAR}`s not filled in yet), so its values
 /// stay off the command line.
@@ -55,10 +53,10 @@ pub async fn serve(args: Args) -> Result<()> {
     };
     let answered = Arc::new(AtomicBool::new(false));
     let out = tokio::spawn(pump_stdout(child.stdout.take().context("piped stdout")?, answered.clone()));
-    let err = tokio::spawn(stderr_tail(child.stderr.take().context("piped stderr")?));
+    let err = tokio::spawn(stderr::tail(child.stderr.take().context("piped stderr")?, true));
     let status = child.wait().await?;
     let _ = out.await;
-    let tail = tokio::time::timeout(Duration::from_secs(2), err).await.ok().and_then(Result::ok).unwrap_or_default();
+    let tail = stderr::finish(err).await;
     if let Some(why) = failure(status.code(), answered.load(Ordering::Relaxed), &tail) {
         report(&args, Stage::Exit, &why).await;
     }
@@ -107,31 +105,12 @@ async fn pump_stdout(mut from: impl AsyncRead + Unpin, answered: Arc<AtomicBool>
     }
 }
 
-/// Passes the server's stderr on, and gives its last [`TAIL`] bytes once it ends.
-async fn stderr_tail(mut from: impl AsyncRead + Unpin) -> String {
-    let mut tail = Vec::new();
-    let mut to = tokio::io::stderr();
-    let mut buf = vec![0; 8 * 1024];
-    while let Ok(n) = from.read(&mut buf).await {
-        if n == 0 {
-            break;
-        }
-        let _ = to.write_all(&buf[..n]).await;
-        tail.extend_from_slice(&buf[..n]);
-        if tail.len() > TAIL {
-            tail.drain(..tail.len() - TAIL);
-        }
-    }
-    String::from_utf8_lossy(&tail).trim().to_owned()
-}
-
 /// Why a server that ended with `code` (none: a signal) failed, with its stderr's `tail`; none when it didn't. Only a
 /// server that never answered failed to start: one that did, then ended (the session closing its pipes, the agent
 /// ending it), worked.
 fn failure(code: Option<i32>, answered: bool, tail: &str) -> Option<String> {
     let code = code.filter(|_| !answered)?;
-    let how = format!("it exited with code {code}");
-    Some(if tail.is_empty() { how } else { format!("{how}: {tail}") })
+    Some(stderr::reason(format!("it exited with code {code}"), tail))
 }
 
 /// Tells the host, which puts it in the chat. A host that can't be reached leaves it in the log.

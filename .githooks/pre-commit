@@ -17,13 +17,30 @@ fi
 touches() { printf '%s\n' "$staged_files" | grep -Eq "$1"; }
 
 repo=$(git rev-parse --show-toplevel)
-# One snapshot and one build cache for the main checkout and all its worktrees, so a commit from a new worktree
-# builds warm; the lock keeps two commits from sharing them at once.
+# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a second).
+node "$repo/tools/repo-lint.mjs" --staged
+# The host and Android builds share one snapshot and one build cache across the main checkout and all its worktrees,
+# so a commit from a new worktree builds warm; the lock keeps two commits from sharing them at once. Every other
+# check reads a private copy of the staged tree, so it never waits behind another commit's host run.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-snapshot="$common_dir/precommit-snapshot"
+# Beside the build cache, in the main checkout's ignored host/target: not under .git, where cargo, listing a path
+# crate's files through git (host/vendor/noq-udp), takes .git for a bare repository and stops.
+snapshot="$(dirname "$common_dir")/host/target/precommit-snapshot"
 lock="$common_dir/precommit.lock"
 build_cache="$(dirname "$common_dir")/host/target/precommit"
+# cargo never deletes a build's files, and a version bump gives every workspace crate new ones; past this size the
+# whole cache goes (one cold build, about two minutes). Thousands of stale files in `deps` slow every later build.
+build_cache_cap_gb=30
+tree=$(git write-tree)
 locked=""
+private=""
+
+cleanup() {
+    [ -z "$locked" ] || rm -rf "$lock"
+    [ -z "$private" ] || rm -rf "$private"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # Runs a command, and everything it starts, for at most $1 seconds: a hung test would otherwise hold
 # the commit, and every other commit waiting on the lock, until someone notices.
@@ -34,19 +51,25 @@ within() {
         alarm $s; waitpid $pid, 0; exit(($? >> 8) || ($? & 127))' "$@"
 }
 
-staged_copy() {
+# The staged tree in a folder of this commit's own ($private), for the checks that keep no build cache.
+private_copy() {
+    [ -n "$private" ] && return
+    private=$(mktemp -d)
+    git archive "$tree" | tar -x -C "$private"
+}
+
+# The staged tree in the shared snapshot ($snapshot), under the lock, for the host and Android builds.
+shared_copy() {
     [ -n "$locked" ] && return
     until mkdir "$lock" 2>/dev/null; do
-        echo "Waiting for another commit's checks..."
+        echo "Waiting for another commit's host or Android checks..."
         sleep 5
     done
     locked=1
-    trap 'rm -rf "$lock"' EXIT
-    trap 'exit 1' INT TERM
-    # Only the files that differ are rewritten: an unchanged file keeps its time, so cargo rebuilds only what changed.
-    # node_modules are links to the checkout's own, made again by each check.
+    # Only the files that differ are rewritten: an unchanged file keeps its time, so cargo and Gradle rebuild only
+    # what changed. node_modules are links to the checkout's own, made again by each check.
     staged=$(mktemp -d)
-    git archive "$(git write-tree)" | tar -x -C "$staged"
+    git archive "$tree" | tar -x -C "$staged"
     mkdir -p "$snapshot"
     rsync -rlpc --delete --exclude=node_modules "$staged/" "$snapshot/"
     rm -rf "$staged"
@@ -55,10 +78,11 @@ staged_copy() {
 # A Cargo manifest or lock whose staged change only moves `version = ` lines (a release bump).
 version_only() { ! git diff --cached -U0 -- "$1" | grep -E '^[+-][^+-]' | grep -qvE '^[+-]version = '; }
 
-# The host tests a commit needs, as a nextest filter: unit tests always, plus the end-to-end tests of the areas it
+# The host tests a commit needs, as cargo target arguments: unit tests always, plus the end-to-end tests of the areas it
 # touches. Code every end-to-end test goes through (the hub, the store, the API, the bot actor, agents, the rest of
 # chat) has no area of its own, so it runs the basic end-to-end tests (`host/tests/e2e.rs`); "all" only for the
-# tests' shared helpers and dependency changes. CI runs the whole suite on the pull request into main.
+# tests' shared helpers and dependency changes (no arguments: every target). CI runs the whole suite on the pull request
+# into main. Only these test binaries are built: a nextest filter would still build and link all of them.
 host_tests() {
     targets=""
     for file in $(printf '%s\n' "$staged_files" | grep -E '^(host/|packaging/updates/|docs/reference/fixtures/)'); do
@@ -71,18 +95,19 @@ host_tests() {
             host/src/chat/work/*) add="work_e2e background_work_e2e" ;;
             host/src/chat/team*) add="team_e2e" ;;
             host/src/chat/manage*) add="manage_e2e" ;;
-            host/src/chat/decision*) add="decision_e2e decision_cancellation_e2e" ;;
+            host/src/chat/decision*) add="decision_e2e" ;;
+            host/src/agent/bot/decisions.rs|host/src/agent/bot/held.rs) add="decision_e2e work_e2e elicitation_e2e" ;;
             host/src/workflows/*) add="workflows_e2e" ;;
             host/src/agent/fallback/*) add="fallback_e2e" ;;
             host/src/dev_servers/*) add="dev_server_e2e" ;;
             host/src/market/vault*) add="vault_e2e" ;;
             host/*.md) add="" ;;
             host/Cargo.toml|host/Cargo.lock|host/crates/*/Cargo.toml)
-                if version_only "$file"; then add=""; else echo all; return; fi ;;
+                if version_only "$file"; then add=""; else return; fi ;;
             host/src/tui/*|host/src/screen/*|host/src/update/*|host/src/usage/*|host/src/remote/*|host/src/analytics*|\
             host/src/service/*|host/src/cloud_cli.rs|host/src/compat.rs|host/src/prompt.rs|\
             packaging/updates/*|docs/reference/fixtures/*) add="" ;;
-            host/tests/common/*) echo all; return ;;
+            host/tests/common/*) return ;;
             host/tests/*.py|host/tests/fixtures/*)
                 add=$(grep -rl --include='*.rs' "$(basename "$file")" "$snapshot/host/tests" |
                     sed -E 's#^.*/host/tests/([^/.]+).*#\1#' || true) ;;
@@ -91,125 +116,118 @@ host_tests() {
         esac
         targets="$targets $add"
     done
-    filter="kind(lib) | kind(bin)"
-    for target in $(printf '%s\n' $targets | sort -u); do filter="$filter | binary($target)"; done
-    printf '%s\n' "$filter"
+    printf '%s\n' --lib --bins
+    # A deleted test file names a target that no longer exists.
+    for target in $(printf '%s\n' "$targets" | tr ' ' '\n' | sort -u); do
+        for source in "$snapshot"/host/tests/"$target".rs "$snapshot"/host/tests/"$target"/main.rs \
+            "$snapshot"/host/crates/*/tests/"$target".rs; do
+            if [ -f "$source" ]; then printf '%s\n' --test "$target"; break; fi
+        done
+    done
 }
 
 # The catalogs and What's new announcements the iPhone app shares with the desktop app and the terminal UI.
 shared_text='apps/ios/Kit/Sources/(CodyncKit/Resources/Languages|CodyncUI/Resources/Announcements)/'
 
-if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vectors\\.json|$shared_text)"; then
-    if ! cargo nextest --version >/dev/null 2>&1; then
-        echo "The host checks run their tests with cargo-nextest, as CI does: cargo install cargo-nextest --locked"
-        exit 1
-    fi
-    staged_copy
-    tests=$(host_tests)
-    # Cargo only warns when a patch stops applying (host/vendor/noq-udp/CODYNC.md).
-    if grep -q '^\[\[patch.unused\]\]' "$snapshot/host/Cargo.lock" ||
-        grep -A2 '^name = "noq-udp"' "$snapshot/host/Cargo.lock" | grep -q '^source'; then
-        echo "noq-udp no longer comes from host/vendor/noq-udp: see host/vendor/noq-udp/CODYNC.md"
-        exit 1
-    fi
-    echo "Checking the host (cargo fmt, clippy, test: $tests)..."
-    set -- --profile precommit
-    [ "$tests" = all ] || set -- "$@" -E "$tests"
-    # nextest runs every test at once, retries a flaky one and stops one that hangs after five minutes, and leaves
-    # the slowest to CI (`host/.config/nextest.toml`). The outer limit only catches nextest itself hanging: a
-    # loaded machine runs the whole suite for well over 15 minutes without anything being stuck.
-    (cd "$snapshot/host" && export CARGO_TARGET_DIR="$build_cache" &&
-        cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings &&
-        within 2700 cargo nextest run --workspace "$@")
-fi
-
-# The desktop tests also check the iPhone, Android and terminal tr() phrases against the catalogs (#488).
-if touches "^(apps/desktop/|$shared_text|apps/ios/.*\.swift$|apps/android/app/src/main/.*\.kt$|host/src/tui/)"; then
-    staged_copy
+# The quick checks first, on a private copy: a commit fails fast, and never waits on the lock for them.
+if touches "^(apps/desktop/|$shared_text)"; then
+    private_copy
     echo "Checking the desktop app (typecheck, lint, test)..."
-    ln -sfn "$repo/apps/desktop/node_modules" "$snapshot/apps/desktop/node_modules"
-    (cd "$snapshot/apps/desktop" && npm run typecheck && npm run lint && npm test)
+    ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
+    (cd "$private/apps/desktop" && npm run typecheck && npm run lint && npm test)
+# The desktop's catalog test also checks the iPhone, Android and terminal tr() phrases against the catalogs (#488):
+# a change to those alone runs just that test.
+elif touches '^(apps/ios/.*\.swift|apps/android/app/src/main/.*\.kt|host/src/tui/.*)$'; then
+    private_copy
+    echo "Checking the tr() phrases against the catalogs..."
+    ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
+    (cd "$private/apps/desktop" && node --test --experimental-strip-types src/renderer/lib/catalogs.test.ts)
 fi
 
 if touches '^web/'; then
-    staged_copy
+    private_copy
     echo "Checking the user manual (pages compile, links and anchors)..."
-    ln -sfn "$repo/web/node_modules" "$snapshot/web/node_modules"
-    (cd "$snapshot/web" && npm run check:docs)
+    ln -sfn "$repo/web/node_modules" "$private/web/node_modules"
+    (cd "$private/web" && npm run check:docs)
 fi
 
 for dir in cloud relay discord private-relay; do
     if touches "^($dir/|docs/reference/fixtures/remote-relay-vectors\\.json)"; then
-        staged_copy
+        private_copy
         echo "Checking $dir (typecheck, test)..."
-        ln -sfn "$repo/$dir/node_modules" "$snapshot/$dir/node_modules"
-        (cd "$snapshot/$dir" && npm run typecheck && npm test)
+        ln -sfn "$repo/$dir/node_modules" "$private/$dir/node_modules"
+        (cd "$private/$dir" && npm run typecheck && npm test)
     fi
 done
 
-if touches '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames\.json)'; then
-    # Gradle needs JDK 21: macOS finds it with java_home, elsewhere JAVA_HOME points at it.
-    jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
-    if [ -n "$jdk" ]; then
-        staged_copy
-        echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
-        (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" ./gradlew --console=plain -q --build-cache \
-            :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
-    else
-        echo "Skipping the Android checks (needs JDK 21)."
-    fi
-fi
-
 # The PR validation check reads the base branch's template, and no CI job runs its test.
 if touches '^(tools/pr-validation|\.github/pull_request_template\.md)'; then
-    staged_copy
+    private_copy
     echo "Checking the PR validation script against the PR template..."
-    python3 "$snapshot/tools/pr-validation-test.py"
+    python3 "$private/tools/pr-validation-test.py"
 fi
 
 # No CI job runs the release workflow's checks; they run the deploy script against fakes, never production. The
 # routes table is in: every route in it must stay one the deploy script can probe.
 if touches '^(tools/(release-deploy|release-pr-test|pr-gate)|\.claude/workflows/release-pr\.js|cloud/src/index\.ts$)'; then
-    staged_copy
+    private_copy
     echo "Checking the release workflow and its deploy script..."
-    python3 "$snapshot/tools/release-deploy-test.py"
-    node "$snapshot/tools/release-pr-test.mjs"
+    python3 "$private/tools/release-deploy-test.py"
+    node "$private/tools/release-pr-test.mjs"
 fi
 
 # No CI job runs the worktree seeding hook's checks (scratch repos, macOS clones).
 if touches '^(tools/seed-worktree|\.githooks/post-checkout)'; then
-    staged_copy
+    private_copy
     echo "Checking the worktree seeding hook..."
-    python3 "$snapshot/tools/seed-worktree-test.py"
+    python3 "$private/tools/seed-worktree-test.py"
 fi
 
 # No CI job runs the dev leftovers cleanup's checks (scratch repos).
 if touches '^tools/cleanup-dev-leftovers'; then
-    staged_copy
+    private_copy
     echo "Checking the dev leftovers cleanup..."
-    python3 "$snapshot/tools/cleanup-dev-leftovers-test.py"
+    python3 "$private/tools/cleanup-dev-leftovers-test.py"
 fi
 
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
-if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
-    staged_copy
-    echo "Checking the after-change plan, workflow routing, stop-port and the Bash guard..."
-    node "$snapshot/tools/after-change/plan-test.mjs"
-    node "$snapshot/tools/stop-port-test.mjs"
-    node "$snapshot/tools/hooks/bash-guard-test.mjs"
+if touches '^(tools/after-change/|tools/maestro-run|apps/maestro/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
+    private_copy
+    echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
+    node "$private/tools/after-change/plan-test.mjs"
+    node "$private/tools/maestro-run-test.mjs"
+    node "$private/tools/stop-port-test.mjs"
+    node "$private/tools/hooks/bash-guard-test.mjs"
+    node "$private/tools/hooks/edit-guard-test.mjs"
+fi
+
+# The repository lint and the commit message check run on every commit; their own checks run when they change.
+if touches '^tools/(repo-lint|commit-msg)'; then
+    private_copy
+    echo "Checking the repository lint and the commit message check..."
+    node "$private/tools/repo-lint-test.mjs"
+    node "$private/tools/commit-msg-test.mjs"
+fi
+
+# No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
+if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|tools/pr-security-scan\.py|\.claude/workflows/review-issue-pr\.js)'; then
+    private_copy
+    echo "Checking the review-issue-pr tiers and workflow routing..."
+    node "$private/tools/review-issue-pr/plan-test.mjs"
+    node "$private/tools/review-issue-pr/workflow-test.mjs"
 fi
 
 if touches '^apps/screen-linux/'; then
-    staged_copy
+    private_copy
     echo "Checking Linux screen helper formatting..."
-    cargo fmt --manifest-path "$snapshot/apps/screen-linux/Cargo.toml" -- --check
+    cargo fmt --manifest-path "$private/apps/screen-linux/Cargo.toml" -- --check
 fi
 
 if touches '^apps/ios/.*(\.swift|\.swiftlint\.yml)$'; then
     if command -v swiftlint >/dev/null 2>&1; then
-        staged_copy
+        private_copy
         echo "Checking the iPhone app's UI rules (SwiftLint)..."
-        (cd "$snapshot/apps/ios" && swiftlint lint --strict --quiet)
+        (cd "$private/apps/ios" && swiftlint lint --strict --quiet)
     else
         echo "Skipping the iPhone app's SwiftLint check (brew install swiftlint)."
     fi
@@ -217,10 +235,71 @@ fi
 
 if touches '^apps/screen-macos/'; then
     if [ "$(uname -s)" = "Darwin" ]; then
-        staged_copy
+        private_copy
         echo "Checking macOS screen helper syntax..."
-        xcrun swiftc -parse "$snapshot"/apps/screen-macos/*.swift
+        xcrun swiftc -parse "$private"/apps/screen-macos/*.swift
     else
         echo "Skipping macOS screen helper syntax check (requires macOS)."
     fi
 fi
+
+if touches '^\.githooks/'; then
+    if command -v shellcheck >/dev/null 2>&1; then
+        private_copy
+        echo "Checking the git hooks (ShellCheck)..."
+        shellcheck -s sh "$private"/.githooks/*
+    else
+        echo "Skipping the git hooks' ShellCheck check (brew install shellcheck)."
+    fi
+fi
+
+# The builds last, in the shared snapshot under the lock.
+if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vectors\\.json|$shared_text)"; then
+    if ! cargo nextest --version >/dev/null 2>&1; then
+        echo "The host checks run their tests with cargo-nextest, as CI does: cargo install cargo-nextest --locked"
+        exit 1
+    fi
+    shared_copy
+    cache_kb=$(du -sk "$build_cache" 2>/dev/null | cut -f1)
+    cache_gb=$(( ${cache_kb:-0} / 1048576 ))
+    if [ "$cache_gb" -ge "$build_cache_cap_gb" ]; then
+        echo "Clearing the host checks' build cache ($cache_gb GB of old builds)..."
+        rm -rf "$build_cache"
+    fi
+    # shellcheck disable=SC2046 # one cargo argument per line, none with spaces
+    set -- $(host_tests)
+    # Cargo only warns when a patch stops applying (host/vendor/noq-udp/CODYNC.md).
+    if grep -q '^\[\[patch.unused\]\]' "$snapshot/host/Cargo.lock" ||
+        grep -A2 '^name = "noq-udp"' "$snapshot/host/Cargo.lock" | grep -q '^source'; then
+        echo "noq-udp no longer comes from host/vendor/noq-udp: see host/vendor/noq-udp/CODYNC.md"
+        exit 1
+    fi
+    echo "Checking the host (cargo fmt, clippy, test: ${*:-every target})..."
+    # nextest retries a flaky test and stops one that hangs after five minutes, runs the end-to-end tests two
+    # cores each, and leaves the slowest to CI (`host/.config/nextest.toml`). The outer limit only catches nextest
+    # itself hanging: a loaded machine runs the whole suite for well over 15 minutes without anything being stuck.
+    # No debug info: a failing test still names its file and line, the build links in half the time, and macOS
+    # keeps no object files beside the binaries. `nice` leaves the computer to what someone is using.
+    (cd "$snapshot/host" && export CARGO_TARGET_DIR="$build_cache" CARGO_PROFILE_DEV_DEBUG=0 &&
+        cargo fmt --all --check && nice -n 10 cargo clippy --workspace --all-targets -- -D warnings &&
+        within 2700 nice -n 10 cargo nextest run --workspace --profile precommit "$@")
+fi
+
+# Markdown under apps/android/ (WhatsNew.md, the README) builds nothing.
+if printf '%s\n' "$staged_files" | grep -v '^apps/android/.*\.md$' |
+    grep -Eq '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames\.json)'; then
+    # Gradle needs JDK 21: macOS finds it with java_home, elsewhere JAVA_HOME points at it.
+    jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
+    if [ -n "$jdk" ]; then
+        shared_copy
+        echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
+        # Kotlin compiles inside Gradle's daemon instead of a second one, and that daemon quits after ten idle
+        # minutes instead of three hours: neither holds gigabytes of memory between commits.
+        (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" nice -n 10 ./gradlew --console=plain -q --build-cache \
+            -Dorg.gradle.daemon.idletimeout=600000 -Pkotlin.compiler.execution.strategy=in-process \
+            :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
+    else
+        echo "Skipping the Android checks (needs JDK 21)."
+    fi
+fi
+

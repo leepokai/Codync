@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Limit } from '@shared/limits'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
@@ -8,6 +9,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { errorText } from './drafts'
+import { GroupLimitsSection } from './Limits'
 import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
@@ -30,6 +32,8 @@ export function GroupEditorView({ group }: { group: Bot }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Bot | null>(null)
+  // Only the limits changed here: the host keeps the others as they are.
+  const [limits, setLimits] = useState<Record<string, Limit> | undefined>(undefined)
 
   const picked = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
   // Bots that can still join, filtered by the search.
@@ -49,7 +53,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
     setSaving(true)
     setError(null)
     store
-      .updateGroup({ id: group.id, kind: 'group', name: name.trim() || defaultName, description: about.trim(), members, pinned: current?.pinned })
+      .updateGroup({ id: group.id, kind: 'group', name: name.trim() || defaultName, description: about.trim(), members, pinned: current?.pinned, limits })
       .then(dismiss)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setSaving(false))
@@ -58,7 +62,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll">
+      <div className="group-scroll scroll-edges">
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={picked} size={84} />
@@ -105,6 +109,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
           </VStack>
+          {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
           {current ? (
             <button className="press group-delete" onClick={() => setConfirmDelete(current)}>

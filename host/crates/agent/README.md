@@ -71,12 +71,16 @@ cargo add codync-agent --features usage
   folders), how to install and update it, how it signs in, whether its own CLI says it is signed in (a prompt refused
   for auth wins over a check that still says yes), where it comes from (`install_info`), and what its exit means when
   it quits at start.
+- **`native`** reads Claude Code's `stream-json` and Codex's `app-server` lines into the same typed events
+  (`native::claude::Reader`, `native::codex::Reader`), and is an ACP adapter for both (`native::run`, served by the
+  app's binary on stdio): one CLI process per session, so an app keeps speaking ACP without `claude-agent-acp` or
+  `codex-acp`.
 - **`registry`** reads the [ACP registry](https://agentclientprotocol.com) and resolves an entry to a command, downloading
   its binary or npm package; **`node`** provides a Node.js for npm agents on a computer without one.
 - **`acp`** speaks the Agent Client Protocol (JSON-RPC on stdio) to a started agent: what it can do (`Capabilities`),
   a session's controls (`Session`: prompt, cancel, steer) and why a turn ended (`StopReason`), and it tells failures
   apart (signed out, exited, timed out, a model or mode it lacks), with the sign-in methods it advertises (`acp::auth`),
-  the models it offers and their settings (`acp::models`), claude-agent-acp's session `_meta` (`acp::claude`) and
+  the models it offers and their settings (`acp::models`), Claude's session `_meta` (`acp::claude`) and
   CodeBuddy's extensions (`acp::codebuddy`: the error a refused prompt hides, its sign-in page, who is signed in);
   start oh-my-pi through `acp::first_session` (`turn(backend)` before `Acp::spawn`, then `Acp::until_session`), or two
   of its first starts on a computer at once can crash one;
@@ -104,6 +108,8 @@ cargo add codync-agent --features usage
 - **`usage`** (the `usage` feature) reads each agent's plan limits the way the agent itself reports them (below);
   **`codex_app`** is Codex's own API (`codex app-server`), which it reads Codex's through, and which files a session in
   a section of Codex's own apps.
+- **`opencode`** (the `usage` feature) finds OpenCode's data folder, and has an OpenCode 2 database import the
+  `auth.json` logins an OpenCode 1.x beside it added after that database was made.
 
 ## Use
 

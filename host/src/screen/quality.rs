@@ -103,11 +103,13 @@ pub struct Tuner {
     profile: Profile,
     /// Reports in a row above [`WIDE_BPS`] while narrow.
     wide: u32,
+    /// A `tune` failed already (each report asks again): later failures only go to `debug`.
+    failed: bool,
 }
 
 impl Tuner {
     pub fn new(profile: Profile) -> Self {
-        Self { profile, wide: 0 }
+        Self { profile, wide: 0, failed: false }
     }
 
     pub fn profile(&self) -> Profile {
@@ -115,11 +117,13 @@ impl Tuner {
     }
 
     /// The helper didn't apply `tried`: back to `previous`, unless a later report has moved on already.
-    pub fn revert(&mut self, tried: Profile, previous: Profile) {
+    /// Whether it's the session's first failed `tune`.
+    pub fn revert(&mut self, tried: Profile, previous: Profile) -> bool {
         if self.profile == tried {
             self.profile = previous;
             self.wide = 0;
         }
+        !std::mem::replace(&mut self.failed, true)
     }
 
     /// The profile to switch to after `sample` (whose pair is on `path`), when it differs from the current one.
@@ -170,6 +174,8 @@ pub struct Sample {
     pub quality_limitation: Option<String>,
     pub pli: Option<f64>,
     pub keyframes: Option<f64>,
+    /// The DTLS version as WebRTC names it (macOS): `FEFC` is DTLS 1.3, the version that carries the hybrid ML-KEM exchange.
+    pub tls_version: Option<String>,
 }
 
 impl Sample {
@@ -183,9 +189,10 @@ impl Sample {
         ))
     }
 
-    /// One `host.log` line. The viewer's address stays out: its type and the path say enough.
+    /// One `debug` line per report (every 5 s): production keeps only the session's end
+    /// ([`Summary`], `screen session ended`). The viewer's address stays out: its type and the path say enough.
     pub fn log(&self, session: &str, path: Option<Path>) {
-        tracing::info!(
+        tracing::debug!(
             session,
             path = path.map(Path::as_str),
             local_type = self.local_type.as_deref(),
@@ -203,10 +210,14 @@ impl Sample {
             limited_by = self.quality_limitation.as_deref(),
             pli = self.pli,
             keyframes = self.keyframes,
+            dtls = self.tls_version.as_deref(),
             "screen stats"
         );
     }
 }
+
+/// The helper's `stats` cadence.
+const REPORT_SECS: u32 = 5;
 
 /// Bounds the RTT samples kept for the median: hours of 5-second samples.
 const MAX_RTTS: usize = 2048;
@@ -218,8 +229,12 @@ pub struct Summary {
     rtts: Vec<f64>,
     fps_sum: f64,
     fps_count: u32,
-    /// The smallest frame sent (width, height), by long edge.
+    /// The smallest and largest frames sent (width, height), by long edge.
     pub min_size: Option<(u32, u32)>,
+    max_size: Option<(u32, u32)>,
+    /// Reports that said what held the encoder back (macOS), and those where something did (bandwidth, CPU).
+    reported_limits: u32,
+    limited: u32,
     packets_lost: f64,
     packets_sent: f64,
 }
@@ -239,9 +254,18 @@ impl Summary {
         if let (Some(w), Some(h)) = (sample.width, sample.height)
             && w > 0
             && h > 0
-            && self.min_size.is_none_or(|(mw, mh)| w.max(h) < mw.max(mh))
         {
-            self.min_size = Some((w, h));
+            let long = w.max(h);
+            if self.min_size.is_none_or(|(mw, mh)| long < mw.max(mh)) {
+                self.min_size = Some((w, h));
+            }
+            if self.max_size.is_none_or(|(mw, mh)| long > mw.max(mh)) {
+                self.max_size = Some((w, h));
+            }
+        }
+        if let Some(limit) = sample.quality_limitation.as_deref() {
+            self.reported_limits += 1;
+            self.limited += u32::from(limit != "none");
         }
         // Cumulative counters: the last sample has the session's totals.
         self.packets_lost = sample.packets_lost.unwrap_or(self.packets_lost);
@@ -258,9 +282,47 @@ impl Summary {
         (self.fps_count > 0).then(|| self.fps_sum / f64::from(self.fps_count))
     }
 
+    /// How long bandwidth or CPU held the picture back, in seconds (a report covers [`REPORT_SECS`]); none when
+    /// the helper doesn't say (Linux).
+    pub fn degraded_secs(&self) -> Option<u32> {
+        (self.reported_limits > 0).then(|| self.limited * REPORT_SECS)
+    }
+
     /// Packets the viewer reported lost, out of those sent (0–1).
     pub fn loss(&self) -> Option<f64> {
         (self.packets_sent > 0.0).then(|| self.packets_lost.max(0.0) / self.packets_sent)
+    }
+
+    /// What was measured, as `remote_screen_finished` and `screen session ended` carry it: the selected pair's
+    /// path, median RTT, packet loss, average frame rate, the smallest and largest frames sent and how long
+    /// bandwidth or CPU held the picture back.
+    pub fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut p = serde_json::Map::new();
+        let tenths = |x: f64| (x * 10.0).round() / 10.0;
+        if let Some(path) = self.path {
+            p.insert("path".into(), path.as_str().into());
+        }
+        if let Some(rtt) = self.median_rtt_ms() {
+            p.insert("rtt_ms".into(), rtt.round().into());
+        }
+        if let Some(loss) = self.loss() {
+            p.insert("loss_pct".into(), tenths(loss * 100.0).into());
+        }
+        if let Some(fps) = self.avg_fps() {
+            p.insert("avg_fps".into(), tenths(fps).into());
+        }
+        if let Some((w, h)) = self.min_size {
+            p.insert("min_width".into(), w.into());
+            p.insert("min_height".into(), h.into());
+        }
+        if let Some((w, h)) = self.max_size {
+            p.insert("max_width".into(), w.into());
+            p.insert("max_height".into(), h.into());
+        }
+        if let Some(secs) = self.degraded_secs() {
+            p.insert("degraded_secs".into(), secs.into());
+        }
+        p
     }
 }
 
@@ -352,12 +414,15 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_keeps_the_median_the_average_and_the_smallest_frame() {
+    fn a_summary_keeps_the_median_the_average_the_frame_sizes_and_the_degraded_share() {
         let mut s = Summary::default();
         assert_eq!(s.median_rtt_ms(), None);
-        for (rtt, fps, w, lost, sent) in
-            [(40.0, 30.0, 1600, 0.0, 100.0), (200.0, 20.0, 960, 5.0, 200.0), (60.0, 28.0, 1280, 10.0, 400.0)]
-        {
+        for (rtt, fps, w, lost, sent, limit) in [
+            (40.0, 30.0, 1600, 0.0, 100.0, "none"),
+            (200.0, 20.0, 960, 5.0, 200.0, "bandwidth"),
+            (60.0, 28.0, 1280, 10.0, 400.0, "none"),
+            (60.0, 28.0, 1280, 10.0, 400.0, "none"),
+        ] {
             let sample = Sample {
                 local_type: Some("host".into()),
                 local_address: Some("100.100.1.1".into()),
@@ -368,14 +433,17 @@ mod tests {
                 height: Some(w * 9 / 16),
                 packets_lost: Some(lost),
                 packets_sent: Some(sent),
+                quality_limitation: Some(limit.into()),
                 ..Sample::default()
             };
             s.add(&sample, sample.path());
         }
         assert_eq!(s.path, Some(Path::Tailscale));
         assert_eq!(s.median_rtt_ms(), Some(60.0));
-        assert_eq!(s.avg_fps(), Some(26.0));
+        assert_eq!(s.avg_fps(), Some(26.5));
+        assert_eq!(s.degraded_secs(), Some(5));
         assert_eq!(s.min_size, Some((960, 540)));
+        assert_eq!(s.max_size, Some((1600, 900)));
         assert_eq!(s.loss(), Some(10.0 / 400.0));
     }
 }

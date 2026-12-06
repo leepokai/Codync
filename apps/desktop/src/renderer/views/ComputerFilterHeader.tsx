@@ -1,5 +1,5 @@
 import { counted } from '@shared/fill'
-import { sshSummary, sshStatusDetail } from '@shared/ssh-startup'
+import { sshPending, sshSummary, sshStatusDetail } from '@shared/ssh-startup'
 import { DropdownMenu } from '../components/Controls'
 import { ComputerBadge } from './ComputerBadge'
 import { Icon } from '../components/Icon'
@@ -33,7 +33,8 @@ export function ComputerFilterHeader({ hidden, setHidden, manage, options = [] }
   const tr = useTr()
   const app = useApp()
   const ssh = useSSH()
-  const pending = ssh.state.profiles.filter((p) => !ssh.state.attachments.some((a) => a.profileId === p.id))
+  // A computer listed while its tunnel reconnects reads as offline among the others, not as a pending profile too.
+  const pending = sshPending(ssh.state)
   const pendingSummary = sshSummary(pending.map((p) => ssh.status(p.id)), tr)
   const selection = computerSelection(app.computers.map((c) => c.id), hidden)
   const stores = selection.shown.map((id) => app.store(id)).filter((s) => !!s)

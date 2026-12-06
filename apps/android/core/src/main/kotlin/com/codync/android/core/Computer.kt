@@ -8,6 +8,7 @@ data class Computer(
     val id: String,
     val name: String,
     val signKey: String,
+    /** The X-Wing mailbox key, pinned only from the computer's own `hello` over the channel (remote-relay §3.3). */
     val boxKey: String? = null,
     val urls: List<String> = emptyList(),
     val cloud: String? = null,
@@ -21,9 +22,18 @@ data class Computer(
     fun keepingDevicePicks(previous: Computer?): Computer =
         previous?.let { copy(color = it.color, route = it.route, notifications = it.notifications) } ?: this
 
+    /**
+     * [boxKey]'s bytes (iOS `mailboxKey`); null until the computer's `hello` gave an X-Wing one, when nothing can wait in
+     * the relay's mailbox for it.
+     */
+    val pinnedBoxKey: ByteArray? get() = boxKey?.let { runCatching { it.decodeBase64Url(XWing.PUBLIC_SIZE) }.getOrNull() }
+
+    /** Saved with a key mailboxes can't seal to any more (a classical X25519 one): unpinned until the next `hello`. */
+    fun withoutStaleBoxKey(): Computer = if (boxKey != null && pinnedBoxKey == null) copy(boxKey = null) else this
+
     fun validate() {
         require(RelayCrypto.computerId(signKey.decodeBase64Url(32)) == id) { "This computer's identity changed. Pair it again." }
-        boxKey?.decodeBase64Url(32)
+        boxKey?.decodeBase64Url(XWing.PUBLIC_SIZE)
         require(urls.size <= MAX_URLS && urls.all(::isDirectUrl)) { "Invalid computer address" }
         require(cloud == null || isCloudUrl(cloud)) { "Invalid cloud address" }
     }

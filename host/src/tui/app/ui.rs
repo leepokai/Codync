@@ -1,5 +1,6 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
+use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -237,8 +238,14 @@ pub enum Field {
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
     ThreadWorktrees,
-    /// One thread at a time near the usage limit; only on a host that sends `slowNearLimit`.
+    /// Usage limits: one thread at a time near the usage limit, and from what percent; only on a host that sends
+    /// `slowNearLimit`.
     SlowNearLimit,
+    /// Usage limits: bot-to-bot work pauses near the usage limit, and from what percent; only on a host that sends
+    /// `pauseNearLimit`.
+    PauseNearLimit,
+    /// One of the bot's limits (`limits`), on or off and its number; only on a host that sends it.
+    Limit(LimitKey),
     /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
     Permissions,
     Compaction,
@@ -253,7 +260,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 31] = [
+pub const FIELDS: [Field; 41] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -276,8 +283,20 @@ pub const FIELDS: [Field; 31] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::MaxThreads,
-    Field::SlowNearLimit,
     Field::ThreadWorktrees,
+    // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
+    // work without the user. A group's are in its own form.
+    Field::SlowNearLimit,
+    Field::PauseNearLimit,
+    Field::Limit(LimitKey::BackgroundNearLimit),
+    Field::Limit(LimitKey::WaitingRequests),
+    Field::Limit(LimitKey::WaitingTasks),
+    Field::Limit(LimitKey::FollowUpChain),
+    Field::Limit(LimitKey::WaitingFollowUps),
+    Field::Limit(LimitKey::RoutineQueue),
+    Field::Limit(LimitKey::CreatedBots),
+    Field::Limit(LimitKey::CreatedRoutines),
+    Field::Limit(LimitKey::WatchdogWakes),
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -321,7 +340,11 @@ pub struct Form {
     /// host has projects (`worktree_mode` then).
     pub thread_worktrees: Option<bool>,
     /// One thread at a time near the agent's usage limit; `None`: the host doesn't have the setting.
-    pub slow_near_limit: Option<bool>,
+    pub slow_near_limit: Option<super::Brake>,
+    /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
+    pub pause_near_limit: Option<super::Brake>,
+    /// Its limits, those the host has.
+    pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.
     pub projects: Option<Vec<String>>,
     pub worktree_mode: crate::store::WorktreeMode,
@@ -376,25 +399,32 @@ impl Form {
 pub enum GroupField {
     Name,
     About,
+    /// One of the group's limits (`groupRounds`, `groupReplies`); an edited group's, on a host that has it.
+    Limit(LimitKey),
     Bots,
 }
 
-impl GroupField {
-    /// The field after this one; a new group has no About (it is written afterwards, in the editor).
-    pub(super) fn next(self, about: bool) -> Self {
-        match self {
-            Self::Name if about => Self::About,
-            Self::Name | Self::About => Self::Bots,
-            Self::Bots => Self::Name,
-        }
+/// A group's limits, in the order its form shows them.
+pub const GROUP_LIMITS: [LimitKey; 2] = [LimitKey::GroupRounds, LimitKey::GroupReplies];
+
+impl GroupForm {
+    /// Its fields in order: a new group has no About (it is written afterwards, in the editor) and no limits.
+    pub fn fields(&self) -> Vec<GroupField> {
+        let about = self.group_id.is_some();
+        let limits = GROUP_LIMITS.into_iter().filter(|k| self.limits.contains_key(k)).map(GroupField::Limit);
+        [GroupField::Name]
+            .into_iter()
+            .chain(about.then_some(GroupField::About))
+            .chain(limits)
+            .chain([GroupField::Bots])
+            .collect()
     }
 
-    pub(super) fn prev(self, about: bool) -> Self {
-        match self {
-            Self::Name => Self::Bots,
-            Self::Bots if about => Self::About,
-            Self::About | Self::Bots => Self::Name,
-        }
+    /// The field `d` (±1) from the current one, wrapping.
+    pub(super) fn step(&self, d: isize) -> GroupField {
+        let fields = self.fields();
+        let i = fields.iter().position(|f| *f == self.field).unwrap_or(0);
+        fields[super::cycle(i, d, fields.len())]
     }
 }
 
@@ -408,6 +438,8 @@ pub struct GroupForm {
     pub about: Editor,
     /// Picked bot ids, in the order they were picked.
     pub members: Vec<String>,
+    /// Its limits, those the host has; none for a new group.
+    pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     pub field: GroupField,
     pub cursor: usize,
     pub error: Option<String>,
@@ -452,6 +484,8 @@ pub enum Overlay {
     BotChat(BotChatSheet),
     /// The transcript of the thread working a task, read-only.
     Thread(ThreadSheet),
+    /// A plan thread's plan, over its thread.
+    Plan(super::super::manage::PlanSheet),
     /// Which working task gives way to the one that cuts in.
     CutIn(CutIn),
     /// Every bot's work on one page.
@@ -502,6 +536,8 @@ pub enum Click {
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.
     Section(String),
+    /// The Hidden section's label: folds or unfolds it.
+    Hidden,
 }
 
 #[derive(Default)]

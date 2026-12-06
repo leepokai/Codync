@@ -66,23 +66,30 @@ pub async fn serve_helpers(screen: Arc<Screen>) {
     let listener = match UnixListener::bind(&path) {
         Ok(l) => l,
         Err(error) => {
-            tracing::error!(%error, path = %path.display(), "can't listen for the screen helper");
+            tracing::error!(error = format!("{error:#}"), path = %path.display(), "can't listen for the screen helper");
             return;
         }
     };
     {
         use std::os::unix::fs::PermissionsExt;
         if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
-            tracing::warn!(%error, "couldn't restrict the screen helper socket");
+            tracing::warn!(error = format!("{error:#}"), "couldn't restrict the screen helper socket");
         }
     }
+    // Retried every second: one warn per failure streak, the retries at `debug`.
+    let mut failing = false;
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
+                failing = false;
                 tokio::spawn(run_link(screen.clone(), stream));
             }
             Err(error) => {
-                tracing::warn!(%error, "screen helper accept failed");
+                if std::mem::replace(&mut failing, true) {
+                    tracing::debug!(error = format!("{error:#}"), "screen helper accept failed");
+                } else {
+                    tracing::warn!(error = format!("{error:#}"), "screen helper accept failed");
+                }
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
@@ -282,7 +289,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
                 true
             }
             Err(error) => {
-                tracing::warn!(%error, "bad status from the screen helper");
+                tracing::warn!(error = format!("{error:#}"), "bad status from the screen helper");
                 false
             }
         },
@@ -297,7 +304,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
             let sample = match serde_json::from_value(msg["params"].clone()) {
                 Ok(sample) => sample,
                 Err(error) => {
-                    tracing::warn!(session, %error, "bad stats from the screen helper");
+                    tracing::warn!(session, error = format!("{error:#}"), "bad stats from the screen helper");
                     return false;
                 }
             };
@@ -334,8 +341,12 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
         match link.request("tune", params).await {
             Ok(_) => tracing::info!(session, ?profile, "screen session tuned to its path"),
             Err(error) => {
-                tracing::warn!(session, error = format!("{error:#}"), "couldn't tune the screen session");
-                screen.tune_failed(&session, profile, previous);
+                let error = format!("{error:#}");
+                if screen.tune_failed(&session, profile, previous) {
+                    tracing::warn!(session, error, "couldn't tune the screen session");
+                } else {
+                    tracing::debug!(session, error, "couldn't tune the screen session");
+                }
             }
         }
     });

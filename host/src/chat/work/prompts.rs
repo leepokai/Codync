@@ -18,8 +18,9 @@ run at once is the user's setting. For more of the same work, add a task with af
 steer_task moves a task first, starts it now, replaces its brief or stops it. You talk to a thread by its task's \
 id: tell_thread passes words on to it without starting its task over (what the user adds about work under way, a fact \
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
-something (CI, a review), tell_thread it to go on rather than adding a new task. ask_thread asks a working thread a \
-short question and gives you its answer; a thread that asks you something (ask_chat) waits for answer_thread. \
+something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
+working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
+doing now, work_status shows without asking). A thread that asks you something (ask_chat) gets your answer_thread as a message; it doesn't wait in its call. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
 
@@ -50,23 +51,21 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
     )
 }
 
-/// What a thread is told when it ended its turn while `running` (words that fit "while … still runs") still runs:
-/// its task isn't done, so it waits for that and reports then (`work::hold`).
-pub(super) fn wait_for(running: &str) -> String {
+/// The host's request for a thread's report (`work::settle`): nothing of its task runs or waits any more (`why`), and
+/// the chat sees only the message that ends this turn, so it says everything again.
+pub(super) fn settle(why: super::SettleWhy) -> String {
+    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText};
+    let what = match why {
+        NoText => "Your turn ended without a report",
+        BackgroundEnded => "The work you ran in the background has ended",
+        BackgroundStopped => "The work you ran in the background was stopped before it finished",
+        DetachedEnded => "What you left running has ended",
+        Invalid => "Nothing of yours runs any more",
+    };
     format!(
-        "[Codync: you ended your turn while {running} still runs, so your task isn't done and nothing was reported \
-         yet. Wait for it here, in the foreground, without starting it again, then end with your report of what it \
-         found; if it already finished, end with that report now. If you end your turn again while it still runs, \
-         your task ends as stopped early.]"
-    )
-}
-
-/// What a thread is told when background work it ran (`name`) was stopped while its task waited on it: its agent
-/// hears nothing of a stop, so the host asks for the report (`work::ask_report`).
-pub(super) fn report_after_stop(name: &str) -> String {
-    format!(
-        "[Codync: your background work \"{name}\" was stopped before it finished, and nothing else of yours still \
-         runs. End with your report: what you did, what it found before it stopped, and what is left.]"
+        "[Codync: {what}, and your task hasn't ended, so the chat is waiting for your report. End with it now. The chat \
+         sees only this message: write what you did and found in full, even what you said earlier, and don't refer to \
+         earlier messages. If the work isn't done, say what is left and why you stopped.]"
     )
 }
 
@@ -108,7 +107,8 @@ message of this turn is again the report the chat gets.";
 const RELAYED: &str = "your chat passed this on to you while you work on this task (it may carry what the user said \
 there). Take it into account and go on; your last message of this turn is again the report the chat gets.";
 
-/// Said after the bot's question to a thread (`ask_thread`): its next message goes back to the bot as the answer.
+/// Said after the bot's question to a thread (`tell_thread`'s `reply`): its next message goes back to the bot as the
+/// answer.
 const ASKED: &str = "the bot that gave you this task asks you this while you work on it. Answer it in one short \
 message, then go on with your task: your last message of this turn is still the report the chat gets.";
 
@@ -117,20 +117,20 @@ pub fn asked(text: &str) -> String {
     format!("{text}\n\n[Codync: {ASKED}]")
 }
 
-/// The turn a thread's answer to the bot's question starts in its chat, once the call stopped waiting for it.
-pub(super) fn late_answer(title: &str, task: &str, question: &str, answer: &str) -> String {
+/// The turn a thread's answer to the bot's question (`tell_thread`'s `reply`) starts in its chat.
+pub(super) fn answer(title: &str, task: &str, question: &str, answer: &str) -> String {
     format!(
         "[Codync: the thread of your task \"{title}\" ({task}) answered the question you asked it with {} \
-         («{question}»), after your call stopped waiting.]\n{answer}\n\n[Codync: this is your thread's answer, not the user speaking: act on \
-         it if it matters, and tell the user only what they need to know.]",
-        super::ask::TOOL
+         («{question}»):]\n{answer}\n\n[Codync: this is your thread's answer, not the user speaking: act on it if it \
+         matters, and tell the user only what they need to know.]",
+        super::tools::TELL
     )
 }
 
 /// The turn a thread's question to its bot (`ask_chat`) starts in the bot's chat.
 pub(super) fn question(title: &str, task: &str, question: &str) -> String {
     format!(
-        "[Codync: the thread of your task \"{title}\" ({task}) asks you this while it works, and waits for your \
+        "[Codync: the thread of your task \"{title}\" ({task}) asks you this, and its task waits for your \
          answer:]\n{question}\n\n[Codync: this is your thread asking, not the user. Answer it with {}(thread, \
          answer) from what you know: this chat, your memory, the files. What only the user can decide, such as a \
          permission or their own preference, say so in your answer: the thread asks them itself. Once answered, reply with only (pass) \

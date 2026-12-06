@@ -27,6 +27,9 @@ class AnalyticsTest {
         assertEquals("""{"via":"link","computer":"fbfcd4f4fe9f876c"}""", json(AnalyticsEvent.ComputerPaired(PairedVia.Link, "tZ1WMzsVltt-fj7mUDwZsg")))
         assertEquals("{}", json(AnalyticsEvent.SignedOut))
         assertEquals("""{"reason":"declined"}""", json(AnalyticsEvent.AddToAccountFailed(AddToAccountFailure.Declined)))
+        assertEquals("channel_version_refused", AnalyticsEvent.ChannelVersionRefused(UpdateSide.Host).name)
+        assertEquals("""{"needs":"host"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal(null, null))))
+        assertEquals("""{"needs":"app"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal("99.0.0", "99.0.0"))))
         assertEquals("dev_server_action", AnalyticsEvent.DevServerAction(DevServerUse.Copy).name)
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
@@ -39,6 +42,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
+        assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
         assertEquals("""{"prompts":5,"policy":"v2"}""", json(AnalyticsEvent.ReviewRequested(5)))
         assertEquals("review_request_failed", AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore).name)
@@ -56,6 +61,13 @@ class AnalyticsTest {
             ImageError.Transfer to "transfer")) {
             assertEquals("""{"action":"download","from":"viewer","outcome":"failed","error":"$wire"}""",
                 json(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error)))
+        }
+        assertEquals("chat_file_saved", AnalyticsEvent.ChatFileSaved(FileDestination.Downloads).name)
+        assertEquals("""{"to":"downloads","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads)))
+        assertEquals("""{"to":"share","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Share)))
+        for ((error, wire) in listOf(FileSaveError.Busy to "busy", FileSaveError.Transfer to "transfer", FileSaveError.Write to "write",
+            FileSaveError.Share to "share")) {
+            assertEquals("""{"to":"downloads","outcome":"failed","error":"$wire"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads, error)))
         }
         assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))

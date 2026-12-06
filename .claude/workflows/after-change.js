@@ -1,12 +1,13 @@
 export const meta = {
   name: 'after-change',
-  description: 'Review, fix and clean up a finished code change, then end-to-end test what it touches, at the tier its diff calls for (docs/guides/after-change-tiers.md)',
+  description: 'Review, fix and clean up a finished code change, then end-to-end test what it touches and bring the docs it made stale in step, at the tier its diff calls for (docs/guides/after-change-tiers.md)',
   whenToUse: 'After every code change of our own once its tests pass, before commit (issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed and which flows to walk, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/after-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
   phases: [
     { title: 'Plan', detail: 'tools/after-change/plan.mjs picks the tier and the e2e tests from the diff' },
     { title: 'Review', detail: 'light: one reviewer; standard and full: correctness, completeness and refactor reviewers; then one verifier that refutes the findings' },
     { title: 'Fix', detail: 'one agent: confirmed findings, refactors worth doing and a cleanup pass, one rebuild (light: only when a finding is confirmed)' },
     { title: 'E2E', detail: 'the picked Playwright specs and Maestro tags (the whole suite only in the full tier), once; a fixed failure is walked again alone' },
+    { title: 'Docs', detail: 'one agent brings docs/, the user manual, What\'s New and CLAUDE.md/AGENTS.md pointers in step with the final diff and commits them (skipped for a docs-only diff; Sonnet in the light tier)' },
   ],
 }
 
@@ -28,7 +29,7 @@ const scope = `The change: ${change}
 Its diff: \`git diff ${base}\` (committed and uncommitted) plus the new files \`git status --short\` lists, ${where}. Touch nothing outside that worktree and no other agent's work. Host tests run one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake (repeat it one run after another, a few times at most).`
 
 // Minutes per step. The e2e limit grows with the tier, and with the whole suite: it alone takes about 45 minutes.
-const LIMITS = { plan: 3, review: 25, verify: 15, fix: 30, e2e: { light: 20, standard: 40, full: 90 }, wholeSuite: 60 }
+const LIMITS = { plan: 3, review: 25, verify: 15, fix: 30, e2e: { light: 20, standard: 40, full: 90 }, wholeSuite: 60, docs: 15 }
 
 // Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
 const unfinished = []
@@ -109,6 +110,7 @@ const PLAN = {
     tier: { type: 'string', enum: TIERS },
     reasons: { type: 'array', items: { type: 'string' } },
     review: { type: 'string', enum: ['single', 'panel'] },
+    docsOnly: { type: 'boolean' },
     e2e: {
       type: 'object',
       properties: {
@@ -149,7 +151,7 @@ const reviewAgent = async (prompt, opts) =>
 
 const LENSES = {
   correctness: 'correctness: bugs, regressions, broken edge cases, error handling, data loss, security, and compatibility with older clients and hosts (docs/reference/compatibility.md). Report only real defects with a concrete failure scenario; style nits are not findings.',
-  completeness: 'completeness: every client the change should reach (iPhone, Android, desktop, terminal UI, per CLAUDE.md cross-platform rules), docs made stale by it (the user manual in web/content/docs/ too, for anything users see or do differently: docs/guides/user-docs.md), missing or weak tests, and the version bump and What\'s New rules, and every lint exception the change adds (a Rust #[expect], an eslint-disable, a swiftlint:disable, a detekt @Suppress) that meets none of the criteria in docs/guides/clean-code.md#lint-rules (its fix is changing the code). Report only real gaps; style nits are not findings.',
+  completeness: `completeness: every client the change should reach (iPhone, Android, desktop, terminal UI, per CLAUDE.md cross-platform rules), missing or weak tests, the version bump rule, and every lint exception the change adds (a Rust #[expect], an eslint-disable, a swiftlint:disable, a detekt @Suppress) that meets none of the criteria in docs/guides/clean-code.md#lint-rules (its fix is changing the code). Report only real gaps; style nits are not findings. ${planned.docsOnly ? 'Also docs made stale by it (other guides, CLAUDE.md and AGENTS.md pointers, the user manual): a docs-only diff gets no Docs step.' : 'Stale docs, the user manual and What\'s New notes are not findings here: the Docs step after the e2e walk updates them.'}`,
   refactor: 'refactor (docs/guides/clean-code.md "After every change"): responsibility splits, large files that split cleanly (no line limit), long functions, layer leaks, missed reuse, language best practices (Swift 6, Rust rust-skills, strict TypeScript, Compose). Only suggestions worth their diff.',
 }
 // A light change gets one reviewer with every lens; standard and full get one reviewer per lens.
@@ -212,7 +214,7 @@ const remoteScreenText = e2e.maestro.includes('remote-screen')
   ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
   : ''
 const phonesText = e2e.maestro.length
-  ? `Phones: one Maestro run under the Maestro lock with \`--include-tags ${e2e.maestro.join(',')}\` and \`--shard-all\`, wrapped in \`timeout ${Math.min(commandSeconds, 1800)}\`; never the whole Maestro suite.${remoteScreenText}`
+  ? `Phones: sign the worktree's simulator and the emulator in and pair them with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phones out; never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
 
 const walk = (flows, round) => withLimit(e2eMinutes, `e2e:${round}`, agent(`End-to-end test a code change on the real apps. The tier is ${tier} (docs/guides/after-change-tiers.md); tools/after-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}
@@ -251,6 +253,35 @@ ${JSON.stringify(failures, null, 2)}`, { label: 'fix:e2e', phase: 'E2E', schema:
   }
 }
 
+const DOCS = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['updated', 'none'] },
+    files: { type: 'array', items: { type: 'string' }, description: 'the doc files edited' },
+    commit: { type: 'string', description: 'the docs commit, when status is updated' },
+    why: { type: 'string', description: 'what was checked; for none, why no doc needed a change' },
+  },
+  required: ['status', 'files', 'why'],
+}
+
+phase('Docs')
+// Last, so it describes the code as fixed and walked. A change still in flux gets no docs commit; nor does a diff of
+// docs alone, which is its own docs update.
+const docsSkip = unfinished.includes('fix') ? 'the fix pass did not finish: the change may still move'
+  : checks.some((c) => c.result === 'fail') ? 'an e2e check failed: the change will change again'
+    : planned.docsOnly ? 'the diff is docs only: it is its own docs update'
+      : null
+const docs = docsSkip ? { status: 'skipped', why: docsSkip } : await withLimit(LIMITS.docs, 'docs', agent(`Bring the docs in step with a finished change: the last step, after its review, fix pass and e2e walk.
+${scope}
+${shell(LIMITS.docs)}
+Read the diff, then find what it made stale (docs/README.md is the index; grep docs/ and web/content/docs/ for the names, settings, files, commands and behavior the diff touches) and update it in this worktree:
+1. docs/: every sentence the change made wrong; a plan in docs/plans/ part of which the change builds: mark that part Built and drop "next" / "proposed" for it.
+2. The user manual, for anything users see or do differently: its page in web/content/docs/ (docs/guides/user-docs.md maps pages to their sources and gives the writing rules; a feature no page covers gets a new page and its web/app/docs/pages.ts entry). Then \`timeout 300 npm run check:docs\` in web/.
+3. What's New, when apps/ios/ or apps/android/ changed in a way their users notice: that version's section (the version tools/bump-version.py set) in apps/ios/WhatsNew.md and apps/android/WhatsNew.md, zh-Hant and en-US (CLAUDE.md "Versioning").
+4. CLAUDE.md and AGENTS.md: only a pointer to a file that moved or a rule the change made wrong, keeping both short (CLAUDE.md "Keeping this file short").
+Check every sentence you write against the code in this worktree, not against the change's description, and write nothing about code you haven't read. Edit only those doc files, never code or tests. Commit only the files you edited, as one \`docs: …\` Conventional Commit (\`git add\` them, then \`git commit -m … -- <those paths>\`, so every other change stays as it is; the pre-commit hook runs, never \`--no-verify\`). When nothing is stale, edit nothing and return status none, naming the docs you checked.`,
+  { label: 'docs', phase: 'Docs', schema: DOCS, ...(tier === 'light' ? { model: 'sonnet', effort: 'low' } : {}) }))
+
 return {
   plan: { tier, reasons: planned.reasons, e2e },
   review: { found: found.length, confirmed, refuted },
@@ -258,6 +289,7 @@ return {
     ? { refactors, ...fixed }
     : { refactors, skipped: unfinished.includes('fix') ? 'the fix pass did not finish within its limit' : 'light tier with no confirmed finding: no edit pass' },
   e2e: { checks, fix: e2eFix },
+  docs: docs ?? { status: 'unfinished', why: 'the docs step did not answer within its limit' },
   // Steps that passed their limit or answered nothing (a review here means its findings are missing, not zero). A plan
   // that didn't answer isn't one: its full-flow fallback ran instead, and its reasons say so.
   unfinished: unfinished.filter((label) => label !== 'plan'),

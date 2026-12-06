@@ -20,8 +20,7 @@ use super::time::clock;
 pub(super) fn network(buf: &mut Buffer, area: Rect, n: &NetworkSheet) {
     let t = theme();
     let r = centered(area, 84, area.height.saturating_sub(4).min(26));
-    let title = format!("{} · {}", tr("Network"), tr("Beta"));
-    let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_str(), t.text)));
+    let inner = frame_box(buf, r, t.text, t.panel, Some((&tr("Network"), t.text)));
     if inner.height < 8 {
         return;
     }
@@ -167,7 +166,13 @@ fn list(buf: &mut Buffer, body: Rect, n: &NetworkSheet) -> &'static str {
     // The cloud switch keeps a gap, its line and one of its note's.
     let switch = n.says("assistantsAvailable");
     let apps = u16::from(!n.cloud_assistants().is_empty()) * 2;
-    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps, n);
+    let wakes = n.session_wakes();
+    let wake_rows = if wakes.is_some() { 3 } else { 0 };
+    y = sessions(buf, body, y + 1, if switch { 3 } else { 0 } + apps + wake_rows, n);
+    if let Some(l) = wakes {
+        session_wakes(buf, body, y + 1, l);
+        y += wake_rows;
+    }
     if apps > 0 {
         y += 1;
         network_assistants::summary(buf, body, y + 1, n);
@@ -272,6 +277,25 @@ fn sessions(buf: &mut Buffer, body: Rect, mut y: u16, below: u16, n: &NetworkShe
         );
     }
     y
+}
+
+/// The computer's limit on a session's wakes by push: off, or how many an hour; then what it does.
+fn session_wakes(buf: &mut Buffer, body: Rect, mut y: u16, l: crate::store::Limit) {
+    let t = theme();
+    if y >= body.bottom() {
+        return;
+    }
+    put(buf, body.x, y, body.width, &tr("Limit session wake-ups"), t.text.patch(t.panel));
+    let keys = if l.on { "  u · - +" } else { "  u" };
+    let x = rput(buf, body.right(), y, keys, t.dim.patch(t.panel));
+    let state =
+        if l.on { format!("◉ {} · {} {}", tr("On"), tr("Per hour"), l.at) } else { format!("○ {}", tr("Off")) };
+    rput(buf, x, y, &state, if l.on { t.text } else { t.secondary }.patch(t.panel));
+    y += 1;
+    let about = tr(
+        "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
+    );
+    wrapped(buf, body, &mut y, &about, t.secondary);
 }
 
 /// The cloud assistants switch, for a computer in a Codync account (only there can they reach it).
@@ -409,6 +433,8 @@ mod tests {
             buf.content.iter().map(ratatui::buffer::Cell::symbol).collect::<String>()
         };
         let tall = text(30);
+        // Network is out of beta: the sheet's title is the name alone.
+        assert!(tall.contains("Network") && !tall.contains("Beta"), "{tall}");
         assert!(tall.contains("Agents") && tall.contains("Working · Checks its mail"), "{tall}");
         let at = |s: &str| tall.find(s).unwrap_or(usize::MAX);
         assert!(at("Fix refunds") < at("web-codex") && at("web-codex") < at("infra-codex"), "{tall}");

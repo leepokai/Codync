@@ -130,8 +130,9 @@ export function signedAcl(
   return JSON.stringify({ t: 'acl', d, sig })
 }
 
-export async function registerAs(server: RelayServer, seed: string, pub: string, token?: string, authority = authorityOf(server.url)): Promise<Response> {
-  const body = JSON.stringify({ boxKey: vectors.keys.hostBoxPub, name: 'Other', platform: 'linux', version: '2.24.0' })
+/** `boxKey`: the vectors' X-Wing key (a host from 2.58.1) unless given. */
+export async function registerAs(server: RelayServer, seed: string, pub: string, token?: string, authority = authorityOf(server.url), boxKey = vectors.keys.hostBoxPub): Promise<Response> {
+  const body = JSON.stringify({ boxKey, name: 'Other', platform: 'linux', version: '2.24.0' })
   const bytes = new TextEncoder().encode(body)
   const path = '/v1/host/register'
   const header = await sigHeader(seed, pub, 'POST', authority, path, bytes)

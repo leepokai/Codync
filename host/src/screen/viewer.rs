@@ -178,11 +178,10 @@ impl Screen {
     }
 
     /// The helper didn't apply `tried`: the session is back on `previous`, so the next report asks again.
+    /// Whether it's the session's first failed `tune` (the one `host.log` keeps).
     #[cfg(any(unix, test))]
-    pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) {
-        if let Some(viewer) = self.sessions.locked().get_mut(session) {
-            viewer.tuner.revert(tried, previous);
-        }
+    pub(super) fn tune_failed(&self, session: &str, tried: Profile, previous: Profile) -> bool {
+        self.sessions.locked().get_mut(session).is_some_and(|viewer| viewer.tuner.revert(tried, previous))
     }
 
     pub(super) fn remove_session(&self, session: &str) -> bool {
@@ -268,6 +267,8 @@ pub async fn watch_viewer(hub: Arc<Hub>, session: String, owner: String) {
         }
     }
     if let Some(ended) = hub.screen.take_ended(&session) {
+        let summary = Value::Object(ended.fields());
+        tracing::info!(session, %summary, "screen session ended");
         crate::analytics::remote_screen_finished(&hub, &owner, &ended);
     }
 }
@@ -313,7 +314,8 @@ mod tests {
         .unwrap();
         assert_eq!(screen.session_stats(&id, &sample), Some((Profile::Lan, Profile::Remote)), "no TURN: guessed LAN");
         assert_eq!(screen.session_stats(&id, &sample), None);
-        screen.tune_failed(&id, Profile::Remote, Profile::Lan);
+        assert!(screen.tune_failed(&id, Profile::Remote, Profile::Lan), "the first failure is logged");
+        assert!(!screen.tune_failed(&id, Profile::Remote, Profile::Lan), "a later one only at debug");
         assert_eq!(
             screen.session_stats(&id, &sample),
             Some((Profile::Lan, Profile::Remote)),
@@ -327,8 +329,8 @@ mod tests {
         let sent = crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &ended));
         let p = &sent[0]["properties"];
         assert_eq!(
-            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["min_height"]]),
-            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900]),
+            json!([p["path"], p["rtt_ms"], p["loss_pct"], p["avg_fps"], p["min_width"], p["max_height"], p["outcome"]]),
+            json!(["tailscale", 40.0, 1.0, 30.0, 1600, 900, "abandoned"]),
             "remote_screen_finished carries the summary"
         );
         assert!(screen.session_stats("gone", &sample).is_none());

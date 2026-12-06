@@ -1,0 +1,30 @@
+name: Repository lint
+
+# Rules no language linter reaches (tools/repo-lint.mjs), and the self-checks of the lint, the commit message check
+# and the Claude Code guard hooks. Plain Node, no install: a few seconds on every pull request, and on every push to
+# dev, which a direct merge reaches without a pull request (the pre-commit hook checks only each commit's own files).
+on:
+  pull_request:
+  push:
+    branches: [dev]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tools/repo-lint.mjs
+      - run: |
+          node tools/repo-lint-test.mjs
+          node tools/commit-msg-test.mjs
+          node tools/hooks/bash-guard-test.mjs
+          node tools/hooks/edit-guard-test.mjs

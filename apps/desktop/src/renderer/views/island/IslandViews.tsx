@@ -5,6 +5,7 @@ import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { RecordingPill } from '../../components/RecordingPill'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { useCompositionReset } from '../../lib/use-composition-reset'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { avatarColor, withAlpha } from '../../lib/theme'
@@ -194,6 +195,7 @@ export function Message({ model }: { model: IslandModel }) {
   const tr = useTr()
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
+  const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
     <div className="island-with-minis">
@@ -229,6 +231,7 @@ export function Message({ model }: { model: IslandModel }) {
               placeholder={tr('Message {name}…').replaceAll('{name}', () => bot.name)}
               value={model.draft}
               onChange={(e) => model.setDraft(e.target.value)}
+              {...composition}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') model.close()
               }}

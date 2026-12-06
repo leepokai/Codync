@@ -12,15 +12,22 @@ pub enum Event {
     /// A `PageUp` in the desktop message box found the conversation's view keyboard-scrollable: the
     /// composer-scroll bug has returned (the fix clips the hidden measuring copy).
     ComposerPageupScrolledChat,
+    /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
+    DraftFilesRestoreFailed,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
+    /// on the same port; once per host run.
+    LocalTokenRejected,
     /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
     /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).
     LoginPathUnreadable,
     /// A turn left running in its agent's shim across a host restart: `left` as the host stopped, then `adopted` or
     /// `failed` (resumed instead) by the next host (`agent::bot::adopt`).
     TurnKept,
+    /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
+    BotActorMissing,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -49,6 +56,14 @@ pub enum Event {
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
+    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group chat).
+    OutsideThreadOpened,
+    /// A member's line in a group about a task it started there was opened.
+    GroupTaskOpened,
+    /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
+    PlanNoticeOpened,
+    /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
+    NeedsYouOpened,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -60,14 +75,38 @@ pub enum Event {
     MessageSteered,
     /// The user sent one of the agent's own `/` commands (`agent::bot::commands`).
     AgentCommandSent,
+    /// As the host started, saved agent command lists had skills marked wrong (saved by an older host, or a skill's
+    /// file came or went since), so they were marked again (`agent::bot::commands::remark_saved`).
+    AgentSkillsRemarked,
+    /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
+    /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
+    PluginSkillsChecked,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
+    PlanOpened,
+    /// A plan thread wasn't opened (`reason`).
+    PlanOpenRefused,
+    /// A plan thread saved a version of its plan (`version`, `size`).
+    PlanSaved,
+    /// The read-only gate answered a plan thread's permission request (`kind`, `verdict`, `reason`).
+    PlanRequestGated,
+    /// A plan thread's agent left its read-only mode mid-session and was put back (`agent`).
+    PlanModeRestored,
+    /// A plan thread's agent proposed starting work (`version`, `parts`).
+    PlanWorkProposed,
+    /// A start card ended (`outcome`).
+    PlanWorkAnswered,
+    /// Work started from a plan (`via`, `threads`, `version`).
+    PlanWorkStarted,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
     SideAnswered,
+    /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
+    DreamFailed,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -88,6 +127,10 @@ pub enum Event {
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
     /// (`scheduled`), went out (`sent`), or the user cancelled it (`cancelled`): `outcome`.
     Resend,
+    /// A turn failed while the computer was offline, so the chain didn't move on and it waits for the network
+    /// (`outcome`: `waiting`, with the `reason` the agent's error would have moved on for; `resent` once back online, with
+    /// `restsEnded`; `cancelled`): `agent::fallback::network`.
+    NetworkWait,
     /// The user moved a bot with a conversation to another login: its next message carries a recap
     /// (`agent::bot::fallback::handoff`).
     AgentSwitchedByUser,
@@ -95,6 +138,9 @@ pub enum Event {
     HandoffCarried,
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
+    /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
+    /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
+    OpencodeLoginsImported,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
@@ -130,10 +176,19 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
-    /// A bot chain stopped at its handoff limit and left the user a Continue notice (`via`: `chat::team::limit::Via`).
-    ChainLimitReached,
-    /// The user continued a chain stopped at the handoff limit (`continueChain`).
+    /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
+    /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
+    ChainPaused,
+    /// The user continued a paused chain (`continueChain`).
     ChainContinued,
+    /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
+    BotMessageSent,
+    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
+    /// already left behind (#725), and was refused (`agent`).
+    BotMessageAfterTurn,
+    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `chat::team::requests::Full`, `agent`).
+    BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
     RoutineProgressSaved,
     /// A bot's `follow_up` ended (`outcome`).
@@ -186,31 +241,56 @@ pub enum Event {
     ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
+    /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
+    SignInAskedBeforeFirst,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A thread ended its turn while what it started in the background still ran, so its task waits on it, once
-    /// (`agent`, `source`); `work_finished`'s `held` says how it then ended (#634).
-    WorkHeld,
+    /// A phone or desktop app's `hello` got no `welcome` (`reason`: `unsupported_version`, an app from before the
+    /// X-Wing handshake; `malformed`; `bad_signature`; `platform`), once per device and reason per UTC day.
+    ChannelHandshakeFailed,
+    /// A push's sealed text was over its budget, so part of it was left out (`cut`: `faces`, or `body` when even
+    /// without the faces it was too long).
+    PushTrimmed,
+    /// A computer refused this app's encrypted channel for a version (`needs`: `host`, a computer from before the
+    /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
+    /// and by iOS and Android themselves.
+    ChannelVersionRefused,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
-    /// Work a thread's agent reported running in the background began or ended (`agent`, `kind`: `shell`,
-    /// `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`, `stopped`).
+    /// Work a thread's agent reported running in the background, or its turn left running detached (`other`), began or
+    /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
+    /// `stopped`).
     ThreadBackground,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), and `now`.
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
+    /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
+    ThreadSettled,
+    /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
+    /// `sweep`, `watchdog`).
+    ThreadPhaseInvalid,
+    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
     WorkTold,
-    /// A bot's `ask_thread` finished (`outcome`): the thread answered in time, later, or the question was refused.
-    TaskAsked,
-    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
+    /// chat, answered but not delivered there, or its task ended first.
+    ThreadReplied,
+    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
+    /// first.
+    ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
+    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
+    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    WorktreeRemoveFailed,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -234,6 +314,17 @@ pub enum Event {
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
+    /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
+    GroupTurnLimited,
+    /// A member spoke up in a group by itself (`chat::group::speak`): `why` (`report`, `followUp`), `outcome`
+    /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
+    /// instead), `asked` (the members its words @-mentioned, each asked once).
+    GroupSpoke,
+    /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
+    GroupMessageBotRefused,
+    /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
+    /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
+    BackgroundWaited,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -250,6 +341,10 @@ pub enum Event {
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
     SshStepAfterDisconnect,
+    /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
+    SshConnectProblem,
+    /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
+    ComputerHeadingTapped,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -316,6 +411,10 @@ pub enum Event {
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
+    /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
+    IslandCompositionReset,
+    /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
+    MessageCopied,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -326,6 +425,9 @@ pub enum Event {
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
     BotDragRefused,
+    /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
+    HiddenSectionToggled,
+    BotUnhidden,
     /// The desktop app's system notifications were turned on or off (Settings → General → System).
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
@@ -367,10 +469,13 @@ impl Event {
             Self::AppOpened => "app_opened",
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
+            Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
+            Self::BotActorMissing => "bot_actor_missing",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",
@@ -395,6 +500,10 @@ impl Event {
             Self::ConversationFindOpened => "conversation_find_opened",
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
+            Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::GroupTaskOpened => "group_task_opened",
+            Self::PlanNoticeOpened => "plan_notice_opened",
+            Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::BotsReordered => "bots_reordered",
@@ -404,10 +513,21 @@ impl Event {
             Self::MessageSent => "message_sent",
             Self::MessageSteered => "message_steered",
             Self::AgentCommandSent => "agent_command_sent",
+            Self::AgentSkillsRemarked => "agent_skills_remarked",
+            Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::PlanOpened => "plan_opened",
+            Self::PlanOpenRefused => "plan_open_refused",
+            Self::PlanSaved => "plan_saved",
+            Self::PlanRequestGated => "plan_request_gated",
+            Self::PlanModeRestored => "plan_mode_restored",
+            Self::PlanWorkProposed => "plan_work_proposed",
+            Self::PlanWorkAnswered => "plan_work_answered",
+            Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::DreamFailed => "dream_failed",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -418,9 +538,11 @@ impl Event {
             Self::FallbackFlapped => "fallback_flapped",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
+            Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
+            Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
@@ -443,8 +565,11 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
-            Self::ChainLimitReached => "chain_limit_reached",
+            Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
+            Self::BotMessageSent => "bot_message_sent",
+            Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
             Self::FollowUpFired => "follow_up_fired",
@@ -468,16 +593,23 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
-            Self::WorkHeld => "work_held",
+            Self::ChannelHandshakeFailed => "channel_handshake_failed",
+            Self::PushTrimmed => "push_trimmed",
+            Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::ThreadSettled => "thread_settled",
+            Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
-            Self::TaskAsked => "task_asked",
+            Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
+            Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
+            Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
@@ -491,6 +623,10 @@ impl Event {
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
+            Self::GroupTurnLimited => "group_turn_limited",
+            Self::GroupSpoke => "group_spoke",
+            Self::GroupMessageBotRefused => "group_message_bot_refused",
+            Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",
@@ -500,6 +636,8 @@ impl Event {
             Self::VoiceCallQuality => "voice_call_quality",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
+            Self::SshConnectProblem => "ssh_connect_problem",
+            Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",
@@ -541,12 +679,16 @@ impl Event {
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::WhatsNewShown => "whats_new_shown",
+            Self::IslandCompositionReset => "island_composition_reset",
+            Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::BotDragRefused => "bot_drag_refused",
+            Self::HiddenSectionToggled => "hidden_section_toggled",
+            Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

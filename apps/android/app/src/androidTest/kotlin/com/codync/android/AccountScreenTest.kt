@@ -127,8 +127,8 @@ class AccountScreenTest {
         assertEquals(1, extensions)
         compose.onNodeWithText("Voice chat").assertIsDisplayed()
         if (BuildConfig.PUSH_CONFIGURED) compose.onNode(hasText("Push notifications") and isToggleable()).assertIsDisplayed()
-        compose.onNodeWithText("Hidden scout").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Unhide").assertIsDisplayed()
+        // Hidden bots are in the Bots list's Hidden section, not here.
+        compose.onNodeWithText("Hidden scout").assertDoesNotExist()
         compose.onNodeWithText("Pair a computer").performScrollTo().performClick()
         assertEquals(1, paired)
         compose.onNodeWithText("Start over").assertDoesNotExist()

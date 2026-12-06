@@ -2,7 +2,7 @@
    of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
 .model-picker {
   width: 380px;
-  max-height: var(--anchored-room);
+  max-height: var(--available-height);
   display: flex;
   flex-direction: column;
   padding: 0 !important;
@@ -305,7 +305,7 @@
 .model-picker-compaction + .model-picker-permissions {
   margin-left: 0;
 }
-.model-picker-footer-menu:hover,
+.model-picker-footer-menu:not(.static):hover,
 .model-picker-footer-menu[aria-expanded='true'] {
   background: var(--field);
 }

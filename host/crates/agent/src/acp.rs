@@ -29,6 +29,7 @@ pub mod codebuddy;
 pub(crate) mod exit;
 pub mod first_session;
 pub mod models;
+pub mod refusal;
 mod request;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
@@ -149,8 +150,9 @@ type Pending = Arc<std::sync::Mutex<HashMap<i64, oneshot::Sender<Result<Value, V
 pub struct RpcError {
     pub code: i64,
     pub message: String,
-    /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …; `CodeBuddy`'s
-    /// `data.category`: `auth`, `custom_model_auth`, …; codex-acp's `data.codexErrorInfo` as `usage_limit_exceeded`),
+    /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …, Codex's
+    /// `usage_limit_exceeded`, …; `CodeBuddy`'s `data.category`: `auth`, `custom_model_auth`, …;
+    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, as the same),
     /// kept only when it's an identifier, as it can go to usage analytics.
     pub kind: Option<String>,
 }
@@ -159,6 +161,9 @@ pub struct RpcError {
 pub const AUTH_REQUIRED: i64 = -32000;
 /// JSON-RPC's "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
+/// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
+/// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
+const VIBE_RATE_LIMITED: i64 = -31001;
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -170,8 +175,12 @@ impl std::error::Error for RpcError {}
 
 /// Whether an agent's error asks for signing in: ACP's code, the category of an adapter that names one, or the
 /// words of one that names none. A named category is believed: `CodeBuddy`'s `custom_model_auth` (a bad key in
-/// `models.json`) says "Authentication failed" but signing in doesn't fix it.
+/// `models.json`) says "Authentication failed" but signing in doesn't fix it. An agent that isn't set up never does,
+/// though its setup hint names the sign-in command (`claude auth login`): installing it comes first.
 pub fn needs_sign_in(e: &anyhow::Error) -> bool {
+    if e.chain().filter_map(|c| c.downcast_ref::<Failure>()).any(|f| f.kind == FailureKind::NotSetUp) {
+        return false;
+    }
     let says_auth = |text: &str| text.to_lowercase().contains("auth");
     match e.chain().find_map(|c| c.downcast_ref::<RpcError>()) {
         Some(r) if r.kind.is_some() => signed_out(r),
@@ -280,23 +289,17 @@ fn rpc_error(e: &Value) -> RpcError {
         .as_str()
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
-        .or_else(|| codex_kind(&e["data"]["codexErrorInfo"]))
-        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .or_else(|| vibe_kind(e));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }
 
-/// codex-acp's category (`data.codexErrorInfo`: `"usageLimitExceeded"`, or `{"httpConnectionFailed": {…}}`) in the
-/// same form as Claude's `errorKind`: `usage_limit_exceeded`.
-fn codex_kind(info: &Value) -> Option<String> {
-    let name = info.as_str().or_else(|| info.as_object().and_then(|o| o.keys().next()).map(String::as_str))?;
-    let mut kind = String::with_capacity(name.len() + 4);
-    for c in name.chars() {
-        if c.is_ascii_uppercase() {
-            kind.push('_');
-        }
-        kind.push(c.to_ascii_lowercase());
-    }
-    Some(kind)
+/// Mistral Vibe names no category for an exhausted allowance, only its words or its code with `data.reason`
+/// (docs/upstream-agents/mistral-vibe.md): `usage_limit_exceeded`, as Codex's.
+fn vibe_kind(e: &Value) -> Option<String> {
+    let exhausted = e["message"] == "Vibe budget exhausted."
+        || (e["code"].as_i64() == Some(VIBE_RATE_LIMITED) && e["data"]["reason"] == "usage_limit");
+    exhausted.then(|| "usage_limit_exceeded".to_owned())
 }
 
 /// What holds the agent's process tree.

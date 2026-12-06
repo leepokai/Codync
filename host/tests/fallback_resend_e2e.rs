@@ -43,6 +43,13 @@ fn prompts(host: &Host, bot: &str, name: &str) -> Vec<String> {
     prompts.iter().map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt is text").to_owned()).collect()
 }
 
+/// Bot `bot` as the snapshot has it.
+async fn bot_of(host: &Host, bot: &str) -> Value {
+    let snapshot = host.snapshot().await;
+    let bots = snapshot["bots"].as_array().expect("a snapshot lists its bots");
+    bots.iter().find(|b| b["id"] == bot).cloned().expect("the bot is in the snapshot")
+}
+
 async fn relay_bot(host: &Host, fallbacks: Value) -> String {
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": fallbacks});
@@ -161,6 +168,63 @@ async fn a_resend_starts_from_the_top_of_the_chain_on_the_agent_that_recovered()
 }
 
 #[tokio::test]
+async fn a_fallback_that_needs_a_sign_in_waits_for_the_agent_above_it_not_for_the_user() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    // Online, an API the bot's own agent can't reach reads as an overload: it rests a minute, and the turn moves on.
+    std::fs::write(folder.join("primary.unreachable"), "").unwrap();
+    std::fs::write(folder.join("standin.signedout"), "").unwrap();
+
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
+    let line = wait_for(&host, &bot, "the switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "overloaded", "{line}");
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let card = wait_for(&host, &bot, "the sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
+    assert_eq!(card["data"]["connectionRequest"]["entryIds"], json!([]), "the card holds nothing: {card}");
+    assert!(waiting["data"]["resend"]["at"].as_i64().is_some(), "{waiting}");
+
+    // The bot's own agent recovers: the turn goes out again from the top of the chain, with no sign-in.
+    std::fs::remove_file(folder.join("primary.unreachable")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    wait_for(&host, &bot, "the back line", |e| e["data"]["text"] == "Back on Custom command.").await;
+    assert!(prompts(&host, &bot, "primary").last().unwrap().ends_with("Fix the build"));
+}
+
+#[tokio::test]
+async fn signing_in_to_the_fallback_sends_the_waiting_turn_at_once() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.unreachable"), "").unwrap();
+    // Only its text says it's about signing in: the turn stops there and waits for the agent above it.
+    std::fs::write(folder.join("standin.authtext"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let card = wait_for(&host, &bot, "the sign-in card", |e| e["data"]["connectionRequest"]["kind"] == "agent").await;
+    assert_eq!(card["data"]["connectionRequest"]["entryIds"], json!([]), "the card holds nothing: {card}");
+
+    // A turn of Codex elsewhere means it's signed in: the waiting turn goes out now, not when the limit ends.
+    std::fs::remove_file(folder.join("standin.authtext")).unwrap();
+    let solo =
+        json!({"name": "Solo", "backend": "codex", "command": agent("helper"), "connectors": [], "notify": false});
+    let solo = host.call("createBot", solo).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.reply(&solo, "Hello").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "standin answered").await;
+    let sent = wait_for(&host, &bot, "the notice sent", |e| e["id"] == waiting["id"] && resend("sent")(e)).await;
+    assert_eq!(sent["data"]["resend"]["at"], waiting["data"]["resend"]["at"]);
+
+    // When the limit would have ended, nothing goes out a second time.
+    let before = (prompts(&host, &bot, "primary").len(), prompts(&host, &bot, "standin").len());
+    std::fs::remove_file(folder.join("primary.unreachable")).unwrap();
+    time_passes(&mut host, "rest.custom%").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let after = (prompts(&host, &bot, "primary").len(), prompts(&host, &bot, "standin").len());
+    assert_eq!(after, before, "it isn't sent a second time");
+}
+
+#[tokio::test]
 async fn auto_resend_off_leaves_the_turn_failed() {
     let host = Host::start().await;
     assert_eq!(host.call("setAutoResend", json!({"enabled": false})).await["enabled"], false);
@@ -203,6 +267,49 @@ async fn a_models_own_limit_hands_the_turn_to_the_next_model_on_the_same_login()
 }
 
 #[tokio::test]
+async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_passes_the_login_when_it_fails() {
+    let host = Host::start().await;
+    let fallbacks = json!([{"backend": "custom", "command": agent("primary"), "model": "small"},
+        {"backend": "codex", "command": agent("standin")}]);
+    let bot = json!({"name": "Models", "backend": "custom", "command": agent("primary"), "model": "big",
+        "fallbacks": fallbacks, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let saved = bot_of(&host, &bot).await;
+    assert_eq!(saved["fallbacks"].as_array().map(Vec::len), Some(2), "the same login on another model stays: {saved}");
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit.big"), "").unwrap();
+
+    // The big model's limit, which the agent doesn't say is the model's or the login's: the small one on the same login
+    // carries on, in the same session.
+    host.reply(&bot, "Fix the build").await;
+    // Not a weekly limit: the line goes as text alone, which the apps show as it is.
+    let line = wait_for(&host, &bot, "the model line", |e| {
+        e["data"]["text"].as_str().is_some_and(|t| t.starts_with("big ") && t.contains("; small carries on"))
+    })
+    .await;
+    assert!(line["data"]["modelFallback"].is_null(), "{line}");
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
+    let opened = requests(&host, &bot, "primary", "session/new").len();
+    assert_eq!(opened, 1, "the session stays");
+    let loaded = requests(&host, &bot, "primary", "session/load");
+    assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
+    let on = bot_of(&host, &bot).await;
+    assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");
+    assert_eq!(on["agentStep"]["headRest"]["reason"], "usageLimit", "the head's own model rests: {on}");
+    let rests = on["resting"].as_array().unwrap();
+    assert!(rests.iter().any(|r| r["model"] == "big") && rests.iter().all(|r| r["model"].is_string()), "{rests:?}");
+
+    // Now the whole login is out: the next turn passes every step on it and goes to Codex.
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.reply(&bot, "And the tests").await;
+    wait_for(&host, &bot, "the fallback's reply", |e| e["data"]["text"] == "standin answered").await;
+    let on = bot_of(&host, &bot).await;
+    assert_eq!(on["agentStep"]["agent"], "codex", "{on}");
+    assert!(on["resting"].as_array().unwrap().iter().any(|r| r["model"].is_null()), "the login rests: {on}");
+}
+
+#[tokio::test]
 async fn a_pick_in_the_chats_box_is_the_bots_own_and_brings_it_back_from_a_fallback() {
     let host = Host::start().await;
     let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
@@ -222,4 +329,26 @@ async fn a_pick_in_the_chats_box_is_the_bots_own_and_brings_it_back_from_a_fallb
     assert!(prompts(&host, &bot, "primary").last().unwrap().contains("Thanks"));
     let models = requests(&host, &bot, "primary", "session/set_model");
     assert_eq!(models.last().unwrap()["params"]["modelId"], "bigger", "{models:?}");
+}
+
+#[tokio::test]
+async fn a_pick_of_a_fallback_on_a_command_runs_on_that_command() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+
+    // The fallback's agent picked as the bot's own: it runs on the step's command, not on the computer's own Codex, and
+    // the agent it ran on goes behind it with its own command.
+    let pick = json!({"botId": bot, "backend": "codex", "loginProfile": null, "model": {"id": "gpt"}});
+    let saved = host.call("setChatModel", pick).await["bot"].clone();
+    assert_eq!(
+        (saved["backend"].as_str(), saved["command"].as_str()),
+        (Some("codex"), Some(agent("standin").as_str())),
+        "{saved}"
+    );
+    let behind = &saved["fallbacks"][0];
+    assert_eq!(
+        (behind["backend"].as_str(), behind["command"].as_str()),
+        (Some("custom"), Some(agent("primary").as_str())),
+        "{saved}"
+    );
 }

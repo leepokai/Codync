@@ -1,6 +1,6 @@
 //! The `entries` table: the transcript of every chat.
 
-use super::model::{Entry, EntryKind, Lane, thread_ids};
+use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
@@ -253,7 +253,7 @@ impl Store {
     /// newest `cap` entries per bot and pages older ones in with `history`.
     pub fn entries_since(&self, since: i64, cap: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let threads = thread_ids("bot_id");
+        let threads = side_ids("bot_id");
         let sql = if since == 0 {
             format!(
                 "SELECT {ENTRY_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id ORDER BY seq DESC) AS rn FROM entries
@@ -458,12 +458,14 @@ impl Store {
         logged("last entry of kind", row.optional()).flatten()
     }
 
-    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there).
+    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there); its lines about a task it started
+    /// from a group (`chat::group::work`) are the host's, not replies, and leave its read position.
     pub fn last_spoke(&self, lane: &Lane, bot: &str) -> i64 {
         let c = self.db.locked();
         let n = c.query_row(
             "SELECT COALESCE(MAX(seq), 0) FROM entries WHERE bot_id = ?1 AND kind = 'agent'
-               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2",
+               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2
+               AND json_extract(data, '$.groupTask') IS NULL",
             params![lane.chat, bot],
             |r| r.get(0),
         );

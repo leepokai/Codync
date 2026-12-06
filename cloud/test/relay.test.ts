@@ -92,7 +92,7 @@ describe("routing", () => {
 
 describe("ACL", () => {
   it("accepts the vector ACL and enforces monotonic versions", async () => {
-    const host = await newHost(ref.signKey(ref.unb64url(V.keys.hostSignSeed)), ref.boxKey(ref.unb64url(V.keys.hostBoxPriv)));
+    const host = await newHost(ref.signKey(ref.unb64url(V.keys.hostSignSeed)), ref.boxKey(ref.unb64url(V.keys.hostBoxSeed)));
     expect(host.cid).toBe(V.keys.computerId);
     const ws = await socket("/v1/relay/host?v=1", host.sign);
     ws.send({ t: "acl", d: V.acl.d, sig: V.acl.sig });

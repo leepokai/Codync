@@ -279,9 +279,10 @@ Source policy for dreaming:
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
-- It is skipped while the agent is near its usage limit (`usage::near_limit`; what counts:
-  [the usage guard](../features/work.md#the-usage-guard)). Codex keeps the same 25% headroom with
-  `min_rate_limit_remaining_percent`.
+- It is skipped while the bot has **Hold background work near usage limit** on and its agent is past that percent
+  (`usage::background_waits`, 75% unless moved, off by default: [usage brakes](../features/usage-limits.md#usage-brakes);
+  what counts: [the usage guard](../features/work.md#the-usage-guard); `background_waited` `work: dream`). Codex
+  keeps a 25% headroom of its own with `min_rate_limit_remaining_percent`.
 
 **How it runs.**
 
@@ -455,7 +456,7 @@ The 40k headroom is the compaction turn itself (its prompt and a summary of abou
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
-lists), which the host sends once the bot's own agent (not a fallback) has reported the main chat's window (kept
+lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept
 in `context.window.<bot>`); before that they offer only the three choices. A custom command that
 reported a window keeps its setting while its agent isn't running. Other agents have no setting (`compaction` is
 `null`) and get the default: no compaction or rollover from the host.

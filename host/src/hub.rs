@@ -69,6 +69,19 @@ pub struct Runtime {
     pub background: Vec<BackgroundTask>,
 }
 
+impl Runtime {
+    /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
+    /// needs the user too, with no turn running (`started_at` cleared).
+    pub fn turn_runs(&self) -> bool {
+        self.status == BotStatus::Working || (self.status == BotStatus::NeedsYou && self.started_at.is_some())
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
+    pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
+        self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
+    }
+}
+
 /// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,6 +161,9 @@ pub struct Hub {
     /// Held across "mutate store + broadcast" so events leave in rev order. A bot's config is also settled and
     /// saved under it: `login_profiles::remove` checks a profile's bots and marks it as being removed under it.
     pub(crate) emit_lock: Mutex<()>,
+    /// Held while a bot is marked deleted and its actor stopped, and while an actor is started from a saved row
+    /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
+    actors: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
@@ -189,7 +205,7 @@ pub struct Hub {
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
 fn entry_event(e: &Entry) -> Value {
-    if crate::store::is_thread_id(&e.bot_id) {
+    if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
         json!({"type": "entry", "rev": e.rev, "entry": e})
@@ -197,8 +213,13 @@ fn entry_event(e: &Entry) -> Value {
 }
 
 impl Hub {
+    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
+    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
     pub fn busy(&self) -> bool {
-        self.runtime.locked().values().any(|r| matches!(r.status, BotStatus::Working | BotStatus::NeedsYou))
+        self.runtime
+            .locked()
+            .iter()
+            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
             || self.terms.busy()
     }
 
@@ -230,6 +251,7 @@ impl Hub {
             port,
             events,
             emit_lock: Mutex::new(()),
+            actors: Mutex::new(()),
             bots: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
@@ -374,7 +396,7 @@ impl Hub {
     /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
     /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
-        if crate::store::is_thread_id(id) {
+        if crate::store::is_side_id(id) {
             return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
@@ -421,7 +443,7 @@ impl Hub {
     /// Bumps the bot's rev and broadcasts its current state. A thread bot isn't a bot to any client: its bot's state,
     /// which lists it, goes out instead.
     pub fn emit_bot(&self, id: &str) {
-        let thread = crate::store::is_thread_id(id);
+        let thread = crate::store::is_side_id(id);
         let owner = if thread { self.store.bot(id).ok().flatten().and_then(|b| b.config.thread_of) } else { None };
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
@@ -467,14 +489,14 @@ impl Hub {
         if before.status != after.status && after.status == BotStatus::NeedsYou {
             self.screen.release(id);
         }
-        if before.status != after.status && crate::store::is_room_id(id) {
-            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+        if before.status != after.status && crate::store::is_group_chat_id(id) {
+            // A group chat is its group's busy member: the group's Live Activity follows it.
             for lane in [&before.lane, &after.lane].into_iter().flatten() {
                 if let Ok(Some(group)) = self.store.bot(&lane.chat) {
                     push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
                 }
             }
-        } else if before.status != after.status && crate::store::is_thread_id(id) {
+        } else if before.status != after.status && crate::store::is_side_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);
@@ -492,6 +514,17 @@ impl Hub {
 
     pub fn runtime(&self, id: &str) -> Runtime {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
+    }
+
+    /// The runtimes of the bots whose id `keep` picks, with their ids.
+    pub fn runtimes(&self, keep: impl Fn(&str) -> bool) -> Vec<(String, Runtime)> {
+        let map = self.runtime.locked();
+        map.iter().filter(|(id, _)| keep(id)).map(|(id, rt)| (id.clone(), rt.clone())).collect()
+    }
+
+    /// The agent `cfg`'s bot runs on now: a fallback's while it answers (`Runtime::agent`).
+    pub fn running_agent(&self, cfg: &BotConfig) -> String {
+        self.runtime.locked().get(&cfg.id).map_or(cfg.backend.as_str(), |rt| rt.agent(cfg)).to_owned()
     }
 
     /// A bot's runtime as what shows it outside its chat reads it (a Live Activity, an ongoing notification): its

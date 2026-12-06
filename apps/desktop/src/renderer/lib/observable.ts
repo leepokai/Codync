@@ -11,10 +11,22 @@ export class Observable {
     if (this.#scheduled) return
     this.#scheduled = true
     queueMicrotask(() => {
-      this.#scheduled = false
-      this.#version++
-      for (const listener of [...this.#listeners]) listener()
+      if (this.#scheduled) this.#notify()
     })
+  }
+
+  /**
+   * Re-renders now, for a value a controlled text field shows: React writes the field's old value back right after
+   * `onChange` when the re-render waits, which resets an IME's composition (Korean typed as loose jamo, #761).
+   */
+  protected changedNow() {
+    this.#notify()
+  }
+
+  #notify() {
+    this.#scheduled = false
+    this.#version++
+    for (const listener of [...this.#listeners]) listener()
   }
 
   subscribe = (listener: () => void) => {

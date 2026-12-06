@@ -247,9 +247,15 @@ impl Entry {
         self.kind == Kind::Notice && self.data["retry"] == true && self.data["runId"].is_string()
     }
 
-    /// A chain stopped at its handoff limit, whose notice lets it go on (`F`, `continueChain`).
+    /// A chain paused near its usage limit, whose notice lets it go on (`F`, `continueChain`).
     pub fn continues(&self) -> bool {
         self.kind == Kind::Notice && self.data["continueChain"] == true
+    }
+
+    /// The plan thread a chat's notice tells of (`planThread`: a plan opened, or work started from it), which `↵`
+    /// opens: its task's id.
+    pub fn plan_thread(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
     /// A notice for a bot-to-bot message or request (`chat::team`).

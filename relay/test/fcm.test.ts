@@ -70,7 +70,11 @@ const threadAlert = fcmData(ticket, { ...alert, data: { ...alert.data, threadId:
 assert.equal(threadAlert.threadId, "thread-0b9d2a64-6f0e-4f43-9b6f-3d1f4f0c2a11");
 assert.equal("threadId" in fcmData(ticket, alert), false);
 assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, ctx: "other" } }));
-assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, sealed: undefined } }));
+// Tickets registered before X-Wing push keys carry only the generic alert, with no sealed payload.
+const genericAlert = fcmData(ticket, { ...alert, data: { ...alert.data, sealed: undefined } });
+assert.equal("sealed" in genericAlert, false);
+assert.equal(genericAlert.body, alert.alert.body);
+assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, sealed: 42 as unknown as string } }));
 const task = { ...ticket, k: "liveactivity" as const, b: "bot", r: "00112233-4455-6677-8899-aabbccddeeff" };
 const taskData = fcmData(task, { liveActivity: { event: "update", contentState: { status: "working", activity: "" } } });
 assert.equal(taskData.kind, "task");

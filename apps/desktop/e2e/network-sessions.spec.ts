@@ -52,3 +52,24 @@ test("the Network page lists this computer's coding agents, and a rule can only 
     await browser.close()
   }
 })
+
+test("the Network page's Limits card turns on and steps the computer's session wake-up limit", async () => {
+  const { browser, page } = await attach()
+  type Wakes = { sessionWakes?: { on: boolean; at: number } }
+  try {
+    await api(page, 'setSessionWakes', { on: false, at: 12 })
+    await openPage(page, 'Network')
+    const limits = appPage(page).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const wakes = limits.getByRole('switch').filter({ hasText: 'Limit session wake-ups' })
+    await expect(wakes).toHaveAttribute('aria-checked', 'false')
+    await wakes.click()
+    const perHour = limits.locator('.value-row', { hasText: 'Per hour' })
+    await expect(perHour.locator('.stepper-value')).toHaveText('12')
+    await perHour.getByRole('button', { name: 'Increase' }).click()
+    await expect.poll(async () => (await api<Wakes>(page, 'networkView', {})).sessionWakes).toEqual({ on: true, at: 14 })
+  } finally {
+    await api(page, 'setSessionWakes', { on: false, at: 12 }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})

@@ -9,21 +9,11 @@ fail-fast = false
 # Report a test after a minute; stop one that hangs after five.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
-# CI runs the tests that wait out a deadline (five the 270-second choice deadline, one a minute) in a run of
-# their own beside the rest (host.yml), so they sleep through it without holding a core's slot for nine minutes,
-# and the rest keeps one slot per core. Together the two profiles are `ci`: a test one leaves out, the other runs.
-[profile.ci-rest]
-inherits = "ci"
-default-filter = "not test(/270_second_call|the_open_card|an_answer_after_the_minute_comes_to_the_bot/)"
-
-[profile.ci-deadline]
-inherits = "ci"
-default-filter = "test(/270_second_call|the_open_card|an_answer_after_the_minute_comes_to_the_bot/)"
-# All of them at once: they sleep.
-test-threads = 6
-
-# The commit hook's run (`.githooks/pre-commit`): as CI, but without the tests that wait out the 270-second choice
-# deadline (`host/src/chat/decision.rs`). Each holds the run for almost five minutes; CI still runs them.
+# The commit hook's run (`.githooks/pre-commit`): as CI.
 [profile.precommit]
 inherits = "ci"
-default-filter = "not test(/270_second_call|the_open_card/)"
+# Each end-to-end test starts hosts and agents of its own, so one per core put the load past 100 on a 12-core
+# Mac and filled its memory while other work ran. The commit hook runs them two cores each.
+[[profile.precommit.overrides]]
+filter = "kind(test)"
+threads-required = 2

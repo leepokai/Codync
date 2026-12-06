@@ -172,6 +172,24 @@ pub fn phone_connected(hub: &Hub, key: &str, relayed: bool) {
     capture(hub, Event::PhoneConnected, p);
 }
 
+/// `channel_handshake_failed`: a device's `hello` got no `welcome`, counted once per device and reason per UTC day.
+pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::HandshakeFailure) {
+    if !hub.analytics.first_today(&format!("handshake:{}:{key}", reason.as_str()), chrono::Utc::now().date_naive()) {
+        return;
+    }
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.as_str().into());
+    p.insert("platform".into(), platform_of(hub, key).into());
+    capture(hub, Event::ChannelHandshakeFailed, p);
+}
+
+/// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
+pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
+    let mut p = Map::new();
+    p.insert("cut".into(), cut.as_str().into());
+    capture(hub, Event::PushTrimmed, p);
+}
+
 /// `join_from_phone_answered`: the computer answered a paired phone's Add to account.
 pub fn join_from_phone_answered(hub: &Hub, approved: bool) {
     let mut p = Map::new();
@@ -200,32 +218,11 @@ impl Analytics {
     }
 }
 
-/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, how long
-/// it lasted from `screenPrepare`, and what the helper measured: the selected pair's path, median RTT, packet
-/// loss, average frame rate and the smallest frame sent (never an address).
+/// `remote_screen_finished`: how a viewer's screen session ended, on which client, and the session's
+/// [`EndedViewer::fields`](crate::screen::EndedViewer::fields) (never an address).
 pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::EndedViewer) {
-    let mut p = Map::new();
+    let mut p = ended.fields();
     p.insert("platform".into(), platform_of(hub, key).into());
-    p.insert("outcome".into(), ended.outcome.into());
-    p.insert("relay".into(), ended.relay.into());
-    p.insert("seconds".into(), ended.seconds.into());
-    let s = &ended.summary;
-    if let Some(path) = s.path {
-        p.insert("path".into(), path.as_str().into());
-    }
-    if let Some(rtt) = s.median_rtt_ms() {
-        p.insert("rtt_ms".into(), rtt.round().into());
-    }
-    if let Some(loss) = s.loss() {
-        p.insert("loss_pct".into(), ((loss * 1000.0).round() / 10.0).into());
-    }
-    if let Some(fps) = s.avg_fps() {
-        p.insert("avg_fps".into(), ((fps * 10.0).round() / 10.0).into());
-    }
-    if let Some((w, h)) = s.min_size {
-        p.insert("min_width".into(), w.into());
-        p.insert("min_height".into(), h.into());
-    }
     capture(hub, Event::RemoteScreenFinished, p);
 }
 

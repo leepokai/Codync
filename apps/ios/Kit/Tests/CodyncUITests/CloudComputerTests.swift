@@ -24,7 +24,7 @@ private class CloudComputerStub: URLProtocol {
 private func stubbedCloud(_ stub: CloudComputerStub.Type, floor: AppFloor = AppFloor()) -> CloudClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [stub]
-    return CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: .init()),
+    return CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: try! .init()),
                        session: URLSession(configuration: config), floor: floor) { "token" }
 }
 

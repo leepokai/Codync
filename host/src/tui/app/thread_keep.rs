@@ -1,5 +1,5 @@
-//! The palette's "Delete old threads": how many days after it last ended a thread is deleted, never by default
-//! (`setThreadKeepDays`, kept by the host for every app; [older threads](../../../../docs/features/work.md#older-threads)).
+//! The palette's "Delete old threads": how many days after it last ended a thread is deleted, 30 until the user
+//! chooses (`setThreadKeepDays`, kept by the host for every app; [older threads](../../../../docs/features/work.md#older-threads)).
 //! Each choice is a row of its own, so nothing is sent but the one picked.
 
 use std::borrow::Cow;

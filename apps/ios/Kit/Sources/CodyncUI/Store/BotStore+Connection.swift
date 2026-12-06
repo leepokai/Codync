@@ -128,14 +128,14 @@ extension BotStore {
             return
         }
         self.transport = transport
-        var client = HostClient(transport: transport)
-        client.hostVersion = hostVersion?.version
+        let client = HostClient(transport: transport)
         self.client = client
         if let remote = transport as? any RemoteTransport { watch(remote) }
         for await state in transport.states() {
             guard !Task.isCancelled, !retired else { return }
             switch state {
             case let .ready(route):
+                if refusal != nil { Motion.animate { refusal = nil } }
                 setHostRoute(route)
                 if eventsTask == nil {
                     if connection != .online { setConnection(.connecting) }
@@ -161,8 +161,20 @@ extension BotStore {
             case let .failed(message):
                 stopEvents()
                 setConnection(.offline(message))
+            case let .refused(mismatch):
+                stopEvents()
+                noteRefusal(mismatch)
             }
         }
+    }
+
+    /// The update notice (`mismatch`) shows instead of a connection problem; sync stays stopped until it connects.
+    private func noteRefusal(_ mismatch: VersionMismatch) {
+        if mismatch != refusal {
+            Motion.animate { refusal = mismatch }
+            Analytics.shared.capture(.channelVersionRefused(needs: .init(mismatch)))
+        }
+        setConnection(.offline(HostError.versionRefused(mismatch).localizedDescription))
     }
 
     /// Connection changes animate wherever they show (banners, headers, captions, rows).

@@ -1,7 +1,7 @@
-# A skill picked from the / list sits in the box as one chip, with the field empty; Backspace takes it out; words typed
-# after it go out as `/<skill id> words`, and the sent bubble leads with the same chip. Backspace at the start of words
-# keeping them (the caret can't be placed there from here) is in the unit tests (SlashCommandsTests). Run as
-# side-question.yaml says, with the composer tag.
+# A skill picked from the / list sits in the box as one capsule (its `/<id>` and space, drawn on the capsule's fill);
+# Backspace over its space and its end takes it out whole; words typed after it go out as `/<skill id> words`, and the
+# sent bubble leads with the same capsule. Fast mode is no / command, so the list has no row for it. Backspace at the start of words keeping them (the caret can't be placed there from here) is in
+# the unit tests (SlashCommandsTests). Run as side-question.yaml says, with the composer tag.
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer
@@ -26,21 +26,35 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+# A bot made a moment ago can take a while to reach the phone's list.
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
 - tapOn: ${output.bot.name}
 - tapOn: "Ask .*"
 - inputText: "/"
+- assertNotVisible: "Fast mode"
 - tapOn: ${output.skill.name}
-# The chip (its label is the command), and no placeholder: the field is empty.
-- assertVisible: "/${output.skill.id}"
+# The capsule (the command and its space), and no placeholder.
+- assertVisible: "/${output.skill.id} ?"
 - assertNotVisible: "Ask .*"
 - takeScreenshot: command-chip
-- eraseText: 1
-- assertNotVisible: "/${output.skill.id}"
+- eraseText: 2
+- assertNotVisible: ".*/${output.skill.id}.*"
 - assertVisible: "Ask .*"
 - inputText: "/"
+# On iOS a tap read while the list or the keyboard still moves lands where it was (a key, or nothing): wait first.
+- extendedWaitUntil:
+    visible: ${output.skill.name}
+    timeout: 20000
+- waitForAnimationToEnd
 - tapOn: ${output.skill.name}
 - inputText: "merge these"
+- waitForAnimationToEnd
 - tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Ask .*"
+    timeout: 10000
 - runScript:
     file: command-chip.js
     env:

@@ -10,6 +10,7 @@ import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
 import { botStatus, usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
+import { isPlan, planFieldsOf, type PlanFields } from './plans.ts'
 
 /** The six words for work, the same on the wire and in every client. */
 export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' | 'stopped'
@@ -48,7 +49,8 @@ export interface WorkFallback {
   agent: string
   loginProfile: string | null
   model: string | null
-  head: { agent: string; loginProfile: string | null }
+  /** The head's model: an older host leaves it out. */
+  head: { agent: string; loginProfile: string | null; model?: string | null }
   headRest: { until: number; reason: FallbackReason } | null
   headBack: boolean
 }
@@ -60,8 +62,8 @@ export interface WorkSource {
   id: string | null
 }
 
-/** One piece of work in a bot's box (`bot.work`). */
-export interface WorkTask {
+/** One piece of work in a bot's box (`bot.work`); a plan thread's, or one started from a plan, says so (`PlanFields`). */
+export interface WorkTask extends PlanFields {
   id: string
   title: string
   status: WorkStatus
@@ -98,6 +100,9 @@ export interface WorkTask {
   runsOn: string | null
   /** The outside app that started it over MCP (the name the user gave it); null for any other, and from an older host. */
   startedBy?: string | null
+  /** The group chat it was started from (a member bot's `add_task` while answering there); absent for any other, and
+   * from an older host. */
+  group?: { id: string; name: string }
   /** What its thread's agent runs in the background (a command, a workflow, a monitor), oldest first: the task waits
    * on it. Empty from an older host, and for an agent that doesn't say. */
   background: BackgroundTask[]
@@ -123,7 +128,19 @@ export interface WorkTask {
   origin: 'user' | 'bot'
   /** The notification dot of a thread the user started (`dot.ts`); null for none and for every thread a bot started. */
   dot: Dot | null
+  /** What its thread does while the task works, as its host decides; absent otherwise, and from an older host. */
+  phase?: ThreadPhase
+  /** Whom its thread waits on while `phase` is `awaiting`. */
+  awaiting?: ThreadAwaiting
 }
+
+/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
+ * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
+export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
+/** Whom a thread in the `awaiting` phase waits on. */
+export type ThreadAwaiting = 'user' | 'chat' | 'resend'
+const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
+const AWAITING: readonly string[] = ['user', 'chat', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -133,7 +150,7 @@ export interface WorkContext {
 
 /** How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`, iOS
  * and Android `PlanRing`). The host picks the window (`usage::ring`): the week, unless another window that holds the
- * thread back is past the usage guard's 75% and fuller, which is what stops the thread first. */
+ * thread back is past the host's fixed 75% (`usage::ring`'s `NEAR_PERCENT`) and fuller, which is what stops the thread first. */
 export interface PlanRing {
   /** The window's id (`seven_day`, `five_hour`…) and its name as the Usage page shows it ("Weekly"). */
   id: string
@@ -178,7 +195,7 @@ export function contextLine(context: WorkContext, tr: Translate): string {
 function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
   if (!raw || typeof raw !== 'object') return {}
   const f = raw as Record<string, unknown>
-  const head = f.head as { agent?: unknown; loginProfile?: unknown } | null | undefined
+  const head = f.head as { agent?: unknown; loginProfile?: unknown; model?: unknown } | null | undefined
   if (typeof f.agent !== 'string' || typeof head?.agent !== 'string') return {}
   const rest = f.headRest as { until?: unknown; reason?: unknown } | null | undefined
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
@@ -188,7 +205,7 @@ function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
       agent: f.agent,
       loginProfile: text(f.loginProfile),
       model: text(f.model),
-      head: { agent: head.agent, loginProfile: text(head.loginProfile) },
+      head: { agent: head.agent, loginProfile: text(head.loginProfile), model: text(head.model) },
       headRest: typeof rest?.until === 'number' ? { until: rest.until, reason: typeof rest.reason === 'string' ? rest.reason : '' } : null,
       headBack: f.headBack === true,
     },
@@ -198,7 +215,7 @@ function fallbackOf(raw: unknown): { fallback?: WorkFallback } {
 /** A thread on a fallback, as a `FallbackState`; null on its own. */
 export function threadFallback(task: WorkTask): FallbackState | null {
   const f = task.fallback
-  return f ? { step: { backend: f.agent, loginProfile: f.loginProfile }, head: { backend: f.head.agent, loginProfile: f.head.loginProfile }, headRest: f.headRest, headBack: f.headBack } : null
+  return f ? { step: { backend: f.agent, loginProfile: f.loginProfile, model: f.model }, head: { backend: f.head.agent, loginProfile: f.head.loginProfile, model: f.head.model }, headRest: f.headRest, headBack: f.headBack } : null
 }
 
 /** A work row's `context`, spread into the task: left out when it doesn't read or has no window. */
@@ -212,6 +229,11 @@ function contextOf(raw: unknown): { context?: WorkContext } {
  * bot's request, whose owner named it. */
 export function canRename(task: WorkTask): boolean {
   return !task.source
+}
+
+/** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
+export function asksInChat(task: WorkTask): boolean {
+  return task.status === 'needsYou' && task.wait?.kind !== 'limitReset'
 }
 
 /** A model with that model's settings, as a thread runs on it; `id` null for the agent's default. */
@@ -233,6 +255,10 @@ export interface BackgroundTask {
 /** "Started by <app> (MCP)" for a thread an outside app started, else null. */
 export const startedByLine = (task: WorkTask, tr: Translate): string | null =>
   task.startedBy ? tr('Started by {name} (MCP)').replace('{name}', task.startedBy) : null
+
+/** "From group <name>" for a task a bot started while answering in a group chat, else null. */
+export const groupLine = (task: WorkTask, tr: Translate): string | null =>
+  task.group ? fill(tr('From group {name}'), { name: task.group.name }) : null
 
 /** The agent a task's thread runs on, or will: its own, else the one it was started on, else its bot's (none for the
  * box of threads without a bot). */
@@ -265,7 +291,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback'>> & { startedBy?: { label?: string } | null } & { background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -296,6 +322,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           seat: typeof t.seat === 'boolean' ? t.seat : null,
           runsOn: typeof t.runsOn === 'string' && t.runsOn ? t.runsOn : null,
           ...(typeof t.startedBy?.label === 'string' && t.startedBy.label ? { startedBy: t.startedBy.label } : {}),
+          ...groupOf(t.group),
           background: normalizeBackground(t.background),
           pr: normalizePullRequest(t.pr),
           // Both left out when the host doesn't send them, as from a host before `hello.threadModel`.
@@ -305,9 +332,38 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...planOf(t.plan),
           ...(t.pinned === true ? { pinned: true } : {}),
           ...fallbackOf(t.fallback),
+          ...planFieldsOf(t as Record<string, unknown>),
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
+          // One this app doesn't know (a newer host's) is left out: the row says what it did before.
+          ...(typeof t.phase === 'string' && PHASES.includes(t.phase) ? { phase: t.phase as ThreadPhase } : {}),
+          ...(typeof t.awaiting === 'string' && AWAITING.includes(t.awaiting) ? { awaiting: t.awaiting as ThreadAwaiting } : {}),
         }]
+      : [],
+  )
+}
+
+/** A task's `group`, left out when absent or malformed. */
+function groupOf(raw: unknown): Pick<WorkTask, 'group'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { id, name } = raw as { id?: unknown; name?: unknown }
+  return typeof id === 'string' && id && typeof name === 'string' ? { group: { id, name } } : {}
+}
+
+/** A bot's group chat at work (`bot.groupChats`): it answers in `group`, takes no seat and has no task. */
+export interface GroupChat {
+  group: string
+  status: 'working' | 'needsYou'
+  activity: string
+  startedAt: number | null
+}
+
+/** A bot's `groupChats` as the host sends them; a row this app can't read (a newer status) is left out. */
+export function normalizeGroupChats(raw: unknown): GroupChat[] {
+  if (!Array.isArray(raw)) return []
+  return (raw as (Partial<GroupChat> | null)[]).flatMap((r) =>
+    r && typeof r.group === 'string' && (r.status === 'working' || r.status === 'needsYou')
+      ? [{ group: r.group, status: r.status, activity: r.activity ?? '', startedAt: typeof r.startedAt === 'number' ? r.startedAt : null }]
       : [],
   )
 }
@@ -431,7 +487,8 @@ export interface ThreadGroup<T> {
  * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
- * the order the computers come), then the rest. `keyOf` tells the bots apart.
+ * the order the computers come), then the rest. A plan thread is listed where its group puts it; inside a group its
+ * plans come after its other threads (`groupParts`). `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', byActivity = false, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
@@ -469,8 +526,17 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   }
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
-  const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
+  const byBot = (ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()])
+    .map((g) => {
+      const { threads, plans } = groupParts(g.rows)
+      return { ...g, rows: [...threads, ...plans] }
+    })
   return { needsYou, groups: byBot, byStatus, recent }
+}
+
+/** A Threads group's two parts: its threads, then its plan threads, which it lists apart under a small Plans heading. */
+export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {
+  return { threads: rows.filter((r) => !isPlan(r.task)), plans: rows.filter((r) => isPlan(r.task)) }
 }
 
 /** How a bot stands outside its chat, as the host says it (`bot.outside`); null from a host before it. */
@@ -500,8 +566,11 @@ export function worksOutside(bot: { status: string; outside: OutsideStatus | nul
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 export interface WorkSections {
-  /** The threads that run now: tasks that need the user, then the working ones. */
+  /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
   threads: WorkTask[]
+  /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
+   * started), in the same order: listed under Threads after those, with the bot's group chats. */
+  outside: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
   /** The most threads allowed (the heading's `3` of `2 / 3`; `2 / 1` right after the ceiling was lowered); null with
@@ -517,17 +586,25 @@ export interface WorkSections {
 
 export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSections {
   const of = (status: WorkStatus) => work.filter((t) => t.status === status)
-  const threads = [...of('needsYou'), ...of('working')]
+  const live = [...of('needsYou'), ...of('working')]
   const atOnce = maxThreads === 'unlimited' ? null : (maxThreads ?? DEFAULT_THREADS)
   const inUse = work.filter(takesSeat).length
   return {
-    threads,
+    threads: live.filter(takesSeat),
+    outside: live.filter((t) => !takesSeat(t)),
     inUse,
     atOnce,
     free: atOnce === null ? 0 : Math.max(0, atOnce - inUse),
     box: of('waiting'),
     recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
   }
+}
+
+/** Whether the Details show Threads: while the bot has work or a group chat (`inGroup`), and only with a row
+ * to show; threads that take no seat alone leave an unlimited bot no free row. */
+export function showsThreads({ threads, outside, box, free }: WorkSections, inGroup: boolean): boolean {
+  const running = threads.length + outside.length > 0 || inGroup
+  return (running || box.length > 0) && (running || free > 0)
 }
 
 const counted = (text: string, count: number, tr: Translate) => tr(text).replaceAll('{count}', () => String(count))
@@ -559,7 +636,10 @@ export function capsuleLabel(work: WorkTask[], tr: Translate): CapsuleLabel | nu
   if (live.some((t) => t.status === 'needsYou')) {
     return { mark: 'needsYou', text: [tr('Needs you'), workCounts(work, tr)].filter(Boolean).join(' · '), since: null, stops }
   }
-  if (stops && waiting.length === 0) return { mark: 'working', text: stops.activity ? tr(stops.activity) : stops.title, since: stops.startedAt, stops }
+  if (stops && waiting.length === 0) {
+    const what = phaseWords(stops) ?? stops.activity
+    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.startedAt, stops }
+  }
   return { mark: live.length ? 'working' : 'waiting', text: workCounts(work, tr), since: null, stops }
 }
 
@@ -622,13 +702,36 @@ export function waitText(task: WorkTask, tr: Translate, now = Date.now()): strin
   }
 }
 
+/** What a working task's thread does between turns, as its host's `phase` says: a phrase to translate. Null during a
+ * turn (its activity says more), and from an older host. */
+export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string | null {
+  switch (task.phase) {
+    case 'background': return 'In the background'
+    case 'awaiting':
+      switch (task.awaiting) {
+        case 'user': return 'Needs you'
+        case 'chat': return "Waiting for the chat's answer"
+        case 'resend': return 'Waiting to resend'
+        default: return null
+      }
+    case 'settling': return 'Writing its report'
+    default: return null
+  }
+}
+
 /** How a task stands, beside its title: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
+/** What a group chat's row says beside its group: it needs the user, else what it does. */
+export function groupChatLine(chat: GroupChat, tr: Translate): string {
+  if (chat.status === 'needsYou') return tr('Needs you')
+  return chat.activity ? tr(chat.activity) : tr('Replying in the group')
+}
+
 export function taskLine(task: WorkTask, tr: Translate): string {
   switch (task.status) {
     case 'waiting':
       return waitText(task, tr)
     case 'working':
-      return tr(task.activity || 'Working')
+      return tr(phaseWords(task) ?? (task.activity || 'Working'))
     case 'failed':
     case 'stopped':
       return task.result || tr(workStatusWord(task.status))

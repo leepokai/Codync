@@ -66,3 +66,31 @@
   justify-self: start;
   display: flex;
 }
+
+/* Under the title of a plan thread or a thread started from one (PlanLines.tsx): its lines in the chrome's second row,
+   each a quiet capsule on the chrome's fill so the messages passing under stay out of it. */
+.top-chrome > .thread-plan-lines {
+  /* Positioned, so it paints over the chrome's fade (positioned too) instead of under its blur. */
+  position: relative;
+  grid-area: 2 / 1;
+  max-width: min(100%, 520px);
+  pointer-events: auto;
+}
+.thread-plan-line {
+  max-width: 100%;
+  background: var(--chrome-fill);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-s);
+}
+.thread-plan-line:disabled {
+  cursor: default;
+}
+.thread-plan-hold {
+  max-width: 360px;
+  padding: 6px 12px;
+  text-align: center;
+  line-height: 1.4;
+  background: var(--chrome-fill);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+}

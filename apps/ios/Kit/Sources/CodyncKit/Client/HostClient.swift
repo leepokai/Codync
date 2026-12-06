@@ -70,9 +70,6 @@ struct BotUpdate: Encodable {
 
 public struct HostClient: Sendable {
     public let transport: any HostTransport
-    /// The host's version once its hello said it: which name a thread's transcript is asked for under
-    /// (`HostClient+OldHosts.swift`).
-    public var hostVersion: String?
 
     public init(transport: any HostTransport) {
         self.transport = transport
@@ -82,9 +79,7 @@ public struct HostClient: Sendable {
     static let encoder = JSONEncoder()
 
     public func call<T: Decodable>(_ method: String, _ body: some Encodable = Empty(), timeout: TimeInterval = 20) async throws -> T {
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        let request = OldHostWire.request(method, try Self.encoder.encode(body), speaksThreads: speaksThreads)
-        let data = try await transport.call(request.method, body: request.body, timeout: timeout)
+        let data = try await transport.call(method, body: try Self.encoder.encode(body), timeout: timeout)
         return try Self.decoder.decode(T.self, from: data)
     }
 
@@ -156,12 +151,10 @@ public struct HostClient: Sendable {
             return (try? d.decode(BotWrap.self, from: data)).map { .bot($0.bot) } ?? .undecodable(type: "bot")
         case "entry":
             return (try? d.decode(EntryWrap.self, from: data)).map { .entry($0.entry) } ?? .undecodable(type: "entry")
-        // Hosts before 2.51.0 (`taskEntry`, `task`): goes when minHost reaches 2.51.0.
-        case "threadEntry", "taskEntry":
+        case "threadEntry":
             // Not worth a rewind: the thread's page reads its transcript again.
-            struct ThreadEntryWrap: Decodable { var thread: String?; var task: String?; var entry: Entry }
-            guard let wrap = try? d.decode(ThreadEntryWrap.self, from: data), let thread = wrap.thread ?? wrap.task else { return nil }
-            return .threadEntry(thread: thread, wrap.entry)
+            struct ThreadEntryWrap: Decodable { var thread: String; var entry: Entry }
+            return (try? d.decode(ThreadEntryWrap.self, from: data)).map { .threadEntry(thread: $0.thread, $0.entry) }
         case "usage":
             return (try? d.decode(UsageWrap.self, from: data)).map { .usage($0.usage) }
         case "screen":
@@ -217,6 +210,11 @@ public extension HostClient {
     func networkView() async throws -> NetworkView { try await call("networkView") }
 
     /// Gives one of the account's cloud assistants the address `name` makes, on every computer. A name, not access.
+    /// The computer's limit on a session's wakes by push (`setSessionWakes`).
+    func setSessionWakes(_ limit: Limit) async throws {
+        let _: Empty = try await call("setSessionWakes", limit)
+    }
+
     func renameAssistant(clientId: String, name: String) async throws {
         let _: Empty = try await call("renameAssistant", ["clientId": clientId, "name": name])
     }
@@ -347,6 +345,13 @@ public extension HostClient {
         struct Res: Decodable { var botId: String; var taskId: String }
         let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup))
         return (res.botId, res.taskId)
+    }
+
+    /// Plan task `taskId`'s plan: the latest, or `version`, with every version listed. Before its first save the host
+    /// refuses with "no plan saved yet" (`PlanText.isNoPlanYet`).
+    func readPlan(botId: String, taskId: String, version: Int? = nil) async throws -> PlanText {
+        struct Req: Encodable { var botId: String; var taskId: String; var version: Int? }
+        return try await call("readPlan", Req(botId: botId, taskId: taskId, version: version))
     }
 
     /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
@@ -568,9 +573,10 @@ public extension HostClient {
         return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
     }
 
-    /// The bot's agent starts over with a fresh context; the chat stays.
-    func newSession(_ botId: String) async throws {
-        let _: Empty = try await call("newSession", ["botId": botId])
+    /// The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. `via`: where the
+    /// user started it, for analytics.
+    func newSession(_ botId: String, via: NewSessionVia) async throws {
+        let _: Empty = try await call("newSession", ["botId": botId, "via": via.rawValue])
     }
 
     /// A queued message, now: into the running turn when the agent can take it, else as the next one (host 2.39.0).

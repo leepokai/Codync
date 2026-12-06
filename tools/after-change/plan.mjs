@@ -34,7 +34,7 @@ export const RULES = [
   { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/src\/screen\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
   {
     area: 'wire',
-    test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|OldHostWire)\.kt$)/,
+    test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay|crypto|identity|push))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|RelayCrypto|XWing)\.kt$)/,
     full: 'protocol / wire',
     specs: 'all',
   },
@@ -213,6 +213,8 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
     areas,
     lines,
     files: changed.map((f) => f.path),
+    // Only Markdown docs changed: the change is its own docs update, so the workflow's docs step has nothing to do.
+    docsOnly: kinds.length > 0 && kinds.every((k) => k.area === 'docs'),
     review: tier === 'light' ? 'single' : 'panel',
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.

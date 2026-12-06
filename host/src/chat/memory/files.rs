@@ -43,7 +43,7 @@ pub fn folders(cfg: &BotConfig) -> Vec<PathBuf> {
         .map(|layer| {
             let dir = folder(layer.as_deref());
             if let Err(error) = std::fs::create_dir_all(&dir) {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't create a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't create a memory folder");
             }
             dir
         })
@@ -127,7 +127,7 @@ fn scan_layer(hub: &Hub, layer: Option<&str>) -> Result<bool> {
         let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
             Err(error) => {
-                tracing::warn!(file = %name, error = %error, "couldn't read a memory file");
+                tracing::warn!(file = %name, error = format!("{error:#}"), "couldn't read a memory file");
                 continue;
             }
         };
@@ -170,7 +170,7 @@ fn listing(dir: &Path) -> (Vec<(String, PathBuf)>, Vec<String>) {
         });
         if let Err(error) = read {
             if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't read a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't read a memory folder");
             }
             unread.push(prefix);
         }
@@ -395,6 +395,25 @@ pub fn remove_bot(id: &str) {
     if let Err(error) = std::fs::remove_dir_all(folder(Some(id)))
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %error, "couldn't remove a deleted bot's memory files");
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's memory files");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A group chat's turn only adds to memory (no user's message in the bot's own chat started it), and a new note
+    /// of what the room settled is an addition: it may write one, never change or drop one.
+    #[test]
+    fn a_turn_that_only_adds_may_write_a_new_note_for_its_group() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: What the Crew group settled\n---\n- Alice ships the release on Friday\n";
+        let name = "groups/crew.md";
+        assert!(mf::valid_name(name));
+        assert!(admit(&hub, Some("a"), name, None, Some(note), false).is_ok(), "a new note");
+        let changed = note.replace("Friday", "Monday");
+        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false).is_err(), "not a change");
+        assert!(admit(&hub, Some("a"), name, Some(note), None, false).is_err(), "nor a delete");
     }
 }

@@ -30,22 +30,23 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** A row of a list above the box: its icon, name and what it is; tapping it picks it (iOS `ComposerListRow`). */
-@Composable private fun ComposerListRow(title: String, detail: String, pick: () -> Unit, warning: Boolean = false, icon: @Composable () -> Unit) {
+@Composable private fun ComposerListRow(title: String, detail: String, pick: () -> Unit, icon: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().plainButton(action = pick)
         .semantics(mergeDescendants = true) { contentDescription = title }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { icon() }
         Text(title, style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(detail, Modifier.weight(1f), style = Type.subheadline, color = if (warning) Palette.warning else Palette.secondary,
+        Text(detail, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
- * The `/` list: each command's icon (an agent's own command: that agent's logo), name and what it does; tapping one runs it
- * (iOS `CommandList`). While any of the agent's own commands is listed, headings set Codync's (Fast mode, skills) apart from the agent's.
+ * The `/` list: each command's icon (the symbol of where it comes from, as its capsule), name and what it does; tapping one runs it
+ * (iOS `CommandList`). While any of the agent's own commands is listed, headings set Codync's (built-in commands, skills) apart from
+ * the agent's.
  */
-@Composable internal fun CommandList(commands: List<SlashCommand>, agentRegistry: (String) -> String, agentName: (String) -> String,
+@Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String, agentRegistry: (String) -> String,
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
     ComposerList(modifier) {
@@ -53,8 +54,8 @@ import com.kyant.shapes.RoundedRectangle
             if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            for (command in rows) ComposerListRow(command.title, command.detail, { pick(command) }, command.warning) {
-                if (agent != null) AgentIcon(agentRegistry(agent), 15.dp) else Symbol(command.icon, size = 17.dp, tint = Palette.secondary)
+            for (command in rows) ComposerListRow(command.title, command.detail, { pick(command) }) {
+                CommandIcon(command, agentRegistry, 17.dp, Palette.secondary)
             }
         }
     }

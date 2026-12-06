@@ -8,7 +8,7 @@ import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
-import { MemoryStore, authorLabel, type MemoryEntry } from '../../store/memory-store'
+import { MemoryStore, authorLabel, type DreamFailure, type MemoryEntry } from '../../store/memory-store'
 import { FormSheet } from '../marketplace/pieces'
 import { relativeTime } from '../chat/chat-items'
 import { MemoryInfoSheet, dreamsInfo, harnessInfo } from './MemoryInfoSheet'
@@ -81,6 +81,7 @@ export function MemoryCard({ botId }: { botId: string }) {
             <p className="memory-muted">{tr('Between chats the bot tidies its memory from your own words.')}</p>
             <IconButton title="About dreaming" icon="info.circle" onClick={() => setInfo('dreams')} />
           </div>,
+          ...(view.dreamFailure ? [<DreamFailureRow key="failure" failure={view.dreamFailure} />] : []),
           ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
           ...view.dreams.map((dream) => <div className="memory-content fade-in" key={dream.id}>
             <strong>{relativeTime.day(dream.at, tr)}{dream.undone ? tr(' · undone') : ''}</strong>
@@ -107,6 +108,20 @@ export function MemoryCard({ botId }: { botId: string }) {
       {info === 'dreams' && <MemoryInfoSheet icon="moon" title="Dreaming" points={dreamsInfo} />}
     </FormSheet>
   </>
+}
+
+/** The last dream run's failure, until a run succeeds: when, how many in a row, and the agent's error. */
+function DreamFailureRow({ failure }: { failure: DreamFailure }) {
+  const tr = useTr()
+  return <div className="memory-content fade-in">
+    <HStack gap={6}>
+      <Icon name="exclamationmark.triangle" size={14} color="var(--attention)" />
+      <Text tone="attention" weight="semibold">{tr('Dreaming failed')} · {relativeTime.day(failure.at, tr)}</Text>
+    </HStack>
+    <span className="memory-muted">{tr('Tried {count} times in a row. It tries again later; until then nothing new is remembered.')
+      .replaceAll('{count}', () => String(failure.failures))}</span>
+    <small className="memory-muted">{failure.error}</small>
+  </div>
 }
 
 function EntryRow({ entry }: { entry: MemoryEntry }) {

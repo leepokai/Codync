@@ -49,6 +49,8 @@ pub struct Modes {
 /// of the text it works on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ceiling {
+    /// The agent's read-only or plan mode: it changes nothing without asking.
+    ReadOnly,
     /// The agent asks before every change and command (a read-only mode where it has no such mode: there it asks
     /// to go further).
     Ask,
@@ -148,6 +150,7 @@ impl Modes {
     /// ranked), so the turn doesn't start rather than work more freely than that.
     pub fn under(&self, wanted: Option<&str>, ceiling: Ceiling) -> Option<&Mode> {
         let ceiling = match ceiling {
+            Ceiling::ReadOnly => READ_ONLY_RANK,
             Ceiling::Ask => ASK_RANK,
             Ceiling::Auto => AUTO_RANK,
         };
@@ -204,6 +207,8 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
     }
 }
 
+/// The rank of a read-only or plan mode (see [`rank`]).
+const READ_ONLY_RANK: u8 = 0;
 /// The rank of a mode that asks before every edit and command (see [`rank`]).
 const ASK_RANK: u8 = 1;
 /// The rank of an Auto mode (see [`rank`]).
@@ -219,13 +224,18 @@ const UNKNOWN: u8 = 5;
 fn rank(word: &str) -> Option<u8> {
     let word: String = word.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     match word.as_str() {
-        "readonly" | "plan" => Some(0),
+        "readonly" | "plan" => Some(READ_ONLY_RANK),
         // `default` is Claude's Manual (and Gemini's ask-first default): it asks before every edit.
         "ask" | "manual" | "dontask" | "default" => Some(ASK_RANK),
         "autoedit" | "acceptedits" => Some(2),
         "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" => Some(FREE_RANK),
         _ => None,
     }
+}
+
+/// Whether `mode` (an agent's id or name) is read-only or plan: one that changes nothing without asking.
+pub fn read_only(mode: &str) -> bool {
+    rank(mode) == Some(READ_ONLY_RANK)
 }
 
 /// Whether `id` is one of Codync's own modes, which every agent runs a bot in ([`AUTO`], [`ASK`], [`APPROVE`]), so a
@@ -402,6 +412,10 @@ mod tests {
         assert_eq!(under(&codex, Some("agent-full-access"), Ceiling::Ask).as_deref(), Some("read-only"));
         assert_eq!(under(&codex, Some("agent-full-access"), Ceiling::Auto).as_deref(), Some("agent"));
         assert_eq!(under(&codex, None, Ceiling::Auto).as_deref(), Some("agent"));
+        // A plan thread: only the agent's read-only or plan mode, whatever the bot wants.
+        assert_eq!(under(&claude, Some(AUTO), Ceiling::ReadOnly).as_deref(), Some("plan"));
+        assert_eq!(under(&codex, Some("agent"), Ceiling::ReadOnly).as_deref(), Some("read-only"));
+        assert!(read_only("plan") && read_only("Read-only") && !read_only("default"));
         // Modes that can't be ranked may approve everything: none fits under a ceiling.
         let goose = Modes::from_session(&goose(), "goose").unwrap();
         assert_eq!(under(&goose, None, Ceiling::Ask), None);

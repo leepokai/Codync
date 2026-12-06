@@ -33,6 +33,8 @@ impl Hub {
             v["devServers"] = self.dev_servers.wire(&cfg.id);
             // What the bot works on away from the chat, and what waits for it.
             v["work"] = crate::chat::work::wire(self, cfg);
+            // Its group chats that work now: threads too, but outside its box and its seats.
+            v["groupChats"] = crate::chat::group::chats::working(self, &cfg.id);
             // Which of its projects are in a git repository (`projectGitRepos`, in `projects`' order): where the
             // worktree mode matters, and a client shows it. `gitRepo`, for older apps: its default project is one
             // (the bot's own folder never gets worktrees).
@@ -64,19 +66,21 @@ impl Hub {
         v["fastModeSupport"] = rt.fast_mode.as_str().into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
-            let agent = rt.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str());
-            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, agent));
+            v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
             if let Some(step) = &rt.agent_step {
-                // The step's model settings, for the message box's model panel; and whether the agent heading the
-                // chain stopped resting (`headBack`): its next turn goes back to it.
+                // The step's model settings, for the message box's model panel; how the agent heading the chain rests
+                // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
+                // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
-                v["agentStep"]["headBack"] = crate::agent::fallback::head_back(&self.store, cfg).into();
+                let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
+                v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
+                v["agentStep"]["headBack"] = head_rest.is_none().into();
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }

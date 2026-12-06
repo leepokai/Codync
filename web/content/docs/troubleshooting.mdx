@@ -1,0 +1,69 @@
+Most problems show up as a status next to a computer's name or a message in the chat. Find what you see below. If nothing here fits, ask on [Discord](https://discord.gg/KBAX3Qznxh).
+
+## The host isn't running
+
+The desktop app says **The host isn't running**, with **Try again**. In a terminal, commands such as `codync-host pair` say "codync-host isn't running here. Start it with `codync-host install` (or `serve`)."
+
+1. Choose **Try again** in the desktop app.
+2. In a terminal, run `codync-host status` to see whether the background service is installed and running, and `codync-host install` to set it up again. On a Mac with the app, the host is at `/Applications/Codync.app/Contents/Resources/codync-host`. Your bots and chats stay.
+3. **Linux:** run `codync-host install` from a real login session (an SSH login, not `sudo su user`), and `sudo loginctl enable-linger "$USER"` so it keeps running after you log out. `journalctl --user -u codync-host -f` shows its log. See [Linux servers](/docs/linux-servers#install).
+4. **Windows:** security software may have stopped it or removed its startup entry. See [Windows and antivirus](/docs/windows-antivirus).
+
+## The phone can't reach the computer
+
+The computer's status shows next to its name above its bots, and at the top of its bots' chats.
+
+| Status | What it means | What to do |
+| --- | --- | --- |
+| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and the host runs (above). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
+| **No access** | The computer no longer lets this phone in, for example after its access was revoked or the computer left the account. | Ask for access again, or pair again. See [Removing a device's access](/docs/remote-access#removing-a-devices-access). |
+| **Not paired** | This phone has no pairing with that computer. | Show a pairing code on the computer and scan it. See [Pairing](/docs/remote-access#pairing). |
+| **Needs update** | The phone app and the computer's Codync are too far apart in version. | See [the next section](#needs-update). |
+
+A cloud computer that's asleep says so and wakes when you message it. See [Codync Cloud](/docs/codync-cloud).
+
+## Pairing fails
+
+- A pairing code expires after 10 minutes. Show a new one on the computer and scan again.
+- A computer that isn't in an account asks before a phone comes in, and the request must be answered within 90 seconds: in the desktop app, the terminal UI, or with `codync-host access approve` and the 6 digits the phone shows. An unanswered request counts as declined.
+- A computer in an account takes only phones signed in to that same account. Signing in with Apple on one device and Google on the other makes two different accounts. See [Pairing](/docs/remote-access#pairing).
+
+## Needs update
+
+When one side is too old for the other, the chat shows **Update this app** or **Update Codync on** and the computer's name, and the terminal UI shows **needs update**. Your chats stay safe; update the older side and the notice goes away. See [When the phone and computer versions don't match](/docs/updates#when-the-phone-and-computer-versions-dont-match). If an update itself fails, see [If an update fails](/docs/updates#if-an-update-fails).
+
+## The bot's agent won't start
+
+- **"… isn't set up on this computer"** (a thread's agent: **"… isn't installed on this computer"**): install the agent from **Extensions → Agents**, or on the computer yourself. See [Agents](/docs/agents#extensions-install-and-set-up-agents).
+- **The agent is installed but Codync doesn't find it**: the host looks on your login shell's `PATH`. On Linux the service keeps the `PATH` it had when you ran `codync-host install`, so run it again after installing an agent. See [How Codync finds installed agents](/docs/agents#how-codync-finds-installed-agents).
+- **A card asks you to sign in**: choose **Sign in** and follow the steps. See [Signing in](/docs/agents#signing-in).
+- **"Couldn't start the agent: …"** or **"the agent didn't answer the ACP handshake within …"**: the agent failed or hung while starting. The rest of the message is the agent's own error. Try the agent in a terminal on the computer to see the full error.
+- **Out of usage or rate limited**: give the bot a [fallback](/docs/agent-fallbacks) so another agent carries on.
+
+## Git isn't installed
+
+A bot that works in a project uses Git for its threads' copies. Without it you see "Git isn't installed on this computer". See [Git isn't installed](/docs/working-folders#git-isnt-installed).
+
+## Keys and connectors can't be saved
+
+"Secure credential storage is locked or unavailable" means the system keychain Codync keeps its encryption key in is locked or missing. Unlock Keychain on macOS; on Linux, start and unlock a Secret Service keyring (such as GNOME Keyring) in your user session. Codync never saves credentials as plain text. On a headless Linux server, see [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). If the saved credentials can't be read anymore, see [Where credentials are kept](/docs/connectors-and-skills#where-credentials-are-kept).
+
+## The host stops with "TLS setup failed"
+
+On a minimal Linux system or container the host needs the system's certificates: install the `ca-certificates` package.
+
+## Remote screen or computer use doesn't work
+
+- **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).
+- **A bot says "Waiting: … is using this computer"**: another bot's turn (or another thread's) is using the screen. The bot waits up to 2 minutes; if the computer is still taken, it does other work first or tells you. See [Let a bot use the computer](/docs/computer-use#let-a-bot-use-the-computer).
+- **Linux**: the screen needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server).
+
+## A bot seems stuck
+
+- Look under the last message: it says what the bot is doing and for how long. An approval card or a choice card waits for your answer.
+- **Stop** ends the running turn. See [Stopping a turn](/docs/conversations#stopping-a-turn).
+- If the conversation has gone wrong, take it back with [Rewinding the chat](/docs/conversations#rewinding-the-chat), or start a [fresh conversation](/docs/conversations#fresh-conversations).
+
+## Don't reset to fix a problem
+
+**Reset all data…**, deleting `~/.codync` or a cleanup tool erase your bots and the computer's identity, and every phone has to pair again. Reinstalling the app keeps your data. See [If an update fails](/docs/updates#if-an-update-fails).

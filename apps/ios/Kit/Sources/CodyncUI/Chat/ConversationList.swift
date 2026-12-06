@@ -7,11 +7,14 @@ struct ConversationRow {
     let id: String
     /// The reader's own new message: the list goes back down to it.
     var isUserMessage = false
+    /// A status line kept under the messages (the working indicator), not a message.
+    var isStatus = false
     let content: AnyView
 
-    init(_ id: String, isUserMessage: Bool = false, @ViewBuilder content: () -> some View) {
+    init(_ id: String, isUserMessage: Bool = false, isStatus: Bool = false, @ViewBuilder content: () -> some View) {
         self.id = id
         self.isUserMessage = isUserMessage
+        self.isStatus = isStatus
         self.content = AnyView(content())
     }
 }
@@ -88,7 +91,6 @@ private struct ConversationCollection: UIViewRepresentable {
         private var parent: ConversationCollection?
         /// What the list is telling `following` (it reaches the binding after the update).
         private var pending: Bool?
-        private var lastId: String?
         private var lastReveal: ConversationReveal?
         private var lastOffset: CGFloat = 0
         private var reduceMotion = false
@@ -150,15 +152,17 @@ private struct ConversationCollection: UIViewRepresentable {
 
             // Reserve the offset before any snapshot or inset update can lay out the list.
             // Otherwise enabling following pins it to the end before the animation starts.
-            let sent = lastId != nil && (rows.last.map { $0.id != lastId && $0.isUserMessage } ?? false)
+            let old = dataSource.snapshot().itemIdentifiers
             let jump = pending == nil && parent.following && !view.following
-            if jump || sent { view.prepareToScrollToEnd(animated: !reduceMotion) }
+            let change = ConversationUpdate(from: .init(ids: old, following: view.following, atEnd: view.atEnd, scrollingToEnd: view.scrollingToEnd),
+                                            to: rows, jump: jump, reduceMotion: reduceMotion)
+            if change.scrolls { view.prepareToScrollToEnd(animated: !reduceMotion) }
             if let pending {
                 if parent.following == pending { self.pending = nil }
             } else if parent.following != view.following {
                 view.following = parent.following
             }
-            if sent { setFollowing(true) }
+            if change.sent { setFollowing(true) }
 
             if let container = view.superview as? ConversationContainer, container.size != parent.size || container.outsets != parent.outsets {
                 animate(context.transaction.animation) {
@@ -169,21 +173,19 @@ private struct ConversationCollection: UIViewRepresentable {
             }
 
             let ids = rows.map(\.id)
-            let old = dataSource.snapshot().itemIdentifiers
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(ids)
             // Rows that stay re-render with their new content (SwiftUI skips what didn't change).
             let kept = Set(old)
             snapshot.reconfigureItems(ids.filter(kept.contains))
-            let first = lastId == nil
-            lastId = rows.last?.id
 
-            if old == ids || first || view.scrollingToEnd || jump || sent {
+            switch change.apply {
+            case .instant:
                 dataSource.apply(snapshot, animatingDifferences: false)
-            } else if view.following, !reduceMotion {
-                // New rows pop in as the list moves up to them, in one motion (Grok Bot's
-                // 0.24 s ease-out).
+            case .pop:
+                // New rows pop in as the list moves up to them, in one motion (Grok Bot's 0.24 s ease-out). A glide
+                // down to the end, when one runs, owns the offset instead (`pinToEnd` yields to it).
                 UIViewPropertyAnimator(duration: 0.24, controlPoint1: CGPoint(x: 0.23, y: 1),
                                        controlPoint2: CGPoint(x: 0.32, y: 1)) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
@@ -191,10 +193,10 @@ private struct ConversationCollection: UIViewRepresentable {
                     self.view.pinToEnd()
                 }
                 .startAnimation()
-            } else {
+            case .keepingPlace:
                 applyKeepingPlace(snapshot)
             }
-            if jump || sent { view.scrollToEnd(animated: !reduceMotion) }
+            if change.scrolls { view.scrollToEnd(animated: !reduceMotion) }
             reveal(parent.reveal)
         }
 
@@ -290,16 +292,6 @@ private struct ConversationCollection: UIViewRepresentable {
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             settle()
-        }
-
-        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-            view.cancelScrollingToEnd()
-            setFollowing(false)
-            return true
-        }
-
-        func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
-            parent?.nearTop?()
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {

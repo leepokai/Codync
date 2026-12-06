@@ -34,7 +34,7 @@ pub fn tools() -> [Value; 2] {
                 "properties": {"fallbacks": {
                     "type": "array",
                     "maxItems": MAX_FALLBACKS,
-                    "description": format!("At most {MAX_FALLBACKS}, each a different agent from list_agents, not your own."),
+                    "description": format!("At most {MAX_FALLBACKS} agents from list_agents. An agent comes again only on another model (Claude Code on Opus, then on Sonnet, when the user's plan counts each model's usage apart); your own agent only on another model than yours."),
                     "items": {
                         "type": "object",
                         "properties": {

@@ -224,7 +224,7 @@ private const val PRESS_MILLIS = 350L
 private const val TWO_TAP_MILLIS = 500L
 
 /** WebRTC video in a TextureView: a normal view, so it moves, clips and sits under Compose chrome. */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor") // Only built in code, never inflated from XML.
 internal class ScreenVideoView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
     private val renderer = EglRenderer("screen")
 

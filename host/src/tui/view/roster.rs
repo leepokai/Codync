@@ -11,8 +11,9 @@ use super::super::app::{
 };
 use super::super::l10n::tr;
 use super::super::md::{self, truncate, width as w};
+use super::avatar::{avatar, avatar_large};
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
-use super::style::{avatar, glyph, theme};
+use super::style::{glyph, theme};
 use super::time::{elapsed, when};
 
 pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
@@ -20,6 +21,7 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     app.hits.roster = r;
     let focused = app.focus == Focus::Roster || narrow;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
     let x0 = r.x;
     let wd = r.width;
     if narrow {
@@ -32,10 +34,10 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     }
     let top = r.y + if narrow { 1 } else { 2 };
     let bottom = r.bottom().saturating_sub(1);
-    if bots.is_empty() {
+    if bots.is_empty() && hidden.is_empty() {
         let msg: Vec<(String, Style)> = if let Some(e) = &app.error {
             let mut m = vec![(e.clone(), t.amber)];
-            if app.url.contains("127.0.0.1") || app.url.contains("localhost") {
+            if app.offers_install() {
                 m.push(("Press I to install and start it here.".into(), t.bold));
             }
             m
@@ -54,15 +56,13 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         }
     }
     // Lines: a label takes one row, a bot two and a gap.
-    let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
+    let (lines, cursor) = lines_of(app, &bots, &hidden);
     let mut rows: Vec<u16> = vec![];
     let mut y = 0u16;
     for line in &lines {
         rows.push(y);
         y += extent(line).0;
     }
-    let cursor = cursor_line(&lines, app.selected.as_ref().and_then(|s| bots.iter().find(|b| &b.id == s)));
     let view_h = bottom.saturating_sub(top);
     let offset = cursor.map_or(0, |i| rows[i] + extent(&lines[i]).0).saturating_sub(view_h);
     let bar = if focused { t.bold } else { t.secondary };
@@ -83,6 +83,9 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
                 let dot = dot.filter(|_| *folded);
                 section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, name, *count, dot, *folded);
             }
+            RosterLine::Hidden { bots: count, open, .. } => {
+                section_row(buf, Rect::new(x0, yy, wd, 1), cursor_bar, &tr("Hidden"), *count, None, !open);
+            }
             RosterLine::Bot(b) => bot_row(buf, Rect::new(x0, yy, wd, 2), app, b, cursor_bar),
         }
     }
@@ -95,6 +98,20 @@ pub(super) fn roster(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         x = put(buf, x, hy, 3, "^k", t.secondary.add_modifier(Modifier::BOLD)) + 1;
         put(buf, x, hy, 8, "go to", t.dim);
     }
+}
+
+/// The roster's lines for `bots` and `hidden` (copies of `app`'s, so drawing can record hits on `app`) and the
+/// cursor's line: the selection found among them, never the plain box.
+fn lines_of<'a>(app: &App, bots: &'a [Bot], hidden: &'a [Bot]) -> (Vec<RosterLine<'a>>, Option<usize>) {
+    let lines = roster_lines(
+        &bots.iter().collect::<Vec<_>>(),
+        &hidden.iter().collect::<Vec<_>>(),
+        &app.folded,
+        app.hidden_open,
+    );
+    let selected = app.selected.as_ref().and_then(|s| bots.iter().chain(hidden).find(|b| &b.id == s));
+    let cursor = cursor_line(&lines, selected);
+    (lines, cursor)
 }
 
 /// (rows a line takes in the list, rows it draws): a bot has a gap row below it.
@@ -141,15 +158,17 @@ pub(in crate::tui) fn dot_style(dot: Dot) -> Style {
     }
 }
 
-/// A bot's two rows: avatar, name, status glyph and time, then its preview and unread badge; the
-/// lead's star below its avatar.
+/// A bot's two rows: its two-row avatar (the lead's star in its corner), name, status glyph and time, then its
+/// preview and unread badge.
 fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Style>) {
     let t = theme();
     let (x0, y) = (row.x, row.y);
     if let Some(bar) = bar {
         mark_cursor(buf, row, bar);
     }
-    put_line(buf, x0 + 2, y, 2, &avatar(app, b));
+    let [top, bottom] = avatar_large(app, b);
+    put_line(buf, x0 + 2, y, 4, &top);
+    put_line(buf, x0 + 2, y + 1, 4, &bottom);
     let mark = b.roster_mark();
     let time = if b.status == Status::Working { elapsed(b.started_at) } else { when(b.last_at) };
     let tx = rput(buf, row.right() - 1, y, &time, if b.unread > 0 { t.bold } else { t.dim });
@@ -159,19 +178,22 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
         let (g, gs) = glyph(app, mark);
         put(buf, gx, y, 1, g, gs);
     }
-    // The badge sits below the avatar, leaving activity and unread indicators visible.
+    // The lead's star is the avatar's bottom-right corner.
     if b.lead {
-        put(buf, x0 + 3, y + 1, 1, "★", t.amber);
-        app.hits.clicks.push((Rect::new(x0 + 3, y + 1, 1, 1), Click::LeadAgent));
+        app.hits.clicks.push((Rect::new(x0 + 5, y + 1, 1, 1), Click::LeadAgent));
     }
-    let name_x = x0 + 5;
+    let name_x = x0 + 7;
     put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
     let (pv, ps) = preview(b);
     let badge = if b.dot.is_some() { DOT } else { "" };
-    let room = usize::from(row.width.saturating_sub(7)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
-    put(buf, x0 + 5, y + 1, u(room), &truncate(&pv, room), ps);
+    let room = usize::from(row.width.saturating_sub(9)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
+    put(buf, x0 + 7, y + 1, u(room), &truncate(&pv, room), ps);
     if let Some(dot) = b.dot {
         rput(buf, row.right() - 1, y + 1, badge, dot_style(dot));
+    }
+    // A hidden bot's row (the Hidden section's) is dimmed.
+    if b.hidden {
+        restyle(buf, row, Style::default().add_modifier(Modifier::DIM));
     }
 }
 
@@ -216,9 +238,8 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
     let t = theme();
     app.hits.roster = r;
     let bots: Vec<Bot> = app.roster().into_iter().cloned().collect();
-    let shown: Vec<&Bot> = bots.iter().collect();
-    let lines = roster_lines(&shown, &app.folded);
-    let cursor = cursor_line(&lines, app.bot());
+    let hidden: Vec<Bot> = app.hidden_bots().into_iter().cloned().collect();
+    let (lines, cursor) = lines_of(app, &bots, &hidden);
     let cells = stops(&lines);
     let at = cells.iter().position(|&(i, _)| Some(i) == cursor).unwrap_or(0);
     let per = 2u16;
@@ -241,6 +262,7 @@ pub(super) fn compact_roster(buf: &mut Buffer, r: Rect, app: &mut App) {
             RosterLine::Section { bots: count, dot, .. } => {
                 compact_section(buf, row, *count, dot.map(|d| (DOT, dot_style(d))));
             }
+            RosterLine::Hidden { bots: count, .. } => compact_section(buf, row, *count, None),
             RosterLine::Bot(b) => {
                 put_line(buf, r.x + 1, y, 2, &avatar(app, b));
                 let (g, gs) = glyph(app, b.roster_mark());

@@ -322,3 +322,59 @@ fn a_models_own_limit_reads_which_model_carries_on() {
     assert_eq!(line, Some(format!("Fable reached its weekly limit; Opus carries on · Usage resets {when}")));
     assert!(model_fallback_line(&entry(serde_json::Value::Null)).is_none());
 }
+
+#[tokio::test]
+async fn a_new_session_is_a_rule_across_the_chat() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.on_msg(Msg::Event(
+        json!({"type":"entry", "entry":{"id":"new", "botId":"a", "seq":1, "kind":"notice", "turn":1,
+        "data":{"text":"New session", "newSession":true}}}),
+    ));
+    let chat = build_chat(&app, &app.bots["a"], 40);
+    let line = chat.lines.iter().map(ToString::to_string).find(|l| l.contains("New session")).expect("the divider");
+    assert_eq!(line, format!("{} New session {}", "─".repeat(13), "─".repeat(14)));
+}
+
+/// A translated label of wide characters takes two columns each: the rule still ends flush with the chat.
+#[test]
+fn a_wide_divider_label_keeps_the_rule_to_its_width() {
+    let line = divider("新會話", 20);
+    assert_eq!(md::width(&line), 20, "{line}");
+}
+
+#[tokio::test]
+async fn a_members_line_about_its_task_reads_from_its_marker_not_the_english_text() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.on_msg(Msg::Event(
+        json!({"type":"entry", "entry":{"id":"done", "botId":"a", "seq":1, "kind":"agent", "turn":1,
+        "data":{"author":"a", "text":"fallback text", "final":true,
+                "groupTask":{"bot":"a", "task":"t1", "title":"Ship the fix", "status":"done",
+                             "summary":"Patched auth.rs."}}}}),
+    ));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let text = chat.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("Finished: Ship the fix") && text.contains("Patched auth.rs."), "{text}");
+    assert!(!text.contains("fallback text"), "{text}");
+}
+
+#[tokio::test]
+async fn a_sent_plan_draws_its_command_as_a_capsule() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.selected = Some("a".into());
+    app.plan_threads = true;
+    app.on_msg(Msg::Event(json!({"type":"entry", "entry":{"id":"asked", "botId":"a", "seq":1, "kind":"user",
+        "data":{"text":"/plan the launch", "plan":true}}})));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let bold = |text: &str| {
+        let span = chat.lines.iter().flat_map(|l| &l.spans).find(|s| s.content.contains(text)).expect(text);
+        span.style.add_modifier.contains(Modifier::BOLD)
+    };
+    assert!(bold("/plan"), "the capsule");
+    assert!(!bold("the launch"), "the topic stays text");
+}

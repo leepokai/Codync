@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-use super::super::app::{After, AgentModel, App, Entry, ModelKey, Overlay, Toggle, rename_fold};
+use super::super::app::{After, AgentModel, App, BotWork, Entry, ModelKey, Overlay, Toggle, rename_fold};
 use super::super::l10n::tr;
 use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
 use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
@@ -63,6 +63,7 @@ impl App {
                 self.call_entries.insert(call, entries_of(&v));
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(&thread, Ok(&v)),
+            Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
             Reply::ThreadSent(task) => self.thread_sent(&task, Ok(())),
             Reply::DevServerLogs(id) => {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
@@ -82,17 +83,17 @@ impl App {
             Reply::Workflow(reply) => self.workflow_reply(reply, &v),
             Reply::Routines(bot) => {
                 if v["routines"].is_array() {
-                    let (work, max_threads) = self.bots.get(&bot).map_or((&[][..], None), |b| (&b.work, b.max_threads));
+                    let w = BotWork::of(self.bots.get(&bot));
                     for o in &mut self.overlays {
                         if let Overlay::Details(l) = o
                             && l.bot == bot
                         {
                             // Follow-ups come and go with no key pressed: the cursor stays on the row it picked.
-                            let picked = l.picked(work, max_threads).map(|row| row.id().to_owned());
+                            let picked = l.picked(w).map(|row| row.id().to_owned());
                             l.routines = Some(v["routines"].as_array().cloned().unwrap_or_default());
                             l.follow_ups = v["followUps"].as_array().cloned().unwrap_or_default();
                             l.runs = v["runs"].as_array().cloned().unwrap_or_default();
-                            l.keep_cursor(picked.as_deref(), work, max_threads);
+                            l.keep_cursor(picked.as_deref(), w);
                         }
                     }
                 } else {
@@ -366,6 +367,7 @@ impl App {
                 self.flash(&e);
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(thread, Err(e)),
+            Reply::Plan(task) => self.plan_read(task, Err(&e)),
             Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
             Reply::BotChat { bot, peer } => {

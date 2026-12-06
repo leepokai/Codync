@@ -18,6 +18,7 @@ mod import;
 mod import_cli;
 mod keeper;
 mod local_api;
+mod logging;
 mod market;
 mod mcp;
 mod network;
@@ -228,6 +229,10 @@ enum Sub {
     /// Hold one agent's stdio so it outlives a host restart (`agent::shim`). The host spawns this itself.
     #[command(hide = true, name = "agent-shim")]
     AgentShim { socket: std::path::PathBuf },
+    /// Codync's own ACP adapter for Claude Code or Codex (`codync_agent::native`), started as `cli`. The host
+    /// starts this itself, as the agent of a bot on that harness.
+    #[command(hide = true, name = "agent-native")]
+    AgentNative { harness: String, cli: std::path::PathBuf },
     /// Built-in MCP servers that bots are started with (stdio).
     #[command(hide = true)]
     Mcp {
@@ -283,6 +288,12 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+        /// For a plan thread: its plan tools and what reads.
+        #[arg(long)]
+        plan: bool,
+        /// For the lead bot: it may suggest a plan thread (`open_plan`).
+        #[arg(long)]
+        lead: bool,
     },
     /// Discover and ask the user's other bots for help.
     Team {
@@ -544,7 +555,7 @@ async fn main() -> Result<()> {
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
         Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,
-        Sub::Mcp { server: McpServer::Chat { bot, port } } => mcp::serve(bot, port, mcp::Server::Chat).await,
+        Sub::Mcp { server: McpServer::Chat { bot, port, plan, lead } } => mcp::serve_chat(bot, port, plan, lead).await,
         Sub::Mcp { server: McpServer::Team { bot, port } } => mcp::serve(bot, port, mcp::Server::Team).await,
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
@@ -558,17 +569,17 @@ async fn main() -> Result<()> {
         }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
         Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
-    }
-}
-
-/// launchd appends to `host.log` forever. The service already holds it open as
-/// stdout (append mode), so truncate in place rather than rotating.
-fn cap_log() {
-    let log = service::data_dir().join("host.log");
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 10 * 1024 * 1024)
-        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(&log)
-    {
-        let _ = f.set_len(0);
+        Sub::AgentNative { harness, cli } => {
+            let runtime = codync_agent::native::Runtime::of(&harness)
+                .ok_or_else(|| anyhow::anyhow!("Codync has no adapter of its own for {harness}"))?;
+            // Its stdout is the protocol: lines go to stderr, which the host logs as the agent's.
+            tracing_subscriber::fmt()
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .with_env_filter("codync_agent=info,agent=info")
+                .init();
+            codync_agent::native::run(runtime, cli).await
+        }
     }
 }
 
@@ -581,16 +592,8 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
-    cap_log();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "codync_host=info,codync_agent=info".into()),
-        )
-        // A failed log write would be reported with `eprintln!`, which panics when stderr is gone
-        // too (a closed terminal, a full disk): a log line must never take a task down.
-        .log_internal_errors(false)
-        .init();
+    tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
+    logging::init();
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()
         && let Err(e) = tokio::task::spawn_blocking(move || service::refresh_statusline(&settings)).await?
@@ -616,6 +619,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
     let agent_checks = background::start(&hub);
+    tokio::spawn(commit_identity_upgrade());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
     // Peer addresses: some settings may only be changed from this computer.
     let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -636,11 +640,21 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     std::process::exit(0)
 }
 
+/// Makes a pending `identity.json` upgrade final once this host has run past the updater's
+/// 30-second health check: a rollback before then restarts an older host, which reads only v1.
+async fn commit_identity_upgrade() {
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let committed = tokio::task::spawn_blocking(|| identity::Identity::commit_upgrade(&service::data_dir())).await;
+    if let Err(e) = committed.map_err(anyhow::Error::from).and_then(|r| r) {
+        tracing::warn!(error = format!("{e:#}"), "couldn't finish upgrading identity.json");
+    }
+}
+
 /// Resolves on Ctrl-C or SIGTERM.
 async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::warn!(%error, "can't listen for Ctrl-C");
+            tracing::warn!(error = format!("{error:#}"), "can't listen for Ctrl-C");
             std::future::pending::<()>().await;
         }
     };
@@ -651,7 +665,7 @@ async fn shutdown_signal() {
                 s.recv().await;
             }
             Err(error) => {
-                tracing::warn!(%error, "can't listen for SIGTERM");
+                tracing::warn!(error = format!("{error:#}"), "can't listen for SIGTERM");
                 std::future::pending::<()>().await;
             }
         }

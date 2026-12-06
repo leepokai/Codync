@@ -74,6 +74,8 @@ public final class BotStore {
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?
+    /// The computer refused this app's handshake (`LinkState.refused`): which side must update. Cleared once it connects.
+    public internal(set) var refusal: VersionMismatch?
     /// An update this phone asked of the computer; cleared when its version changes.
     public internal(set) var hostUpdate: HostUpdate?
     /// Who runs it when it's a Codync Cloud computer, as the account lists it; nil for the user's own.
@@ -86,6 +88,10 @@ public final class BotStore {
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
     public internal(set) var olderThreadsGeneration = 0
+    /// *Show bot threads' status* as the mirror last saved it: what the Threads list goes by until a `hello` comes.
+    var cachedBotThreadStatus: Bool?
+    /// A page of older threads came since launch (`thread_list_moved_on_open`).
+    @ObservationIgnored var olderThreadsOpened = false
     var loadingOlderThreads = false
     public internal(set) var usage: Usage
     /// The newest order still to send, and the task sending them (`setUsageOrder`).
@@ -113,6 +119,8 @@ public final class BotStore {
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
+    /// Files going out with each draft's next message (`BotStore+DraftFiles`).
+    var composerFiles: [String: [OutgoingFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
@@ -216,6 +224,7 @@ public final class BotStore {
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
+        restoreComposerFiles()
         loadCache()
     }
 
@@ -232,7 +241,7 @@ public final class BotStore {
     /// Offline, but sends can wait in the relay mailbox until the computer is back.
     public var canQueue: Bool {
         // Only the warning is delayed; relay delivery can queue during that grace.
-        if case .computerOffline = heldDrop ?? connection { computer.boxKey != nil && transport is any RemoteTransport } else { false }
+        if case .computerOffline = heldDrop ?? connection { computer.mailboxKey != nil && transport is any RemoteTransport } else { false }
     }
 
     /// Can't reach a computer with no relay: text waits on this phone until it can (`sendHeld`).
@@ -255,6 +264,7 @@ public final class BotStore {
     /// a version can't be read: an unknown is never a reason to lock someone out.
     public var mismatch: VersionMismatch? {
         if let reason = AppFloor.shared.reason { return .appFloor(reason: reason) }
+        if let refusal { return refusal }
         guard let hostVersion else { return nil }
         if let found = VersionMismatch.check(app: appVersion, hostVersion: hostVersion.version, minApp: hostVersion.minApp) {
             return found
@@ -286,7 +296,12 @@ public final class BotStore {
 
     /// Can't be reached, and not because it's updating or asleep (or waking): messaging a sleeping cloud computer
     /// wakes it (Android `AppState.unreachable`).
-    public var isUnreachable: Bool { isOffline && !isUpdating && !isAsleep }
+    public var isUnreachable: Bool { isOffline && !isUpdating && !isAsleep && refusal == nil }
+    /// Its heading offers Reconnect: unreachable with access, since a retry without it fails the same way.
+    public var canReconnect: Bool {
+        if case .unauthorized = connection { return false }
+        return isUnreachable
+    }
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {
@@ -379,7 +394,8 @@ public final class BotStore {
         loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
     }
 
-    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain }.sorted { $0.name < $1.name } }
+    /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.
+    public var hiddenBots: [Bot] { bots.values.filter { $0.hidden && !$0.plain } }
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 

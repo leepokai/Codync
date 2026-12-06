@@ -182,7 +182,7 @@ only each computer's newest location, so this doesn't grow the log. Test: change
 
 Built with the second option: the host sends letters for the assistant as `cloud-assistant` (reserved: no bot gets
 that address name), which it may send as without offering it (`Node::set_senders`); answers come back into the
-assistant's replies (`remote::Asker::Assistant`). The Worker's tool descriptions mention `name@computer` ids.
+assistant's replies (`remote::Asker::Assistant`). The Cloudflare Worker's tool descriptions mention `name@computer` ids.
 
 Before:
 
@@ -234,7 +234,7 @@ Then run the crate's tests on Windows in its mirror CI (`host/crates/network/.gi
 
 ## 10. A connector users host themselves (decide first)
 
-Today the only self-hosted path is running the whole `cloud/` Worker with one's own Clerk and pointing the host at
+Today the only self-hosted path is running the whole `cloud/` Cloudflare Worker with one's own Clerk and pointing the host at
 it with `CODYNC_CLOUD_URL`. A lighter path, the host serving MCP itself behind the user's own HTTPS, needs its own
 OAuth server, because ChatGPT and Claude require OAuth for remote connectors. The user is still deciding whether to
 offer this. Until then, document the full-cloud path in `cloud/README.md` if anyone asks.

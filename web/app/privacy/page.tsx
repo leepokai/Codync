@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EMAIL, GITHUB } from "../links";
+import { canonical } from "../site";
 
-export const metadata: Metadata = { title: "Privacy Policy", alternates: { canonical: "/privacy" } };
+export const metadata: Metadata = { title: "Privacy Policy", description: "What Codync stores and where: bots and chats stay on your computer, the relay forwards only end-to-end encrypted data, and agents run with your own logins.", ...canonical("/privacy") };
 
 export default function Privacy() {
   return (
@@ -85,7 +86,7 @@ export default function Privacy() {
         </Section>
 
         <Section title="Data retention">
-          Your bots and conversations live on your devices. Our services keep only these: your account; for each cloud assistant app you connect, its sign-in client, the address and name Codync gives it, its domain and when it last called (until you forget it in Codync or delete your account; the addresses it gave up, renamed or forgotten, stay with your account until you delete it, so they're never given to another app); each computer&apos;s registration, the devices allowed to use it and its routines&apos; webhook keys, while the computer is registered; a log of account and access changes (30 days); messages waiting for an offline computer (up to 24 hours); and webhook deliveries waiting for it (up to 72 hours). With Codync Cloud, also your provider keys (encrypted) and each cloud computer&apos;s record and vault key (encrypted), until you delete that computer or the key. Delete a bot to remove its conversation; uninstall the host and delete <code>~/.codync</code> to remove all of it. Deleting the phone app removes its cache. Turning analytics off stops new events from being sent.
+          Your bots and conversations live on your devices. Our services keep only these: your account; for each cloud assistant app you connect, its sign-in client, the address and name Codync gives it, its domain and when it last called (until you forget it in Codync or delete your account; the addresses it gave up, renamed or forgotten, stay with your account until you delete it, so they&apos;re never given to another app); each computer&apos;s registration, the devices allowed to use it and its routines&apos; webhook keys, while the computer is registered; a log of account and access changes (30 days); messages waiting for an offline computer (up to 24 hours); and webhook deliveries waiting for it (up to 72 hours). With Codync Cloud, also your provider keys (encrypted) and each cloud computer&apos;s record and vault key (encrypted), until you delete that computer or the key. Delete a bot to remove its conversation; uninstall the host and delete <code>~/.codync</code> to remove all of it. Deleting the phone app removes its cache. Turning analytics off stops new events from being sent.
         </Section>
 
         <Section id="delete-account" title="Delete your Codync account">

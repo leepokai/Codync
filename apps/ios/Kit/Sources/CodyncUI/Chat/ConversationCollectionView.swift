@@ -26,6 +26,14 @@ class ConversationCollectionView: UICollectionView {
     private var lastFrame: TimeInterval?
     private var motion = ConversationScrollMotion()
 
+    override init(frame: CGRect, collectionViewLayout layout: UICollectionViewLayout) {
+        super.init(frame: frame, collectionViewLayout: layout)
+        // A tap on the status bar (or the title beside it) never throws the reader back to the oldest message.
+        scrollsToTop = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
     @objc func dismissComposerKeyboard() {
         // The composer is a sibling of the collection, not one of its descendants.
         window?.endEditing(true)

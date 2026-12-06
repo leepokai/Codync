@@ -24,7 +24,7 @@ pkill -x "Codync Dev"
 
 `pkill` can return nonzero when no process exists.
 
-The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change.
+The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change. Its fake host (`demo/fake-host.ts`, data in `story.ts`, `network.ts`, `catalog.ts`, …) answers every screen's reads with demo data; what only the installed app can do (sign in, pair a phone, install an agent) shows the demo's notice ("Install Codync to do this", `demo/notice.ts`) and does nothing, never an error dialog. A new host method a screen reads on open needs a demo answer there, or the page opens with that notice.
 
 ### Replace an installed macOS build completely
 

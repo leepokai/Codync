@@ -282,3 +282,15 @@ export function usage(now: number): Usage {
     ],
   }
 }
+
+/** Where each agent comes from on the demo Mac (`agentInstall`): Claude Code through its ACP build, Codex's own CLI. */
+export function agentInstall(backend: string) {
+  switch (backend) {
+    case 'claude':
+      return { cli: { path: '/opt/homebrew/bin/claude', version: '2.1.4', addedBy: 'computer' }, build: { id: 'claude-acp', version: '0.18.0', launch: 'download', downloaded: true }, runs: 'build' }
+    case 'codex':
+      return { cli: { path: '/opt/homebrew/bin/codex', version: '0.98.0', addedBy: 'computer' }, build: null, runs: 'cli' }
+    default:
+      return { cli: null, build: null, runs: null }
+  }
+}

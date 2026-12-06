@@ -4,14 +4,17 @@ import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
 import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
+import * as catalog from './catalog'
+import { DemoMcpClients } from './mcp-clients'
+import { demoModels } from './models'
+import { DemoNetwork } from './network'
+import { demoOnly } from './notice'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
 // host's JSON shapes (host/src/api/), and the events stream (hello, then catch-up in rev
 // order, then live). Every mutation stamps a global rev, like the real host.
 
 const TYPING_MS = 1500
-
-export const DEMO_UNAVAILABLE = 'Not available in the web demo. Install Codync to use this.'
 
 export class FakeHost {
   private rev = 0
@@ -30,12 +33,15 @@ export class FakeHost {
   private threadKeepDays = 30
   private botThreadStatus = false
   private autoResend = true
+  private readonly network: DemoNetwork
+  private readonly mcpClients = new DemoMcpClients()
 
   constructor(
     readonly version: string,
     private readonly computer: story.DemoComputer,
     now = Date.now(),
   ) {
+    this.network = new DemoNetwork(computer, { book: story.macBook, mini: story.macMini })
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
       const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
@@ -81,7 +87,7 @@ export class FakeHost {
       ...[...this.bots.values()].filter((b) => b.rev > since).map((b) => ({ rev: b.rev, line: { type: 'bot', rev: b.rev, bot: this.botJSON(b) } })),
       ...this.entries.filter((e) => e.rev > since).map((e) => ({ rev: e.rev, line: { type: 'entry', rev: e.rev, entry: e } })),
     ].sort((a, b) => a.rev - b.rev)
-    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null }
+    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current }
     let open = true
     const listener = (line: string) => open && onData(line)
     setTimeout(() => {
@@ -209,6 +215,14 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+    const networked = this.network.call(method, b)
+    if (networked) {
+      // A change goes out as the host's `network` event, like a member's presence would.
+      if (method !== 'networkView') this.emit({ type: 'network', network: this.network.current })
+      return networked
+    }
+    const apps = this.mcpClients.call(method, b)
+    if (apps) return apps
     switch (method) {
       case 'hello':
         return {
@@ -220,7 +234,10 @@ export class FakeHost {
           ],
         }
       case 'accessRequests':
+      case 'pairingRequests':
         return { requests: [] }
+      case 'agentModels':
+        return demoModels(str('backend'))
       case 'cloudStatus':
         return { enabled: false }
       case 'usage':
@@ -344,15 +361,29 @@ export class FakeHost {
         return { routines: [], runs: [] }
       case 'agentGear':
         return { skills: [], connectors: [], rules: [], plugins: [] }
-      case 'skills':
       case 'connectors':
+        return { items: catalog.installedConnectors }
+      case 'marketConnectors': {
+        const search = str('search').toLowerCase()
+        return { items: catalog.marketConnectors.filter((c) => `${c.title} ${c.description ?? ''}`.toLowerCase().includes(search)), nextCursor: null }
+      }
+      case 'connectorInfo': {
+        const found = catalog.marketConnectors.find((c) => c.name === str('registryName'))
+        if (!found) throw fail('That connector is gone from the registry.')
+        return found
+      }
+      case 'skills':
+        return { items: catalog.installedSkills }
       case 'marketSkills':
-      case 'marketConnectors':
+        return { items: catalog.marketSkills }
+      case 'skillDetails':
+        return { markdown: catalog.skillMarkdown(str('id') || str('source')) }
       case 'credentialLogins':
       case 'composioToolkits':
         return { items: [] }
+      // The user's iPhone, paired with the QR code, on the MacBook Pro only.
       case 'devices':
-        return { devices: [] }
+        return { devices: this.computer === story.macBook ? [{ key: 'demo-iphone', name: 'iPhone', platform: 'ios', source: 'local', createdAt: Date.now() - 20 * 86_400_000, lastSeenAt: Date.now() - 5 * 60_000, connected: true }] : [] }
       case 'voiceStatus':
         return { providers: [] }
       case 'composioStatus':
@@ -381,12 +412,26 @@ export class FakeHost {
         if (!plan) throw fail('no plan saved yet')
         return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
       }
+      // Codync Screen set up, every permission granted: Settings → Computer access shows it ready.
+      case 'screenStatus':
+        return {
+          permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+          displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
+        }
+      case 'agentInstall':
+        return story.agentInstall(str('backend'))
+      // The demo's threads opened no pull requests.
+      case 'refreshThreadPr':
+        return {}
       case 'olderThreads':
         return { threads: [], more: false }
       case 'track':
         return {}
+      // What only the installed app does: the demo notice, and the call does nothing.
       default:
-        throw fail(DEMO_UNAVAILABLE)
+        // Logged, so a screen reading a method the demo doesn't answer yet is easy to find.
+        console.warn('web demo: no demo answer for', method)
+        return demoOnly()
     }
   }
 

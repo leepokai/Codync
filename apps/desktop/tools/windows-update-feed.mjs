@@ -33,13 +33,11 @@ async function main([x64Path, arm64Path, output, signedDir]) {
   if (!x64Path || !arm64Path || !output) {
     throw new Error('usage: windows-update-feed.mjs <x64.yml> <arm64.yml> <output.yml> [<dir of signed installers>]')
   }
-  let x64 = parse(readFileSync(x64Path, 'utf8'))
-  let arm64 = parse(readFileSync(arm64Path, 'utf8'))
-  if (signedDir) {
-    x64 = withInstallerHash(x64, await rehashInstaller(join(signedDir, 'codync-windows-x64.exe')))
-    arm64 = withInstallerHash(arm64, await rehashInstaller(join(signedDir, 'codync-windows-arm64.exe')))
+  const read = async (path) => {
+    const feed = parse(readFileSync(path, 'utf8'))
+    return signedDir ? withInstallerHash(feed, await rehashInstaller(join(signedDir, feed.path))) : feed
   }
-  writeFileSync(output, stringify(mergeWindowsUpdateFeeds(x64, arm64)))
+  writeFileSync(output, stringify(mergeWindowsUpdateFeeds(await read(x64Path), await read(arm64Path))))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

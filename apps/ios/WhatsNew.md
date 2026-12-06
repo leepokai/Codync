@@ -29,6 +29,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 所有 / 指令現在都以膠囊顯示，圖示說明指令來自哪裡（Codync 技能、外掛、MCP 伺服器；agent 自己的指令和技能顯示該 coding agent 的 logo，例如 Claude Code）；指令清單和送出的訊息用同一個圖示。/plan、/side 和 agent 的指令（例如 /compact）開頭的訊息也會以膠囊開頭。/fast 已從指令清單移除，快速模式請在模型面板或 bot 設定裡切換。
 - 聊天裡還沒送出的訊息現在連附加的圖片和檔案也會一起暫存：切到別的聊天或重開 app 後，草稿會帶著它們回來。
 - 打開 app 時，Threads 列表會照上次的順序顯示，不再於連上電腦後重新排列：手機會記住「顯示 bot thread 的狀態」和已載入的較舊 thread。
+- 連不上的電腦，在 Bot 列表的電腦標題上多了「重新連線」按鈕（圓形箭頭）：點一下立刻重試，重試中會顯示轉圈，失敗就回到按鈕；Codync 仍會在背景自動重連。
 ### en-US
 - Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
@@ -52,6 +53,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Every / command now shows as a capsule whose icon says where it comes from (a Codync skill, a plugin, an MCP server; the agent's own commands and skills show that coding agent's logo, such as Claude Code's), the same icon in the / list and the sent message; messages starting with /plan, /side or an agent's command (such as /compact) lead with its capsule too. /fast is no longer in the / list: switch Fast mode in the model panel or the bot's settings.
 - An unsent message now keeps the pictures and files you attached along with its text: switch chats or reopen the app and the draft comes back with them.
 - The Threads list opens in the order you left it instead of reshuffling once your computer answers: the phone now remembers Show bot threads' status and the older threads it loaded.
+- An offline computer's heading in the bot list has a Reconnect button (the circular arrow): tap it to try again right away, with a spinner while it tries. Codync still reconnects on its own in the background.
 ## 2.57.2
 ### zh-Hant
 - 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。

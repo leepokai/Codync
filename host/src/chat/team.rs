@@ -688,7 +688,7 @@ pub(super) fn review_or_refuse(
         return Err(plain());
     }
     let shown = truncate(message, 400);
-    let Some(refusal) = hub.team.open_review(turn, hops, peer, message, destination) else { return Err(plain()) };
+    let Some(refusal) = hub.team.open_review(turn, hops, message, destination) else { return Err(plain()) };
     let prompt = format!(
         "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
         source.name

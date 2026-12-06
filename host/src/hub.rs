@@ -375,6 +375,14 @@ impl Hub {
         }
     }
 
+    /// Puts a command sink where `bot_id`'s actor would be, so a test can read what was sent.
+    #[cfg(test)]
+    pub(crate) fn install_test_actor(&self, bot_id: &str) -> tokio::sync::mpsc::UnboundedReceiver<Cmd> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task: tokio::spawn(async {}) });
+        rx
+    }
+
     // MARK: bots
 
     pub fn bot_name(&self, id: &str) -> String {

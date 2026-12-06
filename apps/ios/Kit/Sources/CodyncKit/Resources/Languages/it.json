@@ -1619,6 +1619,7 @@
   "Couldn't reach Gemini.": "Impossibile raggiungere Gemini.",
   "Couldn't reach OpenAI.": "Impossibile raggiungere OpenAI.",
   "Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.": "Impossibile salvare la bozza su questo dispositivo. Il tuo testo è ancora qui; tieni aperta questa finestra finché non lo invii o lo copi.",
+  "Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.": "Impossibile conservare i file della bozza su questo dispositivo. Sono ancora qui; tieni aperta questa finestra finché non li invii.",
   "Couldn't start the call audio.": "Impossibile avviare l'audio della chiamata.",
   "Create a bot in Codync to get started.": "Crea un bot in Codync per iniziare.",
   "Create routine": "Crea routine",

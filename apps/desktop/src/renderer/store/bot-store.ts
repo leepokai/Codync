@@ -722,7 +722,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()

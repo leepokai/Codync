@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../../components/Icon'
+import { CommandIcon } from './CommandIcon'
 import { analytics } from '../../store/analytics'
 import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets, type IconSlot } from './capsule-editor'
 import { EditHistory, type Snapshot } from './composer-history'
@@ -180,7 +180,7 @@ export function ComposerField({ field, value, placeholder, label, capsules, onCh
         onCopy={(e) => copy(e, false)}
         onCut={(e) => copy(e, true)}
       />
-      {icons.map(({ slot, icon }, i) => createPortal(<Icon name={icon} size={11} weight="medium" />, slot, String(i)))}
+      {icons.map(({ slot, icon }, i) => createPortal(<CommandIcon icon={icon} size={11} weight="medium" />, slot, String(i)))}
     </div>
   )
 }

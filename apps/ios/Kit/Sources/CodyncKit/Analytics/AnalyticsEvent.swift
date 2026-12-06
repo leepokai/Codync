@@ -118,6 +118,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// A message box's saved draft came back without `files` of its files: their kept copies were gone or unreadable.
+    case draftFilesRestoreFailed(files: Int)
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
@@ -378,6 +380,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .computerHeadingTapped: "computer_heading_tapped"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .draftFilesRestoreFailed: "draft_files_restore_failed"
         }
     }
 
@@ -459,6 +462,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
+        case let .draftFilesRestoreFailed(files): return ["files": .int(files)]
         case let .composerFilesPasted(from, files, failure):
             var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]

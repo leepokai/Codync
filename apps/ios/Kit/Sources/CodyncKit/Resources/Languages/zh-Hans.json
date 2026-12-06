@@ -1619,6 +1619,7 @@
   "Couldn't reach Gemini.": "无法连接 Gemini。",
   "Couldn't reach OpenAI.": "无法连接 OpenAI。",
   "Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.": "无法在此设备上保存草稿。你的文字还在这里；发送或复制之前请保持此窗口打开。",
+  "Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.": "无法在此设备上保留草稿的文件。文件还在这里；发送之前请保持此窗口打开。",
   "Couldn't start the call audio.": "无法开始通话音频。",
   "Create a bot in Codync to get started.": "在 Codync 中创建一个 Bot 即可开始。",
   "Create routine": "创建例行任务",

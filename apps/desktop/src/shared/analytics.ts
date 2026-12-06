@@ -72,6 +72,8 @@ export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
   | { event: 'composer_pageup_scrolled_chat' }
+  /** A draft came back without `files` of its files (0: none of the kept files could be read). */
+  | { event: 'draft_files_restore_failed'; files: number }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */

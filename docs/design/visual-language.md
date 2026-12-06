@@ -121,20 +121,23 @@ at the start (`/plan`, an agent's `/compact`) written later in the text stays pl
 [commands](../features/marketplace.md#commands).
 
 The symbol says where the command comes from. The host decides an agent command's source (`agentCommands[].source`,
-`host/src/agent/bot/commands.rs` `CommandSource`); clients only map it to a symbol (desktop `Icon`, Android `Symbol`).
+`host/src/agent/bot/commands.rs` `CommandSource`); clients only map it to a symbol (desktop `Icon`, Android `Symbol`),
+or, for the agent's own commands and skills, to the logo of the agent the bot runs on now (`runningAgent`, its fallback's
+while one answers; the same `AgentIcon` as the roster and the model chip; desktop `CommandIcon.tsx`, iPhone and Android
+`CommandIcon`).
 
 | Source | How the host knows | Symbol |
 | --- | --- | --- |
 | Codync's built-in command | the client's own list | its own: `/plan` `list.bullet.clipboard`, `/side` `questionmark.circle`, `/new` `arrow.counterclockwise`, the terminal's `/servers` `server.rack` |
 | Codync skill (Extensions, bot settings) | `bot.skills` | `book.pages` |
-| The agent's own command (`/compact`, a bundled skill without a file Codync knows) | `source: "command"` | `terminal` |
-| The agent's own skill (`~/.claude/skills`, the project's `.agents/skills` …) | `source: "skill"` | `doc.text` |
+| The agent's own command (`/compact`, a bundled skill without a file Codync knows) | `source: "command"` | the agent's logo (Claude Code's, Codex's …; `terminal` for an agent without one) |
+| The agent's own skill (`~/.claude/skills`, the project's `.agents/skills` …) | `source: "skill"` | the agent's logo, as its commands |
 | A plugin's skill or command (`<plugin>:<name>`) | `source: "plugin"` | `puzzlepiece.extension` |
 | An MCP server's prompt (`mcp:<server>:<prompt>`) | `source: "mcp"` | `point.3.connected.trianglepath.dotted` (Extensions' connectors) |
 
 A host older than `source` sends none: a command marked `skill` then counts as `skill`, any other as `command`. The
 terminal has no symbols: its capsule is the word in the chip style, and its `/` list names the source in words
-(Codync, skill, plugin, MCP, the agent's name for its commands). The phones keep their box the platform's own text
+(Codync, plugin, MCP, the agent's name for its commands and skills). The phones keep their box the platform's own text
 field, so there a capsule is the `field` fill behind the `/<name>` text with no symbol, as is a skill later in a sent
 bubble; only a bubble's leading capsule shows the symbol ([command capsule](../features/marketplace.md#commands)).
 

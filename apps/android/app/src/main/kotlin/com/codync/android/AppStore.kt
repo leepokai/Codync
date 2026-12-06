@@ -103,7 +103,9 @@ class AppStore internal constructor(
             val mirror = requireNotNull(database)
             // Only pending sends and the drafts' message ids matter here; refresh() right after loads the rows to show.
             val pending = mirror.snapshot(Residency(emptySet(), preview = 0)).pending
-            val restored = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val recovered = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val (restored, lost) = book.withoutMissingFiles(recovered)
+            if (lost > 0) Analytics.capture(AnalyticsEvent.DraftFilesRestoreFailed(lost))
             savedDrafts = restored.associateBy { it.botId }
             mutableState.update { it.copy(drafts = restored.associateBy { draft -> draft.botId }) }
         }

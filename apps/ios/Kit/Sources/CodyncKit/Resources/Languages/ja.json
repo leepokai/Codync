@@ -1619,6 +1619,7 @@
   "Couldn't reach Gemini.": "Gemini に接続できませんでした。",
   "Couldn't reach OpenAI.": "OpenAI に接続できませんでした。",
   "Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.": "この端末に下書きを保存できませんでした。テキストはまだここにあります。送信またはコピーするまで、このウィンドウを開いたままにしてください。",
+  "Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.": "下書きのファイルをこのデバイスに保存できませんでした。ファイルはまだここにあります。送信するまでこのウィンドウを開いたままにしてください。",
   "Couldn't start the call audio.": "通話の音声を開始できませんでした。",
   "Create a bot in Codync to get started.": "始めるには、Codync でボットを作成してください。",
   "Create routine": "ルーチンを作成",

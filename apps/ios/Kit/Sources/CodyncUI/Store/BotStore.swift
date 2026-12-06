@@ -115,6 +115,8 @@ public final class BotStore {
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
+    /// Files going out with each draft's next message (`BotStore+DraftFiles`).
+    var composerFiles: [String: [OutgoingFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
@@ -218,6 +220,7 @@ public final class BotStore {
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
+        restoreComposerFiles()
         loadCache()
     }
 

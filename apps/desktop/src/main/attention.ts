@@ -7,6 +7,7 @@ import { headless } from './headless'
 
 const AWAY_SECONDS = 600
 const CHECK_MS = 30_000
+const UNATTENDED_GRACE_MS = 90_000
 
 let attended = false
 const listeners = new Set<(attended: boolean) => void>()
@@ -38,13 +39,47 @@ function wake() {
 
 export function watchAttention(window: BrowserWindow) {
   let last: boolean | null = null
-  const check = () => {
-    if (window.isDestroyed()) return
-    const now = (headless || (window.isVisible() && !window.isMinimized())) && powerMonitor.getSystemIdleState(AWAY_SECONDS) === 'active'
+  let grace: ReturnType<typeof setTimeout> | null = null
+  const clearGrace = () => {
+    if (!grace) return
+    clearTimeout(grace)
+    grace = null
+  }
+  const commit = (now: boolean) => {
+    if (now) clearGrace()
     setAttended(now)
     if (now === last) return
     last = now
-    window.webContents.send('app:attended', now)
+    if (!window.isDestroyed()) window.webContents.send('app:attended', now)
+  }
+  const isActive = () =>
+    !window.isDestroyed() &&
+    (headless || (window.isVisible() && !window.isMinimized())) &&
+    powerMonitor.getSystemIdleState(AWAY_SECONDS) === 'active'
+  const check = () => {
+    if (window.isDestroyed()) return
+    const now = isActive()
+    if (now || !attended) {
+      clearGrace()
+      commit(now)
+      return
+    }
+    if (last === null) {
+      last = true
+      window.webContents.send('app:attended', true)
+    }
+    if (!grace) {
+      grace = setTimeout(() => {
+        grace = null
+        if (window.isDestroyed()) return
+        commit(isActive())
+      }, UNATTENDED_GRACE_MS)
+    }
+  }
+  const unattendNow = () => {
+    if (window.isDestroyed()) return
+    clearGrace()
+    commit(false)
   }
   // The renderer asks once it listens; until then, events only remember the state.
   window.webContents.ipc.handle('app:attended', () => {
@@ -52,14 +87,14 @@ export function watchAttention(window: BrowserWindow) {
     check()
     return last
   })
-  for (const event of ['show', 'hide', 'minimize', 'restore'] as const) window.on(event as 'show', check)
+  for (const event of ['show', 'hide', 'minimize', 'restore', 'focus'] as const) window.on(event as 'show', check)
   const handlers = {
-    'lock-screen': () => check(),
+    'lock-screen': () => unattendNow(),
     'unlock-screen': () => {
       check()
       wake()
     },
-    suspend: () => check(),
+    suspend: () => unattendNow(),
     resume: () => {
       check()
       wake()
@@ -71,6 +106,7 @@ export function watchAttention(window: BrowserWindow) {
   powerMonitor.on('resume', handlers.resume)
   const timer = setInterval(check, CHECK_MS)
   window.on('closed', () => {
+    clearGrace()
     setAttended(false)
     clearInterval(timer)
     powerMonitor.off('lock-screen', handlers['lock-screen'])

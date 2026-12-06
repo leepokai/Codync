@@ -94,6 +94,7 @@ export class RelayChannel {
   private refusal: ChannelError | null = null
   private attended = false
   private closingForGrace = false
+  private graceExpired = false
   private heard = 0
   private backoff = 0
   private retry: ReturnType<typeof setTimeout> | null = null
@@ -163,6 +164,7 @@ export class RelayChannel {
       if (this.unattended) clearTimeout(this.unattended)
       this.unattended = null
       this.closingForGrace = false
+      this.graceExpired = false
       if (this.socket) {
         if (!this.heartbeat) this.startHeartbeat(this.socket)
         this.heard = Date.now()
@@ -170,23 +172,34 @@ export class RelayChannel {
       if (this.calls.size || this.subs.size) {
         this.clearRetry()
         this.use()
+      } else {
+        this.settle()
       }
       return
     }
-    if (!this.socket) return
-    if (this.unattended) clearTimeout(this.unattended)
-    if (this.heartbeat) clearInterval(this.heartbeat)
-    this.heartbeat = null
     if (this.idle) clearTimeout(this.idle)
     this.idle = null
+    if (!this.socket) return
+    if (this.unattended) clearTimeout(this.unattended)
+    this.graceExpired = false
     this.unattended = setTimeout(() => {
       this.unattended = null
       if (this.attended || !this.socket) return
-      this.clearRetry()
-      this.backoff = 0
-      this.closingForGrace = true
-      this.socket.close(1000)
+      if (this.calls.size > 0) {
+        this.graceExpired = true
+        return
+      }
+      this.closeForGrace()
     }, UNATTENDED_GRACE)
+  }
+
+  private closeForGrace() {
+    if (this.attended || !this.socket) return
+    this.graceExpired = false
+    this.clearRetry()
+    this.backoff = 0
+    this.closingForGrace = true
+    this.socket.close(1000)
   }
 
   /** The computer just resumed or unlocked: a half-open socket and its backoff belong to the old sleep. */
@@ -194,13 +207,18 @@ export class RelayChannel {
     if (this.refusal) return
     this.clearRetry()
     this.backoff = 0
+    this.closingForGrace = false
+    this.graceExpired = false
     if (this.socket) {
       const socket = this.socket
       this.socket = null
       this.stopTimers()
+      const lost = this.lost()
+      this.state = 'idle'
+      this.drop(lost)
       socket.close(1000)
     }
-    if (this.attended && (this.calls.size || this.subs.size)) this.open()
+    if (this.attended && !this.socket && (this.calls.size || this.subs.size)) this.open()
   }
 
   private clearRetry() {
@@ -221,9 +239,14 @@ export class RelayChannel {
     if (this.attended && !this.socket && !this.retry) this.open()
   }
 
-  /** Nothing left to wait for: the socket goes after `IDLE`. */
+  /** Nothing left to wait for: the socket goes after `IDLE`, or once an expired unattended grace finishes its calls. */
   private settle() {
-    if (!this.attended || this.calls.size || this.subs.size || this.idle || !this.socket) return
+    if (!this.socket) return
+    if (!this.attended) {
+      if (this.graceExpired && !this.calls.size) this.closeForGrace()
+      return
+    }
+    if (this.calls.size || this.subs.size || this.idle) return
     this.idle = setTimeout(() => {
       this.idle = null
       if (this.calls.size || this.subs.size) return
@@ -379,6 +402,7 @@ export class RelayChannel {
     if (this.unattended) clearTimeout(this.unattended)
     this.heartbeat = this.handshakeTimer = this.idle = this.unattended = null
     this.hello = null
+    this.graceExpired = false
   }
 
   /** Reconnects after a delay: 1 s doubling to 30 s, full jitter (§7.6). */

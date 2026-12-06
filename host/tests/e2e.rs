@@ -43,9 +43,13 @@ fn test_certificate(device_key: &str, user_id: &str) -> Value {
 }
 
 async fn start_host() -> Host {
+    start_host_with(&[]).await
+}
+
+async fn start_host_with(env: &[(&str, &std::ffi::OsStr)]) -> Host {
     let home = std::env::temp_dir().join(format!("codync-e2e-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).expect("create the test folder");
-    let (child, base) = common::serve(&home).await;
+    let (child, base) = common::serve_with(&home, env).await;
     let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
     Host { child, base, token, home }
 }
@@ -137,6 +141,62 @@ async fn termination_exits_with_an_open_event_stream() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     drop(stream);
+}
+
+/// A bot running `fake_agent.py`.
+async fn fake_agent_bot(host: &Host) -> String {
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
+    let made = host
+        .call(
+            "createBot",
+            json!({
+                "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
+                "cwd": host.home.to_string_lossy(),
+            }),
+        )
+        .await;
+    made["bot"]["id"].as_str().expect("the bot has an id").to_owned()
+}
+
+#[tokio::test]
+async fn an_unanswered_approval_is_declined_once_only_with_the_limit_on() {
+    if Command::new(common::python()).arg("--version").output().is_err() {
+        eprintln!("skipping: Python not available");
+        return;
+    }
+    // Every `approvalWait` lasts one second here.
+    let host = start_host_with(&[("CODYNC_APPROVAL_WAIT_SECS", std::ffi::OsStr::new("1"))]).await;
+    let bot = fake_agent_bot(&host).await;
+    let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
+    let still_pending = async |id: &Value| {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let history = host.call("history", json!({"botId": bot})).await;
+        let card = history["entries"].as_array().expect("entries is a list").iter().find(|e| e["id"] == *id).cloned();
+        card.expect("the card is in the chat")["data"]["status"].clone()
+    };
+
+    // Off (the default): the card waits.
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "off"})).await;
+    let card = host.wait_for(&bot, pending).await;
+    assert_eq!(still_pending(&card["id"]).await, "pending", "the limit is off");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+
+    // On: the agent hears its reject-once option, the card reads as expired and the turn carries on.
+    host.call("updateBot", json!({"id": bot, "limits": {"approvalWait": {"on": true, "at": 5}}})).await;
+    host.call("send", json!({"botId": bot, "text": "again", "clientNonce": "on"})).await;
+    let card = host.wait_for(&bot, |e| pending(e) && e["id"] != card["id"]).await;
+    let declined = host.wait_for(&bot, |e| e["id"] == card["id"] && e["data"]["status"] == "expired").await;
+    assert_eq!(declined["data"]["selected"], "no");
+    let carried_on =
+        |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Done") && t.contains("\"no\""));
+    host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true && carried_on(e)).await;
+
+    // A card without a reject-once option keeps waiting: the only way out would be a lasting rule.
+    host.call("send", json!({"botId": bot, "text": "lasting", "clientNonce": "lasting"})).await;
+    let lasting = host.wait_for(&bot, |e| pending(e) && e["id"] != card["id"]).await;
+    assert_eq!(still_pending(&lasting["id"]).await, "pending", "never a lasting rule");
+    host.call("respondPermission", json!({"entryId": lasting["id"], "optionId": "allow"})).await;
 }
 
 #[tokio::test]

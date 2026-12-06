@@ -28,6 +28,9 @@ pub(super) struct Pending {
     answer: Answer,
     /// When it was shown, for the bot's `limits.approvalWait`.
     shown: Instant,
+    /// The option the bot's `limits.approvalWait` declines it with: an agent card's reject-once option, never a Codync
+    /// card's (its tool times out on its own).
+    decline: Option<String>,
 }
 
 impl Actor {
@@ -300,11 +303,15 @@ impl Actor {
     /// Posts an approval card where the user is and tells them it needs them.
     fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
         self.close_seg();
+        let decline = match answer {
+            Answer::Agent(_) => reject_option(&data),
+            Answer::Codync(_) => None,
+        };
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
         if let Some(e) = card {
-            self.perms.insert(e.id, Pending { answer, shown: Instant::now() });
+            self.perms.insert(e.id, Pending { answer, shown: Instant::now(), decline });
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
@@ -339,30 +346,17 @@ impl Actor {
     }
 
     /// Declines the agent's cards no one answered within the bot's `limits.approvalWait` (its bot's, for a thread):
-    /// the agent hears its reject-once option and the card reads as expired. A card without one keeps waiting.
+    /// the agent hears its reject-once option and the card reads as expired. A card without one keeps waiting. Looks at
+    /// most every `DECLINE_CHECK`, so a waiting thread doesn't read its bot's row on every flush tick.
     async fn decline_unanswered(&mut self) {
         let now = Instant::now();
-        let shortest = Duration::from_secs(u64::from(LimitKey::ApprovalWait.scale().min) * 60);
-        if overdue(&self.perms, now, shortest).is_empty() {
+        let shortest = approval_wait(LimitKey::ApprovalWait.scale().min);
+        if now < self.next_decline_check || overdue(&self.perms, now, shortest).is_empty() {
             return;
         }
-        let cap = if self.cfg.is_thread() {
-            self.hub
-                .store
-                .bot(self.cfg.owner())
-                .ok()
-                .flatten()
-                .and_then(|row| row.config.limits.cap(LimitKey::ApprovalWait))
-        } else {
-            self.cfg.limits.cap(LimitKey::ApprovalWait)
-        };
-        let Some(minutes) = cap else { return };
-        for id in overdue(&self.perms, now, Duration::from_secs(u64::from(minutes) * 60)) {
-            // Codync's own cards time out on their own, well before the shortest limit.
-            if !matches!(self.perms.get(&id).map(|p| &p.answer), Some(Answer::Agent(_))) {
-                continue;
-            }
-            let Some(reject) = self.hub.store.entry(&id).and_then(|e| reject_option(&e.data)) else { continue };
+        self.next_decline_check = now + DECLINE_CHECK.min(shortest);
+        let Some(minutes) = self.approval_wait_minutes() else { return };
+        for (id, reject) in overdue(&self.perms, now, approval_wait(minutes)) {
             tracing::info!(bot = %self.id(), minutes, "unanswered approval declined");
             self.settle(&id, Some(reject), "expired").await;
             let properties = json!({"minutes": minutes});
@@ -371,6 +365,16 @@ impl Actor {
                 crate::analytics::Event::ApprovalDeclined,
                 properties.as_object().cloned().unwrap_or_default(),
             );
+        }
+    }
+
+    /// The bot's `limits.approvalWait` in minutes when it's on: a thread follows its bot's.
+    fn approval_wait_minutes(&self) -> Option<u32> {
+        if self.cfg.is_thread() {
+            let owner = self.hub.store.bot(self.cfg.owner()).ok().flatten()?;
+            owner.config.limits.cap(LimitKey::ApprovalWait)
+        } else {
+            self.cfg.limits.cap(LimitKey::ApprovalWait)
         }
     }
 
@@ -544,9 +548,24 @@ impl Actor {
     }
 }
 
-/// The cards of `perms` shown at least `wait` before `now`.
-fn overdue(perms: &HashMap<String, Pending>, now: Instant, wait: Duration) -> Vec<String> {
-    perms.iter().filter(|(_, p)| now.saturating_duration_since(p.shown) >= wait).map(|(id, _)| id.clone()).collect()
+/// The declinable cards of `perms` shown at least `wait` before `now`, with the option each is declined with.
+fn overdue(perms: &HashMap<String, Pending>, now: Instant, wait: Duration) -> Vec<(String, String)> {
+    perms
+        .iter()
+        .filter(|(_, p)| now.saturating_duration_since(p.shown) >= wait)
+        .filter_map(|(id, p)| Some((id.clone(), p.decline.clone()?)))
+        .collect()
+}
+
+/// How often `Actor::decline_unanswered` looks for overdue cards, at most.
+const DECLINE_CHECK: Duration = Duration::from_secs(30);
+
+/// `limits.approvalWait`'s `minutes` as a wait; end-to-end tests shorten every wait to `CODYNC_APPROVAL_WAIT_SECS`.
+fn approval_wait(minutes: u32) -> Duration {
+    std::env::var("CODYNC_APPROVAL_WAIT_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map_or_else(|| Duration::from_secs(u64::from(minutes) * 60), Duration::from_secs)
 }
 
 /// A card's reject-once option: never a lasting rule the user didn't choose.
@@ -592,9 +611,17 @@ mod tests {
     fn a_card_past_the_approval_wait_is_declined_with_its_reject_option() {
         let start = Instant::now();
         let minute = Duration::from_secs(60);
-        let card = |shown: Instant| Pending { answer: Answer::Codync(oneshot::channel().0), shown };
-        let perms = HashMap::from([("old".to_owned(), card(start)), ("new".to_owned(), card(start + minute))]);
-        assert_eq!(overdue(&perms, start + 30 * minute, 30 * minute), ["old"]);
+        let card = |shown: Instant, decline: Option<&str>| Pending {
+            answer: Answer::Codync(oneshot::channel().0),
+            shown,
+            decline: decline.map(str::to_owned),
+        };
+        let perms = HashMap::from([
+            ("old".to_owned(), card(start, Some("n"))),
+            ("new".to_owned(), card(start + minute, Some("n"))),
+            ("codync".to_owned(), card(start, None)),
+        ]);
+        assert_eq!(overdue(&perms, start + 30 * minute, 30 * minute), [("old".to_owned(), "n".to_owned())]);
         let agent = json!({"options": [
             {"optionId": "y", "kind": "allow_once"}, {"optionId": "never", "kind": "reject_always"},
             {"optionId": "n", "kind": "reject_once"},

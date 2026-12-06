@@ -162,6 +162,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unheard: Vec::new(),
         files: files::FileShares::default(),
         perms: HashMap::new(),
+        next_decline_check: Instant::now(),
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
@@ -411,6 +412,8 @@ struct Actor {
     files: files::FileShares,
     /// permission entry id -> who waits for the answer, since when
     perms: HashMap<String, updates::Pending>,
+    /// When `decline_unanswered` next looks for cards past the bot's `limits.approvalWait`.
+    next_decline_check: Instant,
     /// Decision card id -> the live tool call or agent question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
     /// The chat's choice card whose call stopped waiting: the user's press or next message still answers it.

@@ -45,6 +45,16 @@ impl<'a> DetailRow<'a> {
         }
     }
 
+    /// It runs outside the bot's thread limit: a live thread that takes no seat, or a group reply thread. Its row
+    /// carries the ⓘ marker.
+    pub(in crate::tui) fn outside(&self) -> bool {
+        match self {
+            Self::Plan(task) | Self::Thread(task) => task.status.live() && !task.takes_seat(),
+            Self::Reply(_) => true,
+            Self::Waiting(..) | Self::Recent(_) | Self::FollowUp(_) | Self::Routine(_) => false,
+        }
+    }
+
     pub(super) fn task(&self) -> Option<&'a WorkTask> {
         match self {
             Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
@@ -62,42 +72,30 @@ pub struct DetailSection<'a> {
     pub rows: Vec<DetailRow<'a>>,
     /// Threads: the bot's threads not in use, one faint row each.
     pub free: usize,
-    pub outline: Outline,
-}
-
-/// How a section is set apart.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outline {
-    Plain,
-    /// Dashed: what runs outside the bot's seats.
-    Dashed,
 }
 
 impl DetailsPage {
-    /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Outside
-    /// the limit (dashed: the threads that take no seat, plan threads among them, and the group reply threads at
-    /// work), Event box, Later,
-    /// Routines (always: it says when there are none), Recent.
+    /// The page top to bottom, empty sections left out: Threads (while it has a row: the seated threads, then those
+    /// outside the limit, plan threads among them, then the group reply threads at work; the free seats while
+    /// anything is live or waiting, drawn after the seated threads), Event box, Later, Routines (always: it says when
+    /// there are none), Recent.
     pub fn sections<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailSection<'a>> {
         let BotWork { work, max_threads, replies } = w;
         let Sections { threads, outside, waiting, recent } = Sections::of(work);
         let (running, waits, most) = (threads.len() + outside.len(), waiting.len(), threads_at_once(max_threads));
         // As the host says: a thread the user started takes no seat.
         let taken = work.iter().filter(|i| i.takes_seat()).count();
-        let section = |title, count, rows| DetailSection { title, count, rows, free: 0, outline: Outline::Plain };
+        let section = |title, count, rows| DetailSection { title, count, rows, free: 0 };
         let mut out = vec![];
-        // No ceiling: no Free rows, and `2 / ∞`.
-        let free = most.map_or(0, |most| most.saturating_sub(taken));
-        // Only with a row to show: threads that take no seat alone leave an unlimited bot none.
-        if running + waits > 0 && (!threads.is_empty() || free > 0) {
-            let rows = threads.into_iter().map(DetailRow::Thread).collect();
+        // No ceiling: no Free rows, and `2 / ∞`; an idle bot shows none.
+        let free =
+            if running + waits + replies.len() > 0 { most.map_or(0, |most| most.saturating_sub(taken)) } else { 0 };
+        let seated = threads.into_iter().map(DetailRow::Thread);
+        let rows: Vec<_> =
+            seated.chain(outside.into_iter().map(DetailRow::of)).chain(replies.iter().map(DetailRow::Reply)).collect();
+        if !rows.is_empty() || free > 0 {
             let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
             out.push(DetailSection { free, ..section("Threads", format!("{taken} / {of}"), rows) });
-        }
-        if outside.len() + replies.len() > 0 {
-            let count = (outside.len() + replies.len()).to_string();
-            let rows = outside.into_iter().map(DetailRow::of).chain(replies.iter().map(DetailRow::Reply)).collect();
-            out.push(DetailSection { outline: Outline::Dashed, ..section("Outside the limit", count, rows) });
         }
         if waits > 0 {
             let rows = waiting.into_iter().enumerate().map(|(i, task)| DetailRow::Waiting(i + 1, task)).collect();
@@ -514,13 +512,13 @@ pub(in crate::tui) mod tests {
     }
 
     #[tokio::test]
-    async fn threads_that_take_no_seat_and_reply_threads_are_listed_outside_the_limit() {
+    async fn threads_that_take_no_seat_and_reply_threads_are_listed_under_threads_after_the_seated_ones() {
         let mut app = test_app();
         let group = json!({"type": "bot", "bot": {"id": "g", "name": "Crew", "kind": "group", "members": ["a"]}});
         app.on_msg(Msg::Event(group));
         let work = json!([
-            {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
             {"id": "u", "title": "Mine", "status": "working", "thread": "thread-u", "seat": false},
+            {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
         ]);
         let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
         let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "replyThreads": replies});
@@ -528,22 +526,28 @@ pub(in crate::tui) mod tests {
         app.selected = Some("a".into());
         details(&mut app);
         let sections = page(&app).sections(app.box_of("a"));
-        let listed: Vec<(&str, String, Vec<&str>, Outline)> = sections
+        let listed: Vec<(&str, String, Vec<&str>, usize)> = sections
             .iter()
-            .map(|s| (s.title, s.count.clone(), s.rows.iter().map(DetailRow::id).collect(), s.outline))
+            .map(|s| (s.title, s.count.clone(), s.rows.iter().map(DetailRow::id).collect(), s.free))
             .collect();
-        assert_eq!(listed[0], ("Threads", "1 / 3".into(), vec!["b"], Outline::Plain), "only the seated thread");
-        assert_eq!(listed[1], ("Outside the limit", "2".into(), vec!["u", "g"], Outline::Dashed));
+        assert_eq!(
+            listed[0],
+            ("Threads", "1 / 3".into(), vec!["b", "u", "g"], 2),
+            "seated, then no seat, then replies (the cursor's order); the count is the seats"
+        );
+        assert_eq!(listed[1].0, "Later", "no section of their own");
+        let outside: Vec<bool> = sections[0].rows.iter().map(DetailRow::outside).collect();
+        assert_eq!(outside, [false, true, true]);
         pick(&mut app, "g");
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!(app.selected.as_deref(), Some("g"), "a reply thread's row opens its group");
         assert!(app.overlays.is_empty());
 
-        // Only a thread that takes no seat, with no ceiling: no Threads card without a row.
-        let mine = [WorkTask::list(&work)[1].clone()];
+        // Only a thread that takes no seat, with no ceiling: Threads has its row.
+        let mine = [WorkTask::list(&work)[0].clone()];
         let empty = DetailsPage::default();
         let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), replies: &[] });
-        assert_eq!(sections[0].title, "Outside the limit");
+        assert_eq!((sections[0].title, sections[0].count.as_str(), sections[0].rows.len()), ("Threads", "0 / ∞", 1));
     }
 
     #[test]
@@ -783,7 +787,7 @@ pub(in crate::tui) mod tests {
     }
 
     #[tokio::test]
-    async fn plans_list_outside_the_limit_and_open_their_own_thread() {
+    async fn plans_list_under_threads_outside_the_limit_and_open_their_own_thread() {
         let mut app = test_app();
         let work = json!([
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
@@ -800,8 +804,8 @@ pub(in crate::tui) mod tests {
             .iter()
             .map(|s| format!("{} {}", s.title, s.rows.iter().map(DetailRow::id).collect::<Vec<_>>().join(" ")))
             .collect();
-        // A plan takes no seat: it lists in the dashed card while it works, and with the rest once it ended.
-        assert_eq!(listed, ["Threads w", "Outside the limit p", "Later f", "Routines r", "Recent old d"]);
+        // A plan takes no seat: it lists after the seated threads while it works, and with the rest once it ended.
+        assert_eq!(listed, ["Threads w p", "Later f", "Routines r", "Recent old d"]);
         assert!(app.bots["a"].work[2].start_card, "its start card waits");
         let offers = Offers::default();
         let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");

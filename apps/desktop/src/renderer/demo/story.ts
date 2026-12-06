@@ -175,7 +175,7 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: { kind: 'user' | 'agent'; text: string }[]
-  /** A plan thread's saved plan: it lists under Plans and its plan opens beside it. */
+  /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
   plan?: { title: string; text: string }
 }
 

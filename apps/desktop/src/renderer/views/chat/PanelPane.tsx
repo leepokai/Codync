@@ -88,7 +88,7 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
       </div>
       {/* The column is the sheet's scroller, so it takes the focus when the sheet opens: the card around it never
           scrolls, and a first PageDown aimed at the card would move nothing. */}
-      <div className={flush && !choosing ? 'details-scroll flush' : 'details-scroll'} tabIndex={-1} data-autofocus={first ? true : undefined}>
+      <div className={flush && !choosing ? 'details-scroll scroll-edges flush' : 'details-scroll scroll-edges'} tabIndex={-1} data-autofocus={first ? true : undefined}>
         {choosing ? (
           <div className="panel-chooser fade-in">
             <Text as="div" size="body" weight="semibold" tone="text" className="panel-chooser-title">{tr('Open a view')}</Text>

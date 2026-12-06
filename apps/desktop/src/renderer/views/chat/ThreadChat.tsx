@@ -213,7 +213,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation" ref={root} inert={covered}>
         <div className="top-chrome">
-          <div className="top-fade" />
+          <div className="scroll-edge top top-fade" />
           {bar.title ? createPortal(<>
             <div className="title-pill" title={task.title}>
               <HStack as="span" gap={7} className="thread-title">
@@ -246,7 +246,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           </>}
         />
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />

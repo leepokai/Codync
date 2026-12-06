@@ -101,8 +101,12 @@ sorting choices.
 - **Older hosts** don't send `hello.botThreadStatus`: apps offer no switch for them and hide nothing on them (their
   threads show as before; a host before dots says nothing about who started a thread anyway). Older apps ignore the
   field and show bot threads' marks as before.
-- **Before `hello`** (a cold launch drawn from the cache, which keeps no `hello`), apps hide bot-started threads'
-  status until the computer's `hello` says which, and report no `threads_heading_mark` until then.
+- **Before `hello`** (a cold launch drawn from the cache, which keeps no `hello`), apps go by the switch as their
+  mirror last saved it (iPhone and desktop: the mirror's cache file / localStorage copy, Android: its SQLite mirror's
+  `meta`), so the Threads list opens in its last order instead of moving bot-started threads into Needs you or their
+  status group once the `hello` comes; with no saved copy they hide bot-started threads' status until then. They
+  report no `threads_heading_mark` before the `hello`; a list that moved when it came reports
+  `thread_list_moved_on_open` ([events](../reference/analytics-events.md)).
 - Analytics: `setting_changed` with `setting: bot_thread_status`.
 - The terminal UI has no cross-bot Threads list (only each bot's own Details, which lists that bot's work with its
   status as a queue), so it has no switch.

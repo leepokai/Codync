@@ -10,6 +10,10 @@ extension BotStore {
         var bots: [Bot]
         var entries: [Entry]
         var icons: [String: CustomIcon]?
+        /// *Show bot threads' status* as the last `hello` had it, so the Threads list opens in its last order.
+        var botThreadStatus: Bool?
+        /// The older threads the Threads list had paged, shown until the first page is asked again.
+        var olderThreads: [OlderThread]?
     }
 
     /// Raise when the app starts to need a field the rows it cached may lack (3: `maxThreads: null`, Unlimited,
@@ -38,6 +42,8 @@ extension BotStore {
         bots = Dictionary(cache.bots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         entries = Dictionary(grouping: cache.entries.map(Self.afterRelaunch), by: \.botId)
         applyIcons(cache.icons ?? [:])
+        cachedBotThreadStatus = cache.botThreadStatus
+        olderThreads = OlderThreadList(cached: cache.olderThreads ?? [])
     }
 
     /// A message on its way when the app went may or may not have arrived: failed, with a Resend that reuses its nonce.
@@ -69,7 +75,8 @@ extension BotStore {
         let cachedBots = bots.values.map { bot in var bot = bot; bot.customIcon = nil; return bot }
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
-        let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: kept, icons: icons)
+        let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: kept, icons: icons,
+                          botThreadStatus: knownBotThreadStatus, olderThreads: olderThreads.shown)
         if let data = try? JSONEncoder().encode(cache) {
             try? data.write(to: cacheURL, options: .atomic)
         }

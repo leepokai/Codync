@@ -47,28 +47,14 @@
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+/* The chat's top edge (`.scroll-edge`): messages fade out as they scroll under the title pill. Placed in grid area 1/1
+   its box would start inside the chrome's padding and leave hard edges; auto placement makes it cover the whole
+   chrome, and it reaches 32px below it. */
 .top-fade {
-  /* Placed in grid area 1/1 its box would start inside the chrome's padding and leave hard
-     edges; auto placement makes it cover the whole chrome. It fades out 24px below the
-     chrome. */
   grid-area: auto !important;
   position: absolute;
-  inset: 0 0 -24px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--background) 0%, color-mix(in srgb, var(--background) 60%, transparent) 35%, transparent 100%);
-}
-.top-fade::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(20px);
-  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 50%);
-  mask-image: linear-gradient(to bottom, #000, transparent 50%);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .top-fade::before {
-    backdrop-filter: none;
-  }
+  inset: 0 0 -32px;
+  --edge-solid: 20%;
 }
 .title-pill {
   position: relative;

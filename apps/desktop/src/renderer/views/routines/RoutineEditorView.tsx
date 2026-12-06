@@ -162,7 +162,7 @@ export function RoutineEditorView({ botId, routine, saved }: {
       <ModalHeader icon={schedule.kind === 'webhook' ? 'link' : 'clock'} title={tr(routine ? 'Edit routine' : 'Set up a routine')} />
       {/* The card fits the form; it scrolls only when taller than the window allows. */}
       <div className="routine-form-scroll">
-        <fieldset className="routine-form" disabled={busy || !loaded}>
+        <fieldset className="routine-form scroll-edges" disabled={busy || !loaded}>
           <VStack gap={24} className="routine-form-body">
             <VStack gap={16}>
               <Field label="Name">

@@ -524,9 +524,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 /// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as
 /// `connector_install_failed`, a connector edit, a login profile, a voice server, a team
 /// change, an artifact publish and a message to a task's thread report their category, a
-/// schedule reports `message_schedule_failed` (`stage`, `error`), and a credentials reset or a
-/// computer rename `other`, never the message; other
-/// failures report nothing.
+/// schedule reports `message_schedule_failed` (`stage`, `error`), and a credentials reset, a
+/// computer rename or a bot export `other`, never the message; other failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
     match event {
         Event::NetworkJoined | Event::NetworkChanged => {

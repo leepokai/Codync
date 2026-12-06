@@ -68,10 +68,22 @@ mod test_tempdir {
 
     impl TempDir {
         pub(crate) fn new(prefix: &str) -> Self {
-            let id = uuid::Uuid::new_v4().as_u128() >> 64;
-            let path = std::env::temp_dir().join(format!("{prefix}-{id:016x}"));
-            std::fs::create_dir_all(&path).expect("create temp dir");
-            Self(path)
+            Self::create_in(&std::env::temp_dir(), prefix, || format!("{:016x}", uuid::Uuid::new_v4().as_u128() >> 64))
+        }
+
+        fn create_in(base: &Path, prefix: &str, mut next_id: impl FnMut() -> String) -> Self {
+            for attempt in 0..64 {
+                let path = base.join(format!("{prefix}-{}", next_id()));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) if attempt == 0 && e.kind() == std::io::ErrorKind::NotFound => {
+                        std::fs::create_dir_all(base).expect("create temp dir base");
+                    }
+                    Err(e) => panic!("create temp dir {}: {e}", path.display()),
+                }
+            }
+            panic!("create temp dir under {} with prefix {prefix}: exhausted unique names", base.display());
         }
     }
 
@@ -108,5 +120,24 @@ mod test_tempdir {
         }));
         assert!(outcome.is_err());
         assert!(!created.exists(), "RAII TempDir should be removed on panic: {}", created.display());
+    }
+
+    #[test]
+    fn temp_dir_retries_on_collision_without_taking_ownership_of_existing_dir() {
+        let base = TempDir::new("codync-raii-base");
+        let existing = base.join("sample-dup");
+        std::fs::create_dir(&existing).expect("pre-existing dir");
+        std::fs::write(existing.join("keep.txt"), "important").expect("keep marker");
+
+        let mut seq = ["dup", "dup", "unique"].into_iter();
+        let created_path = {
+            let unique = TempDir::create_in(&base, "sample", || seq.next().expect("id").to_owned());
+            assert_eq!(unique.as_ref(), base.join("sample-unique"));
+            assert!(unique.is_dir());
+            unique.to_path_buf()
+        };
+
+        assert!(!created_path.exists(), "owned temp dir should be cleaned up on drop");
+        assert!(existing.join("keep.txt").is_file(), "pre-existing colliding dir must never be deleted");
     }
 }

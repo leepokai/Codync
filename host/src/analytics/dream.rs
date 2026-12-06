@@ -49,6 +49,7 @@ fn refusal(error: &anyhow::Error) -> &'static str {
         ("more than once", "ambiguous_old"),
         ("There's no", "no_file"),
         ("doesn't use the shared", "shared_off"),
+        (crate::chat::memory::MEMORY_OFF, "memory_off"),
         ("required", "missing_argument"),
         ("Give append", "missing_argument"),
         ("changed since", "conflict"),
@@ -69,5 +70,6 @@ mod tests {
         assert_eq!(refusal(&wrapped), "not_asked");
         assert_eq!(refusal(&anyhow::Error::from(Refusal::NotAsked)), "not_asked");
         assert_eq!(refusal(&anyhow::anyhow!("old isn't in notes.md. Read it again.")), "stale_old");
+        assert_eq!(refusal(&anyhow::anyhow!("{}", crate::chat::memory::MEMORY_OFF)), "memory_off");
     }
 }

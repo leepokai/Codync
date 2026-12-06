@@ -60,6 +60,8 @@ pub struct Snapshot {
     pub full: bool,
     /// `YYYY-MM-DD`.
     pub today: String,
+    /// Memory keeps what the user says about themselves, beside the work; off, only the work.
+    pub person: bool,
 }
 
 impl Snapshot {
@@ -105,6 +107,7 @@ pub fn snapshot(conn: &Connection, bot: &str, shared: bool, today: &str) -> stor
         files: index.yours.unwrap_or_default().into_iter().chain(index.bot).collect(),
         full: false,
         today: today.to_owned(),
+        person: true,
     };
     snapshot.full = snapshot.layers.iter().any(|l| snapshot.layer_full(l.shared));
     Ok(snapshot)
@@ -129,8 +132,12 @@ move it; give a new summary for its note when the moved lines change what it sho
     ", \"moveOut\": [{\"line\": \"...\", \"shared\": false, \"file\": \"health/allergies.md\", \"description\": \"...\", \"summary\": \"...\"}]",
 ];
 
-/// What the prompt says of the user as a person: memory keeps it beside the work.
-const PERSON: &str = "the person: who they are, their people, preferences, standing requests, plans and commitments.";
+/// What the prompt says of the user as a person, by [`Snapshot::person`]: left out, or kept beside the work.
+const PERSON: [&str; 2] = [
+    "nothing about the user as a person: the user turned that off, so leave out who they are, their people, health \
+and preferences outside the work.",
+    "the person: who they are, their people, preferences, standing requests, plans and commitments.",
+];
 
 /// The model's job: a system prompt and the material.
 pub fn prompt(snapshot: &Snapshot, messages: &[Message]) -> (String, String) {
@@ -180,6 +187,7 @@ Output only one JSON object:
 \"review\": [{{\"line\": \"...\", \"shared\": false, \"text\": \"...\"}}], \
 \"append\": [{{\"file\": \"people.md\", \"shared\": false, \"text\": \"...\", \"quote\": \"...\", \"message\": \"m5\", \"description\": \"...\"}}]{move_shape}}}",
         today = snapshot.today,
+        PERSON = PERSON[usize::from(snapshot.person)],
     );
     // Each line as the file has it, grouped under labels: a change names a line by its text, so a label on the line
     // would come back in the model's copy and match nothing.

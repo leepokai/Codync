@@ -43,6 +43,11 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
+    // Dreaming's Auto comes as no model or an empty one (the phones send `""`): kept as none. A model picked for
+    // one agent or login goes back to Auto on another, which may not have it.
+    let moved = (cfg.backend != stored.backend || cfg.login_profile != stored.login_profile)
+        && patch.get("dreamModel").is_none();
+    cfg.dream_model = cfg.dream_model.take().filter(|m| !moved && !m.trim().is_empty());
     // An older app sends the bool it knows: on keeps Always, off is Off.
     if patch.get("worktreeMode").is_none()
         && let Some(on) = patch.get("threadWorktrees").and_then(Value::as_bool)
@@ -71,6 +76,23 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn a_null_dream_model_is_auto_again() {
+        let stored: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "dreamModel": "sonnet"}),
+        )
+        .expect("a bot config");
+        let model = |patch| patched(&stored, &patch).expect("a valid patch").dream_model;
+        assert_eq!(model(json!({"dreamBatch": 5})).as_deref(), Some("sonnet"), "left out: kept");
+        assert_eq!(model(json!({"dreamModel": null})), None, "the desktop's Auto");
+        assert_eq!(model(json!({"dreamModel": ""})), None, "the phones' Auto");
+        assert_eq!(model(json!({"backend": "codex"})), None, "another agent goes back to Auto");
+        assert_eq!(model(json!({"loginProfile": "work"})), None, "another login too");
+        let default: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp"})).expect("a bot");
+        assert!(default.dream_model.is_none());
     }
 
     #[test]

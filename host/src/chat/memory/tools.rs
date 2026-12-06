@@ -121,7 +121,13 @@ fn kind(file: Option<&str>) -> &'static str {
     }
 }
 
+/// The tools' answer while the bot's Codync memory is off (analytics' `memory_off` refusal).
+pub const MEMORY_OFF: &str = "Codync's memory is off for this bot: its engine's own memory is its memory.";
+
 async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Result<Value> {
+    if !super::on(actor) {
+        bail!("{MEMORY_OFF}");
+    }
     // A plan thread reads its bot's memory and never writes it (`chat::work::plan`).
     if actor.plan && name == "edit_memory" {
         bail!(

@@ -111,6 +111,7 @@ struct MemoryCard: View {
                 }
             }
         }
+        if !shared, let bot { MemoryBotSwitches(bot: bot) }
         Text(L10n.tr(shared
                      ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. To change it, tell the bot."
                      : "What this bot learned about you. {used} of {cap} in use. To change it, tell the bot.")
@@ -148,6 +149,7 @@ struct MemoryCard: View {
                 withAnimation(Motion.layout) { info = .dreams }
             }
         }
+        if let bot { DreamSettings(bot: bot) }
         if let failure { dreamFailure(failure) }
         if runs.isEmpty { empty("moon", "No dreams yet.") }
         ForEach(runs) { run in

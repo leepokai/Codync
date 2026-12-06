@@ -80,7 +80,8 @@ private data class MemoryNote(val name: String, val shared: Boolean)
                 view == null -> if (memory.error == null) row { Text(tr("Loading memory…"), color = Palette.secondary) }
                 section == MemorySection.Yours || section == MemorySection.Bot ->
                     layerRows(view, bot, section == MemorySection.Yours, state, store, harness, lines, unfold, { info = MemoryInfo.Harness }) { note = it }
-                section == MemorySection.Dreams -> dreamRows(view.dreams, view.dreamFailure, lines, unfold) { info = MemoryInfo.Dreams }
+                section == MemorySection.Dreams -> dreamRows(view.dreams, view.dreamFailure, lines, unfold,
+                    bot?.let { b -> { dreamSettings(b, state, store) } }) { info = MemoryInfo.Dreams }
                 else -> harnessRows(view.projectMemory)
             }
         }
@@ -111,6 +112,7 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
     if (!shared && bot != null && (bot.harnessMemory != null || bot.harnessMemoryShared == true)) row {
         HarnessMemoryRow(bot, harness, store, aboutHarness)
     }
+    if (!shared && bot != null) memoryBotSwitches(bot, harness, store)
     row {
         Text(tr(if (shared) "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. To change it, tell the bot."
             else "What this bot learned about you. {used} of {cap} in use. To change it, tell the bot.")
@@ -170,13 +172,14 @@ private fun CardRows.noteRows(files: MemoryFiles, shared: Boolean, open: (Memory
 
 /** What dreaming did. */
 private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lines: (String) -> Int, unfold: (String) -> Unit,
-    about: () -> Unit) {
+    settings: (CardRows.() -> Unit)?, about: () -> Unit) {
     row {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Between chats the bot tidies its memory from your own words."), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
             IconButton("About dreaming", "info.circle", action = about)
         }
     }
+    settings?.invoke(this)
     if (failure != null) row { DreamFailureRow(failure) }
     if (runs.isEmpty()) row { EmptyMemory("moon", "No dreams yet.") }
     for (run in runs) row {

@@ -2786,5 +2786,17 @@
   "Every": "Cada",
   "Per hour": "Por hora",
   "The room stopped after {count} rounds, its limit in the group's settings.": "La sala se detuvo tras {count} rondas, su límite en los ajustes del grupo.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "La sala se detuvo tras {count} respuestas, su límite en los ajustes del grupo."
+  "The room stopped after {count} replies, its limit in the group's settings.": "La sala se detuvo tras {count} respuestas, su límite en los ajustes del grupo.",
+  "Codync's memory": "Memoria de Codync",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "Desactivada: este bot usa la memoria propia de {name}. Lo que Codync guardó se queda aquí.",
+  "Remember things about you": "Recordar cosas sobre ti",
+  "Off: this bot remembers only the work, nothing about you as a person.": "Desactivado: este bot solo recuerda el trabajo, nada sobre ti como persona.",
+  "Runs after quiet time": "Se ejecuta tras inactividad",
+  "Messages a run": "Mensajes por ejecución",
+  "remembers you: on": "te recuerda: sí",
+  "remembers you: off, work only": "te recuerda: no, solo trabajo",
+  "Codync's memory on": "memoria de Codync: sí",
+  "Codync's memory off: {harness}'s own is this bot's": "memoria de Codync: no, usa la de {harness}",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "Modelo {model} · tras {idle} min de inactividad · hasta {batch} mensajes por ejecución",
+  "Dreaming is off while Codync's memory is off.": "Mientras la memoria de Codync está desactivada, no se consolida la memoria."
 }

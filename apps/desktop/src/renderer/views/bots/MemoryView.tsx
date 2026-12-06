@@ -13,6 +13,7 @@ import { FormSheet } from '../marketplace/pieces'
 import { relativeTime } from '../chat/chat-items'
 import { MemoryInfoSheet, dreamsInfo, harnessInfo } from './MemoryInfoSheet'
 import { type FileTarget, MemoryFileSheet, fileRows } from './MemoryFiles'
+import { DreamSettings, MemoryBotSwitches } from './MemorySettings'
 import './memory.css'
 
 type Section = 'yours' | 'bot' | 'dreams' | 'harness'
@@ -64,6 +65,7 @@ export function MemoryCard({ botId }: { botId: string }) {
             ? <Switch on={bot.harnessMemory} onChange={(on) => host.setHarnessMemory(bot, on)} label={own} className="memory-harness-switch" />
             : <Text tone="secondary" className="memory-harness-shared">{tr('Shared')}</Text>}
         </HStack>}
+        {view && bot && section === 'bot' && <MemoryBotSwitches bot={bot} harness={harness} />}
         {layer && [
           <p key="note" className="memory-muted">{tr(section === 'yours'
             ? 'Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. To change it, tell the bot.'
@@ -81,6 +83,7 @@ export function MemoryCard({ botId }: { botId: string }) {
             <p className="memory-muted">{tr('Between chats the bot tidies its memory from your own words.')}</p>
             <IconButton title="About dreaming" icon="info.circle" onClick={() => setInfo('dreams')} />
           </div>,
+          ...(bot ? [<DreamSettings key="settings" bot={bot} />] : []),
           ...(view.dreamFailure ? [<DreamFailureRow key="failure" failure={view.dreamFailure} />] : []),
           ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
           ...view.dreams.map((dream) => <div className="memory-content fade-in" key={dream.id}>

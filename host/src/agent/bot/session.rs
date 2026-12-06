@@ -89,7 +89,10 @@ impl Actor {
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+        if !self.cfg.plain
+            && memory::on(&self.base)
+            && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories)
+        {
             params["additionalDirectories"] = json!(memory::files::folders(&self.cfg.as_owner()));
         }
         params
@@ -147,6 +150,9 @@ impl Actor {
             "manage" => self.cfg.manage_team,
             "computer" => self.cfg.computer,
             "composio" => composio,
+            // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as
+            // saved, as the tools and dreaming are: a fallback agent without that switch changes nothing.
+            "memory" => memory::on(&self.base),
             _ => true,
         };
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {

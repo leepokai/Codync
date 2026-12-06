@@ -2786,5 +2786,17 @@
   "Every": "每隔",
   "Per hour": "每小時",
   "The room stopped after {count} rounds, its limit in the group's settings.": "房間在 {count} 輪後停止了，這是群組設定裡的上限。",
-  "The room stopped after {count} replies, its limit in the group's settings.": "房間在 {count} 則回覆後停止了，這是群組設定裡的上限。"
+  "The room stopped after {count} replies, its limit in the group's settings.": "房間在 {count} 則回覆後停止了，這是群組設定裡的上限。",
+  "Codync's memory": "Codync 的記憶",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "已關閉：這個 bot 改用 {name} 自己的記憶。Codync 已記下的內容會保留在這裡。",
+  "Remember things about you": "記住關於你的事",
+  "Off: this bot remembers only the work, nothing about you as a person.": "已關閉：這個 bot 只記工作，不記關於你個人的事。",
+  "Runs after quiet time": "閒置多久後執行",
+  "Messages a run": "每次處理則數",
+  "remembers you: on": "記住你：開",
+  "remembers you: off, work only": "記住你：關，只記工作",
+  "Codync's memory on": "Codync 的記憶：開",
+  "Codync's memory off: {harness}'s own is this bot's": "Codync 的記憶：關，改用 {harness} 自己的",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "模型 {model} · 閒置 {idle} 分鐘後 · 每次最多 {batch} 則",
+  "Dreaming is off while Codync's memory is off.": "Codync 的記憶關閉時，夢境也會停止。"
 }

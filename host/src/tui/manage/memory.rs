@@ -6,6 +6,7 @@ use super::super::app::{App, Confirm, ConfirmAct, Overlay, OwnMemory};
 use super::super::l10n::tr;
 use super::s;
 use super::{Page, Reply, Scroll};
+use crate::chat::memory::{DREAM_BATCH, DREAM_IDLE_MINUTES};
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
@@ -215,9 +216,54 @@ impl App {
                 );
             }
             KeyCode::Char('m') if !m.busy => return self.harness_memory_key(m),
+            KeyCode::Char('p' | 'c') if !m.busy && m.section == Section::Bot => self.memory_switch(&mut m, k.code),
+            KeyCode::Char('d' | 'i' | 'b') if !m.busy && m.section == Section::Dreams => {
+                self.dream_setting(&mut m, k.code);
+            }
             _ => {}
         }
         Some(Overlay::Memory(m))
+    }
+
+    /// `p`: remembering things about the user on or off; `c`: Codync's own memory, only beside the harness's.
+    fn memory_switch(&mut self, m: &mut MemorySheet, key: KeyCode) {
+        let Some(bot) = self.bots.get(&m.bot) else { return };
+        let patch = match key {
+            KeyCode::Char('p') => json!({"id": m.bot, "rememberPerson": !bot.remember_person}),
+            _ if bot.harness_memory == Some(OwnMemory::Switch(true)) => {
+                json!({"id": m.bot, "codyncMemory": !bot.codync_memory})
+            }
+            _ => return,
+        };
+        m.busy = true;
+        self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
+    }
+
+    /// `d`, `i`, `b`: dreaming's next model (Auto, then the agent's own but its default, which Auto is), quiet time
+    /// or messages a run. Nothing while Codync's memory is off, as the bot doesn't dream.
+    fn dream_setting(&mut self, m: &mut MemorySheet, key: KeyCode) {
+        let Some(bot) = self.bots.get(&m.bot).filter(|b| b.codync_memory) else { return };
+        let patch = match key {
+            KeyCode::Char('d') => {
+                // Until the agent's models come there is nothing to step to.
+                let Some(Some(list)) = self.models_for(&bot.backend, bot.login_profile.as_deref()) else { return };
+                let mut models: Vec<Option<String>> = vec![None];
+                models.extend(
+                    list.iter().filter(|m| !m.name.to_lowercase().starts_with("default")).map(|m| Some(m.id.clone())),
+                );
+                let at = models.iter().position(|m| *m == bot.dream_model).unwrap_or(0);
+                json!({"id": m.bot, "dreamModel": models[(at + 1) % models.len()]})
+            }
+            KeyCode::Char('i') => {
+                let now = bot.dream_idle_minutes.unwrap_or(DREAM_IDLE_MINUTES.into());
+                json!({"id": m.bot, "dreamIdleMinutes": next(&IDLE_CHOICES, now)})
+            }
+            _ => {
+                json!({"id": m.bot, "dreamBatch": next(&BATCH_CHOICES, bot.dream_batch.unwrap_or(DREAM_BATCH.into()))})
+            }
+        };
+        m.busy = true;
+        self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
     }
 
     /// Moves to another section. Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: its
@@ -260,9 +306,26 @@ impl App {
     }
 }
 
+/// Dreaming's quiet minutes and messages a run the apps offer, the host's defaults among them.
+const IDLE_CHOICES: [u64; 5] = [5, 10, 20, 30, 60];
+const BATCH_CHOICES: [u64; 5] = [5, 10, 15, 25, 40];
+
+/// The choice after `now` in `choices`, round.
+fn next(choices: &[u64], now: u64) -> u64 {
+    choices.iter().copied().find(|c| *c > now).unwrap_or(choices[0])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dream_settings_step_round_from_the_hosts_defaults() {
+        assert_eq!(next(&IDLE_CHOICES, DREAM_IDLE_MINUTES.into()), 30);
+        assert_eq!(next(&IDLE_CHOICES, 60), 5);
+        assert_eq!(next(&BATCH_CHOICES, DREAM_BATCH.into()), 25);
+        assert_eq!(next(&BATCH_CHOICES, 7), 10);
+    }
 
     #[test]
     fn the_cursor_follows_its_entry_when_pinning_reorders_them() {

@@ -382,3 +382,54 @@ async fn install_is_offered_only_when_it_can_help() {
     app.error = Some(crate::tui::net::NOT_INSTALLED.into());
     assert!(!app.offers_install(), "another computer's host isn't installed from here");
 }
+
+#[tokio::test]
+async fn the_approval_wait_limit_draws_off_then_after_its_minutes_and_sends_only_itself() {
+    use crate::store::LimitKey;
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::{Terminal, backend::TestBackend};
+    let mut app = test_app();
+    let bot = json!({"id": "b", "name": "B", "backend": "claude", "limits": {"approvalWait": {"on": false, "at": 30}}});
+    app.bots.insert("b".into(), Bot::parse(&bot).expect("valid bot"));
+    app.selected = Some("b".into());
+    app.edit_bot();
+    let field = FIELDS.iter().position(|x| *x == Field::Limit(LimitKey::ApprovalWait)).expect("the limit field");
+    let mut drawn = |keys: &[KeyCode]| {
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        f.field = field;
+        for key in keys {
+            match app.form_key(f, KeyEvent::from(*key)) {
+                Some(Overlay::Form(next)) => f = next,
+                _ => panic!("the editor stays"),
+            }
+        }
+        let changes = f.changes();
+        app.overlays.push(Overlay::Form(f));
+        let mut terminal = Terminal::new(TestBackend::new(120, 44)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
+        let rows = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(120)
+            .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect::<String>())
+            .collect::<Vec<_>>();
+        (rows.join("\n"), changes)
+    };
+    // The label column cuts the title (as it does other long limit titles); the help line under the form explains it.
+    let (off, changes) = drawn(&[]);
+    let row = off
+        .lines()
+        .find(|l| l.contains("Decline unanswered appr"))
+        .unwrap_or_else(|| panic!("the limit's row:\n{off}"));
+    assert!(row.contains("○ On   ◉ Off"), "off until turned on: {row}");
+    assert!(off.contains("Work without you · An approval card nobody answers"), "its help line under the form");
+    assert_eq!(changes, json!({}));
+    let (on, changes) = drawn(&[KeyCode::Char(' '), KeyCode::Right]);
+    let row = on
+        .lines()
+        .find(|l| l.contains("Decline unanswered appr"))
+        .unwrap_or_else(|| panic!("the limit's row:\n{on}"));
+    assert!(row.contains("◉ On   ○ Off   After ‹ 35 min ›"), "on, its minutes one step up: {row}");
+    assert_eq!(changes, json!({"limits": {"approvalWait": {"on": true, "at": 35}}}), "only the one changed");
+}

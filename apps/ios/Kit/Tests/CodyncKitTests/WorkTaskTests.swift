@@ -760,6 +760,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         }
     }
 
+    @Test func declineUnansweredApprovalsIsAWorkWithoutYouLimitAfterItsMinutesOnTheHostsScale() throws {
+        let key = Limit.Key.approvalWait
+        // The host's `LimitKey::ApprovalWait` scale: 5 to 240 minutes in steps of 5.
+        #expect(key.range == 5...240 && key.step == 5)
+        #expect(key.unit == .minutes && key.label == "After")
+        #expect(Limit.Key.withoutYou.last == key && !Limit.Key.nearUsage.contains(key) && !Limit.Key.group.contains(key))
+        let read = try bot(#","limits":{"approvalWait":{"on":true,"at":5}}"#)
+        #expect(read.limits?["approvalWait"] == Limit(on: true, at: 5))
+    }
+
     // MARK: outside the chat
 
     @Test func aBotSaysHowItStandsOutsideItsChatAndAnOlderHostsBotStandsAsItsChat() throws {

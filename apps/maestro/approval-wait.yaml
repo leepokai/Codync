@@ -1,0 +1,72 @@
+# A bot's Limits → Work without you on the phones: Decline unanswered approvals is off until turned on; on, its row
+# reads After 30 min, a step up makes it 35 min, and the host saves `limits.approvalWait` each time; off again keeps the
+# minutes. Both phones, already signed in and paired with the isolated dev host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), in English, so run it apart from `welcome`:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FAKE_AGENT="$PWD/host/tests/fake_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: approval-wait.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: approval-wait.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+# iOS reads the switch row as one element, its title then its detail.
+- scrollUntilVisible:
+    element: "Decline unanswered approvals.*"
+    centerElement: true
+    timeout: 60000
+- assertVisible: ".*An approval card nobody answers in this long is declined, and the bot goes on without that action\\. Off: it waits for you\\."
+- assertNotVisible:
+    id: "limit-approvalWait"
+- takeScreenshot: approval-wait-off
+- tapOn: "Decline unanswered approvals.*"
+- assertVisible:
+    id: "limit-approvalWait"
+- assertVisible: "After"
+- assertVisible: "30 min"
+- runScript:
+    file: approval-wait.js
+    env:
+      EXPECT: "true:30"
+- takeScreenshot: approval-wait-on
+# One step up, on this limit's own stepper: iOS's system Stepper says Increment, Android's shared one Increase.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "Increment"
+          childOf:
+            id: "limit-approvalWait"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Increase"
+          childOf:
+            id: "limit-approvalWait"
+- assertVisible: "35 min"
+- runScript:
+    file: approval-wait.js
+    env:
+      EXPECT: "true:35"
+- takeScreenshot: approval-wait-35
+# Off again: the row goes and the minutes stay for the next time.
+- tapOn: "Decline unanswered approvals.*"
+- assertNotVisible:
+    id: "limit-approvalWait"
+- runScript:
+    file: approval-wait.js
+    env:
+      EXPECT: "false:35"

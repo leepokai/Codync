@@ -145,6 +145,24 @@ test('a pairing channel asks to be paired in the handshake', async () => {
   await new Promise((r) => setImmediate(r))
 })
 
+test('a pairing channel sends no keepalive: the host answers nothing while it asks its user', async () => {
+  // With fake timers the interval would fire; without a probe, nothing but the pair request is sent after the hello.
+  const { ch, sockets } = directChannel({ pairing: true, answersHello: false })
+  const pairing = ch.call('pair', {}, 150_000)
+  pairing.catch(() => undefined)
+  await tick()
+  const socket = sockets[0]!
+  socket.emit('open', {})
+  await tick()
+  const hello = socket.sent[0] as { t?: string }
+  socket.welcome(hello as { v: number; dk: string; ek: string; n: string })
+  await tick()
+  const before = socket.sent.length
+  await new Promise((r) => setTimeout(r, 60))
+  assert.deepEqual(socket.sent.slice(before), [], 'nothing is probed on a pairing channel')
+  ch.close()
+})
+
 test('a direct channel sends no JSON ping, which the host would take as a bad frame', async () => {
   const { ch, sockets } = directChannel()
   const answer = ch.call('hello', {}, 5000)

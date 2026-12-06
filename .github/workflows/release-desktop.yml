@@ -263,9 +263,9 @@ jobs:
       actions: read
     env:
       # Tags: none until SignPath Foundation imports the release certificate (its policy is INVALID while the
-      # CSR is pending); then flip the tag branch to 'release-signing'. Manual runs and same-repo release PRs
-      # into main: 'test-signing' (self-signed, never published). Other PRs: none.
-      SIGNING_POLICY: ${{ startsWith(github.ref, 'refs/tags/v') && 'none' || (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)) && 'test-signing' || 'none' }}
+      # CSR is pending); then flip the tag branch to 'release-signing'. Manual runs: 'test-signing' (self-signed,
+      # never published). PRs: none (a PR's merge ref hasn't been tried against SignPath's origin check).
+      SIGNING_POLICY: ${{ startsWith(github.ref, 'refs/tags/v') && 'none' || github.event_name == 'workflow_dispatch' && 'test-signing' || 'none' }}
     defaults:
       run:
         working-directory: apps/desktop

@@ -295,7 +295,7 @@ class CardRows internal constructor() {
  * rounded group whose rows are split by inset hairlines (ChatGPT's desktop settings).
  */
 @Composable fun CardSection(title: String? = null, footer: String? = null, modifier: Modifier = Modifier,
-    fold: String? = null, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
+    fold: String? = null, style: CardStyle = LocalCardStyle.current, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
     val list = CardRows().apply(rows).rows
     // A section that folds (`fold`, its key): its title is the toggle, kept folded on this device.
     val (foldedKeys, toggleFold) = rememberFoldedKeys("foldedCardSections")
@@ -314,7 +314,7 @@ class CardRows internal constructor() {
         }
         AnimatedVisibility(!folded, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup()) {
+        if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup(style)) {
             for ((index, row) in list.withIndex()) {
                 val open = row.onClick
                 Box(Modifier.fillMaxWidth()
@@ -333,8 +333,11 @@ class CardRows internal constructor() {
     }
 }
 
-/** How `CardSection` draws its group: filled (Settings style), or outlined on the page like Grok Bot's routine cards (the bot details sheet). */
-enum class CardStyle { Filled, Outlined }
+/**
+ * How `CardSection` draws its group: filled (Settings style), outlined on the page like Grok Bot's routine cards (the bot
+ * details sheet), or that outline in dashes with no fill, for what runs outside the bot's seats (under Threads).
+ */
+enum class CardStyle { Filled, Outlined, Dashed }
 
 val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 
@@ -342,9 +345,12 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun SectionHeading(title: String, modifier: Modifier = Modifier) =
     Text(tr(title), modifier.semantics { heading() }, style = Type.system(15f).semibold, color = Palette.text)
 
-/** A `CardSection`'s group, drawn in the [LocalCardStyle]. */
-@Composable fun Modifier.cardGroup(): Modifier =
-    if (LocalCardStyle.current == CardStyle.Outlined) cardOutline() else clip(RoundedRectangle(16.dp)).background(Palette.surface)
+/** A `CardSection`'s group, drawn in [style]. */
+@Composable fun Modifier.cardGroup(style: CardStyle = LocalCardStyle.current): Modifier = when (style) {
+    CardStyle.Filled -> clip(RoundedRectangle(16.dp)).background(Palette.surface)
+    CardStyle.Outlined -> cardOutline()
+    CardStyle.Dashed -> dashedCardOutline()
+}
 
 /**
  * Grok Bot's list cards (routines): an outline on the page, no fill. `dashed` for what is there only until it

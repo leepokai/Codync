@@ -41,15 +41,16 @@ import com.codync.android.design.*
         Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
             if (work.showsThreads(bot.replyThreads.isNotEmpty())) {
                 val seats = work.threads.isNotEmpty() || work.free > 0
-                // Two cards under the one heading: the seats, then what runs beside them (each card only with rows).
+                // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
+                // rows; with no seats to list, the heading's own card is the dashed one).
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CardSection("Threads", accessory = { Count("${work.inUse} / ${work.atOnce ?: "∞"}") }) {
+                    CardSection("Threads", style = if (seats) LocalCardStyle.current else CardStyle.Dashed, accessory = { Count("${work.inUse} / ${work.atOnce ?: "∞"}") }) {
                         if (seats) {
                             rows(work.threads, WorkRowList.Plain)
                             repeat(work.free) { row { FreeRow() } }
                         } else outside()
                     }
-                    if (seats && (work.outside.isNotEmpty() || bot.replyThreads.isNotEmpty())) CardSection { outside() }
+                    if (seats && (work.outside.isNotEmpty() || bot.replyThreads.isNotEmpty())) CardSection(style = CardStyle.Dashed) { outside() }
                 }
             }
             Section("Event box", work.box, count = "${work.box.size}", list = WorkRowList.Numbered)

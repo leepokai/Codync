@@ -91,8 +91,12 @@ public struct CardSection<Content: View, Accessory: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(cardStyle == .filled ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
-                    if cardStyle == .outlined {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.border)
+                    switch cardStyle {
+                    case .filled: EmptyView()
+                    case .outlined: RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.border)
+                    case .dashed:
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     }
                 }
             }
@@ -147,10 +151,11 @@ private struct HairlineRows: _VariadicView_MultiViewRoot {
     }
 }
 
-/// How `CardSection` draws its group: filled (Settings style), or outlined on the page like Grok
-/// Bot's routine cards (the bot details sheet).
+/// How `CardSection` draws its group: filled (Settings style), outlined on the page like Grok
+/// Bot's routine cards (the bot details sheet), or dashed: an outline with no fill that says "not counted" by its
+/// line alone (a bot's threads outside its seats, under Threads; the one bordered card the fill-no-border rule leaves out).
 public enum CardStyle: Sendable {
-    case filled, outlined
+    case filled, outlined, dashed
 }
 
 public extension EnvironmentValues {

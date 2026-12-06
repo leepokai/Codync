@@ -254,6 +254,11 @@
   pointer-events: auto;
 }
 
+/* The card of the threads outside the bot's seats, under Threads (WorkRows.tsx): its outline dashed, as what isn't
+   counted against the limit. */
+.outlined-card.dashed {
+  border-style: dashed;
+}
 /* What a row outside the bot's seats says behind its info button (WorkRows.tsx). */
 .outside-info {
   padding: 12px 14px;

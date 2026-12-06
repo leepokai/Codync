@@ -1227,8 +1227,8 @@ absent on an older host, where the feature doesn't show.
 **Outside the limit.** The Details' **Threads** card lists first the live tasks that take a seat (`work[].seat`, the
 host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
 `seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
-rule of its own (spacing alone sets it apart; the desktop and phones draw a second card of the same style, the
-terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
+rule of its own (the desktop and phones draw a second card with a **dashed** outline, what runs there not being
+counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
 seated rows (same actions, the row opens its thread or its card), then the bot's `replyThreads`, each the group's
 name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
 chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the

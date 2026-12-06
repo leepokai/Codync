@@ -22,7 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
 - Bot 接力工作不再連續 8 步就停。Bot 設定新增「限制」區塊，收進所有自動剎車（放慢、暫停、背景工作、等待中的請求與任務、跟進、例行任務、建立 bot、看門狗），每個都預設關閉、數值可調；群組與「網路」也有自己的限制。
-- Bot 詳細資料的「Thread」也列出不佔名額的 thread 和群組回覆（另一張卡片，ⓘ 說明）。
+- Bot 詳細資料的「Thread」也列出不佔名額的 thread 和群組回覆（另一張虛線外框的卡片，ⓘ 說明）。
 - App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 - Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
@@ -45,7 +45,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
 - Bot chains no longer stop at 8 steps. New Limits section in bot settings holds every automatic brake (slow down, pause, background work, waiting requests and tasks, follow-ups, routines, bots it creates, watchdog), each off by default and adjustable; groups and Network have their own.
-- Bot details' Threads also list threads outside the limit and group replies, in a second card with an ⓘ.
+- Bot details' Threads also list threads outside the limit and group replies, in a second, dashed card with an ⓘ.
 - The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
 - A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.

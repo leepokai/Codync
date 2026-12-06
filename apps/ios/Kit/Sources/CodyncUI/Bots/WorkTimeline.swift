@@ -27,7 +27,8 @@ struct WorkTimeline<Between: View>: View {
             if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.replyThreads.isEmpty) {
                 let free = work.free(maxThreads: bot.maxThreads)
                 let seats = !work.seated.isEmpty || free > 0
-                // Two cards under the one heading: the seats, then what runs beside them (each card only with rows).
+                // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
+                // rows; with no seats to list, the heading's own card is the dashed one).
                 VStack(alignment: .leading, spacing: 10) {
                     CardSection("Threads") {
                         if seats {
@@ -39,8 +40,9 @@ struct WorkTimeline<Between: View>: View {
                     } accessory: {
                         count(work.threadsCount(maxThreads: bot.maxThreads))
                     }
+                    .environment(\.cardStyle, seats ? .outlined : .dashed)
                     if seats, !work.outside.isEmpty || !bot.replyThreads.isEmpty {
-                        CardSection { outsideRows(work) }.transition(.opacity)
+                        CardSection { outsideRows(work) }.environment(\.cardStyle, .dashed).transition(.opacity)
                     }
                 }
                 .transition(.opacity)

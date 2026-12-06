@@ -451,6 +451,18 @@ test("a thread the user started runs outside the limit and never gives way: the 
     // The user's thread runs outside the limit: under Threads with an info button that says so, holding no seat.
     const mine = row(details, 'Threads', 'Mine')
     await expect(mine).toBeVisible()
+    // Its card is the dashed one, below the seats' solid card.
+    await expect(mine.locator('xpath=..')).toHaveClass(/outlined-card dashed/)
+    await expect(row(details, 'Threads', 'Long job').locator('xpath=..')).not.toHaveClass(/dashed/)
+    // In light and dark alike its dashes show in the border colour.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const outline = await mine.locator('xpath=..').evaluate((el) => { const css = getComputedStyle(el); return { borderTopStyle: css.borderTopStyle, borderTopColor: css.borderTopColor } })
+      expect(outline.borderTopStyle).toBe('dashed')
+      expect(outline.borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+      await section(details, 'Threads').screenshot({ path: test.info().outputPath(`outside-${scheme}.png`) })
+    }
+    await page.emulateMedia({ colorScheme: null })
     await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
     await mine.getByRole('button', { name: 'Outside the thread limit' }).click()
     await expect(page.locator('.outside-info')).toContainText("doesn't take one of the bot's seats")

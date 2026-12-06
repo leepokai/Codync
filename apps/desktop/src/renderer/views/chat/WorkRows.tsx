@@ -118,7 +118,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
 }
 
 /** A titled card of rows, with `count` in quiet text after the title; nothing unless `shown`. `apart`: rows of the
- * same section that differ from the others (threads outside the limit), in a card of their own a small gap below. */
+ * same section that differ from the others (threads outside the limit), in a dashed card of their own a small gap below. */
 export function WorkSection({ title, count, shown, apart, children }: { title: string; count?: string; shown: boolean; apart?: ReactNode; children: ReactNode }) {
   const tr = useTr()
   if (!shown) return null
@@ -129,7 +129,7 @@ export function WorkSection({ title, count, shown, apart, children }: { title: s
         {count ? <Text size="callout" tone="secondary" tabular className="work-section-count">{count}</Text> : null}
       </HStack>
       {children ? <VStack className="outlined-card">{children}</VStack> : null}
-      {apart ? <VStack className="outlined-card">{apart}</VStack> : null}
+      {apart ? <VStack className="outlined-card dashed">{apart}</VStack> : null}
     </section>
   )
 }

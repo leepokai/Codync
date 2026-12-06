@@ -14,7 +14,7 @@ mod mcp;
 mod network;
 mod remote;
 mod workflows;
-mod workspace;
+pub(crate) mod workspace;
 
 pub use events::{events_stream, term_events};
 pub use http::router;
@@ -119,7 +119,7 @@ async fn route(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Resul
         ControlFlow::Break(v) => return Ok(v),
         ControlFlow::Continue(b) => b,
     };
-    if let Some(value) = workspace::call(hub, caller, method, &b)? {
+    if let Some(value) = workspace::call(hub, caller, method, &b).await? {
         return Ok(value);
     }
     let b = match bots::call(hub, caller, method, b).await? {

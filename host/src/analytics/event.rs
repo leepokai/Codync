@@ -433,6 +433,8 @@ pub enum Event {
     PanelSplit,
     PanelMaximized,
     PreviewOpened,
+    /// A local client read a bot's workspace for preview: listed files, read text, or read raw bytes.
+    WorkspacePreviewed,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -702,6 +704,7 @@ impl Event {
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
+            Self::WorkspacePreviewed => "workspace_previewed",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::BotDragRefused => "bot_drag_refused",

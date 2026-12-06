@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,9 +19,11 @@ const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RAW_BYTES: usize = 16 * 1024 * 1024;
 const MAX_FILES: usize = 500;
 const MAX_DEPTH: usize = 4;
+const MAX_ENTRIES: usize = 20_000;
+const MAX_DIRS: usize = 2_000;
 
 #[derive(Debug)]
-pub(super) enum Error {
+pub(crate) enum Error {
     BadRequest(String),
     Forbidden(String),
     NotFound(String),
@@ -48,6 +51,16 @@ impl Error {
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
+
+    pub(crate) fn category(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "bad_request",
+            Self::Forbidden(_) => "forbidden",
+            Self::NotFound(_) => "not_found",
+            Self::TooLarge(_) => "too_large",
+            Self::Internal(_) => "internal",
+        }
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -70,16 +83,20 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Local-only preview methods. They read a bot's bound workspace, never the chat upload store.
-pub fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, body: &Value) -> Result<Option<Value>> {
+pub async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, body: &Value) -> Result<Option<Value>> {
     if !matches!(caller, Caller::Local) {
         return Ok(None);
     }
-    match method {
-        "previewFiles" => Ok(Some(list_files(hub, body)?)),
-        "previewRead" => Ok(Some(read_text(hub, body)?)),
-        "previewRaw" => Ok(Some(read_raw(hub, body)?)),
-        _ => Ok(None),
-    }
+    let read: fn(&Hub, &Value) -> std::result::Result<Value, Error> = match method {
+        "previewFiles" => list_files,
+        "previewRead" => read_text,
+        "previewRaw" => read_raw,
+        _ => return Ok(None),
+    };
+    let hub = Arc::clone(hub);
+    let body = body.clone();
+    let value = tokio::task::spawn_blocking(move || read(&hub, &body)).await??;
+    Ok(Some(value))
 }
 
 fn sensitive(name: &str) -> bool {
@@ -149,9 +166,18 @@ fn disallowed_root(path: &Path) -> bool {
         return true;
     }
     let lower = path.to_string_lossy().to_ascii_lowercase();
-    ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/dev", "/proc", "/sys", "/root", "/run"]
+    windows_system_root(path)
+        || ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/dev", "/proc", "/sys", "/root", "/run"]
+            .iter()
+            .any(|prefix| lower == *prefix || lower.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')))
+}
+
+fn windows_system_root(path: &Path) -> bool {
+    let lower = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let root = lower.trim_end_matches('\\');
+    [r"c:\windows", r"c:\program files", r"c:\program files (x86)", r"c:\programdata"]
         .iter()
-        .any(|prefix| lower == *prefix || lower.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')))
+        .any(|prefix| root == *prefix || root.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('\\')))
 }
 
 fn safe_root(path: &Path, allow_data_dir: bool) -> std::result::Result<PathBuf, Error> {
@@ -233,13 +259,29 @@ fn list_files(hub: &Hub, body: &Value) -> std::result::Result<Value, Error> {
     }
     let mut files = Vec::new();
     let mut dirs = VecDeque::from([(start, parts, 0_usize)]);
-    while let Some((dir, parent, depth)) = dirs.pop_front() {
-        let mut entries: Vec<_> =
-            fs::read_dir(&dir).map_err(|e| Error::Internal(format!("{e:#}")))?.flatten().collect();
+    let mut visited_entries = 0_usize;
+    let mut visited_dirs = 0_usize;
+    'walk: while let Some((dir, parent, depth)) = dirs.pop_front() {
+        if files.len() >= MAX_FILES || visited_dirs >= MAX_DIRS {
+            break;
+        }
+        visited_dirs += 1;
+        let mut entries = Vec::new();
+        let mut budget_hit = false;
+        for entry in fs::read_dir(&dir).map_err(|e| Error::Internal(format!("{e:#}")))? {
+            if visited_entries >= MAX_ENTRIES {
+                budget_hit = true;
+                break;
+            }
+            visited_entries += 1;
+            if let Ok(entry) = entry {
+                entries.push(entry);
+            }
+        }
         entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             if files.len() >= MAX_FILES {
-                break;
+                break 'walk;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             if sensitive(&name) {
@@ -263,6 +305,9 @@ fn list_files(hub: &Hub, body: &Value) -> std::result::Result<Value, Error> {
                     "size": meta.len(),
                 }));
             }
+        }
+        if budget_hit || visited_entries >= MAX_ENTRIES {
+            break;
         }
     }
     Ok(json!({"files": files}))
@@ -290,14 +335,17 @@ fn local_target(hub: &Hub, body: &Value) -> std::result::Result<(PathBuf, Vec<St
 }
 
 fn read_bytes(path: &Path, max: usize) -> std::result::Result<Vec<u8>, Error> {
-    let meta = fs::symlink_metadata(path).map_err(|_| Error::NotFound("file unavailable".into()))?;
+    let file = fs::File::open(path).map_err(|_| Error::NotFound("file unavailable".into()))?;
+    let meta = file.metadata().map_err(|e| Error::Internal(format!("{e:#}")))?;
     if !meta.is_file() {
         return Err(Error::BadRequest("not a file".into()));
     }
-    if meta.len() > max as u64 {
+    let mut bytes = Vec::new();
+    file.take(max as u64 + 1).read_to_end(&mut bytes).map_err(|e| Error::Internal(format!("{e:#}")))?;
+    if bytes.len() > max {
         return Err(Error::TooLarge(format!("file exceeds {max} bytes")));
     }
-    fs::read(path).map_err(|e| Error::Internal(format!("{e:#}")))
+    Ok(bytes)
 }
 
 fn read_text(hub: &Hub, body: &Value) -> std::result::Result<Value, Error> {
@@ -410,7 +458,7 @@ mod tests {
         assert!(relative_parts(".env", false).is_err());
         assert!(relative_parts("node_modules/pkg", false).is_err());
         assert!(relative_parts("id_rsa", false).is_err());
-        assert!(relative_parts("", true).unwrap().is_empty());
+        assert_eq!(relative_parts("", true).unwrap(), Vec::<String>::new());
         assert!(relative_parts("", false).is_err());
     }
 
@@ -433,16 +481,47 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.txt"), "secret").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
-        let result = resolve_target(&fs::canonicalize(&root).unwrap(), &["escape".into(), "secret.txt".into()]);
-        #[cfg(unix)]
-        assert!(matches!(result, Err(Error::Forbidden(_))));
+        {
+            std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
+            let result = resolve_target(&fs::canonicalize(&root).unwrap(), &["escape".into(), "secret.txt".into()]);
+            assert!(matches!(result, Err(Error::Forbidden(_))));
+        }
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]
-    fn project_roots_and_own_folders_stay_inside_their_bound_workspace() {
+    fn windows_system_roots_are_blocked() {
+        assert!(windows_system_root(Path::new(r"C:\Windows\System32")));
+        assert!(windows_system_root(Path::new(r"C:\Program Files\App")));
+        assert!(windows_system_root(Path::new(r"C:\ProgramData\App")));
+        assert!(!windows_system_root(Path::new(r"C:\Users\me\project")));
+    }
+
+    #[tokio::test]
+    async fn listing_stops_at_the_file_limit() {
+        let root = std::env::temp_dir().join(format!("codync-preview-limit-{}", uuid::Uuid::new_v4()));
+        let fixture = Fixture::project(&root);
+        for index in 0..=MAX_FILES {
+            fs::write(root.join(format!("file-{index:03}.txt")), b"x").unwrap();
+        }
+        let listed = call(
+            &fixture.hub,
+            &Caller::Local,
+            "previewFiles",
+            &json!({
+                "botId": "preview-bot",
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(listed["files"].as_array().unwrap().len(), MAX_FILES);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn project_roots_and_own_folders_stay_inside_their_bound_workspace() {
         let root = std::env::temp_dir().join(format!("codync-preview-root-{}", uuid::Uuid::new_v4()));
         let project = Fixture::project(&root);
         fs::create_dir_all(project.root.join("nested")).unwrap();
@@ -456,6 +535,7 @@ mod tests {
                 "relativePath": "nested/report.md",
             }),
         )
+        .await
         .unwrap()
         .unwrap();
         assert_eq!(read["relativePath"], "nested/report.md");
@@ -471,6 +551,7 @@ mod tests {
                 "prefix": "nested",
             }),
         )
+        .await
         .unwrap()
         .unwrap();
         assert_eq!(listed["files"][0]["relativePath"], "nested/report.md");
@@ -480,7 +561,7 @@ mod tests {
         let own = Fixture::own(&root, "own-bot", &expected);
         fs::create_dir_all(expected.join("nested")).unwrap();
         fs::write(expected.join("nested/report.md"), "own").unwrap();
-        let read = call(&own.hub, &Caller::Local, "previewRead", &Fixture::body("own")).unwrap().unwrap();
+        let read = call(&own.hub, &Caller::Local, "previewRead", &Fixture::body("own")).await.unwrap().unwrap();
         assert_eq!(read["relativePath"], "nested/report.md");
         assert_eq!(read["content"], "own");
         let listed = call(
@@ -491,11 +572,12 @@ mod tests {
                 "botId": "own-bot",
             }),
         )
+        .await
         .unwrap()
         .unwrap();
         assert_eq!(listed["files"][0]["relativePath"], "nested/report.md");
         assert_eq!(listed["files"][0]["kind"], "document");
-        let raw = call(&own.hub, &Caller::Local, "previewRaw", &Fixture::body("own")).unwrap().unwrap();
+        let raw = call(&own.hub, &Caller::Local, "previewRaw", &Fixture::body("own")).await.unwrap().unwrap();
         assert_eq!(raw["relativePath"], "nested/report.md");
         assert_eq!(raw["encoding"], "base64");
         assert_eq!(raw["data"], STANDARD.encode(b"own"));
@@ -503,8 +585,8 @@ mod tests {
         let _ = fs::remove_dir_all(expected);
     }
 
-    #[test]
-    fn large_text_and_raw_files_are_rejected_without_reading_them() {
+    #[tokio::test]
+    async fn large_text_and_raw_files_are_rejected_without_reading_them() {
         let root = std::env::temp_dir().join(format!("codync-preview-size-{}", uuid::Uuid::new_v4()));
         let fixture = Fixture::project(&root);
         fs::write(root.join("huge.txt"), vec![b'x'; MAX_TEXT_BYTES + 1]).unwrap();
@@ -517,6 +599,7 @@ mod tests {
                 "relativePath": "huge.txt",
             }),
         )
+        .await
         .unwrap_err()
         .to_string();
         assert!(error.contains("tooLarge"), "{error}");
@@ -531,6 +614,7 @@ mod tests {
                 "relativePath": "huge.bin",
             }),
         )
+        .await
         .unwrap_err()
         .to_string();
         assert!(error.contains("tooLarge"), "{error}");
@@ -541,19 +625,20 @@ mod tests {
             "previewRead",
             &json!({"botId": "preview-bot", "relativePath": "blob.bin"}),
         )
+        .await
         .unwrap_err()
         .to_string();
         assert!(error.contains("not text previewable"), "{error}");
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
-    fn preview_methods_are_local_only() {
+    #[tokio::test]
+    async fn preview_methods_are_local_only() {
         let root = std::env::temp_dir().join(format!("codync-preview-local-{}", uuid::Uuid::new_v4()));
         let fixture = Fixture::project(&root);
         let remote = Caller::Device { key: "phone".into(), scopes: vec![crate::store::Scope::Control] };
         for method in ["previewFiles", "previewRead", "previewRaw"] {
-            assert!(call(&fixture.hub, &remote, method, &json!({"botId": "preview-bot"})).unwrap().is_none());
+            assert!(call(&fixture.hub, &remote, method, &json!({"botId": "preview-bot"})).await.unwrap().is_none());
             assert!(crate::api::devices::permit(&remote, method).is_err());
         }
         fs::remove_dir_all(root).unwrap();

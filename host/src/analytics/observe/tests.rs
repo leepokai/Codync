@@ -550,6 +550,23 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
 }
 
 #[test]
+fn workspace_previews_report_kind_outcome_and_failure_category() {
+    for (method, kind) in [("previewFiles", "files"), ("previewRead", "text"), ("previewRaw", "raw")] {
+        let (event, p) = observe(&Caller::Local, method, &json!({"botId": "b1"})).expect("a preview is tracked");
+        assert_eq!(event, Event::WorkspacePreviewed);
+        assert_eq!(p["kind"], kind);
+        let p = answered(event, p, &json!({})).expect("a successful preview is reported");
+        assert_eq!(p["outcome"], "done");
+    }
+
+    let (event, p) = observe(&Caller::Local, "previewRead", &json!({"botId": "b1"})).expect("a preview is tracked");
+    let error = anyhow::Error::new(crate::api::workspace::Error::TooLarge("too large".into()));
+    let (event, p) = failed(event, p, &error).expect("a failed preview is reported");
+    assert_eq!(event, Event::WorkspacePreviewed);
+    assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("too_large")));
+}
+
+#[test]
 fn a_voice_server_that_wasnt_saved_reports_why_never_what_it_said() {
     let (event, p) =
         observe(&Caller::Local, "setVoiceServer", &json!({"provider": "openai", "url": "http://x"})).unwrap();

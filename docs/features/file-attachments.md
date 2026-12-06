@@ -15,7 +15,8 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   its host says so (`work[].talkFiles`).
   Other apps' share sheets send files to a bot too, on iPhone and Android ([share to a bot](share-to-bot.md)).
   HEIC/TIFF/BMP become JPEG (`OutgoingFile.prepared`, CodyncKit). Picked files show as chips above
-  the text and can be removed; a message can be files only. Group chats take files too: they're
+  the text and can be removed; a message can be files only. Unsent, they stay with the chat's draft, across switching
+  chats and reopening the app ([draft lifetime](../guides/composer.md#draft-lifetime)). Group chats take files too: they're
   kept in the group's uploads folder and listed to each member under the message. Up to 100 MB per file.
 - Upload: `upload {botId?, taskId?, uploadId, name, offset, data (base64), done}`, 384 KiB per call so each
   stays under the channel's 1 MiB message limit. A repeated chunk is accepted (retry); anything out

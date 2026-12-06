@@ -43,6 +43,9 @@ export class OlderThreads {
   more = true
   /** A page was asked for since the last `reset`. */
   started = false
+  /** Listed as last read (the mirror's copy, or before a reconnect): still shown, so the Threads list keeps its order,
+   *  until the first page asked again replaces them. */
+  stale = false
   private loading = false
   private epoch = 0
 
@@ -52,15 +55,35 @@ export class OlderThreads {
     this.changed = changed
   }
 
-  /** A new hello (a reconnect, another host): what was listed may be stale. */
+  /** A new hello (a reconnect), another keep choice: what was listed may be stale. It stays listed until the first page
+   *  replaces it, so the list doesn't shrink and grow back; the rows kept from `work` so far join it, one kept from here on
+   *  stays over that page. */
   reset() {
-    this.epoch++
-    this.rows = []
-    this.kept.clear()
+    this.restart(this.shown, true)
+  }
+
+  /** Another computer's database: its rows go at once. */
+  forget() {
     this.dropped.clear()
+    this.restart([], false)
+  }
+
+  /** The rows the mirror kept (`shown`), listed until the first page replaces them. */
+  restore(rows: OlderThread[]) {
+    this.dropped.clear()
+    this.restart(rows, true)
+  }
+
+  /** Starts the paging over from `rows`; the threads dropped here stay dropped, so a page asked before the drop reached
+   *  the computer doesn't bring one back. */
+  private restart(rows: OlderThread[], stale: boolean) {
+    this.epoch++
+    this.rows = rows
+    this.kept.clear()
     this.more = true
     this.started = false
     this.loading = false
+    this.stale = stale
   }
 
   /** Every older thread to list: the ones kept from `work` over their paged rows, which may be stale. */
@@ -103,18 +126,23 @@ export class OlderThreads {
     this.changed()
   }
 
-  /** The next page, asked with `before` the oldest row's `endedAt` (none for the first). */
+  /** The next page, asked with `before` the oldest row's `endedAt` (none for the first, stale rows counting for none);
+   *  the first after a `reset` replaces the stale rows. */
   async loadNext(ask: (before: number | undefined) => Promise<unknown>) {
     if (this.loading || !this.more) return
     this.loading = true
     this.started = true
     const epoch = this.epoch
-    const ended = this.rows.flatMap((t) => (t.endedAt === null ? [] : [t.endedAt]))
+    const ended = this.stale ? [] : this.rows.flatMap((t) => (t.endedAt === null ? [] : [t.endedAt]))
     try {
       const page = parseOlderThreads(await ask(ended.length ? Math.min(...ended) : undefined))
       if (epoch !== this.epoch) return
-      const have = new Set(this.rows.map((t) => `${t.botId}/${t.id}`))
-      const added = page.threads.filter((t) => !have.has(`${t.botId}/${t.id}`))
+      if (this.stale) {
+        this.stale = false
+        this.rows = []
+      }
+      const have = new Set(this.rows.map(key))
+      const added = page.threads.filter((t) => !have.has(key(t)) && !this.dropped.has(key(t)))
       this.rows = [...this.rows, ...added]
       // A page that adds nothing would ask for itself again: stop there.
       this.more = page.more && added.length > 0

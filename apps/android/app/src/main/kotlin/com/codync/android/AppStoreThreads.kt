@@ -150,24 +150,36 @@ internal fun AppStore.loadOlderThreads() {
     if (threadKeepDays(now.hello) == null || now.actualConnection !is LinkState.Ready) return
     val held = now.olderThreads
     if (held?.more == false) return
+    val listed = !held?.shown.isNullOrEmpty()
     action("olderThreads") {
-        mutableState.readOlderThreads(held?.before, now.olderThreadsGeneration) { before ->
+        val pages = mutableState.readOlderThreads(held?.before, now.olderThreadsGeneration) { before ->
             hostQuery("olderThreads", buildJsonObject { before?.let { put("before", it) } })
+        }
+        // The first page since launch onto a list that had none: the Threads list grows under the user.
+        pages.firstOrNull()?.let { page ->
+            ThreadListMove.older(!olderThreadsOpened, listed, page.threads.isNotEmpty())?.let { Analytics.capture(AnalyticsEvent.ThreadListMovedOnOpen(it)) }
+            olderThreadsOpened = true
         }
     }
 }
 
-/** [loadOlderThreads]'s pages from [from], asked under [asked], through [query] (the host's `olderThreads`). */
-internal suspend fun MutableStateFlow<AppState>.readOlderThreads(from: Long?, asked: Int, query: suspend (before: Long?) -> JsonElement) {
+/**
+ * [loadOlderThreads]'s pages from [from], asked under [asked], through [query] (the host's `olderThreads`); returns the
+ * pages taken into the list.
+ */
+internal suspend fun MutableStateFlow<AppState>.readOlderThreads(from: Long?, asked: Int, query: suspend (before: Long?) -> JsonElement): List<OlderThreads> {
     var before = from
     var generation = asked
+    val taken = mutableListOf<OlderThreads>()
     while (true) {
         val reply = try { query(before) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { if (value.droppedOlderThreadsSince(generation)) null else throw error }
-        val next = reply?.let { page -> updateAndGet { it.takingOlderThreads(generation, OlderThreads.decode(page.jsonObject)) } } ?: value
+        val page = reply?.let { OlderThreads.decode(it.jsonObject) }
+        val next = page?.let { updateAndGet { it.takingOlderThreads(generation, page) } } ?: value
+        if (page != null && !next.droppedOlderThreadsSince(generation)) taken += page
         // Dropped meanwhile (a new hello, another Delete old threads): the first page is asked again.
-        if (!next.droppedOlderThreadsSince(generation) || threadKeepDays(next.hello) == null) return
+        if (!next.droppedOlderThreadsSince(generation) || threadKeepDays(next.hello) == null) return taken
         before = null
         generation = next.olderThreadsGeneration
     }
@@ -181,8 +193,17 @@ internal fun AppState.takingOlderThreads(generation: Int, page: OlderThreads): A
 /** Whether the older threads were dropped since a page was asked under [generation]: that page, or its failure, is let go. */
 internal fun AppState.droppedOlderThreadsSince(generation: Int): Boolean = olderThreadsGeneration != generation
 
-/** The older threads are read again from the start; a page on its way is let go. */
-internal fun AppState.droppingOlderThreads(): AppState = copy(olderThreads = null, olderThreadsGeneration = olderThreadsGeneration + 1)
+/**
+ * The older threads are read again from the start; a page on its way is let go. The ones listed stay ([OlderThreads.restarted])
+ * until the first page replaces them, so the list doesn't shrink and grow back on every reconnect.
+ */
+internal fun AppState.droppingOlderThreads(): AppState = copy(olderThreads = olderThreads?.restarted(), olderThreadsGeneration = olderThreadsGeneration + 1)
+
+/** Another computer's database (the mirror started over): its older threads and the switch it kept go at once (iOS `resetOlderThreads(forget:)`). */
+internal fun AppState.forgettingOlderThreads(): AppState = copy(olderThreads = null, cachedBotThreadStatus = null, olderThreadsGeneration = olderThreadsGeneration + 1)
+
+/** Whether the Threads list asks this computer's first page of older threads: none yet, or only the stale ones (iOS `wantsFirstPage`). */
+internal val AppState.wantsFirstOlderThreads: Boolean get() = olderThreads?.stale != false
 
 /** [bot] with its computer's older threads it doesn't hold among its `work`, as the Threads list and a thread's page show them. */
 internal fun AppState.withOlder(bot: Bot): Bot =

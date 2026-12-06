@@ -1,6 +1,7 @@
 import type { AccountState, CallError, CodyncBridge, HostSnapshot, UpdateState } from '@shared/ipc'
 import type { SSHState } from '@shared/ssh'
 import { DEMO_UNAVAILABLE, FakeHost } from './fake-host'
+import { draftFilesDatabase } from '../store/draft-files'
 import { macBook, macMini } from './story'
 import { version } from '../../../package.json'
 
@@ -165,11 +166,12 @@ const bridge: CodyncBridge = {
   },
 }
 
-// Every visit starts from the story: no mirror cache, drafts or computer filter, order or folding from a
+// Every visit starts from the story: no mirror cache, drafts (their files included) or computer filter, order or folding from a
 // previous visit, onboarding done, no GitHub star ask, Ko-fi invitation or What's new over the demo.
 try {
   for (const key of Object.keys(localStorage)) if (key.startsWith('codync-')) localStorage.removeItem(key)
   for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections']) localStorage.removeItem(key)
+  indexedDB.deleteDatabase(draftFilesDatabase)
   localStorage.setItem('macAccountOnboardingCompleted', 'true')
   localStorage.setItem('computerAccessSetup', JSON.stringify('later'))
   localStorage.setItem('githubStarAsk', JSON.stringify({ kind: 'done' }))

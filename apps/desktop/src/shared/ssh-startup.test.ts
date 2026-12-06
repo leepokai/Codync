@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HostState } from './ipc.ts'
-import { isSSHConnecting, showsChat, sshSummary, sshStatusDetail } from './ssh-startup.ts'
+import { isSSHConnecting, showsChat, sshComputers, sshPending, sshSummary, sshStatusDetail } from './ssh-startup.ts'
 import { sshMessage, type SSHProfile, type SSHState, type SSHStatus } from './ssh.ts'
 
 const profile: SSHProfile = { id: 'remote', host: 'remote', name: 'Remote', port: null, user: null, identityFile: null, remotePort: 19222, computerId: null }
@@ -97,4 +97,38 @@ test('retrying and failed details translate the phrase, fill its values and keep
   assert.equal(sshStatusDetail(retrying, false, tr), 'SSH 無法連線到 mini。 ssh: connect to host mini port 22: Connection refused 正在重試…')
   const failed: SSHStatus = { kind: 'failed', message: sshMessage('The host key of {name} changed.', { name: 'mini' }) }
   assert.equal(sshStatusDetail(failed, false, tr), 'mini 的主機金鑰已變更。')
+})
+
+test('a computer that connected before stays listed while it reconnects, until the user disconnects it', () => {
+  const remembered: SSHProfile = { ...profile, computerId: 'mini' }
+  const link = { profileId: 'remote', computer: { id: 'mini', name: 'Mini', signKey: 'k', boxKey: null }, baseURL: 'http://127.0.0.1:1', token: 't' }
+  const at = (status: SSHStatus, attached = false, p = remembered): SSHState => ({ profiles: [p], status: { remote: status }, attachments: attached ? [link] : [], needsLinger: [] })
+  assert.equal(sshComputers(at({ kind: 'connected', localPort: 1 }, true)).get('mini')?.link, link)
+  for (const status of [{ kind: 'retrying', message: sshMessage('The SSH connection dropped.') }, { kind: 'connecting', step: 'Signing in…' }] as SSHStatus[]) {
+    assert.equal(sshComputers(at(status)).get('mini')?.link, null)
+  }
+  assert.equal(sshComputers(at({ kind: 'idle' })).size, 0)
+  // Never connected: nothing to list until it is.
+  assert.equal(sshComputers(at({ kind: 'retrying', message: sshMessage('x') }, false, profile)).size, 0)
+})
+
+test('a remembered computer stopped on something the user has to do is a pending row with its reason, not offline', () => {
+  const remembered: SSHProfile = { ...profile, computerId: 'mini' }
+  for (const status of [{ kind: 'failed', message: sshMessage('Permission denied') }, { kind: 'confirmHostKey', name: 'remote', fingerprints: [] }] as SSHStatus[]) {
+    const s: SSHState = { profiles: [remembered], status: { remote: status }, attachments: [], needsLinger: [] }
+    assert.equal(sshComputers(s).size, 0, status.kind)
+    assert.deepEqual(sshPending(s).map((p) => p.id), ['remote'], status.kind)
+  }
+})
+
+test('a second profile of the same computer never replaces the one whose tunnel is up', () => {
+  const a: SSHProfile = { ...profile, id: 'a', computerId: 'mini' }
+  const b: SSHProfile = { ...profile, id: 'b', computerId: 'mini' }
+  const link = { profileId: 'a', computer: { id: 'mini', name: 'Mini', signKey: 'k', boxKey: null }, baseURL: 'http://127.0.0.1:1', token: 't' }
+  const s = (bStatus: SSHStatus): SSHState => ({ profiles: [a, b], status: { a: { kind: 'connected', localPort: 1 }, b: bStatus }, attachments: [link], needsLinger: [] })
+  assert.equal(sshComputers(s({ kind: 'retrying', message: sshMessage('x') })).get('mini')?.profile.id, 'a')
+  assert.equal(sshComputers(s({ kind: 'retrying', message: sshMessage('x') })).get('mini')?.link, link)
+  // Reconnecting a computer that's listed: no pending row; stopped with a reason: a pending row.
+  assert.deepEqual(sshPending(s({ kind: 'retrying', message: sshMessage('x') })), [])
+  assert.deepEqual(sshPending(s({ kind: 'failed', message: sshMessage('x') })).map((p) => p.id), ['b'])
 })

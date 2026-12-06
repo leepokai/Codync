@@ -22,7 +22,8 @@ export const OpenExtensions = createContext<((computerId: string, focus?: Extens
 
 /** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group reply thread's row). */
 export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
-/** Opens a task's thread on the Threads page, from deep in a view (a chat's `Planning · …` notice, a plan's links). */
+/** Opens a task's thread on the Threads page, from deep in a view (a plan's links, a `Planning · …` notice whose thread
+ * the chat's panel can't show). */
 export const OpenThread = createContext<((ref: BotRef, taskId: string) => void) | null>(null)
 
 export type AppPage = 'bots' | 'threads' | 'workflows' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'

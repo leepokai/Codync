@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeReplyThreads, planLine, replyLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -214,6 +214,17 @@ test('the timeline groups tasks into Threads, the Event box and Recent, each in 
   assert.deepEqual([lowered.threads.length, lowered.atOnce, lowered.free], [3, 1, 0], '3 / 1 right after the ceiling was lowered, and none free')
   assert.deepEqual(workSections([], 2), { threads: [], outside: [], inUse: 0, atOnce: 2, free: 2, box: [], recent: [] })
   assert.deepEqual(workSections([], null), { threads: [], outside: [], inUse: 0, atOnce: 3, free: 3, box: [], recent: [] }, 'a host that names no ceiling counts 3')
+})
+
+test('Threads show with work or a reply thread, and a row to show', () => {
+  const mine = [task('u', 'working', { seat: false })]
+  const waiting = [task('w', 'waiting')]
+  assert.equal(showsThreads(workSections([], 3), false), false, 'an idle bot has no Threads')
+  assert.equal(showsThreads(workSections([], 3), true), true, 'a reply thread alone shows them')
+  assert.equal(showsThreads(workSections([], 'unlimited'), true), true)
+  assert.equal(showsThreads(workSections(mine, 'unlimited'), false), true, 'a thread outside the limit alone')
+  assert.equal(showsThreads(workSections(waiting, 'unlimited'), false), false, 'no row to show')
+  assert.equal(showsThreads(workSections(waiting, 2), false), true, 'its free seats')
 })
 
 test('threads that take no seat are listed outside the limit, the seated ones in Threads', () => {

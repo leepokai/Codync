@@ -454,6 +454,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -722,7 +723,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()

@@ -57,7 +57,7 @@ test('the Threads page lists plans in their own section under Needs you, whateve
   }
 })
 
-test("a bot's Details lists a working plan in the dashed Outside the limit card: it takes no seat", () => {
+test("a bot's Details lists a working plan after its seated threads, outside the limit: it takes no seat", () => {
   const work = normalizeWork([
     { id: 't', title: 't', status: 'working', thread: 'thread-t', seat: true },
     { id: 'p', title: 'p', status: 'working', thread: 'thread-p', kind: 'plan', seat: false },

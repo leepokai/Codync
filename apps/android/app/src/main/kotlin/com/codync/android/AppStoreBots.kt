@@ -319,8 +319,17 @@ internal fun AppStore.showAutoOrder(on: Boolean) =
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 
 /** Whether this computer's bot-started threads show their status marks (iOS `showsBotThreadStatus`): its switch, always on an
- *  older host, which has none and hides nothing, and hidden until its hello says which. */
-internal fun showsBotThreadStatus(hello: JsonObject?): Boolean = hello?.let { botThreadStatus(it) ?: true } ?: false
+ *  older host, which has none and hides nothing; before its hello, as the mirror last kept it ([cached]), else hidden. */
+internal fun showsBotThreadStatus(hello: JsonObject?, cached: Boolean? = null): Boolean = knownBotThreadStatus(hello, cached) ?: false
+
+/** *Show bot threads' status* as far as known: [showsBotThreadStatus]'s answer, null while neither the hello nor the mirror's copy says. */
+private fun knownBotThreadStatus(hello: JsonObject?, cached: Boolean?): Boolean? = hello?.let { botThreadStatus(it) ?: true } ?: cached
+
+/** [showsBotThreadStatus] for this computer: its hello's, or the mirror's copy until one comes, so the Threads list opens in its last order. */
+internal val AppState.showsBotThreadStatus: Boolean get() = knownBotThreadStatus ?: false
+
+/** This computer's switch as far as known, which the mirror keeps (iOS `knownBotThreadStatus`): null while unknown. */
+internal val AppState.knownBotThreadStatus: Boolean? get() = knownBotThreadStatus(hello, cachedBotThreadStatus)
 
 /** Turns *Show bot threads' status* on or off for every device of the account, shown at once and put back if the computer refuses. */
 internal fun AppStore.setBotThreadStatus(on: Boolean) {

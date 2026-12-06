@@ -88,6 +88,10 @@ public final class BotStore {
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
     public internal(set) var olderThreadsGeneration = 0
+    /// *Show bot threads' status* as the mirror last saved it: what the Threads list goes by until a `hello` comes.
+    var cachedBotThreadStatus: Bool?
+    /// A page of older threads came since launch (`thread_list_moved_on_open`).
+    @ObservationIgnored var olderThreadsOpened = false
     var loadingOlderThreads = false
     public internal(set) var usage: Usage
     /// The newest order still to send, and the task sending them (`setUsageOrder`).
@@ -115,6 +119,8 @@ public final class BotStore {
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
+    /// Files going out with each draft's next message (`BotStore+DraftFiles`).
+    var composerFiles: [String: [OutgoingFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()
@@ -218,6 +224,7 @@ public final class BotStore {
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
+        restoreComposerFiles()
         loadCache()
     }
 

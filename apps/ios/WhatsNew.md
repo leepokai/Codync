@@ -20,13 +20,15 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 網路（讓不同電腦上的 bot 互相傳訊）正式推出，不再標示「測試版」。
 - 送出的訊息每次都會從輸入框上緣浮現，不再有時直接跳出來；往上捲著時送出也會回到最新訊息。
 - Bot 之間來回交辦、或依報告接著加工作，不再於你不在時連續 8 步就停下，整晚的工作可以一路做完。想在用量快用完時停下，可在 bot 設定新的「限制」區塊打開「接近用量上限時暫停 bot 之間的工作」（預設關閉）：交辦或被交辦的 bot 所用的 agent 用量超過你設的比例（預設 90%）時，聊天會出現提示和「繼續」按鈕。
-- Bot 詳細資料的「Thread」下方多了虛線框的「不佔名額」：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread 都列在這裡，不算進「同時執行的 thread」；點一下就打開那個 thread 或群組。
+- Bot 詳細資料的「Thread」現在也列出不佔名額的 thread：你自己開的 thread、外部 app 開的 thread，以及 bot 正在群組裡回覆的 thread，放在佔名額的 thread 下方另一張卡片，不算進「同時執行的 thread」；每一列右邊的 ⓘ 說明這是什麼意思，點一下那一列就打開那個 thread 或群組。
 - Bot 設定新增「限制」區塊，收進 Codync 所有自動的剎車，每一個都是開關、預設關閉，打開後可調數值：「接近用量上限」一組（放慢、暫停 bot 之間的工作、暫停背景工作，比例 50% 到 95%），「不經過你的工作」一組（等待中的請求、任務、跟進、例行任務執行、它建立的 bot 與例行任務、看門狗喚醒間隔）。群組設定也有「限制」（輪數、回覆數），「網路」有「限制工作階段喚醒」。
 - 遠端螢幕和語音通話的 WebRTC 連線改用後量子加密（DTLS 1.3 + X25519MLKEM768），今天被錄下的畫面和通話內容，未來的量子電腦也解不開。
 - 在聊天裡點螢幕頂端（狀態列或聊天標題附近）不再會一路跳回最早的訊息，畫面會停在你正在看的地方。
 - 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
 - 需要你處理的 thread（等核准、選擇、登入，或等用量上限重置後重新傳送）在 bot 詳細資料裡點下去，現在會打開那個 thread，卡片就在裡面；之前等用量重置的 thread 點了沒反應。
-- 所有 / 指令現在都以膠囊顯示，圖示說明指令來自哪裡（Codync 技能、agent 自己的指令或技能、外掛、MCP 伺服器）；指令清單和送出的訊息用同一個圖示。/plan、/side 和 agent 的指令（例如 /compact）開頭的訊息也會以膠囊開頭。/fast 已從指令清單移除，快速模式請在模型面板或 bot 設定裡切換。
+- 所有 / 指令現在都以膠囊顯示，圖示說明指令來自哪裡（Codync 技能、外掛、MCP 伺服器；agent 自己的指令和技能顯示該 coding agent 的 logo，例如 Claude Code）；指令清單和送出的訊息用同一個圖示。/plan、/side 和 agent 的指令（例如 /compact）開頭的訊息也會以膠囊開頭。/fast 已從指令清單移除，快速模式請在模型面板或 bot 設定裡切換。
+- 聊天裡還沒送出的訊息現在連附加的圖片和檔案也會一起暫存：切到別的聊天或重開 app 後，草稿會帶著它們回來。
+- 打開 app 時，Threads 列表會照上次的順序顯示，不再於連上電腦後重新排列：手機會記住「顯示 bot thread 的狀態」和已載入的較舊 thread。
 ### en-US
 - Bots in a group can now start the work: once the group settles on something, a member turns it into one of its own tasks and posts Started: … in the group (tap it to open the thread), then a one-line result when it's done. The task shows in the bot's own chat too, marked From group, so the bot knows which group it came from and what to do, and its full report arrives there.
 - End-to-end encryption between your phone and your computers (the connection, messages waiting for an offline computer, notification text) now uses post-quantum X-Wing key exchange, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. Paired computers don't need pairing again.
@@ -40,14 +42,16 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Network, which lets bots on your different computers message each other, is out of beta.
 - A message you send now always rises in from the top of the message box instead of sometimes just appearing, and sending while scrolled up brings the chat back down to it.
 - Bots handing work to each other, or adding the next task from a report, no longer stop after 8 steps in a row without you, so a night's work can run to the end. To have them stop near the usage limit, turn on Pause bot-to-bot work near usage limit in the bot settings' new Limits section (off by default): once the agent of a bot handing work on, or being asked, has used more than the percent you set (90% unless you change it), the chat shows a note with a Continue button.
-- A bot's details now list what works without taking one of its places in a dashed Outside the limit card under Threads: threads you or an app started, and the bot's replies in a group chat while it writes them. Tap one to open its thread or the group.
+- A bot's Threads now also list what works without taking one of its places, in a second card below its seats: threads you or an app started, and the bot's replies in a group chat while it writes them. The ⓘ on each says what that means; tap the row to open its thread or the group.
 - Bot settings have a new Limits section holding every brake Codync used to apply on its own, each a switch that is off by default, with its number adjustable once on: Near usage limit (slow down, pause bot-to-bot work, hold background work; 50% to 95%) and Work without you (waiting requests, tasks and follow-ups, follow-ups in a row, queued routine runs, bots and routines it creates, watchdog wake-ups). A group's settings have Limits too (rounds, replies), and Network has Limit session wake-ups.
 - Remote screen and voice call WebRTC connections now use post-quantum encryption (DTLS 1.3 with X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
 - Tapping the top of the screen in a chat (the status bar, or near the chat's title) no longer jumps back to the oldest message: the chat stays where you are.
 - A thread that needs you (an approval, a choice, a sign-in, or a resend waiting for a usage limit to reset) now opens when you tap it in a bot's details, with its card inside; one waiting for a limit used to do nothing.
 
 - When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
-- Every / command now shows as a capsule whose icon says where it comes from (a Codync skill, the agent's own command or skill, a plugin, an MCP server), the same icon in the / list and the sent message; messages starting with /plan, /side or an agent's command (such as /compact) lead with its capsule too. /fast is no longer in the / list: switch Fast mode in the model panel or the bot's settings.
+- Every / command now shows as a capsule whose icon says where it comes from (a Codync skill, a plugin, an MCP server; the agent's own commands and skills show that coding agent's logo, such as Claude Code's), the same icon in the / list and the sent message; messages starting with /plan, /side or an agent's command (such as /compact) lead with its capsule too. /fast is no longer in the / list: switch Fast mode in the model panel or the bot's settings.
+- An unsent message now keeps the pictures and files you attached along with its text: switch chats or reopen the app and the draft comes back with them.
+- The Threads list opens in the order you left it instead of reshuffling once your computer answers: the phone now remembers Show bot threads' status and the older threads it loaded.
 ## 2.57.2
 ### zh-Hant
 - 在訊息中間打 / 也會列出 agent 自己裝的技能（例如 ~/.claude/skills 裡的），選了會變成輸入框裡的膠囊，bot 會先讀那個技能再開始；技能在輸入框任何位置都以膠囊顯示，刪除鍵一次刪掉整個技能，注音等輸入法照常使用。

@@ -562,7 +562,7 @@ export interface WorkSections {
   /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
   threads: WorkTask[]
   /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
-   * started), in the same order: the dashed **Outside the limit** card, with the bot's group reply threads. */
+   * started), in the same order: listed under Threads after those, with the bot's group reply threads. */
   outside: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
@@ -591,6 +591,13 @@ export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSect
     box: of('waiting'),
     recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
   }
+}
+
+/** Whether the Details show Threads: while the bot has work or a group reply thread (`replying`), and only with a row
+ * to show; threads that take no seat alone leave an unlimited bot no free row. */
+export function showsThreads({ threads, outside, box, free }: WorkSections, replying: boolean): boolean {
+  const running = threads.length + outside.length > 0 || replying
+  return (running || box.length > 0) && (running || free > 0)
 }
 
 const counted = (text: string, count: number, tr: Translate) => tr(text).replaceAll('{count}', () => String(count))

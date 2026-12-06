@@ -535,9 +535,12 @@ async fn an_approval_opened_at_the_refusal_is_spendable_at_the_send() {
     f.hub.team.start_turn("w", Turn::Chat(8));
 
     // The refusal path stores the review: the same `destination_of` shape a claim uses.
-    let destination = "home:ada@desk";
+    let destination = remote::destination_of(&crate::network::Target {
+        network: "home".into(),
+        address: codync_network::Address { agent: "ada".into(), computer: "desk".into() },
+    });
     // The refusal is reported as an error, once the review is open and the lead was told: that is its success path.
-    let refused = review_or_refuse(&f.hub, &blocked, "w", "Ada on desk", "the refused letter", 8, destination)
+    let refused = review_or_refuse(&f.hub, &blocked, "w", "Ada on desk", "the refused letter", 8, &destination)
         .unwrap_err()
         .to_string();
     assert!(refused.contains("the most one can have"), "{refused}");
@@ -545,14 +548,15 @@ async fn an_approval_opened_at_the_refusal_is_spendable_at_the_send() {
     let refusal = f.hub.team.refusal_for("w").expect("the refusal opened a review");
     f.hub.team.approve(refusal).unwrap();
 
-    // Same letter, same ticket: the approval is spent. A bare address (the old format) is a different letter.
+    // Same letter, same ticket: the approval is spent. A bare address (the old format, which the open site used to
+    // store) is a different letter, so a mismatch between the two sites would fail here.
     assert_eq!(
         f.hub.team.claim_approved_send("w", "w", None, "ada@desk", "the refused letter").unwrap(),
         requests::Claimed::OtherLetter,
         "a bare address no longer names the refused letter"
     );
     assert_eq!(
-        f.hub.team.claim_approved_send("w", "w", None, destination, "the refused letter").unwrap(),
+        f.hub.team.claim_approved_send("w", "w", None, &destination, "the refused letter").unwrap(),
         requests::Claimed::Ready(refusal),
         "the destination the refusal stored is the one the send compares"
     );
@@ -989,6 +993,10 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
         hub.team.roll_back_unstarted(refusal, false);
         assert_eq!(hub.team.take_permit("b"), None, "the permit was spent, not kept as a hop-0 carry");
         assert_eq!(hub.team.chain_hops("b"), Some(8));
+        assert!(
+            hub.team.explain("b", refusal, "why").is_ok(),
+            "the review opens again, so the lead can approve once more"
+        );
     });
 }
 

@@ -309,7 +309,7 @@ fn peer_name(hub: &Hub, network: &str, address: &Address) -> String {
 
 /// Who an approval is for: the network and the address together. `ada@desk` is one bot on one network and another
 /// bot on another, so an approval for one must not send to the other (`Requests::claim_approved_send`).
-fn destination_of(to: &Target) -> String {
+pub(super) fn destination_of(to: &Target) -> String {
     format!("{}:{}", to.network, to.address)
 }
 

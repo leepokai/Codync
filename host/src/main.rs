@@ -407,7 +407,7 @@ fn write_token_file(token: &str) -> Result<()> {
 
 fn main() -> Result<()> {
     // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "workflow-script") {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();
     }
     host_main()

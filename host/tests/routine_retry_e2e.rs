@@ -150,7 +150,7 @@ async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
 
 /// An agent that can't resume isn't stopped over a session cut short; the next run still works.
 #[tokio::test]
-async fn an_agent_that_cannot_resume_keeps_running_after_a_session_cut_short() {
+async fn an_agent_that_cannot_resume_runs_again_after_a_session_cut_short() {
     let host = Host::start().await;
     let (bot, id) = routine(&host, "slow-kept", "--slow-new --no-load", "slow start", 2).await;
     deliver(&host, &bot, &id, "payload").await;

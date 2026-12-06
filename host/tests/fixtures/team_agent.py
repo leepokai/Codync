@@ -53,6 +53,20 @@ def mcp_call(server_name, tool, arguments):
         return response["result"]
 
 
+def chat_tools():
+    """The names of the tools the `chat` server lists."""
+    server = next(s for s in servers if s["name"] == "chat")
+    with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, encoding="utf-8") as mcp:
+        for identifier, method in [(1, "initialize"), (2, "tools/list")]:
+            mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method,
+                                        "params": {"protocolVersion": "2025-06-18"} if identifier == 1 else {}}) + "\n")
+            mcp.stdin.flush()
+            response = json.loads(mcp.stdout.readline())
+        mcp.stdin.close()
+        return {t["name"] for t in response["result"]["tools"]}
+
+
 def team_call(target, message):
     return mcp_call("team", "message_bot", {"botId": target, "message": message})
 
@@ -128,6 +142,7 @@ def prompt(request):
     if text.split("\n\n")[-1] == "REPORT":
         if "Your final reply goes back to" in text:
             # A request is a task in the bot's box, and its thread has no send_message.
+            assert "send_message" not in chat_tools(), "a thread lists no send_message"
             reply = "Answer for the requesting bot"
         else:
             response = mcp_call("chat", "send_message", {"text": "Report for the user"})

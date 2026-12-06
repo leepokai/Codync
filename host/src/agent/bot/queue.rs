@@ -52,6 +52,11 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
+            // A thread or a group has no box: dropped, the request is cancelled before it ran.
+            Cmd::BotRequest(request) if self.cfg.is_thread() || self.cfg.is_group() => {
+                tracing::warn!(bot = %self.cfg.id, "a bot request reached a thread or a group");
+                drop(request);
+            }
             // A task in its box, so the chat stays free.
             Cmd::BotRequest(request) => work::add_request(&self.hub, &self.cfg.id, request),
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,

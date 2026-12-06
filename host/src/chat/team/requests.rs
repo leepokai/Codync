@@ -123,6 +123,7 @@ impl Requests {
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
         // Ended once more (a thread's turn ends with its turn and again with its task): what it answered stays.
+        // ponytail: an ended request thread's id stays until the host restarts; drop it with the thread if that grows.
         match state.active.remove(bot) {
             Some(Turn::Request) => {
                 state.replied.insert(bot.to_owned());

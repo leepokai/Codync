@@ -161,6 +161,17 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(finals(&recipient_history), Vec::<&str>::new(), "the answer is the lead's, not the reviewer's chat's");
     // The request was a task in the reviewer's box: its trace is its thread's, not the reviewer's chat's.
     assert!(recipient_history["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "user"));
+    let row = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == reviewer).expect("the reviewer's row");
+    let thread = row["work"][0]["thread"].as_str().expect("the request's thread").to_owned();
+    let trace = host.call("history", json!({"botId": thread})).await;
+    assert!(
+        trace["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["data"]["text"] == "reply: PERMISSION review the changes"),
+        "the reply remains available in the thread's trace"
+    );
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.fixture_log("lead", "prompts.jsonl");

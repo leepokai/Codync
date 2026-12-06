@@ -33,6 +33,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description: "Which coding agents Codync runs, how it finds them, and how to install, sign in and pick models.",
       },
       {
+        slug: "bot-manager",
+        title: "Bot Manager",
+        description:
+          "Change many bots' agent and model at once from the desktop app, and pause or resume them in a batch.",
+      },
+      {
         slug: "conversations",
         title: "Conversations",
         description:

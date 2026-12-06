@@ -151,7 +151,8 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
                 Err(error) => {
                     if restarts.exited(Duration::ZERO) {
                         tracing::warn!(
-                            %error, program = %program.display(),
+                            error = format!("{error:#}"),
+                            program = %program.display(),
                             "can't start codync-screen; retrying less often, up to every 2 minutes"
                         );
                     }

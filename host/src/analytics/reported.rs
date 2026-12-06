@@ -282,6 +282,36 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// The Bot Manager's apply: one agent and model applied to the bots the user checked (desktop).
+    ModelManagerApplied {
+        requested: u32,
+        applied: u32,
+        failed: u32,
+        /// Why each row failed, one count per kind (the five sum to `failed`); older builds leave them out.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_missing: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        catalog_unreadable: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        settings_rejected: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_guard: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        save_error: Option<u32>,
+    },
+    /// The Bot Manager paused or resumed the bots the user checked, all at once (desktop).
+    BotManagerPaused {
+        requested: u32,
+        applied: u32,
+        failed: u32,
+        /// The rows the computer did not confirm (`unconfirmed`) or whose call failed (`error`); older builds leave
+        /// them out.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unconfirmed: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<u32>,
+        paused: bool,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -525,6 +555,8 @@ pub enum Screen {
     Thread,
     /// Every bot's work on one page.
     AllWork,
+    /// The Bot Manager sheet: one agent, model and settings applied to many bots at once (desktop).
+    BotManager,
     #[serde(other)]
     Other,
 }
@@ -1015,6 +1047,27 @@ mod tests {
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
+            ),
+            (
+                json!({"event": "model_manager_applied", "app": "desktop", "requested": 3, "applied": 2, "failed": 1}),
+                Event::ModelManagerApplied,
+            ),
+            (
+                // The five kinds travel as their own counts, in the catalog's names.
+                json!({"event": "model_manager_applied", "app": "desktop", "requested": 3, "applied": 1, "failed": 2,
+                    "model_missing": 1, "catalog_unreadable": 0, "settings_rejected": 0, "host_guard": 0,
+                    "save_error": 1}),
+                Event::ModelManagerApplied,
+            ),
+            (
+                json!({"event": "bot_manager_paused", "app": "desktop", "requested": 3, "applied": 2, "failed": 1, "paused": true}),
+                Event::BotManagerPaused,
+            ),
+            (
+                // The two failure kinds are told apart.
+                json!({"event": "bot_manager_paused", "app": "desktop", "requested": 3, "applied": 1, "failed": 2,
+                    "unconfirmed": 1, "error": 1, "paused": false}),
+                Event::BotManagerPaused,
             ),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),

@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation, lead and project settings fields never change here.
+/// clears it. The id, creation, lead, login snapshot and project settings fields never change here.
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
@@ -16,7 +16,10 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
             for (limit, value) in sent {
                 merged[k][limit] = value.clone();
             }
-        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
+        } else if !matches!(
+            k.as_str(),
+            "id" | "createdAt" | "createdBy" | "lead" | "expectedLoginProfile" | "projectSettings"
+        ) {
             merged[k] = v.clone();
         }
     }

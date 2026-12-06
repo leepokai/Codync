@@ -27,7 +27,7 @@ Sources of truth this builds on (read them first; this page only says what chang
    plan thread's agent asks to do (edits, deletes and moves denied; only read-only commands run). It fails closed.
 4. The plan is not a file the agent writes: a `save_plan` tool on the `chat` MCP server keeps it in the host, and the
    thread page shows the latest one. Only plan threads have the tool. The plan is free Markdown.
-5. The user opens one (`/plan <topic>` in the bot's chat, the + menu, the new-thread page's **Plan first**). The bot
+5. The user opens one (`/plan <topic>` in the bot's chat, or the + menu that fills it in). The bot
    can't open one by itself: the **lead bot** asks with `open_plan`, a card in the chat, and only the user's yes
    opens it.
 6. It opens with the chat's last 24 messages as context, as `/side`'s snapshot does. The chat isn't interrupted; it
@@ -286,7 +286,6 @@ Additive; `hello.planThreads: true` on a host that has it.
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
   until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "mode" | "gate" | "copy"`,
   `folder` (the user's, on a copy) and `startCard: true` (while its card is open) on a plan.
-- `startThread {…, plan: true}` starts a plan thread from the new-thread page.
 - `readPlan {botId, taskId, version?}` → `{version, title, text, savedAt, versions: [{version, title, savedAt}]}`.
 - Entries: `Plan saved` (`notice`, `data.planDoc: {version, title}`), the start card (`data.planStart: {version,
   parts}`), `Working · … started` (`data.planWork: [task id]`), the chat's notices (`data.planThread: {id, title}`),
@@ -299,7 +298,6 @@ Every client gets the same pieces; layout follows each platform.
 | | iPhone | Android | Desktop | Terminal |
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
-| New-thread page | **Plan first** chip | **Plan first** chip | **Plan first** chip | none |
 | Where plans list | in their group of the thread list, under a small **Plans** label below its other threads | same | same, in the sidebar thread list | no Threads list: live plans with their bot's threads on the `E` page |
 | The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
@@ -327,7 +325,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 
 | Event | Properties |
 | --- | --- |
-| `plan_opened` | `via` (`command`, `new_thread`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
+| `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
 | `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `background`) |
@@ -347,7 +345,7 @@ All additions; `minApp` doesn't move.
 
 - An app from before sees a plan thread as a thread the user started; its start card is an ordinary decision card it
   can answer. It doesn't show the plan, the links, the Plans label or the clipboard on a plan's row. A typed `/plan …` still works.
-- A new app on an older host: no `hello.planThreads`, so no `/plan` row, + menu item or Plan first chip.
+- A new app on an older host: no `hello.planThreads`, so no `/plan` row or + menu item.
 - `Task::kind` defaults to `work`, so stored boxes read as before.
 
 ## Known limits

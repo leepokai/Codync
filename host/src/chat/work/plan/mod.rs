@@ -43,8 +43,6 @@ pub const MAX_PLAN: usize = 64 * 1024;
 pub enum Via {
     /// `/plan <topic>` in the bot's chat (typed, or filled in from the + menu or the slash list).
     Command,
-    /// The new-thread page's Plan first (`startThread {plan: true}`).
-    NewThread,
     /// The bot's `open_plan`, once the user said yes on its card.
     Bot,
 }
@@ -92,7 +90,7 @@ pub struct Opening {
     pub brief: String,
     /// The chat's last messages, for one opened from the chat.
     pub context: Option<String>,
-    /// What it runs with in place of the bot's setup (the new-thread page's agent, folder, model).
+    /// What it runs with in place of the bot's setup (the folder the bot's `open_plan` names).
     pub setup: Setup,
     pub via: Via,
 }
@@ -120,7 +118,6 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
     let checked = (|| {
         let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
         ensure!(opening.setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
-        opening.setup.model.as_ref().map_or(Ok(()), tasks::Model::check)?;
         let run = opening.setup.over(&crate::agent::fallback::threads(&cfg));
         crate::hub::validate(&run)?;
         Ok(run.backend)

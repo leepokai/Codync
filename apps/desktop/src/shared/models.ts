@@ -916,7 +916,7 @@ export interface Hello {
   chatModel?: boolean
   /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
   threadFollow?: boolean
-  /** Plan threads: `/plan`, `startThread` with `plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
+  /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
 }
 

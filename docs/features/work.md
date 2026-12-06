@@ -714,7 +714,7 @@ thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on 
 result takes no turn of the bot's**: the user reads it in the thread. Only a bot starts one (not a group, not a
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
-**A plan thread** (`kind: plan`; `/plan <topic>` in the chat, `startThread {…, plan: true}`, or the user's yes to the
+**A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
 a place in its group of the threads list after the group's other threads, under a small Plans label,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work

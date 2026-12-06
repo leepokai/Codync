@@ -443,9 +443,10 @@ def plan_ask(session, n, kind, title, command=None):
 
 
 def plan(text, session):
-    """A plan thread's turn: the `PLAN:<step>` words in it, in order."""
+    """A plan thread's turn: the `PLAN:<step>` words in it, in order. The chat it opened from (its instructions) holds
+    the `/plan <topic>` message too: those words are the topic's, run once from the brief."""
     notes = []
-    for n, step in enumerate(re.findall(r"PLAN:(\w+)", text)):
+    for n, step in enumerate(re.findall(r"PLAN:(\w+)", re.sub(r"/plan [^\n]*", "", text))):
         if step == "write":
             notes.append("write " + plan_ask(session, n, "edit", "Write made.txt"))
         elif step == "ls":

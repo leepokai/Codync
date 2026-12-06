@@ -3154,7 +3154,8 @@ const PLAN_TOPIC: &str = "Login PLAN:write PLAN:ls PLAN:rm PLAN:memory PLAN:add 
 async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_users_yes() {
     let host = Host::start().await;
     let bot = bot_with(&host, 2).await;
-    let started = host.call("startThread", json!({"botId": bot, "text": PLAN_TOPIC, "plan": true})).await;
+    host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "p0"})).await;
+    let started = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["kind"] == "plan").await;
 
     // Every request is the host's to answer, with no card: writes and commands off the list refused, reads let through.
     let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
@@ -3171,7 +3172,7 @@ async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_use
     let start_card = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["status"] == "needsYou").await;
     assert_eq!(start_card["startCard"], true);
 
-    let plan = host.call("readPlan", json!({"botId": bot, "taskId": started["taskId"]})).await;
+    let plan = host.call("readPlan", json!({"botId": bot, "taskId": started["id"]})).await;
     assert_eq!((&plan["title"], &plan["version"]), (&json!("Fix the login"), &json!(1)));
     assert_eq!(plan["text"], "# Fix the login\n\n1. Read the form");
 
@@ -3183,11 +3184,14 @@ async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_use
     assert!(!work(&host, &bot).await.iter().any(|r| r["fromPlan"].is_object()), "the agent can't start work");
     host.call("respondDecision", json!({"entryId": card["id"], "option": "Start working"})).await;
     let working = wait_for_row(&host, &bot, "Fix the login", |r| r["fromPlan"].is_object()).await;
-    assert_eq!(working["fromPlan"], json!({"task": started["taskId"], "version": 1}));
+    assert_eq!(working["fromPlan"], json!({"task": started["id"], "version": 1}));
     assert_eq!(working["origin"], "bot", "the bot's work, which reports in its chat");
     wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["started"] == json!([working["id"]])).await;
     wait("the chat to be told", async || {
-        history(&host, &bot).await.into_iter().find(|e| e["data"]["planThread"]["id"] == started["taskId"])
+        history(&host, &bot).await.into_iter().find(|e| {
+            e["data"]["planThread"]["id"] == started["id"]
+                && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Working from plan"))
+        })
     })
     .await;
     result(&host, &bot, "Fix the login", "Report Fix the login").await;

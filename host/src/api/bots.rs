@@ -6,7 +6,7 @@ use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -208,25 +208,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Its files, uploaded to that bot (or the box) first.
             let uploads: Vec<String> = attachment_ids(&b).into_iter().map(str::to_owned).collect();
             let (hub, owner) = (hub.clone(), bot.clone());
-            // Plan first: a plan thread, which reads and plans with the user (`chat::work::plan`).
-            let plan = b["plan"] == true;
-            // A plan's first message is its topic alone: files go to it once it opens.
-            ensure!(!plan || uploads.is_empty(), "a plan thread starts with words only: attach files once it opens");
-            let id = tokio::task::spawn_blocking(move || {
-                if plan {
-                    let opening = work::plan::Opening {
-                        title: text.clone(),
-                        brief: text,
-                        context: None,
-                        setup,
-                        via: work::plan::Via::NewThread,
-                    };
-                    work::plan::open(&hub, &owner, opening)
-                } else {
-                    work::add_thread(&hub, &owner, &text, &uploads, setup)
-                }
-            })
-            .await??;
+            let id =
+                tokio::task::spawn_blocking(move || work::add_thread(&hub, &owner, &text, &uploads, setup)).await??;
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }

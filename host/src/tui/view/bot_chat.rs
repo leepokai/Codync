@@ -7,9 +7,10 @@ use ratatui::text::{Line, Span};
 use super::super::app::{App, ConversationRow, Exchange, Outcome, conversation, rows};
 use super::super::manage::BotChatSheet;
 use super::super::md::{self, width as w};
+use super::avatar::person;
 use super::buffer::{centered, frame_box, hline, put, put_line, u};
 use super::chat::with_bg;
-use super::style::{person, theme};
+use super::style::theme;
 use super::time::when;
 use super::transcript::name_style;
 

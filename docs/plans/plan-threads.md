@@ -307,7 +307,7 @@ Every client gets the same pieces; layout follows each platform.
 
 The Plans section sits under Needs you, whatever the grouping; a plan whose start card is open lists under Needs
 you until it is answered, and plans list in no other section of the threads list. On a bot's Details a working plan
-lists under **Outside the limit** (dashed, `seat: false`) on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
+lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
 opens it in the bot's details sheet and the terminal opens its thread sheet.
@@ -333,6 +333,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
+| `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`.
 

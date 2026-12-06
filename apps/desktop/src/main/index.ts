@@ -17,7 +17,7 @@ import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
 import { AccountService } from './account'
 import { Updates, yieldsToInstall } from './updates'
-import { handleURL, registerAuthIPC, registerPairLinks, registerSchemes, urlFromArgv } from './auth'
+import { handleURL, launchURL, registerAuthIPC, registerPairLinks, registerSchemes, urlFromArgv } from './auth'
 import { registerSpeech } from './speech'
 import { VoiceShortcutKeys } from './voice-shortcut'
 import { registerScreenIPC, setScreenAgent } from './screen'
@@ -149,7 +149,10 @@ function openPairing() {
 export function send(command: WindowCommand, show = true) {
   const window = show ? openChat() : chat
   if (show) activate()
-  window?.webContents.send('app:command', command)
+  if (!window) return
+  // Before the page has loaded its preload, a command would be lost: hold it until the renderer can hear it.
+  if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => window.webContents.send('app:command', command))
+  else window.webContents.send('app:command', command)
 }
 
 function registerIPC(tray: Tray) {
@@ -260,6 +263,10 @@ if (yieldsToInstall()) {
 } else {
   registerSchemes()
   registerArtifactScheme()
+  // A cold start receives the link in its own argv (Windows and Linux pass it to a new process; macOS through
+  // `open-url`, which `registerSchemes` buffers until `registerPairLinks` runs).
+  const launched = launchURL(process.argv)
+  if (launched) app.once('ready', () => handleURL(launched))
   app.on('second-instance', (_e, argv) => {
     const url = urlFromArgv(argv)
     if (url) handleURL(url)

@@ -173,6 +173,36 @@ test('a pairing channel sends no keepalive across the approval wait', async () =
   }
 })
 
+test('a socket that never opens is closed, so a pairing moves on instead of waiting out its approval timeout', () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const sockets: FakeRelay[] = []
+    const ch = new RelayChannel({
+      computerId: b64url(computerIdRaw(hostPub)),
+      signKey: b64url(hostPub),
+      device,
+      route: 'direct',
+      pairing: true,
+      dial: () => {
+        // A blackholed address: the socket stays CONNECTING, as one behind a dropped route does.
+        const socket = new FakeRelay()
+        socket.readyState = WebSocket.CONNECTING
+        sockets.push(socket)
+        return socket
+      },
+      onRefused: () => {},
+      onPresence: () => {},
+    })
+    const pairing = ch.call('pair', { code: 'c', name: 'e2e', platform: 'android' }, 150_000)
+    pairing.catch(() => undefined)
+    mock.timers.tick(8_000)
+    assert.equal(sockets[0]!.closedWith, 4000, 'the socket is given up on, not left to the call timeout')
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
 // Which address a reconnect picks is `shared/address-cycle.test.ts`; this covers that a reconnect dials again at all.
 test('a direct channel dials again after its socket drops', async () => {
   const dialed: string[] = []

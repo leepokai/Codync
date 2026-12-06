@@ -4,6 +4,7 @@ import type { RelayAbsence, RemoteComputerInfo, VersionRefusal } from '@shared/i
 import { HostError, type HostTransport } from '../client/host-client'
 import type { AppModel } from './app-model'
 import { BotStore } from './bot-store'
+import { syncRemoteStores, type HeldRemoteStores } from './remote-stores'
 
 /**
  * A computer paired from a `codync://pair` link, reached on its own address by the main process's direct channel
@@ -34,16 +35,6 @@ function remoteError(e: unknown): HostError {
   return new HostError(error.status ?? 0, error.message ?? "Can't reach your computer.", error.presence ?? null, error.versionRefusal ?? null)
 }
 
-const toComputer = (info: RemoteComputerInfo, cached: Computer | undefined): Computer => ({
-  id: info.id,
-  name: info.name,
-  signKey: info.signKey,
-  boxKey: info.boxKey,
-  urls: info.urls,
-  cloud: info.cloud,
-  device: info.device ?? cached?.device ?? null,
-  color: cached?.color ?? null,
-})
 
 /**
  * Attaches every computer paired from a link, as SSH computers are attached: one `BotStore` each, kept in step with
@@ -51,22 +42,9 @@ const toComputer = (info: RemoteComputerInfo, cached: Computer | undefined): Com
  */
 export function useRemoteAttachments(app: AppModel) {
   useEffect(() => {
-    // computer id → the sign key it was attached with
-    const attached = new Map<string, string>()
-    const sync = (list: RemoteComputerInfo[]) => {
-      const live = new Map(list.map((c) => [c.id, c]))
-      for (const [id, info] of live) {
-        if (attached.get(id) === info.signKey) continue
-        const computer = toComputer(info, app.computers.find((c) => c.id === id))
-        app.attach(computer, new BotStore(computer, false, () => new RemoteTransport(id)))
-        attached.set(id, info.signKey)
-      }
-      for (const id of [...attached.keys()]) {
-        if (live.has(id)) continue
-        attached.delete(id)
-        app.detach(id)
-      }
-    }
+    const held: HeldRemoteStores<BotStore> = new Map()
+    const make = (computer: Computer) => new BotStore(computer, false, () => new RemoteTransport(computer.id))
+    const sync = (list: RemoteComputerInfo[]) => syncRemoteStores(list, held, app, make)
     void window.codync.remote.list().then(sync, () => sync([]))
     // Pairing and forgetting come through `remote:change` only, so the saved list Settings shows is kept here too.
     const off = window.codync.remote.onChange((list) => {
@@ -75,7 +53,8 @@ export function useRemoteAttachments(app: AppModel) {
     })
     return () => {
       off()
-      for (const id of attached.keys()) app.detach(id)
+      for (const [id, { store }] of held) if (app.store(id) === store) app.detach(id)
+      held.clear()
     }
   }, [app])
 }

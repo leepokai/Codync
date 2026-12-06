@@ -29,7 +29,7 @@ const windows = process.platform === 'win32'
 const { values: flags } = parseArgs({
   options: {
     shared: { type: 'boolean' }, sandbox: { type: 'boolean' }, name: { type: 'string' },
-    cloud: { type: 'boolean' }, 'local-cloud': { type: 'boolean' }, onboarding: { type: 'boolean' }, cdp: { type: 'boolean' }, headed: { type: 'boolean' }, list: { type: 'boolean' }, prune: { type: 'boolean' },
+    cloud: { type: 'boolean' }, 'local-cloud': { type: 'boolean' }, onboarding: { type: 'boolean' }, cdp: { type: 'boolean' }, headed: { type: 'boolean' }, list: { type: 'boolean' }, prune: { type: 'boolean' }, 'client-only': { type: 'boolean' },
   },
 })
 
@@ -199,33 +199,43 @@ async function sandbox() {
   // through Claude's status line is the only reading, whatever this machine's account has used (host/src/usage).
   if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
   const out = openSync(log, 'a')
-  hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
-  hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))
-  hostProcess.on('exit', (code) => {
-    if (stopping) return
-    console.error(`The sandbox host stopped (exit ${code}). See ${log}`)
-    stop(1)
-  })
-  for (let tries = 0; !(await answers(port)); tries++) {
-    if (stopping) return
-    if (tries === 60) {
-      console.error(`The sandbox host didn't answer within 30 seconds. See ${log}`)
-      return stop(1)
+  // --client-only: this app starts no host of its own, so it pairs a remote computer instead; the sandbox port is
+  // still exported for the pairing hints below, but nothing listens on it.
+  if (!flags['client-only']) {
+    hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
+    hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))
+    hostProcess.on('exit', (code) => {
+      if (stopping) return
+      console.error(`The sandbox host stopped (exit ${code}). See ${log}`)
+      stop(1)
+    })
+    for (let tries = 0; !(await answers(port)); tries++) {
+      if (stopping) return
+      if (tries === 60) {
+        console.error(`The sandbox host didn't answer within 30 seconds. See ${log}`)
+        return stop(1)
+      }
+      await delay(500)
     }
-    await delay(500)
   }
 
   const cdp = flags.cdp ? port + 10000 : null
   const command = `CODYNC_HOME="${home}" "${host}"`
   console.log(`\nCodync Dev (${name}): a sandbox on port ${port}, data in ${home}${cloud.note}`)
-  console.log(`  pair a phone or simulator  ${command} pair --port ${port}`)
-  if (process.platform === 'darwin') console.log(`  its iPhone simulator       ${simulatorHint(name)}`)
-  console.log(`  terminal UI                ${command} tui --port ${port}`)
+  if (flags['client-only']) console.log('  client-only                this app runs no host; paste a codync://pair link')
+  else {
+    console.log(`  pair a phone or simulator  ${command} pair --port ${port}`)
+    if (process.platform === 'darwin') console.log(`  its iPhone simulator       ${simulatorHint(name)}`)
+    console.log(`  terminal UI                ${command} tui --port ${port}`)
+  }
   if (cdp) console.log(`  DevTools protocol          127.0.0.1:${cdp}`)
   for (const hint of cloud.hints) console.log(hint)
   console.log('')
   const appEnv = {
-    ...childEnv(), CODYNC_HOME: home, CODYNC_PORT: String(port), ...cloud.appEnv,
+    ...childEnv(), CODYNC_HOME: home,
+    // A client-only run leaves CODYNC_PORT unset, so nothing in the app goes looking for a host that isn't there.
+    ...(flags['client-only'] ? { CODYNC_CLIENT_ONLY: '1' } : { CODYNC_PORT: String(port) }),
+    ...cloud.appEnv,
     ...(cdp ? { CODYNC_REMOTE_DEBUG: String(cdp) } : {}),
     // An e2e sandbox keeps its windows off the screen unless asked to show them (src/main/headless.ts).
     ...(headless ? { CODYNC_HEADLESS: '1' } : {}),

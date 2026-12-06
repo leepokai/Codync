@@ -22,9 +22,11 @@ export const baseURL = `http://127.0.0.1:${port}`
 
 /**
  * This app runs no host: it only reaches computers paired from a `codync://pair` link.
- * `CODYNC_CLIENT_ONLY=1` (or `true`) turns it on for a dev run; the remote-client build always does.
+ * `CODYNC_CLIENT_ONLY=1` (or `true`) turns it on for a dev run; the remote-client build always does. The flag wins
+ * over `CODYNC_PORT`, which the sandbox launcher always sets: asking for no host and then being given one is the
+ * one thing this must not do.
  */
-export const clientOnly = !devPort && /^(1|true|yes)$/i.test(process.env.CODYNC_CLIENT_ONLY ?? '')
+export const clientOnly = /^(1|true|yes)$/i.test(process.env.CODYNC_CLIENT_ONLY ?? '')
 
 interface Health {
   environment?: string

@@ -73,6 +73,9 @@ const SILENCE = 75_000
 const DIRECT_HEARTBEAT = 15_000
 const DIRECT_SILENCE = 45_000
 const HANDSHAKE = 10_000
+/** A socket that never opens: a blackholed address would otherwise wait out the call's whole timeout, before the
+ *  handshake timer (`HANDSHAKE`) has even started. */
+const CONNECT = 8_000
 /** Nothing has used it for this long: let go of it. */
 const IDLE = 15_000
 /** How this end closes a socket it gave up on. A WebSocket client may send only 1000 or 3000–4999 (1011 throws). */
@@ -217,6 +220,12 @@ export class RelayChannel {
     this.socket = socket
     this.state = 'connecting'
     this.heard = Date.now()
+    if (socket.readyState === WebSocket.CONNECTING) {
+      const connectTimer = setTimeout(() => this.socket === socket && socket.readyState === WebSocket.CONNECTING && socket.close(BROKEN), CONNECT)
+      socket.addEventListener('open', () => clearTimeout(connectTimer))
+      socket.addEventListener('close', () => clearTimeout(connectTimer))
+      socket.addEventListener('error', () => clearTimeout(connectTimer))
+    }
     socket.addEventListener('message', (e) => {
       if (this.socket !== socket) return
       // A bug here must cost this socket, not the app (an uncaught error in the main process stops it with a dialog).

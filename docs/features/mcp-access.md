@@ -123,9 +123,11 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
   holds it open with a WebSocket to the account's relay Durable Object, which the host pushes `assistant.task` frames
   to as tasks change ([relay §7.9](../reference/remote-relay.md#79-cloud-assistantmcp-connector)), so nothing polls and
   the DO stays hibernatable.
-- **Checks**: the task methods go through the same access checks, levels, audit log and analytics (`mcp_call`) as
-  the tools. Polls (`tasks_get`, `tasks_watch`, `tasks_listen`) count in a bucket of their own (60 a minute), so
-  following a task never uses up the calls that do something.
+- **Checks**: the task methods go through the same access checks and levels as the tools; answering or cancelling a
+  thread's task needs the threads scope, as reading it does. Polls (`tasks_get`, `tasks_watch`, `tasks_listen`) count
+  in a bucket of their own (60 a minute), so following a task never uses up the calls that do something; a poll
+  that answered leaves no audit line and no `mcp_call` / `assistant_tool` event (refused ones do). A local listen
+  over that bucket waits and asks again instead of ending.
 - **Clients**: Claude Code (2.1.332+, interactive sessions; `-p` runs turn Tasks off) declares it on tool calls,
   polls `tasks/get` at our interval, and shows a choice card as its own input form. Verified end to end. It doesn't
   listen yet. The client matrix also lists Claude (web), Glean, MCPJam and agentgateway. ChatGPT, Cursor and VS Code

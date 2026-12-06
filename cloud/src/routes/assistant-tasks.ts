@@ -171,10 +171,19 @@ export async function listen(
     ended_();
   }
 
-  /** Asks a computer to follow (or keep following) its share of the tasks; its answer is where each stands. */
+  /**
+   * Asks a computer to follow (or keep following) its share of the tasks; its answer is where each stands, and the
+   * ids that are no longer the assistant's tasks (`gone`, by their ids here).
+   */
   const register = async (computer: Computer, sub: string, ids: string[]) => {
-    const r = (await ask(computer, "tasks_listen", { sub, tasks: ids })) as { tasks?: Task[] };
-    return (r.tasks ?? []).map((t) => wrapped(computer, t) as Task);
+    const r = (await ask(computer, "tasks_listen", { sub, tasks: ids })) as { tasks?: Task[]; gone?: unknown[] };
+    const gone = (r.gone ?? []).filter((g): g is string => typeof g === "string").map((g) => `${computer.id}.${g}`);
+    return { tasks: (r.tasks ?? []).map((t) => wrapped(computer, t) as Task), gone };
+  };
+  /** Stops following tasks that are no longer the assistant's: the stream ends once none is left. */
+  const drop = (gone: string[]) => {
+    for (const g of gone) live.delete(g);
+    if (open && acknowledged && !live.size) finish();
   };
 
   const joined = await Promise.all(
@@ -183,7 +192,7 @@ export async function listen(
       // Listening first: no change between the computer's answer and the socket is missed.
       const ws = await socket(c, computer, sub, (task) => notify(wrapped(computer, task) as Task));
       if (ws) sockets.push(ws);
-      const tasks = await register(computer, sub, ids).catch(() => [] as Task[]);
+      const { tasks } = await register(computer, sub, ids).catch(() => ({ tasks: [] as Task[] }));
       return { computer, sub, ids, tasks };
     }),
   );
@@ -217,7 +226,11 @@ export async function listen(
     setInterval(() => {
       for (const j of joined) {
         const still = j.ids.filter((hostId) => live.has(`${j.computer.id}.${hostId}`));
-        if (still.length) register(j.computer, j.sub, still).then((tasks) => tasks.forEach(notify), () => {});
+        if (!still.length) continue;
+        register(j.computer, j.sub, still).then(({ tasks, gone }) => {
+          tasks.forEach(notify);
+          drop(gone);
+        }, () => {});
       }
     }, RENEW_MS),
   );

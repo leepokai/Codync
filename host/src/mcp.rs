@@ -2,6 +2,7 @@
 //! creates bots and changes any bot's setup, and `computer` operates the desktop, when enabled. Calls go through authenticated loopback
 //! HTTP to the running host, which owns delegation and screen control.
 
+use crate::LockExt;
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -18,6 +19,8 @@ pub use local::serve_local;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
+/// The protocol versions the `codync` server speaks, newest first (`server/discover`).
+const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", PROTOCOL_VERSION, "2025-03-26"];
 
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
@@ -171,7 +174,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                 }
                 // Stateless clients (2026-07-28) ask this instead of `initialize`; the `codync` server alone speaks it.
                 "server/discover" if matches!(server, Server::Network) => Ok((
-                    json!({"resultType": "complete", "supportedVersions": tasks::VERSIONS,
+                    json!({"resultType": "complete", "supportedVersions": VERSIONS,
                         "capabilities": capabilities(server), "instructions": instructions,
                         "_meta": {"io.modelcontextprotocol/serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")}}}),
                     None,
@@ -327,20 +330,30 @@ async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> (
 }
 
 /// Who calls the host's `agentCall` from this server: its session (learned from `params`' `_meta` or its agent's
-/// files) and the outside app's token, when it has one.
+/// files) and the outside app's token, when it has one. A call whose `_meta` names no session (a Tasks method of a
+/// client that names it on `tools/call` only) is from the last session this process served, so its tasks stay its own.
 async fn network_body(client: &str, params: &Value) -> Value {
     // This server's process, with a nonce so a reused pid never takes over another's session.
     static PROCESS: LazyLock<String> =
         LazyLock::new(|| format!("{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
+    static LAST_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let kind = codync_network::AgentKind::of_mcp_client(client);
     let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
     // Claude Code's session is read from its registry: file work, off the async workers.
     let looked = tokio::task::spawn_blocking(move || {
         codync_network::sessions::session_id(kind, |k| std::env::var(k).ok(), &meta)
     });
+    let session = {
+        let found = looked.await.unwrap_or_default();
+        let mut last = LAST_SESSION.locked();
+        if found.is_some() {
+            last.clone_from(&found);
+        }
+        found.or_else(|| last.clone())
+    };
     let caller = crate::network::sessions::Caller {
         kind,
-        session: looked.await.unwrap_or_default(),
+        session,
         process: PROCESS.clone(),
         cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
     };

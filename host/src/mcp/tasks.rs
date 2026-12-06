@@ -9,8 +9,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 pub use crate::chat::team::control::tasks::{EXTENSION, declared};
 
-/// The protocol versions the `codync` server speaks, newest first (`server/discover`).
-pub const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
 const SUBSCRIPTION: &str = "io.modelcontextprotocol/subscriptionId";
 /// The longest one `tasks_watch` waits (the host's own limit for a session here).
 const WATCH_SECS: u64 = crate::chat::team::mailbox::WAIT_MAX_SECS;
@@ -31,18 +29,31 @@ fn refused(text: &str) -> Value {
     json!({"code": if invalid { -32602 } else { -32000 }, "message": text})
 }
 
+/// A refusal that only says to call less often: a listen waits and asks again rather than end.
+fn rate_limited(error: &Value) -> bool {
+    error["message"].as_str().is_some_and(|m| m.contains("(code: rate_limited)"))
+}
+
 /// The host wasn't reached, or said nothing it could: worth asking again, unlike a refusal.
 struct Unreached(String);
 
-/// One of the extension's methods through the host's `agentCall`, as `tool`.
+impl From<Unreached> for Value {
+    fn from(Unreached(why): Unreached) -> Self {
+        json!({"code": -32603, "message": format!("can't reach the Codync host: {why}")})
+    }
+}
+
+/// One of the extension's methods through the host's `agentCall`, as `tool`, for the session the request's `params`
+/// name (as its `tools/call` did).
 async fn host(
     port: u16,
     token: &str,
     client: &str,
+    params: &Value,
     tool: &str,
     args: Value,
 ) -> Result<Result<Value, Value>, Unreached> {
-    let mut body = network_body(client, &Value::Null).await;
+    let mut body = network_body(client, params).await;
     body["name"] = tool.into();
     body["arguments"] = args;
     body["tasks"] = true.into();
@@ -70,12 +81,7 @@ pub(super) async fn method(port: u16, token: &str, client: &str, method: &str, p
         }
         _ => ("tasks_cancel", json!({"taskId": params["taskId"]})),
     };
-    let mut v = match host(port, token, client, tool, args).await {
-        Ok(answer) => answer?,
-        Err(Unreached(why)) => {
-            return Err(json!({"code": -32603, "message": format!("can't reach the Codync host: {why}")}));
-        }
-    };
+    let mut v = host(port, token, client, params, tool, args).await??;
     v["resultType"] = "complete".into();
     Ok(v)
 }
@@ -103,12 +109,7 @@ pub(super) async fn listen(
     let first = if wanted.is_empty() {
         json!({"tasks": []})
     } else {
-        match host(port, token, client, "tasks_watch", json!({"tasks": wanted, "waitSecs": 0})).await {
-            Ok(answer) => answer?,
-            Err(Unreached(why)) => {
-                return Err(json!({"code": -32603, "message": format!("can't reach the Codync host: {why}")}));
-            }
-        }
+        host(port, token, client, params, "tasks_watch", json!({"tasks": wanted, "waitSecs": 0})).await??
     };
     let mut watching = Vec::new();
     let tasks = first["tasks"].as_array().cloned().unwrap_or_default();
@@ -120,13 +121,15 @@ pub(super) async fn listen(
         let started = tokio::time::Instant::now();
         let args = json!({"tasks": watching.iter().map(|(id, cursor)| json!({"taskId": id, "cursor": cursor})).collect::<Vec<_>>(),
             "waitSecs": WATCH_SECS});
-        match host(port, token, client, "tasks_watch", args).await {
+        match host(port, token, client, params, "tasks_watch", args).await {
             Ok(Ok(v)) => {
                 let gone: Vec<&str> = v["gone"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 watching.retain(|(id, _)| !gone.contains(&id.as_str()));
                 follow(v["tasks"].as_array().map_or(&[][..], Vec::as_slice), &mut watching, &notify);
             }
-            // Refused (revoked, rate limited…): the stream ends with why.
+            // Over the calls a minute (other streams, polls): the tasks still run, so it asks again later.
+            Ok(Err(error)) if rate_limited(&error) => tokio::time::sleep(RETRY).await,
+            // Refused otherwise (revoked, gone…): the stream ends with why.
             Ok(Err(error)) => return Err(error),
             Err(Unreached(_)) => tokio::time::sleep(RETRY).await,
         }

@@ -172,11 +172,32 @@ async fn a_watch_answers_what_changed_since_its_cursors_and_what_is_gone() {
     assert_eq!(code(&call(&hub, &a, "tasks_listen", &listen).await.unwrap_err()), Code::InvalidRequest);
 }
 
-#[test]
-fn polling_counts_apart_from_the_calls_that_do_something() {
+#[tokio::test]
+async fn polling_counts_apart_from_the_calls_that_do_something() {
     use crate::chat::team::control::access::{class, follows_tasks};
     assert!(follows_tasks("tasks_get") && follows_tasks("tasks_watch") && !follows_tasks("tasks_cancel"));
     for tool in ["tasks_get", "tasks_update", "tasks_cancel", "tasks_watch", "tasks_listen"] {
         assert!(class(tool, &Value::Null).is_some() && method(tool), "{tool}");
     }
+    // A poll that answered leaves no line in the audit; a refused one does.
+    let hub = hub();
+    let (a, id) = launched(&hub);
+    call(&hub, &a, "tasks_get", &json!({"taskId": id})).await.unwrap();
+    call(&hub, &a, "tasks_watch", &json!({"tasks": [id], "waitSecs": 0})).await.unwrap();
+    let audit = || hub.store.kv_get("mcp.audit").unwrap_or_default();
+    assert!(!audit().contains("tasks_"), "{}", audit());
+    call(&hub, &a, "tasks_get", &json!({"taskId": "f".repeat(64)})).await.unwrap_err();
+    assert!(audit().contains("tasks_get"), "{}", audit());
+}
+
+#[tokio::test]
+async fn without_the_threads_scope_a_thread_task_is_neither_answered_nor_cancelled() {
+    let hub = hub();
+    let (a, id) = launched(&hub);
+    let unscoped = Principal { scopes: vec![], ..a.clone() };
+    for tool in ["tasks_update", "tasks_cancel"] {
+        let args = json!({"taskId": id, "inputResponses": {"x": {"action": "accept"}}});
+        assert_eq!(code(&call(&hub, &unscoped, tool, &args).await.unwrap_err()), Code::NotFound, "{tool}");
+    }
+    assert_eq!(call(&hub, &a, "tasks_get", &json!({"taskId": id})).await.unwrap()["status"], "working");
 }

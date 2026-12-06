@@ -6,7 +6,7 @@
 //! `tasks_watch` (the stdio server's listen) and `tasks_listen` (the cloud's) follow it. Only the caller that made a
 //! task ever finds it.
 
-use super::access::{ACT_DIRECTLY, Code, Refusal, within};
+use super::access::{ACT_DIRECTLY, Code, Refusal, Scope, within};
 use super::clients::Principal;
 use super::threads::{self, not_own};
 use super::{Caller, denied, invalid, text};
@@ -141,6 +141,15 @@ fn load(hub: &Hub, p: &Principal, id: &str) -> Result<Record> {
     let record: Record =
         hub.store.kv_get(&format!("{RECORDS}{id}")).and_then(|v| serde_json::from_str(&v).ok()).ok_or_else(gone)?;
     if record.owner != owner(p) || now_ms() - record.created > TTL_MS {
+        return Err(gone());
+    }
+    Ok(record)
+}
+
+/// `p`'s task `id`, to act on: a thread's only while `p` still has the threads scope, as for reading it.
+fn load_to_act(hub: &Hub, p: &Principal, id: &str) -> Result<Record> {
+    let record = load(hub, p, id)?;
+    if matches!(record.work, Work::Thread { .. }) && !p.may(Scope::Threads) {
         return Err(gone());
     }
     Ok(record)
@@ -285,7 +294,7 @@ fn delivered(hub: &Hub, p: &Principal, id: &str, task: &Value) {
 /// `thread_pending`'s `answer`. Keys that aren't open, and declined or cancelled requests, are left alone.
 pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let id = text(args, "taskId")?;
-    let record = load(hub, me.principal, id)?;
+    let record = load_to_act(hub, me.principal, id)?;
     let Some(responses) = args["inputResponses"].as_object().filter(|r| !r.is_empty()) else {
         return Err(invalid("inputResponses: the answers to the task's inputRequests, by key"));
     };
@@ -318,7 +327,7 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
 /// workflow's run, another bot's request) and a message to a bot are never stopped from here.
 pub async fn cancel(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let id = text(args, "taskId")?;
-    let record = load(hub, me.principal, id)?;
+    let record = load_to_act(hub, me.principal, id)?;
     let Work::Thread { bot, task } = &record.work else {
         return Err(denied(format!(
             "this task is a routine's or a workflow's run, or a message to a bot: only the user stops it. {ACT_DIRECTLY}"

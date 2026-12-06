@@ -106,7 +106,10 @@ pub async fn call(
     // Every cloud assistant is filed under the one cloud row; `via` names which.
     let client = if principal.is_cloud() { clients::CLOUD } else { principal.id.as_str() };
     let who = json!({"client": client, "via": principal.via});
-    keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
+    // A poll that answered is no call to remember: only the calls that did something, and refusals, fill the audit.
+    if !(access::follows_tasks(tool) && outcome.is_ok()) {
+        keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
+    }
     match shape {
         tasks::Shape::Task => tasks::of_result(hub, principal, tool, args, outcome?),
         tasks::Shape::Result => outcome,

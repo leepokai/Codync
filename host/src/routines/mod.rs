@@ -76,7 +76,7 @@ pub enum Status {
 }
 
 impl Status {
-    pub fn active(self) -> bool {
+    fn active(self) -> bool {
         matches!(self, Self::Pending | Self::Starting | Self::Running | Self::Recovering)
     }
 }

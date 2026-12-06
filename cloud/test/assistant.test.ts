@@ -390,6 +390,17 @@ describe("tasks (the Tasks extension)", () => {
     ws.ws.close();
   });
 
+  it("passes a client's answers to its task's inputRequests on to the computer", async () => {
+    const token = await oauthToken("user_task_update");
+    const host = await owned("user_task_update", "desk");
+    const ws = await hostSocket(host);
+    const inputResponses = { card1: { action: "accept", content: { option: "Ship it" } } };
+    const update = rpc(token, "tasks/update", { taskId: `${host.cid}.${HOST_TASK}`, inputResponses, _meta: TASKS });
+    expect(await answers(ws, { ok: true, result: {} })).toMatchObject({ tool: "tasks_update", args: { taskId: HOST_TASK, inputResponses } });
+    expect((await update).body.result).toMatchObject({ resultType: "complete" });
+    ws.ws.close();
+  });
+
   it("refuses a listen for tasks from a client that didn't declare the extension", async () => {
     const token = await oauthToken("user_listen_plain");
     const r = await rpc(token, "subscriptions/listen", { notifications: { taskIds: ["x"] } });

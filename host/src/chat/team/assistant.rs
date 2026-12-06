@@ -122,7 +122,9 @@ pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     // The cloud passes on whether the assistant's client takes tasks on this call (the Tasks extension).
     let shape = Shape::of(call["tasks"] == true);
     let done = cloud_call(hub, user, &app, tool, &call["args"], shape).await;
-    crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Cloud, tool, cloud_outcome(&done));
+    if counts(tool, &done) {
+        crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Cloud, tool, cloud_outcome(&done));
+    }
     match done {
         Ok(result) => json!({"t": "assistant.result", "id": id, "ok": true, "result": result}),
         Err(e) => {
@@ -250,12 +252,17 @@ pub async fn local_call(
     shape: Shape,
 ) -> Result<Value> {
     let done = session_call(hub, caller, token, tool, args, shape).await;
-    // Its MCP server's own acknowledgment, not a tool the agent called.
-    if tool != super::mailbox::ACK_TOOL {
+    if counts(tool, &done) {
         let outcome = if done.is_ok() { ToolOutcome::Ok } else { ToolOutcome::Failed };
         crate::analytics::assistant_tool(hub, crate::analytics::ToolCaller::Session, tool, outcome);
     }
     done
+}
+
+/// Whether a call counts as an `assistant_tool` event: not its MCP server's own acknowledgment (no tool the agent
+/// called), nor a task poll that answered (one every few seconds while a task runs).
+fn counts(tool: &str, done: &Result<Value>) -> bool {
+    tool != super::mailbox::ACK_TOOL && !(super::control::access::follows_tasks(tool) && done.is_ok())
 }
 
 async fn session_call(

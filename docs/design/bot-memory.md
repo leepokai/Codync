@@ -197,7 +197,7 @@ per CJK character, one per four Latin characters.
 | Layer | Folder | Default | Scope |
 |---|---|---|---|
 | **Yours** | `<data>/shared-memory/` | On, unless the user turns it off for a bot | Shared by all bots |
-| **This bot** | `<data>/bots/<id>/bot-memory/` | Always on | One bot; wins over "yours" when they conflict |
+| **This bot** | `<data>/bots/<id>/bot-memory/` | On; off only beside the harness's own memory (`codyncMemory`) | One bot; wins over "yours" when they conflict |
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming
 tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past a cap is marked in the opening and the apps, never cut.
@@ -276,7 +276,7 @@ Source policy for dreaming:
 
 **Schedule.**
 
-- It runs after 20 idle minutes or 15 queued user messages, unless the bot sets its own (`dreamIdleMinutes`, `dreamBatch`). A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
+- It runs after 20 idle minutes or 15 queued user messages, unless the user picks the bot's own (`dreamIdleMinutes`, `dreamBatch`), on the model the user picks (`dreamModel`, Auto by default), and not at all while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
@@ -539,8 +539,8 @@ The user can keep it on per bot, for example to share the auto-memory directory 
 sessions in the terminal. The switch sits on the memory screen with an info button on what it costs: the bot may
 remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach Claude
 Code's notes. Codync then shows the folder's `MEMORY.md` read-only, so it isn't unseen. The same switch covers
-Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. Using it instead of Codync's memory is planned:
-[harness memory](../plans/harness-memory.md).
+Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. With it on, Codync's memory can go off so the harness's is
+the bot's only one: [harness memory](../plans/harness-memory.md).
 
 The adapter passes `claudeCode.options.settings` and `.env` through untouched, so these settings reach the SDK.
 
@@ -573,6 +573,8 @@ build.
   read-only since 2.21.0 (the owner's call: the user changes memory by telling the bot).
 - **The dream log** (added green, archived red) with an info button saying what dreaming does.
 - **The harness's own memory switch** in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
+- **"Codync's memory"** beside it, only while the harness's is on, and **"Remember things about you"** (`rememberPerson`), both on by default.
+- **Dreaming's settings** above the dream log: Model, Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).
 - **Notes** under each layer's facts: name, description, size and date, an over-cap mark, and a view to read one.
 - **In the chat**, only an editable handoff draft at rollover, folding to one line once sent; compactions and a

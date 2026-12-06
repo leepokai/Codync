@@ -19,6 +19,15 @@ onFlowComplete:
     file: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
+# On a narrow phone the details tabs run past the edge: swipe the strip until Settings shows.
+- repeat:
+    times: 3
+    while:
+      notVisible: "Settings"
+    commands:
+      - swipe:
+          from: "Library"
+          direction: LEFT
 - tapOn: "Settings"
 # iOS reads the switch row as one element, its title then its detail.
 - scrollUntilVisible:

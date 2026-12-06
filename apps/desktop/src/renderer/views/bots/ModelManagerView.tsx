@@ -271,9 +271,10 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
         (key, outcome) => setOutcomes((o) => ({ ...o, [key]: outcome })),
       )
     } finally {
-      analytics.track({ event: 'bot_manager_paused', ...tally, paused })
       batch.done()
       setApplying(false)
+      // After the run is released, as `apply` does: even a throwing tracker cannot leave the sheet busy.
+      analytics.track({ event: 'bot_manager_paused', ...tally, paused })
     }
   }
 

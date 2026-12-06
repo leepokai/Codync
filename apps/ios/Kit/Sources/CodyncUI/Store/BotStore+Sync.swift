@@ -224,6 +224,7 @@ extension BotStore {
         iconsRevision = -1
         composerDrafts = [:]
         persistComposerDrafts()
+        removeComposerFiles { _ in true }
         bots = [:]
         entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
         threadEntries = [:]

@@ -72,7 +72,7 @@ export class BotSync extends BotMirror {
 
   retire() {
     this.retired = true
-    this.composerDrafts.retire()
+    this.retireDrafts()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.onRosterChanged = null
@@ -335,7 +335,7 @@ export class BotSync extends BotMirror {
         for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
       case 'botDeleted':
-        this.composerDrafts.removeBot(event.id)
+        this.forgetDrafts(event.id)
         this.bots.delete(event.id)
         this.entries.delete(event.id)
         this.floors.delete(event.id)
@@ -436,7 +436,7 @@ export class BotSync extends BotMirror {
   private resetMirror() {
     this.iconsRevision = -1
     this.applyIcons({})
-    this.composerDrafts.clear()
+    this.clearDrafts()
     this.bots = new Map()
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))
     this.selection = null

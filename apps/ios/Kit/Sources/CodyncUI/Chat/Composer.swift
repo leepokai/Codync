@@ -37,8 +37,6 @@ struct Composer: View {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
     }
-    /// Files going out with the next message.
-    @State private var files: [OutgoingFile] = []
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -49,6 +47,8 @@ struct Composer: View {
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
+    /// Files going out with the next message, kept with the draft.
+    private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
     /// The task a thread's box writes to.
     private var threadTask: WorkTask? { thread.flatMap { thread in bot?.work.first { $0.id == thread.taskId } } }
     /// The turn its Stop is for: the chat's own, or the thread's task while it runs.
@@ -388,7 +388,7 @@ struct Composer: View {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
-                            files.removeAll { $0.id == file.id }
+                            model.removeComposerFile(file.id, for: draftKey)
                         }
                     }
                 }
@@ -409,16 +409,16 @@ struct Composer: View {
     /// Adds what fits; returns how many were added.
     @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
         guard canAttach else { return 0 }
-        var added = 0
+        var added: [OutgoingFile] = []
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
-            files.append(file)
-            added += 1
+            added.append(file)
         }
-        return added
+        model.addComposerFiles(added, for: draftKey)
+        return added.count
     }
 
     /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
@@ -490,9 +490,8 @@ struct Composer: View {
         model.setComposerDraft(draft, for: draftKey)
         withAnimation(Motion.reduced(Motion.conversation, reduceMotion)) {
             guard model.sendComposerDraft(to: botId, draft: draftKey, replyTo: artifact?.replyQuote ?? replyingTo,
-                                          files: files, thread: thread) else { return }
+                                          thread: thread) else { return }
             draft = ""
-            files = []
             replyingTo = nil
         }
     }

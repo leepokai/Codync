@@ -1619,6 +1619,7 @@
   "Couldn't reach Gemini.": "Gemini에 연결할 수 없었습니다.",
   "Couldn't reach OpenAI.": "OpenAI에 연결할 수 없었습니다.",
   "Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.": "이 기기에 초안을 저장하지 못했습니다. 텍스트는 그대로 있습니다. 보내거나 복사할 때까지 이 창을 열어 두세요.",
+  "Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.": "이 기기에 초안의 파일을 보관할 수 없습니다. 파일은 아직 여기 있습니다. 보낼 때까지 이 창을 열어 두세요.",
   "Couldn't start the call audio.": "통화 오디오를 시작하지 못했습니다.",
   "Create a bot in Codync to get started.": "시작하려면 Codync에서 봇을 만드세요.",
   "Create routine": "루틴 만들기",

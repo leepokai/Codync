@@ -1619,6 +1619,7 @@
   "Couldn't reach Gemini.": "Не удалось подключиться к Gemini.",
   "Couldn't reach OpenAI.": "Не удалось подключиться к OpenAI.",
   "Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.": "Не удалось сохранить черновик на этом устройстве. Текст никуда не делся: не закрывайте окно, пока не отправите его или не скопируете.",
+  "Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.": "Не удалось сохранить файлы черновика на этом устройстве. Они всё ещё здесь; не закрывайте это окно, пока не отправите их.",
   "Couldn't start the call audio.": "Не удалось запустить звук звонка.",
   "Create a bot in Codync to get started.": "Чтобы начать, создайте бота в Codync.",
   "Create routine": "Создать рутину",

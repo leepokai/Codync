@@ -25,6 +25,8 @@ import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, ty
 import { Observable } from '../lib/observable'
 import { hostHasSections } from '../lib/roster-sections'
 import { ComposerDrafts } from '@shared/composer-drafts'
+import { DraftFiles, indexedDbShelf } from './draft-files'
+import { analytics } from './analytics'
 import { canLoadHistory } from '@shared/mirror-window'
 import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
@@ -119,6 +121,8 @@ export class BotMirror extends Observable {
   recoveryCode: RecoveryCode | null = null
   historyComplete = new Set<string>()
   readonly composerDrafts: ComposerDrafts
+  /** The files of each draft, kept with it as its text is. */
+  readonly draftFiles: DraftFiles
   lastError: string | null = null
   /** Set when `lastError` must not open the generic failure dialog. */
   quietError = false
@@ -168,7 +172,28 @@ export class BotMirror extends Observable {
     this.computer = computer
     this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${JSON.stringify([contextId, computer.id])}`,
       () => this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.")))
+    this.draftFiles = new DraftFiles(indexedDbShelf(JSON.stringify([contextId, computer.id])),
+      (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
+      () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
     this.loadCache()
+  }
+
+  // MARK: drafts (text and files together)
+
+  /** A deleted bot's drafts: its chat's, artifacts' and threads'. */
+  protected forgetDrafts(botId: string) {
+    this.composerDrafts.removeBot(botId)
+    this.draftFiles.removeBot(botId)
+  }
+
+  protected clearDrafts() {
+    this.composerDrafts.clear()
+    this.draftFiles.clear()
+  }
+
+  protected retireDrafts() {
+    this.composerDrafts.retire()
+    this.draftFiles.retire()
   }
 
   // MARK: derived

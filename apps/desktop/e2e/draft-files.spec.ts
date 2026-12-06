@@ -13,8 +13,28 @@ const openChat = async (page: Page, name: string) => {
   await expect(page.locator('.chat-view .composer-field .composer-input')).toBeVisible()
 }
 
-/** The renderer loaded again, as reopening the app does: what the box shows comes back from the saved drafts. */
-const reopen = async (page: Page) => {
+/** The names of the files the window's saved drafts hold (`draft-files.ts`'s IndexedDB shelf), those with `stamp`. */
+const savedFiles = (page: Page, stamp: number) => page.evaluate((stamp) => new Promise<string[]>((resolve, reject) => {
+  const opening = indexedDB.open('codync-draft-files')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const db = opening.result
+    const all = db.transaction('drafts').objectStore('drafts').getAll()
+    all.onerror = () => reject(all.error)
+    all.onsuccess = () => {
+      db.close()
+      resolve((all.result as { name: string }[][]).flat().map((f) => f.name).filter((n) => n.includes(String(stamp))).sort())
+    }
+  }
+}), stamp)
+
+/**
+ * The renderer loaded again, as reopening the app does: what the box shows comes back from the saved drafts. It waits
+ * until the drafts hold `saved` first: a save still being written when the page goes is lost, which a person reopening
+ * the app is never quick enough to see.
+ */
+const reopen = async (page: Page, stamp: number, saved: string[]) => {
+  await expect.poll(() => savedFiles(page, stamp), 'the draft is saved').toEqual([...saved].sort())
   await page.reload()
   await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
 }
@@ -25,7 +45,7 @@ const reopen = async (page: Page) => {
  */
 test('a chat draft keeps its files across chats and reopening until sent or removed', async () => {
   test.setTimeout(120_000)
-  const { page } = await attach()
+  const { browser, page } = await attach()
   const stamp = Date.now()
   const [first, second] = [`Draft files ${stamp}`, `Draft files other ${stamp}`]
   const ids: string[] = []
@@ -48,13 +68,13 @@ test('a chat draft keeps its files across chats and reopening until sent or remo
     await expect(chip(kept)).toBeVisible()
 
     // Reopened, both come back; one removed stays gone after the next reopening.
-    await reopen(page)
+    await reopen(page, stamp, [kept, removed])
     await openChat(page, first)
     await expect(chip(kept)).toBeVisible()
     await expect(chip(removed)).toBeVisible()
     await chip(removed).click()
     await expect(chip(removed)).toHaveCount(0)
-    await reopen(page)
+    await reopen(page, stamp, [kept])
     await openChat(page, first)
     await expect(chip(kept)).toBeVisible()
     await expect(chip(removed)).toHaveCount(0)
@@ -68,10 +88,11 @@ test('a chat draft keeps its files across chats and reopening until sent or remo
       const { entries } = await api<{ entries: unknown[] }>(page, 'history', { botId: ids[0], limit: 10 })
       return JSON.stringify(entries).includes(kept)
     }, { timeout: 20_000 }).toBe(true)
-    await reopen(page)
+    await reopen(page, stamp, [])
     await openChat(page, first)
     await expect(chip(kept)).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
   }
 })

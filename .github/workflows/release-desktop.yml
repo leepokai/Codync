@@ -325,6 +325,8 @@ jobs:
             else
               # The test certificate is self-signed: trust the signer the signature carries, which still
               # checks that the signature covers these exact bytes.
+              # extract-signature refuses to overwrite the previous installer's file.
+              rm -f "$RUNNER_TEMP/sig.pem"
               osslsigncode extract-signature -pem -in "$f" -out "$RUNNER_TEMP/sig.pem"
               openssl pkcs7 -in "$RUNNER_TEMP/sig.pem" -print_certs -out "$RUNNER_TEMP/signer.pem"
               osslsigncode verify -in "$f" -CAfile "$RUNNER_TEMP/signer.pem"

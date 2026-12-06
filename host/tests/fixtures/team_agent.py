@@ -126,12 +126,11 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.split("\n\n")[-1] == "REPORT":
-        response = mcp_call("chat", "send_message", {"text": "Report for the user"})
         if "Your final reply goes back to" in text:
-            assert response.get("isError"), response
-            assert "requesting bot" in response["content"][0]["text"]
+            # A request is a task in the bot's box, and its thread has no send_message.
             reply = "Answer for the requesting bot"
         else:
+            response = mcp_call("chat", "send_message", {"text": "Report for the user"})
             assert not response.get("isError"), response
             response = mcp_call("chat", "send_message", {"text": "Second report for the user"})
             assert not response.get("isError"), response

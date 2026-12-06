@@ -299,9 +299,9 @@ pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carrie
 pub enum Retired {
     /// Every session sat unused for its [`IdleStop`].
     Idle,
-    /// A routine run ended with no other session open.
+    /// A thread's turn (a routine's run among them) ended with no other session open.
     RoutineFinished,
-    /// A routine run ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
+    /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.

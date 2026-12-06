@@ -6,7 +6,6 @@ use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reac
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
-use crate::chat::team::no_reply;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
@@ -130,20 +129,9 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         self.begin_task_source();
-        // A routine run keeps the turn its notice took when it began (`Routines::begin`).
-        let run_turn = self
-            .active_routine
-            .as_ref()
-            .and_then(|id| self.hub.store.entry(&crate::routines::notice_id(id)))
-            .map(|e| e.turn)
-            .filter(|t| *t > 0);
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
-            || {
-                run_turn.unwrap_or_else(|| {
-                    // A resumed turn (hidden) carries on in the one that was cut off.
-                    self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
-                })
-            },
+            // A resumed turn (hidden) carries on in the one that was cut off.
+            || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
             |e| e.turn,
         );
         for id in entry_ids {
@@ -225,20 +213,13 @@ impl Actor {
             self.sync_fast_mode(&sid).await;
         }
         if hidden && self.session_fresh {
-            // A new session must never silently repeat an interrupted routine, and has nothing to compact.
+            // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             self.compacting = None;
             self.raw_prompt = false;
-            self.finish_routine(
-                crate::routines::Status::Interrupted,
-                Some("The agent could not reload this run's saved session".into()),
-                None,
-            );
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);
-            if self.routine_completion.is_none() {
-                self.set_inflight(false);
-            }
+            self.set_inflight(false);
             self.hub.end_turn(&self.cfg.id);
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
@@ -297,10 +278,6 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
         let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
-        if let Some(id) = &self.active_routine {
-            self.hub.routines.mark_started(&self.hub.store, id)?;
-            self.set_inflight(true);
-        }
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
         if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
             self.note_version(&version);
@@ -463,9 +440,7 @@ impl Actor {
         let stopped = self.stop_requested || cancelled;
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
-        let routine = self.active_routine.is_some();
-        let grouped = self.active_group.is_some() || routine || self.active_workflow.is_some();
-        let delegated = self.active_request.is_some();
+        let grouped = self.active_group.is_some() || self.active_workflow.is_some();
         let sent = std::mem::take(&mut self.sent);
         let reacted = std::mem::take(&mut self.reacted);
         if !sent.is_empty() {
@@ -481,16 +456,13 @@ impl Actor {
         {
             let text = e.data["text"].as_str().map(str::to_owned);
             // A pass stays in the trace: neither a room nor the user sees it (a bot request's reply goes back as it
-            // is, from a thread too). A routine's pass may follow a line of text — in its chat or in the box — and the
-            // run still says nothing.
+            // is, from a thread too). A routine's pass may follow a line of text and the run still says
+            // nothing.
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
             if self.in_request() || !text.as_deref().is_none_or(pass) {
-                // A bot request's answer belongs to the bot that sent it and the exchange notice.
-                if !delegated {
-                    e.data["final"] = true.into();
-                    self.hub.set_entry(&id, &e.data);
-                }
+                e.data["final"] = true.into();
+                self.hub.set_entry(&id, &e.data);
                 final_text = text;
             }
         }
@@ -531,13 +503,6 @@ impl Actor {
         if done.is_ok() && stop_reason == "end_turn" {
             self.agent_answered();
         }
-        let reply = if stopped {
-            Err(no_reply::stopped())
-        } else if stop_reason != "end_turn" {
-            Err(no_reply::did_not_finish(&stop_reason))
-        } else {
-            final_text.clone().filter(|s| !s.trim().is_empty()).ok_or_else(no_reply::no_text)
-        };
         if let Some(step) = self.active_workflow.clone() {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
@@ -557,20 +522,6 @@ impl Actor {
                 self.set_session(Some(&slot), None);
             }
         }
-        if routine {
-            let (status, detail) = if self.routine_timed_out {
-                (crate::routines::Status::Failed, Some(crate::routines::TIMED_OUT.into()))
-            } else if stopped {
-                (crate::routines::Status::Cancelled, Some(crate::routines::STOPPED_BY_USER.into()))
-            } else if failed || stop_reason != "end_turn" {
-                (crate::routines::Status::Failed, Some(crate::routines::did_not_finish(&stop_reason)))
-            } else {
-                (crate::routines::Status::Succeeded, None)
-            };
-            let text = (status == crate::routines::Status::Succeeded).then(|| final_text.clone()).flatten();
-            self.finish_routine(status, detail, text);
-        }
-        self.complete_request(reply, stopped);
         self.complete_group(if stopped || failed || stop_reason != "end_turn" {
             Err(anyhow!("turn did not complete ({stop_reason})"))
         } else {
@@ -597,9 +548,7 @@ impl Actor {
         self.turn = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
-        if self.routine_completion.is_none() {
-            self.set_inflight(false);
-        }
+        self.set_inflight(false);
         // The message reached the agent: the profile update it carried is now known to it.
         if let (Ok(_), Some((snapshot, identity))) = (&done, self.announce.take())
             && let Err(error) = context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, identity)
@@ -656,7 +605,6 @@ impl Actor {
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
         if !self.stop_requested
-            && !delegated
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
@@ -774,14 +722,14 @@ impl Actor {
         (!words.is_empty()).then(|| words.join("\n\n"))
     }
 
-    /// The turn is a routine's run: in the chat, or a thread's whose task is one.
+    /// The turn is a thread's whose task is a routine's run.
     pub(super) fn in_routine(&self) -> bool {
-        self.active_routine.is_some() || matches!(self.task_source, Source::Routine { .. })
+        matches!(self.task_source, Source::Routine { .. })
     }
 
-    /// The turn answers another bot's request: in the chat, or a thread's whose task is one.
+    /// The turn is a thread's whose task is another bot's request.
     pub(super) fn in_request(&self) -> bool {
-        self.active_request.is_some() || matches!(self.task_source, Source::Request { .. })
+        matches!(self.task_source, Source::Request { .. })
     }
 
     /// The turn is the bot's own (a thread on the bot's own work counts): not a room's, a routine's run or another

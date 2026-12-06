@@ -18,13 +18,6 @@ use codync_network::Access;
 use serde_json::json;
 use std::sync::Arc;
 
-/// Whether `cfg`'s routine runs and the requests other bots send it are tasks in its box. A bot that uses the
-/// computer or manages the team still keeps them as turns in its chat, as before its threads got both (under the
-/// computer and team locks); moving them to the box, and deleting the chat's run and request turns, is its own change.
-pub fn boxed(cfg: &BotConfig) -> bool {
-    !(cfg.is_thread() || cfg.is_group() || cfg.computer || cfg.manage_team)
-}
-
 /// Where the task thread `cfg` works on came from; the bot's own for anything that isn't a thread.
 pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
     if !cfg.is_thread() {
@@ -451,13 +444,9 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_with_the_computer_or_the_team_keeps_runs_and_requests_in_its_chat() {
+    fn a_bots_own_work_is_its_source_outside_a_thread() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
-        assert!(boxed(&plain));
-        assert!(!boxed(&BotConfig { computer: true, ..plain.clone() }));
-        assert!(!boxed(&BotConfig { manage_team: true, ..plain.clone() }));
-        assert!(!boxed(&BotConfig { thread_of: Some("b1".into()), ..plain.clone() }));
         assert_eq!(source_of(&store, &plain), Source::Bot);
     }
 }

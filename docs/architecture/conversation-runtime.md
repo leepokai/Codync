@@ -65,8 +65,6 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 The bot sees and steers only its own work (its tasks, runs and requests: `work_status`, `recall_task`,
 `steer_task`, `tell_thread`); a thread the user or an app started is not its.
-A bot with computer use or Manage the team still takes its routine runs and requests as turns in its chat
-(`work::boxed`), a run there in a session of its own; a routine that names a folder always runs in a thread.
 
 **Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread

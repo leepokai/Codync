@@ -195,7 +195,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | group | Chat with several bots and the user; no agent process of its own | group chat as a different thing, team |
 | section | A named part of the bot list | folder |
 | lane | Destination of a turn: a bot's own chat or a group's | |
-| session | What the agent remembers right now of a chat or a thread: its ACP context. Each chat and thread has one at a time and keeps going when it gets a new one ([when](../features/context-and-memory.md#transcript-context-and-memory)); its transcript stays. A routine run in the chat gets one of its own; a group has none. Codex's own word for a session is thread | conversation, thread |
+| session | What the agent remembers right now of a chat or a thread: its ACP context. Each chat and thread has one at a time and keeps going when it gets a new one ([when](../features/context-and-memory.md#transcript-context-and-memory)); its transcript stays. A group has none. Codex's own word for a session is thread | conversation, thread |
 | steps | What a bot thinks and which tools it calls inside one turn | thinking details |
 | trace | Full chat, steps included (on screen: Full conversation) | transcript for the same thing |
 | details | The panel beside a chat: details, library, memory, settings | |

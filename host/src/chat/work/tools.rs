@@ -339,9 +339,9 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
         let words = users_words(hub, chat);
         return Ok(Target { owner, chat: tasks::TaskChat::Group(group), words, hops });
     }
-    // Another bot's request, a routine run: their reply goes elsewhere, and so would the report's.
+    // Another bot's request, a routine run (a thread's): their reply goes elsewhere, and so would the report's.
     let own_chat = hub.runtime(chat).lane.is_some_and(|lane| lane.chat == chat);
-    if !own_chat || hub.team.answering(chat) || hub.routines.running(chat) {
+    if !own_chat || hub.team.answering(chat) {
         let why = anyhow!("add_task works only in your own chat with the user: its report comes back there");
         return Err((Admission::Elsewhere, why));
     }

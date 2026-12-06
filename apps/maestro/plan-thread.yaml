@@ -81,6 +81,18 @@ onFlowComplete:
     visible: ".*Login PLAN:save PLAN:propose.*"
     timeout: 10000
 - assertNotVisible: "Planning · read only"
+# Outside a group (here Recent), the plan says so on its row (its clipboard, labelled Plan): on iOS in the row's one
+# label, on Android in the row's description beside its title.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: ".*Plan, Login PLAN:save PLAN:propose.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Plan(, .*)?"
 # Grouped by bot, the plan is under its bot, below its working thread under the bot's small Plans label; then back to
 # the default grouping, by folder.
 - tapOn: "Computers, .*Filter conversations"
@@ -94,6 +106,17 @@ onFlowComplete:
     timeout: 10000
 - assertVisible: ".*Login PLAN:save PLAN:propose.*"
 - assertVisible: ".*Fix the login.*"
+# Under the Plans label its row has no mark of its own.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: ".*Plan, Login PLAN:save PLAN:propose.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: "Plan(, .*)?"
 - takeScreenshot: plans-under-their-bot
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Group by folder"

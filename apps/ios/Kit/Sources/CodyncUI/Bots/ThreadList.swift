@@ -1,9 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// The Threads tab's list, the desktop's: what needs the user, then the plan threads (Plans), then the groups the list's options make (folders and
-/// routines, bots or computers, a heading that folds it on this device; or status groups, a heading with a count over
-/// each), then the rest, newest first, the last of
+/// The Threads tab's list, the desktop's: what needs the user, then the groups the list's options make (folders and
+/// routines, bots or computers, a heading that folds it on this device, its plan threads last under a small Plans
+/// label; or status groups, a heading with a count over each), then the rest, newest first, the last of
 /// it on demand. A row is a thread's title (a routine's run: when it started) and one mark at its end for how it
 /// stands. A row with a thread pushes its thread chat (`ThreadChatView`) over this list; one without, its bot's chat at
 /// its card when it needs the user, else the bot's details. The row's mark is `ThreadMark`: for a thread the user
@@ -106,7 +106,8 @@ public struct ThreadList: View {
     }
 
     private var rowCount: Int {
-        sections.needsYou.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.recent.count
+        sections.needsYou.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.byStatus.reduce(0) { $0 + $1.rows.count }
+            + sections.recent.count
     }
 
     private func title(_ kind: ThreadSections<RosterItem>.Group.Kind) -> String {

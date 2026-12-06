@@ -527,7 +527,10 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
   const byBot = (ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()])
-    .map((g) => ({ ...g, rows: Object.values(groupParts(g.rows)).flat() }))
+    .map((g) => {
+      const { threads, plans } = groupParts(g.rows)
+      return { ...g, rows: [...threads, ...plans] }
+    })
   return { needsYou, groups: byBot, byStatus, recent }
 }
 

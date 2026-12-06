@@ -190,7 +190,7 @@ private data object ThreadsPage
     ) + botStatusOption(shown, accounts)
     val botStatus = { of: WorkingBot -> of.state.showsBotThreadStatus }
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
-    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
+    val line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit = { row, label, indent, planMark -> ThreadLine(row, label, indent, planMark, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
@@ -220,10 +220,10 @@ private data object ThreadsPage
             // Grouped by status, each heading also counts its threads.
             val counted = grouping == ThreadGrouping.Status
             if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
-                for (row in sections.needsYou) line(row, row.task.title, 0.dp)
+                for (row in sections.needsYou) line(row, row.task.title, 0.dp, true)
             }
             for ((group, rows) in sections.byStatus) ThreadSection(group.title(bots = false), rows.size) {
-                for (row in rows) line(row, row.task.title, 0.dp)
+                for (row in rows) line(row, row.task.title, 0.dp, true)
             }
             for (kind in ThreadGroupKind.entries) {
                 val mine = sections.groups.filter { it.kind == kind }
@@ -236,7 +236,7 @@ private data object ThreadsPage
             }
             if (sections.recent.isNotEmpty()) ThreadSection("Recent") {
                 val shown = if (more) sections.recent else sections.recent.take(SHOWN_RECENT)
-                for (row in shown) line(row, row.task.title, 0.dp)
+                for (row in shown) line(row, row.task.title, 0.dp, true)
                 if (sections.recent.size > shown.size) Text(tr("Show more"), Modifier.fillMaxWidth().plainButton { more = true }.padding(vertical = 10.dp),
                     style = Type.body, color = Palette.tertiary)
             }
@@ -266,13 +266,13 @@ private data object ThreadsPage
 }
 
 /** Search's threads, flat and newest first, as the list draws its rows. */
-@Composable private fun ThreadSearchResults(rows: List<ThreadRow<WorkingBot>>, topInset: Dp, bottomInset: Dp, line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit) {
+@Composable private fun ThreadSearchResults(rows: List<ThreadRow<WorkingBot>>, topInset: Dp, bottomInset: Dp, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit) {
     if (rows.isEmpty()) {
         EmptyState("magnifyingglass", "No results", Modifier.fillMaxSize())
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = topInset + 8.dp, bottom = bottomInset)) {
-        for (row in rows) line(row, row.task.title, 0.dp)
+        for (row in rows) line(row, row.task.title, 0.dp, true)
     }
 }
 
@@ -329,7 +329,7 @@ private object HeadingMarkReport {
 }
 
 /** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
-@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, folded: Boolean, line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit,
+@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, folded: Boolean, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
     toggle: () -> Unit) {
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val first = group.rows.first().of
@@ -358,20 +358,21 @@ private object HeadingMarkReport {
     val named = { row: ThreadRow<WorkingBot> ->
         if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
     }
-    for (row in group.threads) line(row, named(row), 26.dp)
+    for (row in group.threads) line(row, named(row), 26.dp, true)
     // Its plans, apart below its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans
     if (plans.isEmpty()) return
     Text(tr("Plans"), Modifier.fillMaxWidth().padding(start = 26.dp, top = 8.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
-    for (row in plans) line(row, named(row), 26.dp)
+    for (row in plans) line(row, named(row), 26.dp, false)
 }
 
 /**
- * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([mark]: none for one a bot started
+ * One thread: its title ([label], [indent]ed under a group's heading; a plan's clipboard first unless [planMark] is off, under a
+ * group's Plans heading) and its one mark at the end ([mark]: none for one a bot started
  * unless its computer shows bot threads' status). Stop and Cut in [ask] first, Rename
  * asks for the name ([name]); its thread chat opens over the list ([openThread]).
  */
-@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
+@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, planMark: Boolean, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
     name: (Naming) -> Unit, openThread: (ThreadRef) -> Unit) {
     val (of, task) = row
     val store = accounts.store(of.state.computer.id) ?: return
@@ -403,8 +404,7 @@ private object HeadingMarkReport {
         // The coding agent it runs on; its place kept without one, so titles line up.
         Box(Modifier.size(16.dp)) { task.agentOf(bot)?.let { AgentIcon(agentRegistry(of.state, it), 16.dp) } }
         task.fallback?.let { FallbackMark(it.headBack) }
-        // A plan says so on its row, except under a group's Plans heading (the only place a plan sits indented).
-        if (task.kind == TaskKind.Plan && indent == 0.dp) {
+        if (task.kind == TaskKind.Plan && planMark) {
             val plan = tr("Plan")
             Symbol("list.bullet.clipboard", Modifier.semantics { contentDescription = plan }, size = 13.dp, tint = Palette.secondary)
         }

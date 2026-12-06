@@ -67,13 +67,6 @@
   display: flex;
 }
 
-/* The new thread's Plan first, on: the chosen chip's fill. */
-.thread-option.thread-plan-first.on {
-  background: var(--chip-on);
-  box-shadow: var(--chip-shadow);
-  color: var(--text);
-}
-
 /* Under the title of a plan thread or a thread started from one (PlanLines.tsx): its lines in the chrome's second row,
    each a quiet capsule on the chrome's fill so the messages passing under stay out of it. */
 .top-chrome > .thread-plan-lines {

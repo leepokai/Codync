@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
 
 const require = createRequire(import.meta.url)
-const { mergeWindowsUpdateFeeds } = require('../../tools/windows-update-feed.mjs')
+const { mergeWindowsUpdateFeeds, withInstallerHash } = require('../../tools/windows-update-feed.mjs')
 const { findFile } = require('electron-updater/out/providers/Provider.js')
 
 const feed = (arch: string, version = '2.33.0') => ({
@@ -57,4 +58,32 @@ test('the workflow command merges YAML feeds on disk', (context) => {
   execFileSync(process.execPath, [script, x64, arm64, output])
   const merged = parse(readFileSync(output, 'utf8'))
   assert.deepEqual(merged, mergeWindowsUpdateFeeds(feed('x64'), feed('arm64')))
+})
+
+test('a signed installer replaces the feed SHA-512 and size, top-level legacy hash included', () => {
+  const signed = { sha512: 'signed-hash', size: 456 }
+  const restamped = withInstallerHash(feed('x64'), signed)
+  assert.deepEqual(restamped.files, [{ url: 'codync-windows-x64.exe', ...signed }])
+  assert.equal(restamped.sha512, 'signed-hash')
+  assert.equal(restamped.path, 'codync-windows-x64.exe')
+})
+
+test('the workflow command rehashes signed installers and rebuilds their blockmaps', (context) => {
+  const dir = mkdtempSync(join(tmpdir(), 'windows-update-feed-'))
+  context.after(() => rmSync(dir, { recursive: true, force: true }))
+  const installers: Record<string, Buffer> = {}
+  for (const arch of ['x64', 'arm64']) {
+    installers[arch] = Buffer.from(`signed ${arch} installer `.repeat(5000))
+    writeFileSync(join(dir, `codync-windows-${arch}.exe`), installers[arch])
+    writeFileSync(join(dir, `${arch}.yml`), stringify(feed(arch)))
+  }
+  const script = fileURLToPath(new URL('../../tools/windows-update-feed.mjs', import.meta.url))
+  execFileSync(process.execPath, [script, join(dir, 'x64.yml'), join(dir, 'arm64.yml'), join(dir, 'latest.yml'), dir])
+  const merged = parse(readFileSync(join(dir, 'latest.yml'), 'utf8'))
+  for (const [index, arch] of ['x64', 'arm64'].entries()) {
+    const sha512 = createHash('sha512').update(installers[arch]).digest('base64')
+    assert.deepEqual(merged.files[index], { url: `codync-windows-${arch}.exe`, sha512, size: installers[arch].length })
+    assert.ok(readFileSync(join(dir, `codync-windows-${arch}.exe.blockmap`)).length > 0)
+  }
+  assert.equal(merged.sha512, merged.files[0].sha512)
 })

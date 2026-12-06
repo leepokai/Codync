@@ -40,10 +40,10 @@ onFlowComplete:
 # Its start card is open, so it needs the user: under Needs you first.
 - tapOn: "Threads(, .*)?"
 - extendedWaitUntil:
-    visible: ".*Login PLAN:save PLAN:propose.*"
+    visible: ".*${output.bot.topic}.*"
     timeout: 20000
 - assertVisible: "Needs you.*"
-- tapOn: ".*Login PLAN:save PLAN:propose.*"
+- tapOn: ".*${output.bot.topic}.*"
 # Read only, and why: the test agent is none Codync checked, so it plans on a throwaway copy of the folder.
 - extendedWaitUntil:
     visible: "Planning · read only"
@@ -69,7 +69,7 @@ onFlowComplete:
 - takeScreenshot: plan-thread
 - tapOn: "Working · Fix the login"
 - extendedWaitUntil:
-    visible: "From plan · Login PLAN:save PLAN:propose · v1"
+    visible: "From plan · ${output.bot.topic} · v1"
     timeout: 10000
 # Back from the working thread lands on the plan it opened from, and Back again on the Threads list.
 - runFlow: subflows/thread-back.yaml
@@ -78,7 +78,7 @@ onFlowComplete:
     timeout: 10000
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
-    visible: ".*Login PLAN:save PLAN:propose.*"
+    visible: ".*${output.bot.topic}.*"
     timeout: 10000
 - assertNotVisible: "Planning · read only"
 # Outside a group (here Recent), the plan says so on its row (its clipboard, labelled Plan): on iOS in the row's one

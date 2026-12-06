@@ -7,14 +7,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Mutex;
 
 /// The name it answers `initialize` with.
 pub const NAME: &str = "codync-codex";
-
-/// How long `codex login status` gets.
-const LOGIN_STATUS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Codex behind ACP, started as `bin`.
 pub struct CodexAgent {
@@ -166,12 +162,10 @@ fn initialize() -> Value {
     })
 }
 
-/// Sends whether `codex login status` says it's signed in as `_auth/status_update`; nothing when it doesn't answer.
+/// Sends how Codex is signed in as `_auth/status_update`; nothing when it can't tell.
 async fn report_login(client: Arc<Client>, bin: PathBuf) {
-    let status = tokio::process::Command::new(&bin).args(["login", "status"]).kill_on_drop(true).output();
-    let Ok(Ok(out)) = tokio::time::timeout(LOGIN_STATUS_TIMEOUT, status).await else { return };
-    let kind = if out.status.success() { "account" } else { "none" };
-    let _ = client.notify("_auth/status_update", json!({"authStatus": {"kind": kind}})).await;
+    let Some(login) = crate::backends::codex_login(&bin, &[]).await else { return };
+    let _ = client.notify("_auth/status_update", json!({"authStatus": {"kind": login.kind()}})).await;
 }
 
 #[cfg(test)]

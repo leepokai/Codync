@@ -35,17 +35,22 @@ public struct CardSection<Content: View, Accessory: View>: View {
     let content: Content
     /// Trailing controls on the heading's line (add, refresh, clear).
     let accessory: Accessory
-    @Environment(\.cardStyle) private var cardStyle
+    /// The group's look when it differs from the page's `cardStyle` (the dashed card under Threads).
+    let style: CardStyle?
+    @Environment(\.cardStyle) private var pageStyle
     @AppStorage("foldedCardSections") private var foldedKeys = ""
 
-    public init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, @ViewBuilder content: () -> Content,
-                @ViewBuilder accessory: () -> Accessory) {
+    public init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, style: CardStyle? = nil,
+                @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory) {
         self.title = title
         self.footer = footer
         self.fold = fold
+        self.style = style
         self.content = content()
         self.accessory = accessory()
     }
+
+    private var cardStyle: CardStyle { style ?? pageStyle }
 
     private var folded: Bool { fold.map { foldedKeys.split(separator: ",").contains(Substring($0)) } ?? false }
 
@@ -91,9 +96,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(cardStyle == .filled ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
-                    if cardStyle == .outlined {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.border)
-                    }
+                    if cardStyle != .filled { CardOutline(dashed: cardStyle == .dashed) }
                 }
             }
             if !folded, let footer {
@@ -117,8 +120,22 @@ public struct CardSection<Content: View, Accessory: View>: View {
 }
 
 public extension CardSection where Accessory == EmptyView {
-    init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title, footer: footer, fold: fold, content: content) { EmptyView() }
+    init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, style: CardStyle? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.init(title, footer: footer, fold: fold, style: style, content: content) { EmptyView() }
+    }
+}
+
+/// The outline of Grok Bot's list cards (no fill): solid, or `dashed` for what isn't counted or hasn't happened yet
+/// (threads outside a bot's seats, a bot's follow-up).
+public struct CardOutline: View {
+    let dashed: Bool
+
+    public init(dashed: Bool = false) { self.dashed = dashed }
+
+    public var body: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
     }
 }
 
@@ -147,10 +164,11 @@ private struct HairlineRows: _VariadicView_MultiViewRoot {
     }
 }
 
-/// How `CardSection` draws its group: filled (Settings style), or outlined on the page like Grok
-/// Bot's routine cards (the bot details sheet).
+/// How `CardSection` draws its group: filled (Settings style), outlined on the page like Grok
+/// Bot's routine cards (the bot details sheet), or dashed: an outline with no fill that says "not counted" by its
+/// line alone (a bot's threads outside its seats, under Threads; the one bordered card the fill-no-border rule leaves out).
 public enum CardStyle: Sendable {
-    case filled, outlined
+    case filled, outlined, dashed
 }
 
 public extension EnvironmentValues {

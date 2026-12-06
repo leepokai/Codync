@@ -2742,7 +2742,6 @@
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "Este agente no puede mantenerse en solo lectura, así que trabaja en una copia desechable de la carpeta; nada de lo que cambie llega a tus archivos.",
   "No plan saved yet": "Aún no hay ningún plan guardado",
   "From the chat": "Del chat",
-  "Plan first": "Planificar primero",
   "Plan it in a read-only thread before any work starts": "Planificarlo en un thread de solo lectura antes de empezar a trabajar",
   "Plans": "Planes",
   "From plan · {title}": "Del plan · {title}",

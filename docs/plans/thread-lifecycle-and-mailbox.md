@@ -10,8 +10,9 @@ differs from §1 below, which stays as the design for the rest:
 
 - `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | resend)` | `settling`, with `Next`
   (whose move). Only `settling` is saved (`Task::settling`); the rest is derived from the thread's runtime each time
-  it is read, as `needsYou` already was. `awaiting(chat)` lasts only while the `ask_chat` call waits (270 s): durable
-  questions are part of the mailbox.
+  it is read, as `needsYou` already was. `awaiting(chat)` lasts while an `ask_chat` question is open, past the thread's turn
+  (`ask_chat` and `request_decision` return at once; a thread whose turn ends with one open waits for its answer,
+  `Held::Question` / `Held::Choice`). Built; questions surviving a host restart are part of the mailbox.
 - Settling is entered without the mailbox: a turn that ends with nothing to report, background work that ended with
   no turn of the agent's own within a minute (or was stopped), detached work that ended, or the idle stop finding no
   phase. One request (`prompts::settle`), a 15-minute deadline while no turn runs (the watchdog, for every source),
@@ -138,7 +139,7 @@ The hourly sweep stays, but only as an invariant check: a working task it finds 
 | `waiting` → `working·turn` | dispatcher pass | host |
 | `turn` → `background` | turn ends while its work runs (`Actor::left_running`: `Left::Reported` or `Left::Detached`) | thread (fact checked by the host) |
 | `background` → `turn` | the work ends: the agent's own turn (`AgentTurn::Own`) or, when no turn follows within a short wait (60 s), the host's report request | thread / host timer |
-| `turn` → `awaiting` | a card, `ask_chat` past its call's wait, a usage limit, a sign-in | thread / host |
+| `turn` → `awaiting` | a card or `ask_chat` question open at the turn's end, a usage limit, a sign-in | thread / host |
 | `awaiting` → `turn` | the answer arrives in the inbox (a press, `answer_thread`, the limit resets) | user / coordinator / host timer |
 | `turn` → `settling` | turn ends with nothing running and no report item | thread |
 | `settling` → ended | `report_task` (or the fallback report) | thread |
@@ -332,14 +333,15 @@ the same session, as a reopen does today (`thread::post_to` → `reopen`).
 - **Order**: per thread and direction by `seq`; no item is delivered before an earlier `queued` one of the same thread
   and direction, except `now` items, which jump the queue (as Send now does).
 - **Host restart**: nothing is in memory only. `work::pick_up` becomes "send every `queued` out item, requeue every
-  `delivered` one whose turn didn't end". The `ask_chat` call waiting in a tool call is gone with the old
-  process; the question row isn't: the answer arrives as an inbox item and the thread is told what it answers.
+  `delivered` one whose turn didn't end". An open `ask_chat` question (in memory today) becomes a question row: the
+  answer arrives as an inbox item and the thread is told what it answers.
 
-### `ask_chat` past its call
+### `ask_chat` past its call (Built)
 
-The call still returns within 270 s (Codex's 300 s tool timeout). When no answer came, it returns "asked; the answer
-will come to this thread as a message", the question stays `queued`/`delivered`, and the thread either goes on or
-ends its turn: then the task is `working · awaiting` (not `settling`), and the answer wakes it.
+The call returns at once (as `request_decision` does): "your chat has your question; its answer comes as a
+message". The thread goes on or ends its turn: then the task is `working · awaiting(chat)` (not `settling`), and the
+answer, passed on as `tell_thread`'s `now`, wakes it. What is left for the mailbox: the question kept across a host
+restart.
 
 ### What clients show
 

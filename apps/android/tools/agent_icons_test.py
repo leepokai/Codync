@@ -19,4 +19,9 @@ cases = {
 }
 for path, expected in cases.items():
     assert icons.compact(path, 24) == expected, (path, icons.compact(path, 24))
+# A square-cornered rect becomes a path; a rounded one isn't converted.
+rect = icons.ET.fromstring('<rect xmlns="http://www.w3.org/2000/svg" x="5" y="15" width="10" height="10"/>')
+assert icons.path_data(rect) == "M5 15h10v10h-10z", icons.path_data(rect)
+rect.set("rx", "2")
+assert icons.path_data(rect) is None
 print("agent_icons: ok")

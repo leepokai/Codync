@@ -809,7 +809,7 @@ pub enum SetupFailure {
 pub enum OutsideThread {
     /// A task's thread that takes no seat: one the user or an outside app started.
     Thread,
-    /// A group reply thread: the row opens its group.
+    /// A group chat: the row opens its group.
     Reply,
     #[serde(other)]
     Other,

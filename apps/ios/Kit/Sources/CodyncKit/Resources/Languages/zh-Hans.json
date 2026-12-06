@@ -2742,7 +2742,6 @@
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "这个 agent 无法保持只读，所以它在文件夹的临时副本上工作；它的任何更改都不会影响你的文件。",
   "No plan saved yet": "还没有保存计划",
   "From the chat": "来自聊天",
-  "Plan first": "先规划",
   "Plan it in a read-only thread before any work starts": "在只读的 thread 中先规划，再开始工作",
   "Plans": "计划",
   "From plan · {title}": "来自计划 · {title}",

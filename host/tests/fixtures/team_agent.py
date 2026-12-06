@@ -240,6 +240,12 @@ def prompt(request):
         reply = "reply: group" if last.startswith("User:") else "(pass)"
         if last.startswith("User:") and "PING" in last:
             reply = "@b over to you"
+        # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
+        if "nobody asked, you speak up" in text:
+            reply = "(pass)" if "SPEAK_SILENT" in text else "@b take a look" if "SPEAK_NAME_B" in text else "Told the room"
+        # Asked once by who spoke up: naming another pulls nobody in.
+        if "@b take a look" in last:
+            reply = "@c your turn"
         # Members that keep asking each other: only the room's limit ends it.
         if "BOUNCE" in last:
             reply = "@Alpha @Beta BOUNCE"

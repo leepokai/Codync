@@ -1,6 +1,6 @@
-// A member bot's task in a group chat: when a bot answering in a group starts a task with `add_task`, the group shows
-// the member's message about it (`data.groupTask` on its agent entry), once on starting and once on ending. `data.text`
-// keeps an English fallback for clients before it.
+// A member bot's task in a group chat: when a bot starts a task with `add_task` from its chat in a group, the group
+// shows the host's line about it (`data.groupTask` on the member's agent entry) as it starts; how it ended only when the
+// member said nothing of its report there. `data.text` keeps an English fallback for clients before it.
 
 import { fill } from './fill.ts'
 

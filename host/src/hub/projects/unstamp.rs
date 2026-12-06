@@ -45,7 +45,7 @@ fn unstamp_all(hub: &Hub) -> Result<usize> {
             unset.insert(cfg.id.clone());
             switched.push(cfg);
         }
-        // A thread took its bot's value when it started (`work::as_thread`).
+        // A thread took its bot's value when it started (`work::as_side`).
         for row in hub.store.thread_bots()? {
             let mut cfg = row.config;
             if cfg.shared_memory == Some(false) && cfg.thread_of.as_ref().is_some_and(|bot| unset.contains(bot)) {

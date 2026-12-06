@@ -51,7 +51,7 @@ impl Actor {
     pub(super) fn set_session(&mut self, slot: Option<&str>, sid: Option<&str>) {
         let Some(slot) = slot else {
             // A thread's new conversation starts empty: its header's ring goes until its agent reports again.
-            if self.session_id.as_deref() != sid && crate::store::is_thread_id(&self.cfg.id) {
+            if self.session_id.as_deref() != sid && crate::store::is_side_id(&self.cfg.id) {
                 crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
             }
             self.session_id = sid.map(str::to_owned);
@@ -139,8 +139,9 @@ impl Actor {
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a
         // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
-        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
-        let bots_own = !self.cfg.is_thread() || !self.task_source.own();
+        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why). The bot's chat in a group
+        // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
+        let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
         // A plan thread reads and plans: no routines, team, team management or computer.
         let plan = self.cfg.plan;
         let gets = |name: &str| match name {

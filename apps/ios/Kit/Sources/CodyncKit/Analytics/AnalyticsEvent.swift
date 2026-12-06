@@ -107,7 +107,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case groupTaskOpened(found: Bool)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
-    /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread.
+    /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
     case outsideThreadOpened(OutsideThread)
     /// A plan thread's plan was shown (its sheet, or another version picked in it): which version, never its text.
     case planViewed(version: Int)

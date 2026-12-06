@@ -188,7 +188,7 @@ data class AppState(
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
     /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
     internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
-    /** The host opens plan threads (`hello.planThreads`): `/plan`, the + menu's Plan and the new-thread page's Plan first. */
+    /** The host opens plan threads (`hello.planThreads`): `/plan` and the + menu's Plan. */
     internal val planThreads: Boolean get() = hello?.get("planThreads")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true

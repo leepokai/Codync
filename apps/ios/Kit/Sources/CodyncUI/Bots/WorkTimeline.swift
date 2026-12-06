@@ -3,8 +3,8 @@ import SwiftUI
 
 /// What a bot does, on its details: Threads (a card of the ones that run now in its seats and the seats not in use,
 /// then one of the ones outside the limit, each with an ⓘ that says so: the threads that take no seat and its group
-/// reply threads) and the event box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
-/// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a reply thread's opens
+/// group chats) and the event box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
+/// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a group chat's opens
 /// its group's chat.
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
@@ -24,12 +24,13 @@ struct WorkTimeline<Between: View>: View {
     var body: some View {
         let work = WorkSections(bot.work)
         VStack(alignment: .leading, spacing: 28) {
-            if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.replyThreads.isEmpty) {
+            if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.groupChats.isEmpty) {
                 let free = work.free(maxThreads: bot.maxThreads)
                 let seats = !work.seated.isEmpty || free > 0
-                // Two cards under the one heading: the seats, then what runs beside them (each card only with rows).
+                // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
+                // rows; with no seats to list, the heading's own card is the dashed one).
                 VStack(alignment: .leading, spacing: 10) {
-                    CardSection("Threads") {
+                    CardSection("Threads", style: seats ? nil : .dashed) {
                         if seats {
                             rows(work.seated, in: work)
                             ForEach(0..<free, id: \.self) { _ in FreeRow() }
@@ -39,8 +40,8 @@ struct WorkTimeline<Between: View>: View {
                     } accessory: {
                         count(work.threadsCount(maxThreads: bot.maxThreads))
                     }
-                    if seats, !work.outside.isEmpty || !bot.replyThreads.isEmpty {
-                        CardSection { outsideRows(work) }.transition(.opacity)
+                    if seats, !work.outside.isEmpty || !bot.groupChats.isEmpty {
+                        CardSection(style: .dashed) { outsideRows(work) }.transition(.opacity)
                     }
                 }
                 .transition(.opacity)
@@ -56,14 +57,14 @@ struct WorkTimeline<Between: View>: View {
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.id))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.replyThreads.map(\.group))
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.groupChats.map(\.group))
         .workQuestion($question)
     }
 
-    /// The rows outside the limit: the threads that take no seat, then the group reply threads.
+    /// The rows outside the limit: the threads that take no seat, then the group chats.
     @ViewBuilder private func outsideRows(_ work: WorkSections) -> some View {
         rows(work.outside, in: work, as: .outside)
-        ForEach(bot.replyThreads) { reply in ReplyRow(reply: reply) { openGroup(reply) } }
+        ForEach(bot.groupChats) { reply in GroupChatRow(reply: reply) { openGroup(reply) } }
     }
 
     private func rows(_ tasks: [WorkTask], in work: WorkSections, as list: WorkRowList = .plain) -> some View {
@@ -99,9 +100,9 @@ struct WorkTimeline<Between: View>: View {
         return nil
     }
 
-    /// The group's chat, where the reply thread's words and cards are: the details close and the chat opens as the
+    /// The group's chat, where the group chat's words and cards are: the details close and the chat opens as the
     /// bot list opens any bot (`BotStore.selection`).
-    private func openGroup(_ reply: ReplyThread) {
+    private func openGroup(_ reply: GroupChat) {
         Self.track(.reply)
         dismiss()
         model.selection = reply.group
@@ -132,10 +133,10 @@ private struct OutsideLimitInfo: View {
     }
 }
 
-/// A group reply thread at work: the group's name and what it does, its time, its ⓘ (it is outside the limit); it opens
+/// A group chat at work: the group's name and what it does, its time, its ⓘ (it is outside the limit); it opens
 /// the group's chat.
-private struct ReplyRow: View {
-    let reply: ReplyThread
+private struct GroupChatRow: View {
+    let reply: GroupChat
     let open: () -> Void
     @Environment(BotStore.self) private var model
 

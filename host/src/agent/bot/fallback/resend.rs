@@ -4,7 +4,7 @@
 //! turn that failed offline waits for the network.
 
 use super::super::Actor;
-use super::super::sign_in::Held;
+use super::super::held::Held;
 use crate::agent::fallback::{self, Reason, rest};
 use crate::store::now_ms;
 use serde_json::Value;

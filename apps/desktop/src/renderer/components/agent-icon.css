@@ -1,4 +1,4 @@
-/* An agent's logo as a mask over its color (which can be a gradient, as agentTint's are). */
+/* An agent's logo as a mask over its color (which can be a gradient, as agentPaint's are). */
 .agent-icon {
   display: inline-block;
   flex: none;

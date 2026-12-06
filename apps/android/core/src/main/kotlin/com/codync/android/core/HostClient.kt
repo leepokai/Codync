@@ -113,10 +113,10 @@ data class Bot(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     @Serializable(with = MaxThreadsSerializer::class)
     val maxThreads: Int? = null,
-    /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its box
+    /** Its group chats that work now (or wait on the user in their group), oldest first: threads outside its box
      *  and its seats. Empty from a host before them. */
-    @Serializable(with = ReplyThreadsSerializer::class)
-    val replyThreads: List<ReplyThread> = emptyList(),
+    @Serializable(with = GroupChatsSerializer::class)
+    val groupChats: List<GroupChat> = emptyList(),
     /** A thread that starts while another of its threads works in the same repository gets a git worktree of its own; null from an older host. */
     val threadWorktrees: Boolean? = null,
     /** Usage limits, the bot's usage brakes (off by default). Past [slowNearLimitPercent] of its agent's usage limit it runs

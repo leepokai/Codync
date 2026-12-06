@@ -138,9 +138,9 @@ impl Hub {
         } else {
             crate::network::publish(self);
         }
-        // A bot taken out of a group loses its reply thread there.
+        // A bot taken out of a group loses its group chat there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
-            crate::chat::group::thread::forget(self, &id, gone);
+            crate::chat::group::chats::forget(self, &id, gone);
         }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
@@ -157,7 +157,7 @@ impl Hub {
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }
-            crate::chat::group::thread::follow(self, &cfg);
+            crate::chat::group::chats::follow(self, &cfg);
             self.reconfigure(&id, cfg)?;
         }
         self.emit_bot(&id);
@@ -171,7 +171,7 @@ impl Hub {
         if self.offer_cmd(id, Cmd::Reconfigure(Box::new(cfg))).is_ok() {
             return Ok(());
         }
-        if crate::store::is_thread_id(id) {
+        if crate::store::is_side_id(id) {
             if self.has_actor(id) {
                 bail!("bot stopped");
             }
@@ -204,7 +204,7 @@ impl Hub {
 
     pub fn delete_bot(&self, id: &str) -> Result<()> {
         // Its threads go first: they are the bot's own work (a delete that then fails has lost them). Its box goes
-        // below. A group's members lose their reply threads there; a member's go as it leaves its groups
+        // below. A group's members lose their group chats there; a member's go as it leaves its groups
         // (`leave_groups`).
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
@@ -218,7 +218,7 @@ impl Hub {
                 let _g = self.emit_lock.locked();
                 let rev = self.store.delete_bot(id)?;
                 // No client ever listed a thread bot, so none hears it go.
-                if !crate::store::is_thread_id(id) {
+                if !crate::store::is_side_id(id) {
                     let deleted = json!({"type": "bot", "rev": rev, "bot": {"id": id, "deleted": true, "rev": rev}});
                     let _ = self.events.send(deleted);
                 }
@@ -232,18 +232,18 @@ impl Hub {
         crate::chat::group::stop(self, id);
         if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
             for member in &group.config.members {
-                crate::chat::group::thread::forget(self, id, member);
+                crate::chat::group::chats::forget(self, id, member);
             }
         }
-        // A reply thread's member lists it in `replyThreads` while it works: the member goes out without it.
-        let member = row.as_ref().filter(|row| row.config.is_room()).and_then(|row| row.config.thread_of.clone());
+        // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
+        let member = row.as_ref().filter(|row| row.config.is_group_chat()).and_then(|row| row.config.thread_of.clone());
         // What its project's agent settings made outside its data: its links, and Codex's trust in its folder.
         let project_settings = row.map(|row| crate::agent::project_settings::forget(self, &row.config));
         if let Err(e) = self.routines.disable_bot(&self.store, id) {
             tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't disable a deleted bot's routines");
         }
         crate::workflows::clear_bot(self, id);
-        let had_rows = !crate::store::is_thread_id(id)
+        let had_rows = !crate::store::is_side_id(id)
             && crate::access::forget(&self.store, crate::access::Kind::Cloud, id).unwrap_or_else(|e| {
                 tracing::warn!(bot = %id, error = format!("{e:#}"), "couldn't drop a deleted bot's access rows");
                 false

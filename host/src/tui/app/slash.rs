@@ -68,16 +68,15 @@ impl SlashCommand {
     }
 
     /// The row's text after `/name`: a built-in command's title, else where the command comes from (the other apps'
-    /// row icon, in words), then what it does.
+    /// row icon, in words: the agent's name for its own commands and skills), then what it does.
     pub fn about(&self) -> String {
         let label = match self.action {
             SlashAction::Skill => "Codync",
-            SlashAction::Agent { source: CommandSource::Command, .. }
+            SlashAction::Agent { source: CommandSource::Command | CommandSource::Skill, .. }
             | SlashAction::DevServers
             | SlashAction::Side
             | SlashAction::NewSession
             | SlashAction::Plan => self.title.as_str(),
-            SlashAction::Agent { source: CommandSource::Skill, .. } => "skill",
             SlashAction::Agent { source: CommandSource::Plugin, .. } => "plugin",
             SlashAction::Agent { source: CommandSource::Mcp, .. } => "MCP",
         };
@@ -569,8 +568,8 @@ mod tests {
         let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
         assert_eq!(
             about,
-            ["Codync · PDFs", "custom · Shrink", "skill · Explain", "plugin", "MCP · A PR", "skill"],
-            "Codync's skill, the agent's command, then the sources in words; no source: skill decides"
+            ["Codync · PDFs", "custom · Shrink", "custom · Explain", "plugin", "MCP · A PR", "custom"],
+            "Codync's skill, the agent's name for its commands and skills, then the other sources in words"
         );
     }
 

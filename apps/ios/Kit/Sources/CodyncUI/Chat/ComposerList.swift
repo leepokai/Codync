@@ -60,6 +60,8 @@ struct CommandList: View {
     let commands: [SlashCommand]
     /// What the user calls an agent (`BotStore.backendName`), for its heading.
     let agentName: (String) -> String
+    /// The registry id of an agent (`BotStore.agentRegistry`), for its logo.
+    let agentRegistry: (String) -> String
     let pick: (SlashCommand) -> Void
 
     var body: some View {
@@ -81,8 +83,7 @@ struct CommandList: View {
                     ComposerListRow(title: command.title, detail: command.detail) {
                         pick(command)
                     } icon: {
-                        Image(systemName: command.icon)
-                            .font(.subheadline)
+                        CommandIcon(command: command, agentRegistry: agentRegistry, font: .subheadline, size: 17)
                             .foregroundStyle(Palette.secondary)
                     }
                 }

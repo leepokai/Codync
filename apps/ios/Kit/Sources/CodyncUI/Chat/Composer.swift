@@ -129,7 +129,7 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
-                CommandList(commands: commands, agentName: model.backendName, pick: run)
+                CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

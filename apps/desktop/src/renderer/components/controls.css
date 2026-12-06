@@ -319,14 +319,14 @@
 
 /* Where scrolling content meets chrome (a header, the composer, a list's end) it fades out into the fill behind,
    blurring as it goes, like iOS's scroll edge effect. One treatment for every edge: `.scroll-edge.top` / `.bottom` is
-   an element its view places over the chrome (the view sets its box: `inset`, `height`), and `.scroll-edges` (and the
-   page scrollers listed with it) gives a scroll view both edges as sticky pseudo-elements. Over the first `--edge-solid` of its box (from the chrome's side)
-   it is the fill itself, so nothing reads through the chrome's title; past it the fill eases out along a scrim curve
-   (no linear ramp, which shows a band where it ends) down to nothing at the box's far edge. `--edge-fill` is the fill
+   an element its view places over the chrome (the view sets its box: `inset`, `height`), and `.scroll-edges` gives a
+   scroll view both edges as sticky pseudo-elements. Over the first `--edge-solid` of its box (from the chrome's side) it
+   is the fill itself, so nothing reads through the chrome's title; past it the fill eases out along a scrim curve (no
+   linear ramp, which shows a band where it ends) down to nothing at the box's far edge. `--edge-fill` is the fill
    the content sits on (default the page's `--background`, which it lies over, for a tinted fill in a sheet). */
 .scroll-edge,
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::before,
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::after {
+.scroll-edges::before,
+.scroll-edges::after {
   --edge-dir: to bottom;
   --edge-solid: 30%;
   pointer-events: none;
@@ -353,19 +353,22 @@
   mask-image: var(--scrim);
 }
 .scroll-edge.bottom,
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::after {
+.scroll-edges::after {
   --edge-dir: to top;
 }
 @media (prefers-reduced-transparency: reduce) {
   .scroll-edge,
-  :is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::before,
-  :is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::after { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .scroll-edges::before,
+  .scroll-edges::after {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* A scroll view's own edges show only while there is more past them (scroll-driven, so a list that fits shows
    neither). */
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::before,
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::after {
+.scroll-edges::before,
+.scroll-edges::after {
   content: '';
   position: sticky;
   z-index: 3;
@@ -377,12 +380,12 @@
   animation: edge-shown linear both;
   animation-timeline: scroll();
 }
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::before {
+.scroll-edges::before {
   top: 0;
   margin-bottom: calc(-1 * var(--edge-size));
   animation-range: 0 24px;
 }
-:is(.scroll-edges, .card-form, .settings-computers, .market-scroll, .market-panel-scroll, .details-scroll, .bot-form, .group-scroll, .routine-form, .bot-conversation-scroll, .create-body, .import-body, .bot-template-body)::after {
+.scroll-edges::after {
   bottom: 0;
   margin-top: calc(-1 * var(--edge-size));
   animation-direction: reverse;

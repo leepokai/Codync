@@ -71,7 +71,6 @@
   right: 0;
   top: -32px;
   bottom: 0;
-  --edge-solid: 30%;
 }
 .jump-to-latest {
   position: absolute;

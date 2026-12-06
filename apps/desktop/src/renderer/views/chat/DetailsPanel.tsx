@@ -122,7 +122,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
         {bot && group ? (
           <>
             {docked ? null : <div className="details-actions"><IconButton title="Close details" icon="xmark" size={26} onClick={close} /></div>}
-            <div className="details-scroll" tabIndex={-1} data-autofocus>
+            <div className="details-scroll scroll-edges" tabIndex={-1} data-autofocus>
               <Identity bot={bot} />
               <GroupMembersList group={bot} editGroup={editGroup} />
             </div>

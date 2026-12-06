@@ -73,7 +73,7 @@ A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
   bottom edge into the ground, only while there is more that way. Every edge (under a header, the panel's tabs, the
   composer, a list's end) is one treatment: the ground whole over the chrome, then eased out along a smoothstep over
   about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
-  `.scroll-edges` in `components/controls.css`, a new page scroller added to its list; Android: `ScrollEdge` in the
+  `.scroll-edges` in `components/controls.css`, the class on every page scroller; Android: `ScrollEdge` in the
   `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
 
 ## Shape

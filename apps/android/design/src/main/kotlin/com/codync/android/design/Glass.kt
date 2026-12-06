@@ -73,14 +73,13 @@ enum class Edge { Top, Bottom }
     solid: Float = 0.6f) {
     val backdrop = LocalBackdrop.current
     val top = edge == Edge.Top
+    val scrim = remember(solid, top) { edgeScrim(solid, top) }
     Box(modifier.fillMaxWidth().height(height)
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
             // The blur and the wash both fade out toward the content.
-            val stops = edgeScrim(solid)
-            drawRect(Brush.verticalGradient(*if (top) stops else stops.map { (at, color) -> 1f - at to color }.reversed()
-                .toTypedArray()), blendMode = BlendMode.DstIn)
+            drawRect(scrim, blendMode = BlendMode.DstIn)
         }
         .drawPlainBackdrop(backdrop, shape = { RoundedRectangle(0.dp) }, effects = { blur(10.dp.toPx()) }, onDrawSurface = {
             val wash = listOf(ground.copy(alpha = 0.85f), ground.copy(alpha = 0.45f))
@@ -88,12 +87,15 @@ enum class Edge { Top, Bottom }
         }))
 }
 
-/** Smoothstep alpha from whole at [solid] to none at 1 (flat at both ends), as gradient stops from the bar's side. */
-private fun edgeScrim(solid: Float): Array<Pair<Float, Color>> =
-    (listOf(0f to Color.Black) + (0..10).map { step ->
+/** A mask whole from the bar's side to [solid], then a smoothstep (flat at both ends) down to none at the far edge. */
+private fun edgeScrim(solid: Float, top: Boolean): Brush {
+    val fromBar = (0..10).map { step ->
         val t = step / 10f
         solid + (1f - solid) * t to Color.Black.copy(alpha = 1f - t * t * (3f - 2f * t))
-    }).toTypedArray()
+    }
+    val stops = if (top) fromBar else fromBar.map { (at, color) -> 1f - at to color }.reversed()
+    return Brush.verticalGradient(*stops.toTypedArray())
+}
 
 /**
  * A scroll view whose rows blur and wash into [ground] under either edge while there is more past it (the

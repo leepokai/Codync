@@ -34,7 +34,7 @@ export function LoginProfilesPanel({ agents, query, focus, onAgent }: {
     if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
   }, [focus])
   return (
-    <div ref={list} className="market-panel-scroll fade-in">
+    <div ref={list} className="market-panel-scroll scroll-edges fade-in">
       {shown.length === 0 ? (
         <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agent here takes login profiles yet.')}</Text>
       ) : (

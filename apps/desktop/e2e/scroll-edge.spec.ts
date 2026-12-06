@@ -24,9 +24,17 @@ async function scrollTo(page: Page, scroller: Locator, top: number) {
   await frames(page, 2)
 }
 
+type Pseudo = '::before' | '::after'
+
 /** The opacity of `edge` (or of its `pseudo` element). */
-const opacity = (edge: Locator, pseudo?: '::before') =>
+const opacity = (edge: Locator, pseudo?: Pseudo) =>
   edge.evaluate((el, pseudo) => Number(getComputedStyle(el, pseudo).opacity), pseudo)
+
+/** An edge element draws: a box with height, masked along the scrim (a mask that fails to resolve computes `none`). */
+async function expectDrawn(edge: Locator, name: string) {
+  expect((await edge.boundingBox())?.height ?? 0, `${name}: has a box`).toBeGreaterThan(0)
+  expect(await edge.evaluate((el) => getComputedStyle(el).maskImage), `${name}: masked`).not.toBe('none')
+}
 
 test('Rows fade out under the sidebar header, the panel tabs and the composer', async () => {
   const { browser, page } = await attach()
@@ -47,6 +55,10 @@ test('Rows fade out under the sidebar header, the panel tabs and the composer', 
     const [header, fade] = [await page.locator('.sidebar-header').boundingBox(), await edge.boundingBox()]
     expect(fade!.y, 'from the top').toBeLessThanOrEqual(header!.y)
     expect(fade!.y + fade!.height, 'to below the header').toBeGreaterThan(header!.y + header!.height)
+    // Clicks go through it to the row beneath (the first row under the fade stays clickable).
+    expect(await edge.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
+    const under = { x: fade!.x + fade!.width / 2, y: fade!.y + fade!.height - 4 }
+    expect(await roster.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), under), 'the row under it takes the click').toBe(true)
     await scrollTo(page, roster, 0)
     expect(await opacity(edge), 'off at rest').toBe(0)
 
@@ -58,16 +70,22 @@ test('Rows fade out under the sidebar header, the panel tabs and the composer', 
       await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-placeholder', /^Ask /)
     }
     await shoot(page, page.locator('.chat-view').first(), 'chat')
-    await expect(page.locator('.composer-dock .scroll-edge.bottom')).toHaveCount(1)
+    await expectDrawn(page.locator('.chat-view .scroll-edge.top').first(), 'chat top')
+    await expectDrawn(page.locator('.composer-dock .scroll-edge.bottom').first(), 'composer')
 
     // The details panel: its view fades out under the tabs.
     const panel = await openDetails(page, 'Settings')
     const view = panel.locator('.panel-pane .details-scroll').first()
+    await scrollTo(page, view, 0)
+    expect(await opacity(view, '::before'), "the panel's top edge, off at rest").toBe(0)
+    expect(await opacity(view, '::after'), "the panel's bottom edge, in while there is more").toBe(1)
     await scrollTo(page, view, 80)
     await shoot(page, panel, 'panel')
     expect(await opacity(view, '::before'), "the panel's top edge, in once scrolled").toBe(1)
     const height = await view.evaluate((el) => getComputedStyle(el, '::before').height)
     expect(parseFloat(height), 'longer than a hard line').toBeGreaterThanOrEqual(32)
+    await scrollTo(page, view, 1e6)
+    expect(await opacity(view, '::after'), "the panel's bottom edge, off at the end").toBe(0)
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})

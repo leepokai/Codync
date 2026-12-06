@@ -1,6 +1,7 @@
 import { trackBody } from '@shared/analytics'
 import type { HostSnapshot, LocalHost } from '@shared/ipc'
 import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/models'
+import type { RemoteComputerInfo } from '@shared/ipc'
 import { HostError, LoopbackTransport } from '../client/host-client'
 import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
@@ -44,7 +45,9 @@ export interface PairingAsk {
  * computer, the selection, and what the menu bar shows. Mirrors kit's `AccountStore`.
  */
 export class AppModel extends Observable {
-  host: HostSnapshot = { state: { kind: 'starting' }, local: null, dev: false, logPath: '' }
+  host: HostSnapshot = { state: { kind: 'starting' }, local: null, dev: false, logPath: '', remote: [], clientOnly: false }
+  /** A `codync://pair` link opened on this computer, waiting for the Connect field to show it. */
+  pendingPairLink: string | null = null
   computers: Computer[] = []
   stores = new Map<string, BotStore>()
   selection: BotRef | null = null
@@ -83,6 +86,36 @@ export class AppModel extends Observable {
 
   setError(message: string | null) {
     this.lastError = message
+    this.changed()
+  }
+
+  /** A pairing link opened from outside: the empty state (or Settings) shows it filled in. */
+  showPairLink(link: string) {
+    this.pendingPairLink = link
+    this.changed()
+  }
+
+  /** Pairs a link and returns the computer's error text, or null on success: the one place both forms call. */
+  async pairFromLink(link: string): Promise<string | null> {
+    if (!link.trim()) return null
+    try {
+      await window.codync.remote.add(link)
+      this.clearPendingPairLink()
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  /** The computers paired from a link, as `remote:change` reports them (pairing and forgetting don't touch the host). */
+  setRemoteComputers(list: RemoteComputerInfo[]) {
+    this.host = { ...this.host, remote: list }
+    this.changed()
+  }
+
+  clearPendingPairLink() {
+    if (this.pendingPairLink === null) return
+    this.pendingPairLink = null
     this.changed()
   }
 

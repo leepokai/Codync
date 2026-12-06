@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AccountApproval, PairingInfo } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
 import { Button, CardSection, ChoicePicker, IconButton, Reveal, Switch, ValueRow } from '../../components/Controls'
@@ -80,6 +80,8 @@ export function ComputersView() {
           ))}
           <SSHConfigSuggestions add={addSSH} />
         </div>
+
+        <PairedFromLinkSection />
 
         <CodyncCloudSection />
 
@@ -356,6 +358,95 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
  * offline one can be removed: a computer that was reset or given away never comes back under that identity. A
  * cloud computer says where it runs, sleeping isn't offline, and it is deleted in its own section instead.
  */
+/**
+ * Computers saved from a `codync://pair` link: reached over their own address, no account or SSH. Pairing happens
+ * in the chat's empty state or from a link opened on this computer; here they can be removed.
+ */
+function PairedFromLinkSection() {
+  const tr = useTr()
+  const app = useApp()
+  const remotes = app.host.remote
+  const [removing, setRemoving] = useState<string | null>(null)
+  // Always offered: a normal install (with its own host, or SSH computers) has no empty state to pair from.
+  return (
+    <div className="settings-ssh">
+      <SectionHeader title="Paired from a link" />
+      <Text as="div" size="callout" tone="secondary">
+        {tr('Reached on their own address, with no account or SSH. Run codync-host pair on a computer, then paste its link here.')}
+      </Text>
+      <AddRemoteComputer />
+      {remotes.map((remote) => (
+        <div key={remote.id} className="settings-card settings-appear">
+          <div className="settings-row">
+            <ComputerBadge computer={{ id: remote.id, name: remote.name, signKey: remote.signKey, urls: remote.urls, device: remote.device ?? null }} size={22} />
+            <div className="settings-stack">
+              <Text size="callout" weight="medium">{remote.name}</Text>
+              <Text size="caption" tone="secondary">{remote.urls.join(' · ')}</Text>
+            </div>
+            <Spacer />
+            <IconButton title="Forget this computer" icon="trash" onClick={() => setRemoving(remote.id)} />
+          </div>
+        </div>
+      ))}
+      <Dialog
+        open={removing !== null}
+        title={tr('Forget {name}?').replaceAll('{name}', remotes.find((r) => r.id === removing)?.name ?? tr('this computer'))}
+        message={tr("It leaves the sidebar. The computer keeps its own bots and data; pair it again with a new link to use it here.")}
+        actions={removing ? [{
+          title: 'Forget',
+          destructive: true,
+          action: () => {
+            void window.codync.remote.remove(removing)
+            setRemoving(null)
+          },
+        }] : []}
+        onClose={() => setRemoving(null)}
+      />
+    </div>
+  )
+}
+
+/** The pairing field: the only way to add one on an install that has a host of its own or no empty state showing. */
+function AddRemoteComputer() {
+  const tr = useTr()
+  const app = useApp()
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // A link opened on this computer lands here too.
+  useEffect(() => {
+    if (app.pendingPairLink) setLink(app.pendingPairLink)
+  }, [app.pendingPairLink])
+  const add = async () => {
+    if (!link.trim() || busy) return
+    setBusy(true)
+    setError(null)
+    const problem = await app.pairFromLink(link)
+    setError(problem)
+    setBusy(false)
+    // A failed attempt keeps the link, so a typo or a temporary network problem can be retried without pasting again.
+    if (problem === null) setLink('')
+  }
+  return (
+    <>
+      <HStack gap={12} className="settings-row">
+        <input
+          className="settings-field"
+          aria-label={tr('Pairing link')}
+          placeholder="codync://pair?v=4&…"
+          value={link}
+          spellCheck={false}
+          disabled={busy}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && void add()}
+        />
+        <IconButton title={tr('Connect')} icon={busy ? 'hourglass' : 'checkmark'} onClick={() => void add()} disabled={busy || !link.trim()} />
+      </HStack>
+      {error ? <Text as="div" size="callout" tone="danger">{error}</Text> : null}
+    </>
+  )
+}
+
 function AccountComputerRow({ computer, olderCopy, onRemove }: { computer: CloudComputer; olderCopy: boolean; onRemove: () => void }) {
   const tr = useTr()
   const status = accountComputerStatus(computer, olderCopy)

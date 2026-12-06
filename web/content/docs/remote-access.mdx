@@ -1,6 +1,6 @@
 Your bots run on your computer. The iPhone app reaches that computer in one of two ways: **directly** (same Wi-Fi or local network, Tailscale, or an address you publish yourself) or through a **relay** that passes encrypted traffic between your phone and your computer when they can't see each other. By default that is the Codync relay on Cloudflare, for a computer in your account and a phone signed in to that account. You can point the computer at a relay you run yourself. Both routes use the same end-to-end encrypted connection, and the phone picks one on its own.
 
-The desktop app and the terminal UI work differently: they talk to the host on the same computer, or to another computer over SSH. They don't use the relay.
+The desktop app and the terminal UI work differently: they talk to the host on the same computer, to another computer over SSH, or to a computer you paired from a `codync://pair` link (see [Computers paired from a link](#computers-paired-from-a-link)). They don't use the relay.
 
 ## How the phone picks a route
 
@@ -152,6 +152,18 @@ systemctl --user restart codync-host
 To keep the installed service on this computer only, run `codync-host install --bind 127.0.0.1` once: the host then answers only through the proxy (and the relay), and updates keep that setting. `codync-host install --bind 0.0.0.0` opens it to every interface again, and `codync-host status` shows which one is set. If you run the host under your own supervisor instead, start it with `CODYNC_EXTERNAL_URL=https://codync.example.com codync-host serve --bind 127.0.0.1`.
 
 The host puts these URLs first in the pairing code and sends its current addresses on every connection, by any route. Paired phones save them on their own the next time they connect, so you don't need to pair again. Pair again only if the phone can't reach the computer at all: none of its saved addresses answers and the relay is off.
+
+## Computers paired from a link
+
+The desktop app on macOS, Linux and Windows can reach a computer the way your phone does: over the computer's own address, with no account and no SSH. The computer shows a `codync://pair` link (`codync-host pair`, or **Pair phone…** in its Codync), and you paste it into the desktop app.
+
+- **In the app:** with no computer yet, the window shows **Connect to a computer**. Paste the link and choose **Connect**. A link opened on this computer (from the browser, the clipboard or a script) fills that field in too. The computer's bots then appear in the sidebar, labelled with the route they use.
+- **Approval:** a computer in no account asks its user before letting the app in, exactly as it does for a phone: answer in its desktop app, its terminal UI, `codync-host pair`, or with `codync-host access approve <code>`.
+- **Routes:** the link lists the computer's addresses (Wi-Fi, Tailscale, NetBird or another private network, your own URL). The app tries them together and uses the first that answers, so a stale address doesn't hold up the rest. It learns the computer's current addresses on each connection, so a changed one is picked up without pairing again.
+- **Removing:** **Settings → Computers → Paired from a link** lists them; **Forget this computer** removes one from this app. The computer keeps its bots, chats and data.
+- **No local host:** the app needs no host of its own to use these computers. A build released as a client only skips the host entirely; a development run can do the same with `CODYNC_CLIENT_ONLY=1`.
+
+The link's one-time code is spent when the app pairs, and it never keeps the code: only the computer's public keys and addresses.
 
 ## SSH computers in the desktop app
 

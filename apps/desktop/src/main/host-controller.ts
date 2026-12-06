@@ -8,7 +8,7 @@ import { app } from 'electron'
 import type { HostState, LocalHost } from '../shared/ipc'
 import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
-import { hostEnvironmentError } from '../shared/environment'
+import { clientOnlyFrom, hostEnvironmentError, mayManageHostService } from '../shared/environment'
 import type { HostSetupStage } from './analytics'
 
 /** `CODYNC_PORT` / `CODYNC_HOME` point the app at a dev host started with `codync-host serve`. */
@@ -19,6 +19,14 @@ if (identity.environment === 'dev' && (port === 19222 || resolve(dataDir) === re
   throw new Error('Codync Dev requires its own host port and data directory.')
 }
 export const baseURL = `http://127.0.0.1:${port}`
+
+/**
+ * This app runs no host: it only reaches computers paired from a `codync://pair` link.
+ * `CODYNC_CLIENT_ONLY=1` (or `true`) turns it on for a dev run; the remote-client build always does. The flag wins
+ * over `CODYNC_PORT`, which the sandbox launcher always sets: asking for no host and then being given one is the
+ * one thing this must not do.
+ */
+export const clientOnly = clientOnlyFrom(process.env.CODYNC_CLIENT_ONLY)
 
 interface Health {
   environment?: string
@@ -162,6 +170,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
 
   async refresh() {
     if (this.preparingForUpdate) return
+    // A client-only app starts no host and installs none: the empty state offers a pairing link instead.
+    if (clientOnly) return this.setState({ kind: 'notInstalled' })
     if (!this.binary && devPort === null) return this.setupFailed('missing_binary', { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
     if (devPort === null && !serviceInstalled()) {
@@ -190,6 +200,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   /** A service operation must never invoke the other environment's binary. */
   async install() {
     const bin = this.binary
+    if (clientOnly) return
     if (this.preparingForUpdate || this.installing || !bin || devPort !== null) return
     this.installing = true
     this.stopLoop()
@@ -213,6 +224,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   }
 
   restart() {
+    if (clientOnly) return
     if (devPort !== null) {
       this.setState({ kind: 'failed', message: 'Restart the manually started development host in its terminal.' })
       return
@@ -237,7 +249,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
 
   async uninstall(): Promise<boolean> {
     const bin = this.binary
-    if (!bin || devPort !== null) return false
+    if (!bin || !mayManageHostService({ devPort, clientOnly })) return false
     try {
       await this.verifyBinary(bin)
       this.stopLoop()
@@ -259,7 +271,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
    * running program). Linux uses the installed host, which an app update leaves alone.
    */
   async prepareForUpdate() {
-    if (devPort !== null || !bundlesHost) return
+    if (!bundlesHost || !mayManageHostService({ devPort, clientOnly })) return
     if (this.installing) throw new Error('The host is being installed. Try again when it finishes.')
     this.preparingForUpdate = true
     if (serviceInstalled()) prefs.set('hostRestartAfterAppUpdate', true)

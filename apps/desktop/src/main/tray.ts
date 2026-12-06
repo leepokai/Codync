@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
-import type { HostController } from './host-controller'
+import { clientOnly, type HostController } from './host-controller'
 import type { Updates } from './updates'
 import { updateAction } from '../shared/update-action'
 import { usageRows, type UsageRow } from '../shared/tray-usage'
@@ -111,15 +111,18 @@ export class Tray {
         items.push({ label: this.tr('Copy host install command'), icon: this.symbol('square.on.square'), click: () => clipboard.writeText('brew install leepokai/codync/codync-host') })
         break
       case 'notInstalled':
-        items.push({ label: this.tr('Install host'), icon: this.symbol('arrow.down.circle'), click: () => void host.install() })
+        // A client-only app reports this state too (it manages no host), so it must not offer to install one.
+        if (!clientOnly) items.push({ label: this.tr('Install host'), icon: this.symbol('arrow.down.circle'), click: () => void host.install() })
         break
       case 'starting':
         items.push({ label: this.tr('Starting the host…'), enabled: false })
         break
       case 'failed':
         items.push({ label: this.tr(state.message), enabled: false })
-        items.push({ label: this.tr('Restart host'), icon: this.symbol('arrow.clockwise.circle'), click: () => host.restart() })
-        items.push({ label: this.tr('Open log'), icon: this.symbol('list.bullet.rectangle'), click: () => void shell.openPath(host.logPath) })
+        if (!clientOnly) {
+          items.push({ label: this.tr('Restart host'), icon: this.symbol('arrow.clockwise.circle'), click: () => host.restart() })
+          items.push({ label: this.tr('Open log'), icon: this.symbol('list.bullet.rectangle'), click: () => void shell.openPath(host.logPath) })
+        }
         break
       case 'running':
         if (s?.approval) {
@@ -248,11 +251,14 @@ export class Tray {
       { type: 'separator' },
       { label: this.tr('Updates'), submenu: this.updatesMenu() },
       { type: 'separator' },
-      { label: this.tr('Restart host'), click: () => host.restart() },
-      { label: this.tr('Open log'), click: () => void shell.openPath(host.logPath) },
-      { type: 'separator' },
-      { label: this.tr('Uninstall host service'), click: () => void host.uninstall() },
-      { type: 'separator' },
+      // A client-only app owns no host service: these acts would reach the one another copy installed.
+      ...(clientOnly ? [] : [
+        { label: this.tr('Restart host'), click: () => host.restart() },
+        { label: this.tr('Open log'), click: () => void shell.openPath(host.logPath) },
+        { type: 'separator' as const },
+        { label: this.tr('Uninstall host service'), click: () => void host.uninstall() },
+        { type: 'separator' as const },
+      ]),
       { label: this.tr('Reset all data…'), click: () => send({ kind: 'confirmReset' }) },
     ]
   }

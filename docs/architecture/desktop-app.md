@@ -141,6 +141,22 @@ It uses port 19222 on the remote computer and leaves bots and settings unchanged
 An explicit user and identity file can follow the alias; Windows uses its native
 OpenSSH Client and listener ownership check, just like the app.
 
+## Computers paired from a link
+
+`main/remote-computers.ts` reaches a computer from a `codync://pair` link over the
+computer's own address, with no account and no SSH: the phones' end-to-end encrypted
+channel and pairing flow, on the `GET /channel?v=1` socket `host/src/remote/channel.rs`
+serves. `shared/pair-link.ts` parses the link (keys, addresses, the one-time code) and
+`main/auth.ts` routes `codync://pair` here instead of to connector OAuth. There is one
+`RelayChannel` per saved computer, with `route: 'direct'`: it races the link's addresses
+(so a dead Wi-Fi/Tailscale/NetBird address doesn't stall the rest), sends no JSON ping
+(the host closes on it; the WebSocket ping is the heartbeat), and keeps the addresses
+`hello` reports so a changed one is picked up without pairing again. The device key is
+the app's own, sealed in `remote-device.bin`; saved computers live in
+`remote-computers.json`, and the renderer attaches them through
+`store/remote-attachments.ts` as it does SSH computers. `CODYNC_CLIENT_ONLY=1` (or a
+build that sets it) runs the app with no host at all.
+
 ```sh
 cd apps/desktop
 npm ci

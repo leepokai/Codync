@@ -18,6 +18,19 @@ export function environmentProfile(environment: 'main' | 'dev') {
   }
 }
 
+/** `CODYNC_CLIENT_ONLY=1` (or `true`, `yes`): this app runs no host and manages none. */
+export function clientOnlyFrom(value: string | undefined): boolean {
+  return /^(1|true|yes)$/i.test(value ?? '')
+}
+
+/**
+ * Whether a service action (install, stop, uninstall) may touch the host daemon. A client-only app starts none, so
+ * the daemon it would reach is another copy's — its build names one service, not one per data folder.
+ */
+export function mayManageHostService(host: { devPort: number | null; clientOnly: boolean }): boolean {
+  return host.devPort === null && !host.clientOnly
+}
+
 /** Refuse to manage a different environment's daemon, including pre-isolation dev hosts. */
 export function hostEnvironmentError(expected: 'main' | 'dev', actual?: string): string | null {
   if (actual === expected || (expected === 'main' && actual === undefined)) return null

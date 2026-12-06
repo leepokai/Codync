@@ -24,7 +24,18 @@ export interface ChannelSetup {
   /** The computer's Ed25519 key (b64url), which must sign the handshake. */
   signKey: string
   device: DeviceKey
-  /** Opens `GET {cloud}/v1/relay/device/{computerId}?v=1`, signed with the device key. */
+  /**
+   * `relay`: `dial()` opens the relay link and the relay answers a JSON ping. `direct`: `dial()` opens
+   * `GET {address}/channel?v=1` on the computer itself, which closes the socket on any non-frame message
+   * (`host/src/remote/channel.rs`), so the heartbeat is the WebSocket's own ping and nothing is sent.
+   */
+  route?: 'relay' | 'direct'
+  /**
+   * A pairing channel: the one-time code proves itself in the handshake (`hello.pair`, §4.1), so the host treats this
+   * as a new device asking to be let in rather than an already-approved key.
+   */
+  pairing?: boolean
+  /** Opens the socket: the relay link, or the computer's own address. */
   dial: () => Socket
   /** Called once it turned this device away for good, so the next use starts over. */
   onRefused: () => void
@@ -55,7 +66,16 @@ const PING = '{"t":"ping"}'
 const HEARTBEAT = 30_000
 /** Nothing heard for this long (the relay answers every ping): the socket is dead. */
 const SILENCE = 75_000
+/**
+ * A direct socket is pinged by the host every 15 s, and those frames never reach `heard`; the channel pings back on
+ * the same beat and treats its own answered ping as life (`ChannelTransport+Connection.swift` does the same).
+ */
+const DIRECT_HEARTBEAT = 15_000
+const DIRECT_SILENCE = 45_000
 const HANDSHAKE = 10_000
+/** A socket that never opens: a blackholed address would otherwise wait out the call's whole timeout, before the
+ *  handshake timer (`HANDSHAKE`) has even started. */
+const CONNECT = 8_000
 /** Nothing has used it for this long: let go of it. */
 const IDLE = 15_000
 /** How this end closes a socket it gave up on. A WebSocket client may send only 1000 or 3000–4999 (1011 throws). */
@@ -101,6 +121,8 @@ export class RelayChannel {
 
   constructor(setup: ChannelSetup) {
     this.setup = setup
+    // A direct channel has no relay presence to wait for and is used the moment it is asked for: it starts attended.
+    this.attended = setup.route === 'direct'
   }
 
   get signKey() {
@@ -198,6 +220,12 @@ export class RelayChannel {
     this.socket = socket
     this.state = 'connecting'
     this.heard = Date.now()
+    if (socket.readyState === WebSocket.CONNECTING) {
+      const connectTimer = setTimeout(() => this.socket === socket && socket.readyState === WebSocket.CONNECTING && socket.close(BROKEN), CONNECT)
+      socket.addEventListener('open', () => clearTimeout(connectTimer))
+      socket.addEventListener('close', () => clearTimeout(connectTimer))
+      socket.addEventListener('error', () => clearTimeout(connectTimer))
+    }
     socket.addEventListener('message', (e) => {
       if (this.socket !== socket) return
       // A bug here must cost this socket, not the app (an uncaught error in the main process stops it with a dialog).
@@ -208,13 +236,43 @@ export class RelayChannel {
         socket.close(BROKEN)
       }
     })
+    // A relay link learns when the computer is there from `presence`, then says hello; a direct socket is the computer
+    // itself, so nothing announces it and the hello goes out on open (§6.2).
+    if (this.setup.route === 'direct') socket.addEventListener('open', () => this.socket === socket && this.startHandshake())
     socket.addEventListener('close', (e) => this.socket === socket && this.closed(e.code ?? 1006))
     socket.addEventListener('error', () => this.socket === socket && socket.close(BROKEN))
-    this.heartbeat = setInterval(() => {
-      if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
-      // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
-      else if (socket.readyState === WebSocket.OPEN) socket.send(PING)
-    }, HEARTBEAT)
+    if (this.setup.route === 'direct' && !this.setup.pairing) {
+      // The host's pings are answered by the platform, below the message event, so a quiet but healthy channel would
+      // read as silent: the heartbeat is a real round trip. No JSON ping is sent — a direct host closes on anything
+      // that isn't a frame.
+      this.heartbeat = setInterval(() => {
+        if (this.socket !== socket) return
+        // Only the computer's own answer proves the link is alive: a network that stops passing traffic leaves the
+        // socket OPEN, so sending would keep `heard` fresh while nothing arrives. `hello` is a real round trip
+        // through the encrypted frames, and it runs only while something uses the channel, so an idle one still lets
+        // go after `IDLE` (`settle`).
+        if (Date.now() - this.heard > DIRECT_SILENCE) return void socket.close(BROKEN)
+        if (socket.readyState !== WebSocket.OPEN) return
+        if (!this.calls.size && !this.subs.size) return
+        this.call('hello', {}, DIRECT_HEARTBEAT).then(
+          () => {
+            if (this.socket === socket) this.heard = Date.now()
+          },
+          () => {
+            if (this.socket === socket) socket.close(BROKEN)
+          },
+        )
+      }, DIRECT_HEARTBEAT)
+    } else if (!this.setup.pairing) {
+      // The relay answers `{"t":"ping"}`. A pairing channel gets no keepalive of either kind: while the computer asks
+      // its user, it drains what arrives without answering (`pairing.rs`, `ask`), so any probe would time out and cut
+      // the approval it is waiting for.
+      this.heartbeat = setInterval(() => {
+        if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
+        // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
+        else if (socket.readyState === WebSocket.OPEN) socket.send(PING)
+      }, HEARTBEAT)
+    }
   }
 
   private receive(text: string) {
@@ -247,7 +305,7 @@ export class RelayChannel {
   private startHandshake() {
     this.hello = deviceHello(this.setup.device, unb64url(this.setup.signKey))
     this.state = 'connecting'
-    this.socket?.send(JSON.stringify(this.hello.hello))
+    this.socket?.send(JSON.stringify(this.setup.pairing ? { ...this.hello.hello, pair: true } : this.hello.hello))
     const socket = this.socket
     if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
     this.handshakeTimer = setTimeout(() => this.hello && this.socket === socket && socket?.close(1000), HANDSHAKE)
@@ -312,6 +370,10 @@ export class RelayChannel {
     if (code === 4001 || code === 4003) return this.refuse({ status: 401, message: "This device isn't allowed on that computer anymore." })
     // Closed `4400` without a `reject` first: a host that says nothing of its version, as one before 2.58.1.
     if (code === 4400) return this.refuse(versionRefused({ version: null, minApp: null }))
+    // A pairing ends with its socket: its code is spent or expires, and a second attempt on another address has to be
+    // the caller's (`addRemote` walks them). Keeping the request for a retry would wait forever on a code the host
+    // never saw — the address loop this channel is one attempt of would never move on.
+    if (this.setup.pairing) return this.refuse(this.lost(), false)
     this.drop(this.lost())
     this.state = 'idle'
     if (this.attended && (this.calls.size || this.subs.size)) this.again()

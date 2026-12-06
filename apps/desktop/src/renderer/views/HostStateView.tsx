@@ -7,6 +7,7 @@ import { Text } from '../components/Text'
 import { useTr } from '../lib/use-language'
 import { palette, rgbHex, useDark } from '../lib/theme'
 import { useApp } from '../store/context'
+import { RemoteConnectView } from './RemoteConnectView'
 
 const isMac = window.codync.platform === 'darwin'
 
@@ -17,6 +18,8 @@ export function HostStateView({ compact = false }: { compact?: boolean }) {
   const state = app.host.state
   switch (state.kind) {
     case 'notInstalled':
+      // A client-only app never installs a host: it reaches the computers it paired with.
+      if (app.host.clientOnly) return <RemoteConnectView compact={compact} />
       return <EmptyState compact={compact} icon={<HostBot compact={compact} mood="idle" />} title={tr('Set up this {device}').replaceAll('{device}', () => isMac ? tr('Mac') : tr('computer'))} message={tr('Codync runs your coding agents through the host, a small background service on this {device}.').replaceAll('{device}', () => isMac ? tr('Mac') : tr('computer'))} action={['Install host', () => window.codync.host.install()]} />
     case 'missingBinary':
       return <EmptyState compact={compact} icon={<HostBot compact={compact} mood="failed" />} title={tr('The host is missing')} message={window.codync.appScheme === 'codync-dev' ? tr('Rebuild Codync Dev with its development host, then open it again.') : tr("This copy of Codync doesn't include codync-host. Download Codync again from codync.dev or GitHub.")} />

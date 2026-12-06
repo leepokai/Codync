@@ -110,12 +110,12 @@ The TUI connects to one host at a time, so it keeps its single roster.
   tunnels, except the account's Codync Cloud computers: the main process opens the relay's encrypted channel to each
   (`main/channel/`, the iPhone's `ChannelTransport` over the relay only, since a cloud computer has no address to
   dial), asks each for access once per launch (they approve the account's devices by themselves), and the window uses them
-  like any computer: chats, bots and their settings, setup terminals. The channel stays open while someone looks
-  at the window (shown, not minimized, input in the last 10 minutes: `main/attention.ts`) plus a single 90-second
-  unattended grace (`UNATTENDED_GRACE` in `main/channel/relay-channel.ts`) on hide, minimize, or idle—and until any
-  in-flight RPC settles—before closing, while lock-screen, suspend, and window close bypass the 90-second wait
-  immediately (still waiting for active calls). System `resume` resets stale sockets via `onWake()`, whereas
-  screen-only `unlock-screen` re-attends without dropping healthy in-flight calls. Other
+  like any computer: chats, bots and their settings, setup terminals. The channel and renderer streams stay open while someone
+  looks at the window (shown, not minimized, input in the last 10 minutes: `main/attention.ts`) plus a single
+  90-second unattended grace (`UNATTENDED_GRACE_MS` in `main/attention.ts`, avoiding stacking with `RelayChannel`'s
+  grace) on hide, minimize, or idle—and until any in-flight RPC settles—before closing, while lock-screen, suspend,
+  and window close bypass the 90-second wait immediately (still waiting for active calls). System `resume` resets
+  stale sockets via `onWake()`, whereas screen-only `unlock-screen` re-attends without dropping healthy in-flight calls. Other
   computers' "Ask for access" rows show status only: the product targets one computer. Every offline row
   but a cloud computer's (deleted in its own section) has *Remove from account* (confirmed first); an older copy of a computer the app uses also reads
   *Older copy · last seen …*.

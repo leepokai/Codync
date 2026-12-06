@@ -2,11 +2,13 @@ import { powerMonitor, type BrowserWindow } from 'electron'
 import { headless } from './headless'
 
 // Whether someone is looking at the chat window: it's shown and not minimized (a headless run's hidden window
-// counts as shown: its test is the one looking), and the computer is in use (unlocked, input in the last 10 minutes). The window keeps its cloud computers connected only then (plus a short grace on hide/idle in `RelayChannel`), as a phone
-// does in the foreground, since a connected device keeps a cloud computer awake (and billed).
+// counts as shown: its test is the one looking), and the computer is in use (unlocked, input in the last 10 minutes).
+// Brief hides, minimizes, or idle transitions keep both the renderer streams and relay channels alive through
+// `UNATTENDED_GRACE_MS` before telling channels to close immediately; lock-screen, suspend, and close bypass it.
 
 const AWAY_SECONDS = 600
 const CHECK_MS = 30_000
+const UNATTENDED_GRACE_MS = 90_000
 
 let attended = false
 const listeners = new Set<(attended: boolean, immediate: boolean) => void>()
@@ -14,7 +16,7 @@ const wakeListeners = new Set<() => void>()
 
 export const isAttended = () => attended
 
-/** Calls `cb` on each change; the returned function stops it. */
+/** Calls `cb` on each change; `immediate` skips `RelayChannel`'s own grace when `watchAttention` already waited or bypassed it. */
 export function onAttention(cb: (attended: boolean, immediate: boolean) => void) {
   listeners.add(cb)
   return () => void listeners.delete(cb)
@@ -38,7 +40,14 @@ function wake() {
 
 export function watchAttention(window: BrowserWindow) {
   let last: boolean | null = null
-  const apply = (now: boolean, immediate = false) => {
+  let grace: ReturnType<typeof setTimeout> | null = null
+  const clearGrace = () => {
+    if (!grace) return
+    clearTimeout(grace)
+    grace = null
+  }
+  const commit = (now: boolean, immediate = false) => {
+    if (now) clearGrace()
     setAttended(now, immediate)
     if (now === last) return
     last = now
@@ -49,10 +58,30 @@ export function watchAttention(window: BrowserWindow) {
     (headless || (window.isVisible() && !window.isMinimized())) &&
     powerMonitor.getSystemIdleState(AWAY_SECONDS) === 'active'
   const check = () => {
-    if (!window.isDestroyed()) apply(isActive())
+    if (window.isDestroyed()) return
+    const now = isActive()
+    if (now || !attended) {
+      clearGrace()
+      commit(now, !now)
+      return
+    }
+    if (last === null) {
+      last = true
+      window.webContents.send('app:attended', true)
+    }
+    if (!grace) {
+      grace = setTimeout(() => {
+        grace = null
+        if (window.isDestroyed()) return
+        const active = isActive()
+        commit(active, !active)
+      }, UNATTENDED_GRACE_MS)
+    }
   }
   const unattendNow = () => {
-    if (!window.isDestroyed()) apply(false, true)
+    if (window.isDestroyed()) return
+    clearGrace()
+    commit(false, true)
   }
   // The renderer asks once it listens; until then, events only remember the state.
   window.webContents.ipc.handle('app:attended', () => {
@@ -76,6 +105,7 @@ export function watchAttention(window: BrowserWindow) {
   powerMonitor.on('resume', handlers.resume)
   const timer = setInterval(check, CHECK_MS)
   window.on('closed', () => {
+    clearGrace()
     setAttended(false, true)
     clearInterval(timer)
     powerMonitor.off('lock-screen', handlers['lock-screen'])

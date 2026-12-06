@@ -46,7 +46,8 @@ async function channelFor(account: AccountService, computerId: string, signKey: 
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channel:presence', { computerId, presence })
     },
   })
-  channel.setAttended(isAttended())
+  const attendedNow = isAttended()
+  channel.setAttended(attendedNow, !attendedNow)
   channels.set(key, channel)
   return channel
 }

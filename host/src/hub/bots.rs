@@ -191,12 +191,6 @@ impl Hub {
         };
         projects::changed(self, &before.projects, &cfg.projects);
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
-        if let Some(open) = patch["reachableByAssistants"].as_bool() {
-            crate::access::set_open_to_cloud(&self.store, &id, open)?;
-            crate::access::api::applied(self);
-        } else {
-            crate::network::publish(self);
-        }
         // A bot taken out of a group loses its reply thread there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
             crate::chat::group::thread::forget(self, &id, gone);
@@ -277,6 +271,15 @@ impl Hub {
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);
+        // The access switch answers the Assistants page, so it is applied last: `paused` is already saved by now, and
+        // this can fail (the table's 400-rule cap). The pause's own effects must not be skipped by that failure, or a
+        // bot would read paused while its turns kept answering and spending.
+        if let Some(open) = patch["reachableByAssistants"].as_bool() {
+            crate::access::set_open_to_cloud(&self.store, &id, open)?;
+            crate::access::api::applied(self);
+        } else {
+            crate::network::publish(self);
+        }
         Ok(self.bot_value(&id).unwrap_or(Value::Null))
     }
 
@@ -467,6 +470,60 @@ mod tests {
             Some("Kept"),
             "the rename during the pause wait was written back over"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pause's effects must land even when another field of the same `updateBot` fails after the row is saved.
+    /// The access switch can fail (the table's 400-rule cap) and it is written after the row, so the pause still
+    /// has to reach the bot's work: a bot that reads paused while a request it had not started sits waiting in its
+    /// box, unanswered, is exactly what the pause exists to prevent.
+    #[tokio::test]
+    async fn a_pause_whose_access_switch_fails_still_cancels_the_queued_run() {
+        let dir = std::env::temp_dir().join(format!("codync-pause-access-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "pause-access".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": dir.join("work"),
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        let saved = hub
+            .routines
+            .save(
+                &hub,
+                "b",
+                &json!({
+                    "name": "Check", "instruction": "check",
+                    "triggers": [{"type": "interval", "seconds": 60}], "enabled": true,
+                }),
+            )
+            .unwrap();
+        let routine = saved["routine"]["id"].as_str().unwrap().to_owned();
+        let run = hub.routines.enqueue(&hub.store, "b", &routine, Value::Null, None, false).unwrap();
+        let run = run["run"]["id"].as_str().unwrap().to_owned();
+        // Fill the table to its cap so the switch's extra row is refused.
+        let full: Vec<crate::access::Row> = (0..400)
+            .map(|i| crate::access::Row::new(format!("bot:b{i}"), "other", crate::access::Level::Deny))
+            .collect();
+        crate::access::change(&hub.store, |rows| {
+            *rows = full;
+            Ok(())
+        })
+        .unwrap();
+
+        let failed = hub.update_bot(&json!({"id": "b", "paused": true, "reachableByAssistants": false}));
+        assert!(failed.is_err(), "the access switch reports the refusal");
+        let row = hub.store.bot("b").unwrap().unwrap();
+        assert!(row.config.paused, "the pause was saved");
+        let runs = hub.routines.list("b");
+        let cancelled = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"].as_str() == Some(run.as_str()) && r["status"] != "pending");
+        assert!(cancelled, "the pause cancelled the queued run although the access switch failed after the save");
+        hub.stop_actor("b");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

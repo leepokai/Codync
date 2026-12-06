@@ -511,6 +511,28 @@ pub fn ends_in_pass(text: &str) -> bool {
     is_pass(text) || last_line_ends_in_pass(text)
 }
 
+/// A shown reply that ends a sentence with a parting pass, without it: "Added it to the list. (pass)" →
+/// "Added it to the list.". Agents often add the token after a real answer; the user should see the answer, never
+/// the token. `None` when nothing parts (no pass, or the reply is only one: [`is_pass`]).
+pub fn without_parting_pass(text: &str) -> Option<String> {
+    if is_pass(text) || !last_line_ends_in_pass(text) {
+        return None;
+    }
+    let end = text.trim_end().len();
+    let (head, line) = text[..end].rsplit_once('\n').map_or(("", &text[..end]), |(h, l)| (h, l));
+    let line = line.trim_end_matches(|c: char| c.is_whitespace() || PASS_WRAP.contains(&c));
+    // `last_line_ends_in_pass` saw the token at the end, case aside; it's ASCII, so the byte cut is on a boundary.
+    // Only marks right against the token wrap it (`**(pass)**`); after a space they close the reply's own sentence
+    // (`**Done.** (pass)`) and stay.
+    let kept = line[..line.len() - PASS.len()].trim_end_matches(['"', '\'', '*']).trim_end();
+    let out = if kept.is_empty() {
+        head.trim_end().to_owned()
+    } else {
+        format!("{head}{}{kept}", if head.is_empty() { "" } else { "\n" })
+    };
+    Some(out)
+}
+
 fn last_line_ends_in_pass(text: &str) -> bool {
     let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
         return false;

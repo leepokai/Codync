@@ -472,6 +472,34 @@ fn pass_is_recognized_loosely() {
 }
 
 #[test]
+fn a_shown_reply_loses_its_parting_pass() {
+    for (t, want) in [
+        (
+            "Added heavy cream to **Need to buy**. Anything else? (pass)",
+            "Added heavy cream to **Need to buy**. Anything else?",
+        ),
+        ("Saved, so you won't have to tell me again. (pass)", "Saved, so you won't have to tell me again."),
+        ("**Nothing new in the inbox.**\n\n(pass)", "**Nothing new in the inbox.**"),
+        ("Shipped.\n(pass).", "Shipped."),
+        ("Done. **(PASS)**", "Done."),
+        ("沒有新郵件。(pass)。", "沒有新郵件。"),
+    ] {
+        assert_eq!(without_parting_pass(t).as_deref(), Some(want), "{t:?}");
+    }
+    // A reply's own closing marks stay; only those against the token go.
+    for (t, want) in [
+        ("**Nothing new in the inbox.** (pass)", "**Nothing new in the inbox.**"),
+        ("*Done.* (pass)", "*Done.*"),
+        ("He said \"ok.\" (pass)", "He said \"ok.\""),
+    ] {
+        assert_eq!(without_parting_pass(t).as_deref(), Some(want), "{t:?}");
+    }
+    for t in ["(pass)", "", "Nightly checks:\n- build (fail)\n- lint (pass)", "I'll pass this to Bob", "條件(pass)"] {
+        assert_eq!(without_parting_pass(t), None, "{t:?}");
+    }
+}
+
+#[test]
 fn a_routine_that_ends_in_a_pass_says_nothing() {
     for t in [
         "(pass)",

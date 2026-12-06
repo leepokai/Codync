@@ -167,10 +167,11 @@ impl Actor {
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
-    /// reset, the network) or a sign-in. Asking it for its report then would only fail again, or report work that
-    /// never ran.
+    /// reset, the network), a sign-in or an answer (its card's, its chat's). Asking it for its report then would only
+    /// fail again, or report work that never ran.
     pub(super) fn held(&self) -> bool {
         crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
+            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
             || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
     }
 

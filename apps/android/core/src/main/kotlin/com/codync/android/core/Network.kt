@@ -22,6 +22,8 @@ data class NetworkView(
     val cloudAssistants: List<CloudAssistant> = emptyList(),
     /** Who may reach this computer, by kind of sender, in the host's order; hosts before the table send none. */
     @Serializable(with = AccessGroupsSerializer::class) val accessRules: List<AccessGroup> = emptyList(),
+    /** The computer's limit on a session's wakes by push ([SESSION_WAKES]); null from a host before it. */
+    val sessionWakes: Limit? = null,
 ) {
     /** Something to show: a network, cloud assistants that can reach this computer's bots, coding agents' sessions, the
      * account's cloud assistant apps, or a rule of the user's in the access rules. */

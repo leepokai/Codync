@@ -335,24 +335,36 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
     }
 
-    @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
-        let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
+    @Test func threadsShowWithWorkOrAGroupChatAndARowToShow() {
+        var mine = task("u")
+        mine.seat = false
+        #expect(!sections().showsThreads(maxThreads: 3, replying: false), "an idle bot has no Threads")
+        #expect(sections().showsThreads(maxThreads: 3, replying: true), "a group chat alone shows them")
+        #expect(sections().showsThreads(maxThreads: .unlimited, replying: true))
+        #expect(sections(mine).showsThreads(maxThreads: .unlimited, replying: false), "a thread outside the limit alone")
+        #expect(!sections(task("w", .waiting)).showsThreads(maxThreads: .unlimited, replying: false), "no row to show")
+        #expect(sections(task("w", .waiting)).showsThreads(maxThreads: 2, replying: false), "its free seats")
+    }
+
+    @Test func aBotCarriesItsGroupChatsAndAnOlderHostNone() throws {
+        let replies = try bot(#","groupChats":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).groupChats
         #expect(replies == [
-            ReplyThread(group: "g1", status: .working, activity: "Reading", startedAt: 5),
-            ReplyThread(group: "g2", status: .needsYou),
+            GroupChat(group: "g1", status: .working, activity: "Reading", startedAt: 5),
+            GroupChat(group: "g2", status: .needsYou),
         ], "a status it doesn't know and one without a group are left out")
         #expect(replies.map(\.id) == ["g1", "g2"])
         #expect(replies[0].line(english) == "Reading")
         #expect(replies[1].line(english) == "Needs you")
         #expect(replies[1].status.mark == .needsYou)
-        #expect(ReplyThread(group: "g", status: .working).line(english) == "Replying in the group")
-        #expect(try bot("").replyThreads.isEmpty)
-        #expect(try bot(#","replyThreads":"nonsense""#).replyThreads.isEmpty, "one that doesn't read leaves the bot usable")
+        #expect(GroupChat(group: "g", status: .working).line(english) == "Replying in the group")
+        #expect(try bot("").groupChats.isEmpty)
+        #expect(try bot(#","groupChats":"nonsense""#).groupChats.isEmpty, "one that doesn't read leaves the bot usable")
     }
 
     @Test func theOutsideWordsAreInEveryLanguage() {
         for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
-            for word in ["Outside the limit", "Group chat", "Replying in the group"] {
+            for word in ["Outside the limit", "Outside the thread limit", "Group chat", "Replying in the group",
+                         "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }
         }
@@ -733,6 +745,31 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sent?["pauseNearLimit"] as? Bool == true && sent?["pauseNearLimitPercent"] as? Int == 80)
         let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(old)))) as? [String: Any]
         #expect(unsent?["pauseNearLimit"] == nil && unsent?["pauseNearLimitPercent"] == nil)
+    }
+
+    @Test func aBotsLimitsAreReadSavedWholeAndRebasedLimitByLimit() throws {
+        #expect(try bot("").limits == nil, "an older host: no Limits rows")
+        let read = try bot(#","limits":{"waitingTasks":{"on":false,"at":20},"groupRounds":{"on":true,"at":3},"newer":{"x":1}}"#)
+        #expect(read.limits == ["waitingTasks": Limit(on: false, at: 20), "groupRounds": Limit(on: true, at: 3)])
+        let base = BotDraft(read)
+        var draft = base
+        draft.limits?["waitingTasks"] = Limit(on: true, at: 25)
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: draft))) as? [String: Any]
+        let limits = sent?["limits"] as? [String: [String: Any]]
+        #expect(limits?["waitingTasks"]?["on"] as? Bool == true && limits?["waitingTasks"]?["at"] as? Int == 25)
+        let unsent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotUpdate(draft: BotDraft(try bot(""))))) as? [String: Any]
+        #expect(unsent?["limits"] == nil)
+        // Another device turned groupRounds off meanwhile: the save keeps that and this form's own change.
+        var fresh = base
+        fresh.limits?["groupRounds"] = Limit(on: false, at: 3)
+        let saved = draft.rebased(from: base, onto: fresh)
+        #expect(saved.limits?["groupRounds"]?.on == false && saved.limits?["waitingTasks"]?.at == 25)
+        for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
+            for key in Limit.Key.allCases {
+                #expect(L10n.tr(key.title, preference: language) != key.title, "\(key.title) in \(language)")
+                #expect(L10n.tr(key.detail, preference: language) != key.detail, "\(key) in \(language)")
+            }
+        }
     }
 
     // MARK: outside the chat

@@ -1,7 +1,7 @@
 //! Starting a turn and wrapping it up: final reply, notices, the reply to a requesting bot or room, alerts and memory.
 
 use super::background_work::Left;
-use super::sign_in::Held;
+use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
@@ -101,12 +101,6 @@ impl Actor {
         {
             prompt = format!("{prompt}\n\n[Codync: {lines}]");
         }
-        // Work it started from a group chat, which this chat didn't see: told once (cleared when the turn went
-        // through), before what it answers.
-        if own_chat && let Some((count, notes)) = crate::chat::group::work::notes(&self.hub.store, &self.cfg.id) {
-            prompt = format!("{notes}\n\n{prompt}");
-            self.group_notes = count;
-        }
         Ok(prompt)
     }
 
@@ -163,7 +157,7 @@ impl Actor {
         self.turn = Some(turn);
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.
         let from_user = !hidden && self.source() == TurnSource::User;
-        // A group reply thread's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
+        // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
         self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
         // A room turn answers the user's message in the room; another turn, the messages it was given.
@@ -418,7 +412,6 @@ impl Actor {
         self.prompt_id = None;
         self.turn_memory_revision.clear();
         self.told = None;
-        self.group_notes = 0;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;
         self.announce = None;
@@ -625,20 +618,17 @@ impl Actor {
         }
         if done.is_ok() {
             self.file_codex_session();
-            let notes = std::mem::take(&mut self.group_notes);
-            if notes > 0 {
-                crate::chat::group::work::told(&self.hub.store, &self.cfg.id, notes);
-            }
         }
         if let (Some(user), Some(agent), "end_turn") = (self.turn_text.take(), &final_text, stop_reason.as_str()) {
             let turn = crate::chat::naming::Turn { user, agent: agent.clone() };
-            if self.cfg.is_room() {
+            if self.cfg.is_group_chat() {
                 let _ = self.hub.send_cmd(self.cfg.owner(), super::Cmd::Dream(turn));
             } else {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
         }
-        let needs = goes_on.as_ref().and_then(Held::needs);
+        // A card the turn left open still needs the user between turns.
+        let needs = self.needs_after(goes_on.as_ref());
         // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
         let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {
@@ -772,9 +762,9 @@ impl Actor {
         }
     }
 
-    /// In a group reply thread's room turn, what the user wrote in the room that the turn answers.
+    /// In a group chat's room turn, what the user wrote in the room that the turn answers.
     fn room_words(&self) -> Option<String> {
-        let turn = self.active_group.as_ref().filter(|_| self.cfg.is_room())?;
+        let turn = self.active_group.as_ref().filter(|_| self.cfg.is_group_chat())?;
         let words: Vec<String> = turn
             .answers
             .iter()
@@ -804,8 +794,13 @@ impl Actor {
     pub(super) fn source(&self) -> TurnSource {
         if self.in_routine() || self.active_workflow.is_some() {
             TurnSource::Routine
-        } else if self.active_group.is_some() {
-            TurnSource::Group
+        } else if let Some(group) = &self.active_group {
+            match group.asked.kind {
+                crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
+                // As the same turns in the bot's own chat.
+                crate::chat::group::TurnKind::Report => TurnSource::Host,
+                crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
+            }
         } else if self.in_request() || self.reply_hops.is_some() {
             TurnSource::Bot
         } else {

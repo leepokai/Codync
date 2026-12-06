@@ -46,7 +46,8 @@ export function multiTabs(tabs: readonly string[]): { id: string; view: MultiVie
 }
 
 /** The tab of a task's thread: it opens beside the bot's views, from a row of Details. */
-export const threadTab = (taskId: string) => `thread:${taskId}`
+export type ThreadTab = `thread:${string}`
+export const threadTab = (taskId: string): ThreadTab => `thread:${taskId}`
 export const isThreadTab = (tab: string) => tab.startsWith('thread:')
 
 /** A new panel: one pane on its chooser, where every view opens from. */

@@ -456,6 +456,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// bot's request, whose owner named it.
     public var canRename: Bool { source == nil }
 
+    /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
+    public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
+
     /// It takes one of the bot's seats (`maxThreads`): the host's word, else a live task.
     public var takesSeat: Bool { seat ?? status.isLive }
 
@@ -590,8 +593,8 @@ public enum WorkAction: String, Sendable {
     public var destructive: Bool { self == .stop || self == .drop }
 }
 
-/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on, in its seats),
-/// Outside the limit (the same, taking no seat), the event box (what waits), Recent.
+/// A bot's tasks as its details list them: Threads (what needs the user, then what is worked on, in its seats, then
+/// in a card of their own the same taking no seat), the event box (what waits), Recent.
 public struct WorkSections: Equatable, Sendable {
     public var needsYou: [WorkTask]
     public var working: [WorkTask]
@@ -608,10 +611,10 @@ public struct WorkSections: Equatable, Sendable {
 
     /// The tasks a thread has now: each has one of the bot's threads.
     public var live: [WorkTask] { needsYou + working }
-    /// The live tasks in the bot's seats, in `live`'s order: the Threads card.
+    /// The live tasks in the bot's seats, in `live`'s order: Threads' first card, with its free seats.
     public var seated: [WorkTask] { live.filter(\.takesSeat) }
     /// The live tasks that take no seat, as the host says (one the user or an outside app started), in `live`'s
-    /// order: the dashed Outside the limit card, with the bot's group reply threads.
+    /// order: Threads' second card, rows outside the limit, with the bot's group chats.
     public var outside: [WorkTask] { live.filter { !$0.takesSeat } }
     /// Nothing live or waiting: no capsule.
     public var isIdle: Bool { live.isEmpty && waiting.isEmpty }
@@ -642,6 +645,12 @@ public struct WorkSections: Equatable, Sendable {
     public func canCutIn(maxThreads: ThreadLimit?) -> Bool {
         guard let first = waiting.first else { return false }
         return isFull(maxThreads: maxThreads) && !givingWay.isEmpty && ![.after, .usage, .limitReset].contains(first.wait?.kind)
+    }
+
+    /// Whether the details show Threads: while the bot has work or a group chat (`replying`), and only with a
+    /// row to show; threads that take no seat alone leave an unlimited bot no free row.
+    public func showsThreads(maxThreads: ThreadLimit?, replying: Bool) -> Bool {
+        (!isIdle || replying) && (!live.isEmpty || replying || free(maxThreads: maxThreads) > 0)
     }
 
     /// The Threads heading's `2 / 3`: the seats taken, of the most allowed (`2 / ∞` with no ceiling).

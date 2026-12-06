@@ -25,7 +25,6 @@ private struct ComposerList<Rows: View>: View {
 private struct ComposerListRow<Icon: View>: View {
     let title: String
     let detail: String
-    var warning = false
     let pick: () -> Void
     @ViewBuilder let icon: Icon
 
@@ -40,7 +39,7 @@ private struct ComposerListRow<Icon: View>: View {
                     .layoutPriority(1)
                 Text(detail)
                     .font(.subheadline)
-                    .foregroundStyle(warning ? Palette.warning : Palette.secondary)
+                    .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -54,14 +53,15 @@ private struct ComposerListRow<Icon: View>: View {
     }
 }
 
-/// The `/` list: each command's icon (an agent's own command: that agent's logo), name and what it does; a tap runs it.
-/// While any of the agent's own commands is listed, headings set Codync's (Fast mode, skills) apart from the agent's.
+/// The `/` list: each command's icon (the symbol of where it comes from, as its capsule), name and what it does; a tap
+/// runs it. While any of the agent's own commands is listed, headings set Codync's (built-in commands, skills) apart from
+/// the agent's.
 struct CommandList: View {
     let commands: [SlashCommand]
-    /// The logo an agent's commands are drawn with (`BotStore.agentRegistry`).
-    let agentRegistry: (String) -> String
     /// What the user calls an agent (`BotStore.backendName`), for its heading.
     let agentName: (String) -> String
+    /// The registry id of an agent (`BotStore.agentRegistry`), for its logo.
+    let agentRegistry: (String) -> String
     let pick: (SlashCommand) -> Void
 
     var body: some View {
@@ -80,16 +80,11 @@ struct CommandList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.commands) { command in
-                    ComposerListRow(title: command.title, detail: command.detail, warning: command.warning) {
+                    ComposerListRow(title: command.title, detail: command.detail) {
                         pick(command)
                     } icon: {
-                        if let agent = group.agent {
-                            AgentIcon(registry: agentRegistry(agent), size: 15)
-                        } else {
-                            Image(systemName: command.icon)
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.secondary)
-                        }
+                        CommandIcon(command: command, agentRegistry: agentRegistry, font: .subheadline, size: 17)
+                            .foregroundStyle(Palette.secondary)
                     }
                 }
             }

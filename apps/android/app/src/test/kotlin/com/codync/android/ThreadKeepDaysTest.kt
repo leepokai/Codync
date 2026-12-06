@@ -29,24 +29,36 @@ class ThreadKeepDaysTest {
     @Test fun theComputersEventListsOlderThreadsAgainEvenUnderTheSameChoice() {
         val listed = AppState(Computer("fixture", "Studio", "fixture"), hello = hello("""{"threadKeepDays":30}"""), olderThreads = OlderThreads(emptyList(), more = true))
         assertEquals(listed, listed.withThreadKeepDays(30))
-        assertNull(listed.heardThreadKeepDays(30).olderThreads)
+        // Still listed until the first page is read again, so the list doesn't shrink and grow back.
+        assertEquals(true, listed.heardThreadKeepDays(30).olderThreads?.stale)
         // A page asked before the cleanup is let go, even when the list was not read yet.
         assertEquals(2, listed.heardThreadKeepDays(30).heardThreadKeepDays(30).olderThreadsGeneration)
         val dropped = listed.heardThreadKeepDays(30)
-        assertNull(dropped.takingOlderThreads(listed.olderThreadsGeneration, OlderThreads(emptyList(), more = false)).olderThreads)
+        assertEquals(true, dropped.takingOlderThreads(listed.olderThreadsGeneration, OlderThreads(emptyList(), more = false)).olderThreads?.stale)
         assertEquals(false, dropped.takingOlderThreads(dropped.olderThreadsGeneration, OlderThreads(emptyList(), more = false)).olderThreads?.more)
         // A page that fails is let go (and the first page asked again) only once the list was dropped since it was asked.
         assertEquals(false, listed.droppedOlderThreadsSince(listed.olderThreadsGeneration))
         assertEquals(true, dropped.droppedOlderThreadsSince(listed.olderThreadsGeneration))
         val chosen = listed.withThreadKeepDays(7)
-        assertEquals(7 to null, threadKeepDays(chosen.hello) to chosen.olderThreads)
+        assertEquals(7 to true, threadKeepDays(chosen.hello) to chosen.olderThreads?.stale)
+    }
+
+    @Test fun anotherComputersDatabaseForgetsItsOlderThreadsAtOnce() {
+        val listed = AppState(Computer("fixture", "Studio", "fixture"), cachedBotThreadStatus = true,
+            olderThreads = OlderThreads.decode(hello("""{"threads":[{"botId":"b1","id":"t1","status":"done","endedAt":200}],"more":true}""")))
+        val forgot = listed.forgettingOlderThreads()
+        assertNull(forgot.olderThreads)
+        assertNull(forgot.cachedBotThreadStatus)
+        assertEquals(true, forgot.droppedOlderThreadsSince(listed.olderThreadsGeneration))
+        assertEquals(true, forgot.wantsFirstOlderThreads)
+        assertEquals(false, listed.copy(olderThreads = listed.olderThreads?.copy(stale = false)).wantsFirstOlderThreads)
     }
 
     @Test fun aLaterPageThatFailsAfterACleanupAsksTheFirstPageAgain() = runBlocking {
         val held = OlderThreads.decode(hello("""{"threads":[{"botId":"b1","id":"t1","status":"done","endedAt":200}],"more":true}"""))
         val state = MutableStateFlow(AppState(Computer("fixture", "Studio", "fixture"), hello = hello("""{"threadKeepDays":30}"""), olderThreads = held))
         val asked = mutableListOf<Long?>()
-        state.readOlderThreads(held.before, state.value.olderThreadsGeneration) { before ->
+        val taken = state.readOlderThreads(held.before, state.value.olderThreadsGeneration) { before ->
             asked += before
             if (asked.size == 1) {
                 state.value = state.value.heardThreadKeepDays(30)
@@ -56,6 +68,7 @@ class ThreadKeepDaysTest {
         }
         assertEquals(listOf<Long?>(200, null), asked)
         assertEquals(listOf("t2"), state.value.olderThreads?.threads?.map { it.task.id })
+        assertEquals("only the page taken, not the one let go", listOf(listOf("t2")), taken.map { page -> page.threads.map { it.task.id } })
         // A failure with the list still held is the reader's to show.
         assertEquals("kept", runCatching { state.readOlderThreads(null, state.value.olderThreadsGeneration) { error("kept") } }.exceptionOrNull()?.message)
     }

@@ -1,13 +1,19 @@
-//! Room turns per group: which one is current, which one runs, and the late answers waiting for one.
+//! Room turns per group: which one is current, which one runs, and the late answers and members' own words waiting
+//! for one.
 //!
 //! A member's answer can land after the room turn that asked it stopped waiting (it ran past [`MEMBER_TIMEOUT`]).
-//! Who it @-mentions gets a *late* room turn: right away when no room turn runs, or once the running one ends. A message of the user's allows [`MAX_LATE_TURNS`] of them; Stop allows none
-//! until the user writes again.
+//! Who it @-mentions gets a *late* room turn: right away when no room turn runs, or once the running one ends. A
+//! message of the user's allows [`MAX_LATE_TURNS`] of them; Stop allows none until the user writes again.
+//!
+//! A member speaks up by itself when a report of its task or a follow-up it set comes back to the group
+//! ([`super::speak`]): its turn starts the same way, right away or after the running one. The user's next message or
+//! Stop drops one that hasn't started, handed back for its caller to place elsewhere.
 
 use super::MEMBER_TIMEOUT;
+use super::speak::Speak;
 use crate::LockExt;
 use crate::store::Lane;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -19,6 +25,8 @@ pub(super) struct Turn {
     pub epoch: u64,
     /// A late turn: the `seq` of the oldest late answer it follows up (`None`: the user's message started it).
     pub late: Option<i64>,
+    /// A member speaking up by itself started it.
+    pub speak: Option<Speak>,
 }
 
 #[derive(Default)]
@@ -31,13 +39,15 @@ struct Room {
     pending: Option<i64>,
     /// Late room turns since the user's last message.
     late_turns: u32,
+    /// Members waiting to speak up by themselves, first come first.
+    speaking: VecDeque<Speak>,
 }
 
 impl Room {
-    fn begin(&mut self, late: Option<i64>) -> Turn {
+    fn begin(&mut self, late: Option<i64>, speak: Option<Speak>) -> Turn {
         self.epoch += 1;
         self.running = Some(self.epoch);
-        Turn { epoch: self.epoch, late }
+        Turn { epoch: self.epoch, late, speak }
     }
 
     /// The late room turn for the pending late answers, while the allowance lasts.
@@ -47,7 +57,15 @@ impl Room {
             return None;
         }
         self.late_turns += 1;
-        Some(self.begin(Some(late)))
+        Some(self.begin(Some(late), None))
+    }
+
+    /// What runs once a room turn ended: the late answers' turn, else the next member that speaks up.
+    fn next(&mut self) -> Option<Turn> {
+        self.follow_up().or_else(|| {
+            let speak = self.speaking.pop_front()?;
+            Some(self.begin(None, Some(speak)))
+        })
     }
 }
 
@@ -65,14 +83,32 @@ impl Default for Rooms {
 }
 
 impl Rooms {
-    /// The user wrote in `lane`: its room turn, which ends the one running there. Marked running before it is
-    /// spawned, so a late answer landing meanwhile waits for it instead of replacing it.
-    pub(super) fn start(&self, lane: &Lane) -> Turn {
+    /// The user wrote in `lane`: its room turn, which ends the one running there, and the members' words that hadn't
+    /// started, which it drops. Marked running before it is spawned, so a late answer landing meanwhile waits for it
+    /// instead of replacing it.
+    pub(super) fn start(&self, lane: &Lane) -> (Turn, Vec<Speak>) {
         let mut rooms = self.rooms.locked();
         let room = rooms.entry(lane.chat.clone()).or_default();
         room.pending = None;
         room.late_turns = 0;
-        room.begin(None)
+        let dropped = room.speaking.drain(..).collect();
+        (room.begin(None, None), dropped)
+    }
+
+    /// A member speaks up in `lane` by itself: its room turn to run now, or `None` when one runs (it follows as that
+    /// one ends). Reports waiting for the same member there join one turn.
+    pub(super) fn speak(&self, lane: &Lane, speak: Speak) -> Option<Turn> {
+        let mut rooms = self.rooms.locked();
+        let room = rooms.entry(lane.chat.clone()).or_default();
+        if room.running.is_none() {
+            return Some(room.begin(None, Some(speak)));
+        }
+        let mut speak = speak;
+        for waiting in &mut room.speaking {
+            speak = waiting.join(speak)?;
+        }
+        room.speaking.push_back(speak);
+        None
     }
 
     /// A member's answer that @-mentions someone landed at `seq` after its room turn stopped waiting: the late
@@ -95,22 +131,22 @@ impl Rooms {
             return None;
         }
         room.running = None;
-        room.follow_up()
+        room.next()
     }
 
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
         self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
     }
 
-    /// Stop in `group`: ends its room turn, and late answers start none until the user writes again. `false`
-    /// when no room turn ever ran there.
-    pub(super) fn stop(&self, group: &str) -> bool {
+    /// Stop in `group`: ends its room turn, and late answers start none until the user writes again; the members'
+    /// words that hadn't started are dropped and handed back. `None` when no room turn ever ran there.
+    pub(super) fn stop(&self, group: &str) -> Option<Vec<Speak>> {
         let mut rooms = self.rooms.locked();
-        let Some(room) = rooms.get_mut(group) else { return false };
+        let room = rooms.get_mut(group)?;
         room.epoch += 1;
         room.pending = None;
         room.late_turns = MAX_LATE_TURNS;
-        true
+        Some(room.speaking.drain(..).collect())
     }
 
     pub(super) fn member_timeout(&self) -> Duration {
@@ -133,7 +169,7 @@ mod tests {
     fn late_room_turns_wait_their_turn_and_are_bounded() {
         let rooms = Rooms::default();
         let main = Lane::main("g");
-        let first = rooms.start(&main);
+        let (first, _) = rooms.start(&main);
         assert!(rooms.late(&main, 7).is_none(), "the user's turn runs from the start: a late answer waits for it");
         assert!(rooms.late(&main, 5).is_none());
         assert!(rooms.current(&main, first.epoch), "and doesn't end it");
@@ -148,12 +184,45 @@ mod tests {
         }
         assert!(rooms.late(&main, 9).is_none(), "members handing work back and forth late stop here");
 
-        let next = rooms.start(&main);
+        let (next, _) = rooms.start(&main);
         assert!(rooms.ended(&main, next.epoch).is_none());
         let late = rooms.late(&main, 12).expect("the user's next message allows more");
         assert!(rooms.ended(&main, late.epoch).is_none());
-        assert!(rooms.stop("g"));
+        assert!(rooms.stop("g").is_some());
         assert!(rooms.late(&main, 13).is_none(), "none after Stop");
-        assert!(!rooms.stop("other"), "no room turn ran there");
+        assert!(rooms.stop("other").is_none(), "no room turn ran there");
+    }
+
+    fn report(member: &str, task: &str) -> Speak {
+        let report = serde_json::from_value(
+            serde_json::json!({"task": task, "title": "T", "outcome": {"Ok": "done"}, "hops": 0}),
+        )
+        .unwrap();
+        Speak { member: member.into(), why: super::super::speak::Why::Reports(vec![report]) }
+    }
+
+    fn tasks(speak: &Speak) -> Vec<String> {
+        match &speak.why {
+            super::super::speak::Why::Reports(reports) => reports.iter().map(|r| r.task.clone()).collect(),
+            super::super::speak::Why::FollowUp(id) => vec![id.clone()],
+        }
+    }
+
+    /// A member speaking up waits for the running room turn; its reports that wait join one turn; the user's next
+    /// message drops what hadn't begun, and hands it back.
+    #[test]
+    fn members_speak_up_after_the_running_turn_and_the_users_message_drops_them() {
+        let rooms = Rooms::default();
+        let main = Lane::main("g");
+        let now = rooms.speak(&main, report("a", "t1")).expect("no turn runs: it begins");
+        assert_eq!(now.speak.as_ref().map(tasks), Some(vec!["t1".to_owned()]));
+        assert!(rooms.speak(&main, report("a", "t2")).is_none(), "one runs: it waits");
+        assert!(rooms.speak(&main, report("a", "t3")).is_none());
+        assert!(rooms.speak(&main, report("b", "t4")).is_none());
+        let next = rooms.ended(&main, now.epoch).expect("its end starts the next");
+        assert_eq!(next.speak.as_ref().map(tasks), Some(vec!["t2".to_owned(), "t3".to_owned()]), "a's join");
+        let (_, dropped) = rooms.start(&main);
+        assert_eq!(dropped.iter().map(tasks).collect::<Vec<_>>(), [["t4".to_owned()]], "the user's message drops b's");
+        assert!(!rooms.current(&main, next.epoch), "and ends the running one");
     }
 }

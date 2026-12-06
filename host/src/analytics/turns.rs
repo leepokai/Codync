@@ -143,9 +143,14 @@ pub fn agent_fell_back(
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not.
-pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool) {
-    capture(hub, Event::ChatModelPicked, obj(json!({"agent": agent, "onFallback": on_fallback})));
+/// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not; `on_command`:
+/// another agent, which runs on the command of the chain's step on it.
+pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool, on_command: bool) {
+    capture(
+        hub,
+        Event::ChatModelPicked,
+        obj(json!({"agent": agent, "onFallback": on_fallback, "onCommand": on_command})),
+    );
 }
 
 /// What the step a turn fell back to changes (`agent_fell_back`'s `step`).
@@ -400,7 +405,7 @@ pub fn agent_command_sent(hub: &Hub, agent: &str) {
 
 /// Why a turn failed, as a category (plus the agent's JSON-RPC error, for its code and own
 /// category): never the error's text, which can hold paths and agent output.
-fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
+pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_agent::acp::RpcError>) {
     use crate::agent::fallback::{Reason, reason};
     use codync_agent::acp::{Failure, FailureKind, RpcError};
     // `downcast_ref` rather than the chain: it finds a `Failure` added as context too (`FailureKind::StartRace`).

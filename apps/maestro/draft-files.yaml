@@ -1,0 +1,88 @@
+# A chat's draft keeps its attached files on the phones, not only its text: a picture pasted into the message box is
+# still there after leaving the chat and after the app is relaunched, a removed one stays gone, and once sent the box
+# is empty and stays so after another relaunch. The picture comes from a bot (image-viewer.js), copied with the
+# viewer's Copy image, as in composer-paste-image.yaml. The phone must already be signed in and paired with the host
+# (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState
+# undoes that; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FILE_AGENT="$PWD/host/tests/fixtures/file_agent.py" apps/maestro/draft-files.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+  - attachments
+onFlowComplete:
+  - runScript:
+      file: image-viewer.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: image-viewer.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "The files are ready."
+    timeout: 20000
+# Copies the bot's picture (see composer-paste-image.yaml for the Android tap).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "chart.png"
+          index: 0
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "chart.png, .*"
+          timeout: 20000
+      - tapOn:
+          point: "25%,31%"
+- extendedWaitUntil:
+    visible: "Copy image"
+    timeout: 10000
+- tapOn:
+    text: "Copy image"
+    waitToSettleTimeoutMs: 300
+- tapOn: "Close"
+- assertNotVisible: "Copy image"
+- longPressOn: "Ask ${output.bot.name}"
+- tapOn: "Paste"
+- extendedWaitUntil:
+    visible: "Remove .*\\.png"
+    timeout: 10000
+# Relaunched (the app starts on the bot list, so the chat was left too), the chat's draft still holds the picture.
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Remove .*\\.png"
+    timeout: 15000
+# Removed, it stays gone after the next relaunch.
+- tapOn: "Remove .*\\.png"
+- extendedWaitUntil:
+    notVisible: "Remove .*\\.png"
+    timeout: 5000
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 15000
+- assertNotVisible: "Remove .*\\.png"
+# Pasted again and sent: the box is empty, and a relaunch brings nothing back.
+- longPressOn: "Ask ${output.bot.name}"
+- tapOn: "Paste"
+- extendedWaitUntil:
+    visible: "Remove .*\\.png"
+    timeout: 10000
+- tapOn: "Send"
+- extendedWaitUntil:
+    notVisible: "Remove .*\\.png"
+    timeout: 10000
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 15000
+- assertNotVisible: "Remove .*\\.png"

@@ -16,6 +16,7 @@ import { useScreenViewed } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { BotTemplateView } from '../bots/BotTemplateView'
+import { InThread } from './CommandText'
 import { ArtifactView } from '../library/ArtifactView'
 import { WindowBarSlots } from '../WindowBar'
 import { closeView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
@@ -207,11 +208,12 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   )
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation" ref={root} inert={covered}>
         <div className="top-chrome">
-          <div className="top-fade" />
+          <div className="scroll-edge top top-fade" />
           {bar.title ? createPortal(<>
             <div className="title-pill" title={task.title}>
               <HStack as="span" gap={7} className="thread-title">
@@ -244,7 +246,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           </>}
         />
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />
@@ -316,5 +318,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
+    </InThread.Provider>
   )
 }

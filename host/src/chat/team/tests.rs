@@ -906,10 +906,19 @@ fn a_reports_turn_brakes_its_messages() {
 /// A refusal for a full queue reports `bot_message_queue_full` with the queue and the agent, and says when to send more.
 #[test]
 fn a_full_sender_queue_reports_bot_message_queue_full() {
-    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let limits = json!({"waitingRequests": {"on": true, "at": 16}});
+    let source: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode", "limits": limits})).unwrap();
     let sent = analytics::tests::queued(|hub| {
         hub.team.start_turn("b", Turn::Chat(0));
-        for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
+        let open = BotConfig { limits: crate::store::Limits::default(), ..source.clone() };
+        for _ in 0..32 {
+            reserve(hub, &open, "b", None).expect("off by default: no limit");
+        }
+        for _ in 0..32 {
+            hub.team.release_message("b");
+        }
+        for _ in 0..16 {
             reserve(hub, &source, "b", None).unwrap();
         }
         let refusal = reserve(hub, &source, "b", None).unwrap_err().to_string();
@@ -918,11 +927,12 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     let full: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_queue_full").collect();
     assert_eq!(full.len(), 1, "{sent:?}");
     assert_eq!(full[0]["properties"]["queue"], "sender");
+    assert_eq!(full[0]["properties"]["limit"], 16);
     assert_eq!(full[0]["properties"]["agent"], "opencode");
 }
 
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages
-/// above it stay. A group member's reply thread rolling over gets no line.
+/// above it stay. A group member's group chat rolling over gets no line.
 #[tokio::test]
 async fn new_session_draws_its_divider_under_the_old_messages() {
     let f = Fixture::new();

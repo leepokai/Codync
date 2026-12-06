@@ -87,7 +87,7 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     #expect(PlanLinks.workingLine(one) == "Working · Server")
 }
 
-@Test func plansListUnderNeedsYouWhateverTheGrouping() throws {
+@Test func aPlanListsWhereItsGroupPutsItAfterTheGroupsOtherThreads() throws {
     let b = try bot([
         WorkTask(id: "w", title: "Work", status: .done, createdAt: 1, origin: .user),
         WorkTask(id: "p1", title: "Old plan", status: .done, createdAt: 2, origin: .user, kind: .plan),
@@ -97,8 +97,15 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     for grouping in ThreadGrouping.allCases {
         let sections = ThreadSections([b], grouping: grouping, key: \.id, computer: { _ in "Mac" }, bot: { $0 })
         #expect(sections.needsYou.map(\.task.id) == ["p3"], "a plan whose start card waits needs the user")
-        #expect(sections.plans.map(\.task.id) == ["p2", "p1"], "newest first")
-        let rest = sections.groups.flatMap(\.rows) + sections.byStatus.flatMap(\.rows) + sections.recent
-        #expect(rest.map(\.task.id) == ["w"], "plans are in no other part (\(grouping))")
+        let listed = sections.groups.flatMap(\.rows) + sections.byStatus.flatMap(\.rows) + sections.recent
+        #expect(Set(listed.map(\.task.id)) == ["w", "p1", "p2"], "no part of its own (\(grouping))")
     }
+    for grouping in [ThreadGrouping.bot, .computer] {
+        let group = try #require(ThreadSections([b], grouping: grouping, key: \.id, computer: { _ in "Mac" }, bot: { $0 }).groups.first)
+        #expect(group.threads.map(\.task.id) == ["w"])
+        #expect(group.plans.map(\.task.id) == ["p2", "p1"], "apart, newest first")
+        #expect(group.rows.map(\.task.id) == ["w", "p2", "p1"], "threads, then plans (\(grouping))")
+    }
+    let flat = ThreadSections([b], grouping: .none, key: \.id, computer: { _ in "Mac" }, bot: { $0 })
+    #expect(flat.recent.map(\.task.id) == ["p2", "p1", "w"], "ungrouped: in their normal place")
 }

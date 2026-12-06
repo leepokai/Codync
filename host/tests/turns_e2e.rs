@@ -192,6 +192,46 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     std::fs::write(folder.join("release"), "").unwrap();
 }
 
+#[tokio::test]
+async fn a_room_turn_stops_at_the_groups_round_limit_and_says_so() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let (group, _) = room_of_two(&host).await;
+    let limits = json!({"groupRounds": {"on": true, "at": 2}});
+    host.call("updateBot", json!({"id": group, "limits": limits})).await;
+    host.call("send", json!({"botId": group, "text": "BOUNCE"})).await;
+    let notice = host
+        .wait_for(&group, Duration::from_secs(60), |e| {
+            e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The room stopped"))
+        })
+        .await;
+    assert_eq!(notice["data"]["text"], "The room stopped after 2 rounds, its limit in the group's settings.");
+    let replies = host.entries(&group).await.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    assert_eq!(replies.count(), 3, "both in round one, then only Alpha, whom Beta asked after it spoke");
+}
+
+#[tokio::test]
+async fn a_room_turn_stops_at_the_groups_reply_limit_and_says_so() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let (group, _) = room_of_two(&host).await;
+    let limits = json!({"groupReplies": {"on": true, "at": 2}});
+    host.call("updateBot", json!({"id": group, "limits": limits})).await;
+    host.call("send", json!({"botId": group, "text": "BOUNCE"})).await;
+    let notice = host
+        .wait_for(&group, Duration::from_secs(60), |e| {
+            e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The room stopped"))
+        })
+        .await;
+    assert_eq!(notice["data"]["text"], "The room stopped after 2 replies, its limit in the group's settings.");
+    let replies = host.entries(&group).await.into_iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    assert_eq!(replies.count(), 2);
+}
+
 /// A group of `Alpha` and `Beta`: its id, and Alpha's folder.
 async fn room_of_two(host: &Host) -> (String, PathBuf) {
     let alpha = host.bot("Alpha", "tests/fixtures/team_agent.py").await;
@@ -207,7 +247,7 @@ fn session_calls(folder: &std::path::Path, method: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_reply_thread_keeps_its_row_and_session_across_a_host_restart() {
+async fn a_group_chat_keeps_its_row_and_session_across_a_host_restart() {
     if common::python_missing() {
         return;
     }
@@ -234,9 +274,9 @@ async fn a_reply_thread_keeps_its_row_and_session_across_a_host_restart() {
     assert!(last.contains("User: @Alpha second") && !last.contains("@Alpha first"), "{last}");
     let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
     let rooms: i64 = db
-        .query_row("SELECT count(*) FROM bots WHERE id GLOB 'thread-room-*' AND deleted = 0", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM bots WHERE id GLOB 'groupchat-*' AND deleted = 0", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(rooms, 1, "one reply thread, Alpha's");
+    assert_eq!(rooms, 1, "one group chat, Alpha's");
 }
 
 #[tokio::test]
@@ -254,7 +294,7 @@ async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
     }
     // Released while the host is down: a turn taken up again would answer at once.
     host.restart(|| std::fs::write(alpha.join("release"), "").unwrap()).await;
-    // The next room turn starts Alpha's reply thread again: it answers that one alone.
+    // The next room turn starts Alpha's group chat again: it answers that one alone.
     host.call("send", json!({"botId": group, "text": "@Alpha next"})).await;
     host.wait_for(&group, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     tokio::time::sleep(Duration::from_secs(2)).await;

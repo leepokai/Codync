@@ -5,7 +5,7 @@ import { dotGrid, dotRadius } from '../lib/dot-grid'
 import { avatarColor, palette, useDark, usePixelRatio, useReduceMotion } from '../lib/theme'
 import { Icon } from './Icon'
 import './avatar.css'
-import { AgentIcon, agentTint } from './AgentIcon'
+import { AgentIcon } from './AgentIcon'
 import { LeadAgentBadge } from './LeadAgentBadge'
 import { CustomIcon } from './CustomIcon'
 
@@ -302,7 +302,7 @@ export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }:
       <BotOrGroupAvatar bot={bot} members={members} size={size} />
       {agent ? (
         <span className="avatar-agent" style={{ width: size * 0.4, height: size * 0.4 }}>
-          <AgentIcon registry={agent} size={size * 0.28} color={agentTint(agent)} />
+          <AgentIcon registry={agent} size={size * 0.28} />
         </span>
       ) : null}
       {bot.lead ? <LeadAgentBadge size={Math.max(12, size * 0.34)} /> : null}

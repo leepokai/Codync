@@ -44,11 +44,18 @@ pub struct Process {
 }
 
 impl Process {
-    /// Starts `bin` with `args` in `cwd`. Its lines arrive on the receiver, which ends after [`Out::Exited`].
-    pub fn spawn(bin: &Path, args: &[String], cwd: &Path) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Out>)> {
+    /// Starts `bin` with `args` and `env` added to its environment in `cwd`. Its lines arrive on the receiver, which
+    /// ends after [`Out::Exited`].
+    pub fn spawn(
+        bin: &Path,
+        args: &[String],
+        env: &[(String, String)],
+        cwd: &Path,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Out>)> {
         let mut command = Command::new(bin);
         command
             .args(args)
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, Overlay, ReplyThread, Sections, WorkStatus, WorkTask,
+    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, GroupChat, Overlay, Sections, WorkStatus, WorkTask,
     can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
 use super::DetailsPage;
-use crate::analytics::reported::{OutsideThread, Reported};
+use crate::analytics::reported::{NeedsYouTarget, OutsideThread, Reported};
 use crate::tui::app::{FIELDS, Field};
 
 /// A row of the Details page.
@@ -27,8 +27,8 @@ pub enum DetailRow<'a> {
     Routine(&'a Value),
     /// A task that ended in the last day.
     Recent(&'a WorkTask),
-    /// A group reply thread at work: it opens its group.
-    Reply(&'a ReplyThread),
+    /// A group chat at work: it opens its group.
+    GroupChat(&'a GroupChat),
 }
 
 impl<'a> DetailRow<'a> {
@@ -41,14 +41,24 @@ impl<'a> DetailRow<'a> {
         match self {
             Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => &task.id,
             Self::FollowUp(v) | Self::Routine(v) => v["id"].as_str().unwrap_or_default(),
-            Self::Reply(reply) => &reply.group,
+            Self::GroupChat(chat) => &chat.group,
+        }
+    }
+
+    /// It runs outside the bot's thread limit: a live thread that takes no seat, or a group chat. Its row
+    /// carries the ⓘ marker.
+    pub(in crate::tui) fn outside(&self) -> bool {
+        match self {
+            Self::Plan(task) | Self::Thread(task) => task.status.live() && !task.takes_seat(),
+            Self::GroupChat(_) => true,
+            Self::Waiting(..) | Self::Recent(_) | Self::FollowUp(_) | Self::Routine(_) => false,
         }
     }
 
     pub(super) fn task(&self) -> Option<&'a WorkTask> {
         match self {
             Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
-            Self::FollowUp(_) | Self::Routine(_) | Self::Reply(_) => None,
+            Self::FollowUp(_) | Self::Routine(_) | Self::GroupChat(_) => None,
         }
     }
 }
@@ -62,42 +72,32 @@ pub struct DetailSection<'a> {
     pub rows: Vec<DetailRow<'a>>,
     /// Threads: the bot's threads not in use, one faint row each.
     pub free: usize,
-    pub outline: Outline,
-}
-
-/// How a section is set apart.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outline {
-    Plain,
-    /// Dashed: what runs outside the bot's seats.
-    Dashed,
 }
 
 impl DetailsPage {
-    /// The page top to bottom, empty sections left out: Threads (only while a task is live or waiting), Outside
-    /// the limit (dashed: the threads that take no seat, plan threads among them, and the group reply threads at
-    /// work), Event box, Later,
-    /// Routines (always: it says when there are none), Recent.
+    /// The page top to bottom, empty sections left out: Threads (while it has a row: the seated threads, then those
+    /// outside the limit, plan threads among them, then the group chats at work; the free seats while
+    /// anything is live or waiting, drawn after the seated threads), Event box, Later, Routines (always: it says when
+    /// there are none), Recent.
     pub fn sections<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailSection<'a>> {
-        let BotWork { work, max_threads, replies } = w;
+        let BotWork { work, max_threads, group_chats } = w;
         let Sections { threads, outside, waiting, recent } = Sections::of(work);
         let (running, waits, most) = (threads.len() + outside.len(), waiting.len(), threads_at_once(max_threads));
         // As the host says: a thread the user started takes no seat.
         let taken = work.iter().filter(|i| i.takes_seat()).count();
-        let section = |title, count, rows| DetailSection { title, count, rows, free: 0, outline: Outline::Plain };
+        let section = |title, count, rows| DetailSection { title, count, rows, free: 0 };
         let mut out = vec![];
-        // No ceiling: no Free rows, and `2 / ∞`.
-        let free = most.map_or(0, |most| most.saturating_sub(taken));
-        // Only with a row to show: threads that take no seat alone leave an unlimited bot none.
-        if running + waits > 0 && (!threads.is_empty() || free > 0) {
-            let rows = threads.into_iter().map(DetailRow::Thread).collect();
+        // No ceiling: no Free rows, and `2 / ∞`; an idle bot shows none.
+        let free =
+            if running + waits + group_chats.len() > 0 { most.map_or(0, |most| most.saturating_sub(taken)) } else { 0 };
+        let seated = threads.into_iter().map(DetailRow::Thread);
+        let rows: Vec<_> = seated
+            .chain(outside.into_iter().map(DetailRow::of))
+            .chain(group_chats.iter().map(DetailRow::GroupChat))
+            .collect();
+        if !rows.is_empty() || free > 0 {
             let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
             out.push(DetailSection { free, ..section("Threads", format!("{taken} / {of}"), rows) });
-        }
-        if outside.len() + replies.len() > 0 {
-            let count = (outside.len() + replies.len()).to_string();
-            let rows = outside.into_iter().map(DetailRow::of).chain(replies.iter().map(DetailRow::Reply)).collect();
-            out.push(DetailSection { outline: Outline::Dashed, ..section("Outside the limit", count, rows) });
         }
         if waits > 0 {
             let rows = waiting.into_iter().enumerate().map(|(i, task)| DetailRow::Waiting(i + 1, task)).collect();
@@ -197,7 +197,7 @@ impl WorkAct {
             (Self::Open, DetailRow::Plan(task)) => task.thread.is_some(),
             (Self::Stop, DetailRow::Plan(task)) => task.status.live(),
             (Self::Drop, DetailRow::Plan(task)) => task.status.ended(),
-            (Self::Open, DetailRow::Reply(_))
+            (Self::Open, DetailRow::GroupChat(_))
             | (Self::Stop, DetailRow::Thread(_))
             | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
@@ -281,9 +281,9 @@ impl App {
         let picked = l.picked(self.box_of(&l.bot));
         let offers = Offers::of(self.bots.get(&l.bot));
         let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
-        if let (Some(WorkAct::Open), Some(DetailRow::Reply(reply))) = (act, &picked) {
-            let group = reply.group.clone();
-            self.open_reply(&group);
+        if let (Some(WorkAct::Open), Some(DetailRow::GroupChat(chat))) = (act, &picked) {
+            let group = chat.group.clone();
+            self.open_group_chat(&group);
             return Ok(None);
         }
         let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
@@ -295,8 +295,8 @@ impl App {
         Ok(self.work_act(&bot, act, &task, Overlay::Details(l)))
     }
 
-    /// A group reply thread's row: its group's chat, where its words and cards are.
-    fn open_reply(&mut self, group: &str) {
+    /// A group chat's row: its group's chat, where its words and cards are.
+    fn open_group_chat(&mut self, group: &str) {
         self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Reply });
         self.show_chat(group, None);
     }
@@ -309,10 +309,16 @@ impl App {
             return Some(page);
         }
         if act == WorkAct::Open && task.status == WorkStatus::NeedsYou && !task.is_plan() {
-            // Its card in the bot's chat, picked: on screen, and the chat's keys answer it.
-            let card = self.card_of(bot, task).map(|e| e.id.clone());
-            self.show_chat(bot, card);
-            return None;
+            // Its thread, which shows the card it waits on (a usage limit's resend has none); without one, its card in
+            // the bot's chat, picked: on screen, and the chat's keys answer it.
+            if task.thread.is_none() {
+                let card = self.card_of(bot, task).map(|e| e.id.clone());
+                let target = if card.is_some() { NeedsYouTarget::Card } else { NeedsYouTarget::NoCard };
+                self.track(Reported::NeedsYouOpened { target });
+                self.show_chat(bot, card);
+                return None;
+            }
+            self.track(Reported::NeedsYouOpened { target: NeedsYouTarget::Thread });
         }
         self.overlays.push(page);
         match act {
@@ -382,7 +388,7 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui) mod tests {
-    use super::super::super::app::{Focus, Msg, Threads, test_app};
+    use super::super::super::app::{Msg, Threads, test_app};
     use super::*;
     use crossterm::event::KeyModifiers;
 
@@ -508,42 +514,48 @@ pub(in crate::tui) mod tests {
     }
 
     #[tokio::test]
-    async fn threads_that_take_no_seat_and_reply_threads_are_listed_outside_the_limit() {
+    async fn threads_that_take_no_seat_and_group_chats_are_listed_under_threads_after_the_seated_ones() {
         let mut app = test_app();
         let group = json!({"type": "bot", "bot": {"id": "g", "name": "Crew", "kind": "group", "members": ["a"]}});
         app.on_msg(Msg::Event(group));
         let work = json!([
-            {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
             {"id": "u", "title": "Mine", "status": "working", "thread": "thread-u", "seat": false},
+            {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
         ]);
-        let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
-        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "replyThreads": replies});
+        let chats = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "groupChats": chats});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
         app.selected = Some("a".into());
         details(&mut app);
         let sections = page(&app).sections(app.box_of("a"));
-        let listed: Vec<(&str, String, Vec<&str>, Outline)> = sections
+        let listed: Vec<(&str, String, Vec<&str>, usize)> = sections
             .iter()
-            .map(|s| (s.title, s.count.clone(), s.rows.iter().map(DetailRow::id).collect(), s.outline))
+            .map(|s| (s.title, s.count.clone(), s.rows.iter().map(DetailRow::id).collect(), s.free))
             .collect();
-        assert_eq!(listed[0], ("Threads", "1 / 3".into(), vec!["b"], Outline::Plain), "only the seated thread");
-        assert_eq!(listed[1], ("Outside the limit", "2".into(), vec!["u", "g"], Outline::Dashed));
+        assert_eq!(
+            listed[0],
+            ("Threads", "1 / 3".into(), vec!["b", "u", "g"], 2),
+            "seated, then no seat, then group chats (the cursor's order); the count is the seats"
+        );
+        assert_eq!(listed[1].0, "Later", "no section of their own");
+        let outside: Vec<bool> = sections[0].rows.iter().map(DetailRow::outside).collect();
+        assert_eq!(outside, [false, true, true]);
         pick(&mut app, "g");
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!(app.selected.as_deref(), Some("g"), "a reply thread's row opens its group");
+        assert_eq!(app.selected.as_deref(), Some("g"), "a group chat's row opens its group");
         assert!(app.overlays.is_empty());
 
-        // Only a thread that takes no seat, with no ceiling: no Threads card without a row.
-        let mine = [WorkTask::list(&work)[1].clone()];
+        // Only a thread that takes no seat, with no ceiling: Threads has its row.
+        let mine = [WorkTask::list(&work)[0].clone()];
         let empty = DetailsPage::default();
-        let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), replies: &[] });
-        assert_eq!(sections[0].title, "Outside the limit");
+        let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), group_chats: &[] });
+        assert_eq!((sections[0].title, sections[0].count.as_str(), sections[0].rows.len()), ("Threads", "0 / ∞", 1));
     }
 
     #[test]
-    fn a_reply_thread_says_what_it_does() {
+    fn a_group_chat_says_what_it_does() {
         let reply = |status: &str, activity: &str| {
-            ReplyThread::list(&json!([{"group": "g", "status": status, "activity": activity}])).remove(0)
+            GroupChat::list(&json!([{"group": "g", "status": status, "activity": activity}])).remove(0)
         };
         assert_eq!(reply("working", "Reading").line(), "Reading");
         assert_eq!(reply("working", "").line(), "Replying in the group");
@@ -562,7 +574,7 @@ pub(in crate::tui) mod tests {
             ]))
         };
         let threads = |work: &[WorkTask]| {
-            let sections = page.sections(BotWork { work, max_threads: Some(Threads::AtMost(2)), replies: &[] });
+            let sections = page.sections(BotWork { work, max_threads: Some(Threads::AtMost(2)), group_chats: &[] });
             (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(Threads::AtMost(2))))
         };
         assert_eq!(threads(&box_of(true)), ("2 / 2".into(), 0, true), "the asking thread keeps its seat");
@@ -746,19 +758,21 @@ pub(in crate::tui) mod tests {
         key(&mut app, 'C');
         assert!(matches!(app.overlays.last(), Some(Overlay::Details(_))));
 
-        // What needs you opens the chat, where its card waits.
+        // What needs you opens its thread, which shows the card it waits on: a usage limit's resend has none in the
+        // chat, so the chat would show nothing.
         bot_with(&mut app, &BOX);
         pick(&mut app, "n");
-        app.chat_scroll = 7;
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert!(app.overlays.is_empty());
-        assert_eq!((app.focus, app.chat_page, app.chat_scroll), (Focus::Chat, true, 0));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.thread == "thread-n" && s.task == "n"));
     }
 
     #[tokio::test]
-    async fn work_that_needs_you_opens_at_its_own_card_and_its_keys_answer_it() {
+    async fn work_that_needs_you_without_a_thread_opens_at_its_own_card_and_its_keys_answer_it() {
         let mut app = test_app();
         bot_with(&mut app, &BOX);
+        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null},
+            {"id": "w1", "title": "Fix login", "status": "working", "thread": "thread-w1"}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         let allow = json!([{"optionId": "ok", "name": "Allow", "kind": "allow_once"}]);
         // Its card, and a newer one of other work below it.
         for (id, seq, task) in [("its", 1, "n"), ("newer", 2, "w1")] {
@@ -775,7 +789,7 @@ pub(in crate::tui) mod tests {
     }
 
     #[tokio::test]
-    async fn plans_list_outside_the_limit_and_open_their_own_thread() {
+    async fn plans_list_under_threads_outside_the_limit_and_open_their_own_thread() {
         let mut app = test_app();
         let work = json!([
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w"},
@@ -792,8 +806,8 @@ pub(in crate::tui) mod tests {
             .iter()
             .map(|s| format!("{} {}", s.title, s.rows.iter().map(DetailRow::id).collect::<Vec<_>>().join(" ")))
             .collect();
-        // A plan takes no seat: it lists in the dashed card while it works, and with the rest once it ended.
-        assert_eq!(listed, ["Threads w", "Outside the limit p", "Later f", "Routines r", "Recent old d"]);
+        // A plan takes no seat: it lists after the seated threads while it works, and with the rest once it ended.
+        assert_eq!(listed, ["Threads w p", "Later f", "Routines r", "Recent old d"]);
         assert!(app.bots["a"].work[2].start_card, "its start card waits");
         let offers = Offers::default();
         let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");

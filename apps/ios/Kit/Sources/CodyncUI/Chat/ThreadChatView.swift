@@ -280,7 +280,11 @@ struct ThreadChatView: View {
     @ViewBuilder private func planLinks(_ task: WorkTask) -> some View {
         let links = model.planLinks(task, of: botId)
         if !links.isEmpty {
-            PlanLinkLines(links: links) { linked = $0 }
+            PlanLinkLines(links: links) { task in
+                // Pushed over this thread, so Back returns here.
+                Analytics.shared.capture(.planLinkOpened(task.isPlan ? .plan : .working, stacked: true))
+                linked = task
+            }
                 .background(Palette.background)
                 .transition(.opacity)
         }

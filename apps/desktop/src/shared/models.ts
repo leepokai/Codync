@@ -3,7 +3,8 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
-import { normalizeMaxThreads, normalizeOutside, normalizeReplyThreads, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type ReplyThread, type WorkTask } from './work.ts'
+import { normalizeLimits, type Limit } from './limits.ts'
+import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
 // host's camelCase JSON. Timestamps are epoch milliseconds.
@@ -108,9 +109,9 @@ export interface Bot {
   work: WorkTask[]
   /** The most threads it runs at once, 1 to 6 or `unlimited`; null from a host before the box. */
   maxThreads: MaxThreads
-  /** Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+  /** Its group chats that work now (or wait on the user in their group), oldest first: threads outside its
    * box and its seats. None from a host before them. */
-  replyThreads: ReplyThread[]
+  groupChats: GroupChat[]
   /** A thread that starts while another of the bot's works in the same git repository gets a worktree of its own;
    * null from a host before worktrees. */
   threadWorktrees: boolean | null
@@ -123,6 +124,9 @@ export interface Bot {
    * Continue. Null from a host before the setting. */
   pauseNearLimit: boolean | null
   pauseNearLimitPercent: number | null
+  /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
+   * before them. */
+  limits: Record<string, Limit> | null
   /** The bot's folder is in a git repository: where `threadWorktrees` matters. */
   gitRepo: boolean
   /** The user's folders it sends work to, the first its default; empty from a host before projects (`hello.projects`),
@@ -218,12 +222,13 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
-    replyThreads: normalizeReplyThreads(raw.replyThreads),
+    groupChats: normalizeGroupChats(raw.groupChats),
     threadWorktrees: raw.threadWorktrees ?? null,
     slowNearLimit: raw.slowNearLimit ?? null,
     slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
+    limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
@@ -266,7 +271,12 @@ export interface AgentCommand {
   hint?: string
   /** One of the agent's skills whose `SKILL.md` the host found: it counts later in a message too. */
   skill?: boolean
+  /** Where it comes from (host `CommandSource`); absent from a host older than it. */
+  source?: AgentCommandSource
 }
+
+/** Where one of the agent's commands comes from: its own command, its skill, a plugin's, or an MCP server's prompt. */
+export type AgentCommandSource = 'command' | 'skill' | 'plugin' | 'mcp'
 
 /** The fallback a bot runs on: which step, its agent and model, since when, and why it left the one before. */
 export interface AgentStep {
@@ -906,7 +916,7 @@ export interface Hello {
   chatModel?: boolean
   /** A thread picked onto its own agent goes back to its bot's (`setThreadModel` with `follow`). */
   threadFollow?: boolean
-  /** Plan threads: `/plan`, `startThread` with `plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
+  /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
 }
 
@@ -1075,6 +1085,9 @@ export interface BotDraft {
   slowNearLimitPercent?: number
   pauseNearLimit?: boolean
   pauseNearLimitPercent?: number
+  /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
+   * limit stays. */
+  limits?: Record<string, Limit>
   /** The whole list, the default first; left out for a host before projects. */
   projects?: string[]
   /** Left out for a host before projects. */
@@ -1130,4 +1143,6 @@ export interface GroupDraft {
   description: string
   members: string[]
   pinned?: boolean
+  /** Only the limits changed here (`Bot.limits`). */
+  limits?: Record<string, Limit>
 }

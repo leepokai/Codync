@@ -2,7 +2,7 @@
 //! Codync's own adapters ([`super::serve`]). An event ACP carries in no update (a turn's end, the model in use) is
 //! `None`: the adapter says it in its answers instead.
 
-use crate::events::{Command, Compaction, Event, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent, Usage};
+use crate::events::{Command, Compaction, Event, Task, TaskChange, TaskKind, ToolCall, ToolContent, Usage};
 use serde_json::{Map, Value, json};
 
 /// The `update` object of a `session/update` saying `event`.
@@ -125,11 +125,7 @@ fn task_update(task: &Task) -> Value {
             json!({"sessionUpdate": "async_task_progress", "asyncTaskId": task.id, "description": activity})
         }
         TaskChange::Ended(end) => json!({
-            "sessionUpdate": "async_task_state_update", "asyncTaskId": task.id, "state": match end {
-                TaskEnd::Completed => "completed",
-                TaskEnd::Failed => "failed",
-                TaskEnd::Stopped => "stopped",
-            },
+            "sessionUpdate": "async_task_state_update", "asyncTaskId": task.id, "state": end.as_str(),
         }),
     }
 }

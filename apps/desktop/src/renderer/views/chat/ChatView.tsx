@@ -10,7 +10,7 @@ import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { connectedThrough } from '../../lib/relay-copy'
 import { useTr } from '../../lib/use-language'
-import { useScreenViewed } from '../../store/analytics'
+import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, type ChatItem } from './chat-items'
@@ -32,7 +32,8 @@ import { outsideQueue } from './queued-messages'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, showPanelView, type DetailsTab } from './DetailsPanel'
+import { DetailsPanel, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
+import { threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
 import { workingSteps } from './trace-turns'
@@ -129,6 +130,12 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     showPanelView(tab)
     setShowSettings(true)
   }, [])
+  // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
+  const openPanelThread = useCallback((taskId: string) => {
+    const found = panelThreads(store.bots.get(botId)).some((t) => t.id === taskId)
+    if (found) showDetails(threadTab(taskId))
+    return found
+  }, [store, botId, showDetails])
 
   const presentRoutine = useCallback((id: string | null) => {
     setRoutineId(id)
@@ -170,7 +177,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
       <div className="conversation" inert={covered}>
         <div className="top-chrome">
-          <TopFade />
+          <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
           {bar.end ? createPortal(<PanelBarButtons open={panelOpen && !!bot && !isGroup(bot)} filled={panelFilled} setFilled={covers ? undefined : setPanelFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
@@ -190,9 +197,11 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           </>, bar.title) : null}
         </div>
         {/* An update card takes the composer's place, so there's nothing to reply with. */}
-        <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openBotChat={setBotChat} openArtifact={openArtifact} openCall={setCallLine} />
+        <OpenPanelThread.Provider value={openPanelThread}>
+          <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openBotChat={setBotChat} openArtifact={openArtifact} openCall={setCallLine} />
+        </OpenPanelThread.Provider>
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (
             <div className="composer-update-needed">
               <UpdateNeededCard />
@@ -251,11 +260,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   )
 })
 
-/** The top edge of the chat: messages fade out gradually as they scroll under the title pill. */
-function TopFade() {
-  return <div className="top-fade" />
-}
-
 function ConnectionSubtitle() {
   const store = useStore()
   const tr = useTr()
@@ -309,7 +313,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact:
       <div className="conversation" ref={root}>
         <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openBotChat={setPeer} openArtifact={openArtifact} openCall={setLine} />
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? null : <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />}
         </div>
       </div>
@@ -342,6 +346,7 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
     let current = true
     void (async () => {
       const entryId = (await store.cardOf(botId, reveal.taskId))?.id
+      analytics.track({ event: 'needs_you_opened', target: entryId ? 'card' : 'no_card' })
       if (current && entryId) setRevealed({ entryId })
     })()
     return () => {

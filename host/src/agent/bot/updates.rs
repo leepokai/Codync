@@ -305,7 +305,7 @@ impl Actor {
         push::notify(
             &self.hub,
             &target,
-            // A group reply thread's card is its bot's, who asks in the room.
+            // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
             &format!("{} needs you", self.cfg.name),
             title,
@@ -355,8 +355,9 @@ impl Actor {
         }
     }
 
-    /// A `send_message`: the user's next bubble, in the turn's lane, right away. Only in the
-    /// bot's own chat; a room, a bot request or a routine reads the turn's reply. `quote`: the message it answers.
+    /// A `send_message`: the user's next bubble, in the turn's lane, right away. In a chat of the bot's, its own or a
+    /// group's (where the room reads it as the bot's message); a bot request or a routine reads the turn's reply.
+    /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
@@ -366,7 +367,7 @@ impl Actor {
                 "send_message isn't available in a bot request: your final reply goes to the requesting bot, so put your answer there {LATER}"
             );
         }
-        if self.active_group.is_some() || self.in_routine() || self.active_workflow.is_some() {
+        if self.in_routine() || self.active_workflow.is_some() {
             anyhow::bail!("send_message isn't available in this turn: write your answer as your reply {LATER}");
         }
         self.close_seg();

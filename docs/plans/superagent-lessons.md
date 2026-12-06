@@ -42,7 +42,8 @@ All three layers are built ([watchdog](../features/work.md#watchdog)).
   to the bot's own chat as a host turn, with the task and what shows it stuck (the repeated call, the failed calls,
   the minutes without a step); the bot reads its steps with `recall_task` and decides with the tools it
   has (`tell_thread` to nudge, `steer_task` to start again or stop) and answers `(pass)` when it is fine. Each thread
-  is looked at by the bot at most once an hour.
+  is looked at by the bot at most once a look (every 5 minutes), or as seldom as the bot's **Space out watchdog
+  wake-ups** says when the user turns it on ([usage brakes](../features/usage-limits.md#usage-brakes)).
 
 ## 2. The chat hands work on
 

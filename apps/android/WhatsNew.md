@@ -7,9 +7,10 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.1
+## 2.58.2
 ### zh-Hant
-- 群組裡的 bot 可以直接開工：成員把結論變成自己的工作，在群組貼「已開始：…」，做完貼結果；bot 自己的聊天也看得到這項工作和報告。
+- Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
+- Bot 在群組裡就是它的另一個聊天：工具和規則跟自己的聊天一樣。成員把結論變成自己的工作，在群組貼「已開始：…」，做完由 bot 在群組說結果；在群組設的跟進也回到群組，群組的決定會記進 bot 的記憶。
 - 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
 - 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
 - 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
@@ -21,11 +22,19 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 核准卡片的選項一律顯示 agent 自己的文字，說清真正範圍。
 - 網路（不同電腦的 bot 互傳訊息）正式推出，不再標示「測試版」。
 - 送出的訊息會從輸入框上緣浮現；往上捲時送出也會回到最新訊息。
-- Bot 接力工作不再連續 8 步就停。Bot 設定新增「用量上限」區塊：放慢與暫停 bot 之間的工作兩個剎車，預設關閉，比例可調。
-- Bot 詳細資料多了虛線框「不佔名額」，列出不算進上限的 thread 和群組回覆。
+- Bot 接力工作不再連續 8 步就停。Bot 設定新增「限制」區塊，收進所有自動剎車（放慢、暫停、背景工作、等待中的請求與任務、跟進、例行任務、建立 bot、看門狗），每個都預設關閉、數值可調；群組與「網路」也有自己的限制。
+- Bot 詳細資料的「Thread」也列出不佔名額的 thread 和群組聊天（另一張虛線外框的卡片，ⓘ 說明）。
 - App 的連線、遠端螢幕與語音通話改用後量子加密（X25519MLKEM768），今天被錄下的流量，未來的量子電腦也解不開。
+- 記憶的「整理」（dreaming）失敗時不再無聲無息：Dreams（夢境）分頁會顯示「整理記憶失敗」、時間、連續失敗次數和 agent 的錯誤訊息，直到下一次成功為止。Claude Code 透過 settings.json 的 env 設定 gateway 的使用者，整理、自動命名和通話標題現在也會走那個 gateway。
+- Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
+- / 指令一律以膠囊顯示，圖示標出來源（技能、外掛、MCP；agent 自己的指令和技能用該 agent 的 logo）；/fast 移出清單，快速模式改在模型面板切換。
+- Threads 列表打開時照上次的順序，不再重新排列。
+- 連不上的電腦，標題上多了「重新連線」按鈕：點一下立刻重試，重試中顯示轉圈。
+- 清單、聊天和 thread 捲到標題列、輸入框或分頁列底下時，淡出更柔和平順，不再有一條明顯的切線。
+- Agent logo 一律用官方顏色；黑色 logo 在深色模式下為白色。
 ### en-US
-- Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
+- A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
+- A bot in a group is another chat of the bot's, with its own chat's tools and rules: it turns the group's decision into its own task, posts Started: … and tells the group how it went; follow-ups set in a group come back there, and the group's decisions go into the bot's memory.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
 - New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
@@ -37,9 +46,16 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Approval answers use the agent's own words.
 - Network (bots messaging across computers) is out of beta.
 - A sent message rises in and brings the chat back down.
-- Bot chains no longer stop at 8 steps. New Usage limits section in bot settings: slow down and pause bot-to-bot work, off by default, percent adjustable.
-- Bot details list threads outside the limit in a dashed card.
+- Bot chains no longer stop at 8 steps. New Limits section in bot settings holds every automatic brake (slow down, pause, background work, waiting requests and tasks, follow-ups, routines, bots it creates, watchdog), each off by default and adjustable; groups and Network have their own.
+- Bot details' Threads also list threads outside the limit and group chats, in a second, dashed card with an ⓘ.
 - The app's connections, remote screen, and voice calls now use post-quantum encryption (X25519MLKEM768), so traffic recorded today stays sealed against future quantum computers.
+- When dreaming fails, the Dreams tab now says so: when, how many times in a row, and the agent's error, until a run goes through. If Claude Code reaches Anthropic through a gateway set in its settings.json env, dreaming, automatic names and call titles now use it too.
+- A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.
+- / commands show as capsules with an icon for their source (the agent's logo for its own); Fast mode moved out of the / list to the model panel.
+- Threads list keeps its order on open.
+- An offline computer's heading has a Reconnect button: tap to try again now, with a spinner while it tries.
+- Lists, chats and threads now fade out more softly where they scroll under the header, the message box or the tab bar, with no visible cut line.
+- Agent logos keep their official colors everywhere; black marks turn white in dark mode.
 
 ## 2.57.2
 ### zh-Hant

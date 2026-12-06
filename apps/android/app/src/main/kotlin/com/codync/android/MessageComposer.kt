@@ -94,10 +94,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     val hostVersion = state.hello?.text("version")
-    // The skills a `/<id>` word in the box stands for, drawn as chips in the text, which stays the draft as typed.
-    val chipSkills = SlashCommands.chipSkills(SlashCommands.all(bot, state))
+    // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
+    val capsuleCommands = SlashCommands.all(bot, state)
     val later = SlashCommands.readsMidText(hostVersion)
-    val chipsNow by rememberUpdatedState(chipSkills to later)
+    val capsulesNow by rememberUpdatedState(capsuleCommands to later)
     /** The draft: what the box holds. */
     fun current(): String = text.text.toString()
     /** Puts [value] in the box. */
@@ -111,9 +111,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         var before = text.text.toString()
         snapshotFlow { text.text.toString() }.collect { value ->
             val old = before.also { before = value }
-            // Backspace at a chip's end takes the whole skill, as the desktop's chip goes.
-            val (skills, later) = chipsNow
-            SlashCommands.wholeSkillDeleted(old, value, skills, later)?.let { (rest, caret) ->
+            // Backspace at a capsule's end takes the whole command, as the desktop's capsule goes.
+            val (commands, later) = capsulesNow
+            SlashCommands.wholeCommandDeleted(old, value, commands, later)?.let { (rest, caret) ->
                 text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
                 Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
                 return@collect
@@ -177,18 +177,14 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
     fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")
     fun run(command: SlashCommand) {
-        when {
-            command.fills -> fill(command.name)
-            command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }
-            else -> { store.toggleFastMode(bot); clear() }
-        }
+        if (command.newSession) { store.newSession(bot, NewSessionVia.Command); clear() } else fill(command.name)
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.
         dictation.stop()
         // The box now, not as composed: a send after dictation has the transcript too.
         val message = current()
-        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, members, hostVersion, planThreads) else null
+        val command = if (files.isEmpty()) SlashCommands.builtIn(bot, message, hostVersion, planThreads) else null
         if (command != null) run(command) else store.sendDraft(draftKey, bot.id, message, replyTo) { clear(); cancelReply() }
     }
     // The composition current when the transcript arrives: a reply cancelled while it transcribes stays cancelled.
@@ -199,7 +195,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp))
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { agentRegistry(state, it) }, { backendName(state, it) }, ::run, Modifier.padding(horizontal = 16.dp))
+        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, ::run, Modifier.padding(horizontal = 16.dp))
     }
     AnimatedVisibility(mentions.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
@@ -216,7 +212,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, chips = { SlashCommands.skillWords(it, chipSkills, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, capsules = { SlashCommands.capsuleWords(it, capsuleCommands, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
@@ -327,10 +323,10 @@ private fun TextFieldState.fill(trigger: SlashTrigger, name: String) {
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
- * (focus, pasted files). [chips]: the ranges of a text to draw as skill chips ([SkillChips]).
+ * (focus, pasted files). [capsules]: the ranges of a text to draw as command capsules ([CommandCapsules]).
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
-    chips: (String) -> List<IntRange> = { emptyList() }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
+    capsules: (String) -> List<IntRange> = { emptyList() }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
@@ -338,11 +334,11 @@ private fun TextFieldState.fill(trigger: SlashTrigger, name: String) {
             if (ctrlEnter && trailing == Trailing.Send && canSend) act()
             ctrlEnter
         }
-        val chipLayer = remember(text) { SkillChips(text) }
+        val capsuleLayer = remember(text) { CommandCapsules(text) }
         BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp).then(field).then(sendKey),
             textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { chipLayer.layout = it }, scrollState = chipLayer.scroll,
-            decorator = { input -> Box(chipLayer.drawn(chips, Palette.field)) {
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
+            decorator = { input -> Box(capsuleLayer.drawn(capsules, Palette.field)) {
                 if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 input()
             } })

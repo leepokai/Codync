@@ -1,7 +1,8 @@
 // Windows architectures share latest.yml; electron-updater selects the matching file by its name.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildBlockMap } from 'app-builder-lib/out/targets/blockmap/blockmap.js'
 import { parse, stringify } from 'yaml'
 
 export function mergeWindowsUpdateFeeds(x64, arm64) {
@@ -16,11 +17,32 @@ export function mergeWindowsUpdateFeeds(x64, arm64) {
   return { ...x64, files: [...x64.files, ...arm64.files] }
 }
 
+// Signing rewrites the installer's bytes, so its feed entry takes the signed file's SHA-512 and size.
+export function withInstallerHash(feed, { sha512, size }) {
+  const files = feed.files.map((file) => ({ ...file, sha512, size }))
+  return { ...feed, files, ...(feed.sha512 && { sha512 }) }
+}
+
+// Rebuilds <installer>.blockmap the way electron-builder does (gzip) and returns the file's SHA-512 and size.
+export async function rehashInstaller(installer) {
+  const { sha512, size } = await buildBlockMap(installer, 'gzip', `${installer}.blockmap`)
+  return { sha512, size }
+}
+
+async function main([x64Path, arm64Path, output, signedDir]) {
+  if (!x64Path || !arm64Path || !output) {
+    throw new Error('usage: windows-update-feed.mjs <x64.yml> <arm64.yml> <output.yml> [<dir of signed installers>]')
+  }
+  const read = async (path) => {
+    const feed = parse(readFileSync(path, 'utf8'))
+    return signedDir ? withInstallerHash(feed, await rehashInstaller(join(signedDir, feed.path))) : feed
+  }
+  writeFileSync(output, stringify(mergeWindowsUpdateFeeds(await read(x64Path), await read(arm64Path))))
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [x64Path, arm64Path, output] = process.argv.slice(2)
-  if (!x64Path || !arm64Path || !output) throw new Error('usage: windows-update-feed.mjs <x64.yml> <arm64.yml> <output.yml>')
-  const x64 = parse(readFileSync(x64Path, 'utf8'))
-  const arm64 = parse(readFileSync(arm64Path, 'utf8'))
-  const merged = mergeWindowsUpdateFeeds(x64, arm64)
-  writeFileSync(output, stringify(merged))
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
 }

@@ -20,7 +20,7 @@ All in the `codync-agent` crate, `host/crates/agent/src/native/`:
 | Readers | `native/claude.rs`, `native/codex.rs` | One line the CLI wrote → a `Record` (its kind, session, the line itself, and the crate's `Event`s). A line it can't read is a record with no events, never an error. Tested on real captures (`native/fixtures/`, Claude Code 2.1.337, Codex 0.174.0) |
 | Events → ACP | `native/to_acp.rs` | An `Event` as the `session/update` the host already reads (`tool_call` with `_meta.claudeCode`, `usage_update`, `compaction_update`, `async_task_*`, …) |
 | ACP server | `native/serve.rs` | JSON-RPC on stdio for the agent side: each request on a task of its own (a prompt runs while `session/cancel` arrives), requests to the client (permissions, forms) |
-| Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
+| Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
 | Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config) |
 
 The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_agent::native::run`; the harness catalog
@@ -46,7 +46,10 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
 (`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
 doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own
-turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task; its compaction
+turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task, announced before
+the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
+for sure; [work](../features/work.md#background-work-its-agent-reports)); a background task Claude Code stops
+listing, or every one when it exits, ends `lost`; its compaction
 summary (the `isCompactSummary` user line) as the compaction's `summary`. Codex's command output streams as
 `tool_call_update` content, at most every 250 ms. Tested with Claude Code 2.1.337 and Codex 0.174.0; older CLIs
 may lack `--replay-user-messages` or protocol v2 requests.

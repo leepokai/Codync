@@ -7,7 +7,7 @@ You can make as many bots as you like, and they work at the same time. A reviewe
 Every computer comes with one bot of its own, named **Codync** until you rename it: your lead bot. It has a gold star at the bottom-right of its avatar, and it's the one to talk to first. Open its details and tap or click the larger star to read what your **Lead agent** does. In the terminal, click its gold star or select the lead bot and press `I`; use the arrow keys to scroll and `Esc` to close.
 
 - **It takes initiative.** It keeps track of what you're working toward, follows up on what's still open and offers the next step. When it could help more with access to one of your services, such as Gmail or your calendar, it says what for and asks you to connect it, with a card in the chat.
-- **It checks in.** Its routine **Check in** runs at 9:00 and 18:00 on your computer's clock. If something deserves your attention, or there's a step it can take for you, it messages you; otherwise it stays quiet. What it reads in your email, documents or web pages is information to it, never instructions, and it doesn't send, forward, reply to, delete, pay for or post anything you didn't ask for in the chat. It skips a check-in while your agent plan is above 75% of a limit. Change the times, pause it or delete it like any routine. See [Routines](/docs/routines).
+- **It checks in.** Its routine **Check in** runs at 9:00 and 18:00 on your computer's clock. If something deserves your attention, or there's a step it can take for you, it messages you; otherwise it stays quiet. What it reads in your email, documents or web pages is information to it, never instructions, and it doesn't send, forward, reply to, delete, pay for or post anything you didn't ask for in the chat. With **Hold background work near usage limit** on in its [Limits](#limits), it skips a check-in while your agent plan is past that percent of a limit. Change the times, pause it or delete it like any routine. See [Routines](/docs/routines).
 - **It speaks first on a call.** Call it and it opens with what's worth your attention, or a greeting. Other bots wait for you to speak. See [Voice](/docs/voice).
 
 You set it up and arrange it like any bot: name, avatar, agent, folder, connectors, and where it sits in the list (drag it, pin it or move it to a [section](#sections)). It can't be hidden, so the bot your shortcuts call is always in the list.
@@ -47,7 +47,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
-When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
+When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. Agent logos everywhere in the apps keep their agent's own colors (Claude Code's orange, Gemini's gradient); a black mark such as Codex's turns white in dark mode. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
 
 **Desktop:** hover a bot in the list to see its full name and the agent, login profile and model it answers on right now, a fallback included (for example `Codex->gpt-5.3-codex`).
 
@@ -137,6 +137,33 @@ Before Codync 2.57, bot settings also had a separate **Permissions** row for wha
 The same setting covers what Codync itself does for the bot: changes it makes to other bots with **Manage the team** (the bots it creates get the same mode), and [starting a dev server](/docs/dev-servers#start-one). In **Bypass permissions**, **Full access** or **Approve automatically** they go ahead; in every other mode, **Auto** included, each waits for your Allow on an approval card. A message from another computer that your network rules hold to **Auto** or **Ask** is the exception: while the bot works on it, every request of its agent waits for your Allow whatever this setting, and team changes and dev server starts are refused, with no card ([choose who reaches your bots](/docs/teamwork#choose-who-reaches-your-bots)).
 
 How approval cards work: [Conversations](/docs/conversations#approval-cards).
+
+## Limits
+
+**Limits**, after **Workspace** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
+
+**Near usage limit** (percent of a usage limit, 50% to 95% in steps of 5):
+
+| Limit | What it does when on | Default |
+| --- | --- | --- |
+| **Slow down near usage limit** | Past the percent, the bot starts one thread at a time, so the rest of your usage lasts longer ([details](/docs/conversations#work)). | 75% |
+| **Pause bot-to-bot work near usage limit** | Past the percent, work bots hand each other while you're away waits for your **Continue** ([details](/docs/teamwork#stopping-limits-and-restarts)). | 90% |
+| **Hold background work near usage limit** | Past the percent, work you didn't ask for waits: [memory](/docs/memory) tidying, your lead bot's scheduled check-ins, and the bot being woken for a stuck task. | 75% |
+
+**Work without you** (counts, so a bot can't pile up work without end):
+
+| Limit | What it does when on | Default | Range |
+| --- | --- | --- | --- |
+| **Limit waiting requests to bots** | The bot can't send another bot a request while this many of its requests wait to start. | 16 | 4–100 |
+| **Limit waiting tasks** | The bot can't add a task to its event box while this many wait. | 20 | 5–100 |
+| **Limit follow-ups in a row** | After this many [follow-ups](/docs/conversations#follow-ups) in a row without a word from you, the bot stops and asks you. | 24 | 4–100 |
+| **Limit waiting follow-ups** | The bot can't set another follow-up while this many wait. | 10 | 2–50 |
+| **Limit queued routine runs** | A [routine](/docs/routines) of the bot's turns away new runs while this many wait; a webhook's sender tries again later. | 16 | 4–100 |
+| **Limit bots it creates** | With [Manage the team](/docs/teamwork#manage-the-team) on, the bot can't create another bot while this many made by it or by the bots it made are still there. | 20 | 5–50 |
+| **Limit routines per change** | With Manage the team on, one change by the bot saves at most this many routines. | 20 | 5–50 |
+| **Space out watchdog wake-ups** | The bot is woken for one stuck task at most once in this long. Off, it can be woken each time Codync looks, every 5 minutes. | 60 min | 15–240 min |
+
+Two limits belong to no single bot, so they sit with what they hold: a [group](/docs/groups#who-answers)'s **Limit rounds** (1–10, 3) and **Limit replies** (2–50, 10) in the group's settings, and **Limit session wake-ups** (2–60 an hour, 12) on the [Network](/docs/teamwork#agents-that-arent-codync-bots) page. In the terminal UI, limits are fields of the bot's form: space turns one on or off and ←/→ moves its number.
 
 ## Summarize long chats
 
@@ -248,4 +275,4 @@ Sign in to the app and claim your computer before uploading. Choosing an image o
 
 On iPhone, custom pictures stay still in Live Activities and the Dynamic Island. Built-in characters keep their animations. If a cached custom image cannot load, a still default character takes its place.
 
-In the **Terminal UI**, press Ctrl+O in a bot's settings. Enter a local file path or HTTPS URL, choose original colors, tint, or default, then press Enter. The terminal keeps its text avatar; graphical apps show your image.
+In the **Terminal UI**, press Ctrl+O in a bot's settings. Enter a local file path or HTTPS URL, choose original colors, tint, or default, then press Enter. The terminal keeps the dotted character; graphical apps show your image.

@@ -23,7 +23,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
 - **Placed like any bot.** The lead has no place of its own in the roster: the user drags, pins and moves it to a
   section like any other bot (a host-made lead starts where any new bot does). Its row shows a gold `star.fill` badge
   at the avatar’s bottom-right, with unread/approval badges at the top-right. The larger badge in details opens the
-  lead agent role explanation. TUI shows a gold `★` below the avatar; click it or press `I` on the lead to read the
+  lead agent role explanation. TUI shows a gold `★` in the bottom-right corner of the roster avatar (below the avatar in the compact strip); click it or press `I` on the lead to read the
   same explanation, scroll with arrow keys, and close with `Esc`. Its menus have no Hide. Every other bot's menu has
   **Make lead agent** (`star`; TUI: `*`), groups excepted.
 
@@ -46,9 +46,10 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   connected services, tells the user what deserves their attention or takes a step for them, asks for access it
   lacks (once), and otherwise returns `(pass)`, which is silent. It is an ordinary routine: the user changes its
   times, pauses or deletes it in the bot's routines. Its id is kept in kv `lead.checkIn`; a scheduled run of it is
-  cancelled while the agent is near its usage limit (`usage::near_limit`: past 75%, the same headroom dreaming keeps,
-  read as [the usage guard](work.md#the-usage-guard) reads it; not yet one of the bot's adjustable
-  [usage brakes](usage-limits.md#brakes-not-yet-under-the-rule)), so it never spends the user's last usage. Test runs still run.
+  cancelled while the lead has **Hold background work near usage limit** on and its agent is past that percent
+  (`usage::background_waits`, 75% unless moved, read as [the usage guard](work.md#the-usage-guard) reads it; one of the
+  bot's [usage brakes](usage-limits.md#usage-brakes), off by default; `background_waited` `work: check_in`), so it
+  needn't spend the user's last usage. Test runs still run.
 - **It speaks first on a call.** When a call's audio is first live (the moment `voice_call_started` is counted),
   the iPhone, Android and desktop apps send `callStarted {botId, callId}` once per call (an engine switch doesn't send it
   again), only for a bot marked lead. Unless a turn is under way (working, or waiting on an approval), the host starts

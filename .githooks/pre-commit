@@ -95,7 +95,8 @@ host_tests() {
             host/src/chat/work/*) add="work_e2e background_work_e2e" ;;
             host/src/chat/team*) add="team_e2e" ;;
             host/src/chat/manage*) add="manage_e2e" ;;
-            host/src/chat/decision*) add="decision_e2e decision_cancellation_e2e" ;;
+            host/src/chat/decision*) add="decision_e2e" ;;
+            host/src/agent/bot/decisions.rs|host/src/agent/bot/held.rs) add="decision_e2e work_e2e elicitation_e2e" ;;
             host/src/workflows/*) add="workflows_e2e" ;;
             host/src/agent/fallback/*) add="fallback_e2e" ;;
             host/src/dev_servers/*) add="dev_server_e2e" ;;
@@ -190,10 +191,11 @@ if touches '^tools/cleanup-dev-leftovers'; then
 fi
 
 # No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
-if touches '^(tools/after-change/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
+if touches '^(tools/after-change/|tools/maestro-run|apps/maestro/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
     private_copy
     echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
     node "$private/tools/after-change/plan-test.mjs"
+    node "$private/tools/maestro-run-test.mjs"
     node "$private/tools/stop-port-test.mjs"
     node "$private/tools/hooks/bash-guard-test.mjs"
     node "$private/tools/hooks/edit-guard-test.mjs"

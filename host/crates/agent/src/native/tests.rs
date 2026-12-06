@@ -124,6 +124,56 @@ fn claude_background_tasks_start_report_progress_once_and_end() {
         if t.change == crate::events::TaskChange::Ended(crate::events::TaskEnd::Stopped)));
 }
 
+/// Up to the first `result` of a capture: whether a background task ended unheard there.
+fn unheard_at_result(fixture: &str) -> bool {
+    let mut reader = claude::Reader::new();
+    for line in lines(fixture) {
+        if line["type"] == "result" {
+            return reader.take_unheard();
+        }
+        reader.read(line);
+    }
+    panic!("the capture has a result")
+}
+
+#[test]
+fn a_background_end_after_the_last_request_is_unheard_and_one_before_it_isnt() {
+    assert!(unheard_at_result(include_str!("fixtures/claude-2.1.337-background-unheard.jsonl")));
+    assert!(!unheard_at_result(include_str!("fixtures/claude-2.1.337-background-heard.jsonl")));
+}
+
+#[test]
+fn claude_background_work_it_stops_listing_or_exits_with_is_lost_but_a_foreground_command_isnt() {
+    use crate::events::{TaskChange, TaskEnd};
+    let mut reader = claude::Reader::new();
+    let mut read = |line: Value| reader.read(line).events;
+    let start = |id: &str, background: bool| {
+        json!({"type": "system", "subtype": "task_started", "task_id": id,
+        "task_type": "local_bash", "description": id, "is_backgrounded": background})
+    };
+    read(start("bg", true));
+    read(start("fg", false));
+    read(start("later", true));
+    assert!(read(start("bg", true)).is_empty(), "a repeated start is one");
+    let listed = |ids: &[&str]| {
+        json!({"type": "system", "subtype": "background_tasks_changed",
+        "tasks": ids.iter().map(|id| json!({"task_id": id})).collect::<Vec<_>>()})
+    };
+    let lost = read(listed(&["later"]));
+    assert!(matches!(&lost[..], [Event::Task(t)] if t.id == "bg" && t.change == TaskChange::Ended(TaskEnd::Lost)));
+    assert!(read(listed(&["later"])).is_empty(), "a lost task ends once");
+    read(start("paused", true));
+    let paused = read(json!({"type": "system", "subtype": "task_updated", "task_id": "paused",
+        "patch": {"status": "paused"}}));
+    assert!(matches!(&paused[..], [Event::Task(t)] if t.change == TaskChange::Ended(TaskEnd::Stopped)));
+    assert!(read(listed(&["later"])).is_empty(), "a paused task leaving the list isn't lost too");
+    assert!(!reader.take_unheard(), "the model hears nothing of a stop, so no turn of its own is owed");
+    let mut left = reader.lose_running();
+    left.sort();
+    assert_eq!(left, ["fg", "later"], "Claude Code exited: whatever still ran goes");
+    assert!(!reader.take_unheard());
+}
+
 #[test]
 fn claude_compaction_starts_and_ends_under_one_id() {
     let mut reader = claude::Reader::new();

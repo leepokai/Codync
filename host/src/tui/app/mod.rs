@@ -41,7 +41,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory};
+pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
 pub use editor::Editor;
 pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
@@ -64,7 +64,7 @@ pub use ui::{
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, MAX_THREADS, Origin, PlanDoc, ReplyThread, Sections, Source, Threads, WorkStatus,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
     WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 

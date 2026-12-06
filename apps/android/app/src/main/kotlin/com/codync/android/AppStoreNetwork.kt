@@ -4,6 +4,8 @@ import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 // The computer's network as this phone sees it: read-only, from the stream's hello, kept current by its event.
 
@@ -31,6 +33,20 @@ internal fun AppStore.renameAssistant(clientId: String, name: String) = action("
 internal fun AppStore.forgetAssistant(clientId: String) = action("assistant:$clientId") {
     hostQuery("forgetAssistant", body("clientId" to clientId))
     receiveNetworkView()
+}
+
+/** The computer's limit on a session's wakes by push, shown at once and set on the host (`setSessionWakes`); put back if it refuses. */
+internal fun AppStore.setSessionWakes(limit: Limit) {
+    val before = state.value.network?.sessionWakes
+    mutableState.update { it.copy(network = it.network?.copy(sessionWakes = limit)) }
+    action("sessionWakes") {
+        try { hostQuery("setSessionWakes", WireJson.encodeToJsonElement(limit).jsonObject) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) {
+            mutableState.update { it.copy(network = it.network?.copy(sessionWakes = before)) }
+            throw error
+        }
+    }
 }
 
 private suspend fun AppStore.receiveNetworkView() {

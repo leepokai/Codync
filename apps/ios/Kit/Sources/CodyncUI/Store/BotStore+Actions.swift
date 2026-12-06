@@ -385,21 +385,6 @@ extension BotStore {
         answer(entry, "retry") { try await $0.retryRoutineRun(botId: entry.botId, runId: runId) }
     }
 
-    public func setFastMode(_ bot: Bot, _ fastMode: Bool) {
-        var d = BotDraft(bot)
-        d.fastMode = fastMode
-        bots[bot.id]?.fastMode = fastMode
-        perform(replay: true) { _ = try await $0.updateBot(d) }
-    }
-
-    /// The composer's `/fast`: the bot's Fast mode flips; in a group, every member that shows it
-    /// goes to the opposite of the group's state.
-    public func toggleFastMode(_ bot: Bot) {
-        guard bot.isGroup else { return setFastMode(bot, !bot.fastMode) }
-        let group = GroupFastMode(members(of: bot))
-        for member in group.members { setFastMode(member, group.state == .off) }
-    }
-
     // MARK: roster order
 
     /// Puts the roster in `ids` order (the lead and pinned bots still sort first) and sends it; the host
@@ -418,10 +403,13 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
-    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
-    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
-    /// (the cache keeps no hello).
-    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+    /// Whether this computer's bot-started threads show their status marks in the Threads list (`knownBotThreadStatus`),
+    /// hidden while unknown.
+    public var showsBotThreadStatus: Bool { knownBotThreadStatus ?? false }
+
+    /// *Show bot threads' status* as far as known: its switch (off by default), always on an older host, which has none
+    /// and hides nothing; before its hello, as the mirror last saved it; nil while neither says, which the cache keeps.
+    var knownBotThreadStatus: Bool? { hello.map { $0.botThreadStatus ?? true } ?? cachedBotThreadStatus }
 
     /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
     public func setBotThreadStatus(_ on: Bool) {
@@ -661,6 +649,13 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Sets the computer's limit on a session's wakes by push at once; put back when the host refuses it.
+    public func setSessionWakes(_ limit: Limit) async {
+        let before = network?.sessionWakes
+        network?.sessionWakes = limit
+        await attempt(undo: { self.network?.sessionWakes = before }) { try await $0.setSessionWakes(limit) }
     }
 
     /// Renames one of the account's cloud assistants; the network is read again.

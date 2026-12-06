@@ -120,7 +120,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Confirm, ConfirmAct, Focus, Msg, test_app};
+    use super::super::super::app::{Confirm, ConfirmAct, Msg, test_app};
     use super::super::work::tests::key;
     use super::*;
     use serde_json::{Value, json};
@@ -189,7 +189,7 @@ mod tests {
         ]);
         let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
-        // A plan takes no seat: it follows the threads in the seats, as the Details page's Outside the limit does.
+        // A plan takes no seat: it follows the threads in the seats, as on the Details page's Threads.
         assert_eq!(listed(&app), ["A", "w", "p"]);
         let rows = AllWork::rows(&app.roster());
         assert!(matches!(rows[2], AllWorkRow::Task(_, DetailRow::Plan(_))));
@@ -237,11 +237,9 @@ mod tests {
         assert_eq!(app.selected.as_deref(), Some("c"));
         app.on_key(KeyEvent::from(KeyCode::Esc));
         assert_eq!(on_row(&app), "c");
-        // What needs you leads to its bot's chat, where the card waits.
+        // What needs you opens its thread, of its own bot, where the card waits.
         key(&mut app, 'j');
-        app.selected = Some("a".into());
         enter(&mut app);
-        assert!(app.overlays.is_empty());
-        assert_eq!((app.selected.as_deref(), app.focus, app.chat_page), (Some("c"), Focus::Chat, true));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.bot == "c" && s.thread == "thread-c1"));
     }
 }

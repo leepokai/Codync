@@ -191,8 +191,9 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
+    // A card left open past the chat's turn runs nothing.
     let chat_free = over == Some(cfg.id.as_str())
-        || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
+        || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
     let near_limit =
         cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
@@ -303,7 +304,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
         // (`thread::message`, which holds the lock from there to the actor).
         let _g = hub.work.boxes.locked();
-        if tasks::of_thread(&tasks::load(&hub.store, bot), &thread).is_none() {
+        if !tasks::thread_works(&hub.store, bot, &thread) {
             hub.stop_actor(&thread);
         }
     }
@@ -558,12 +559,12 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         shared_folders: std::collections::BTreeMap::new(),
         ..task.setup.over(&fallback::threads(cfg))
     };
-    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+    as_side(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
 }
 
 /// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
-/// here, a group reply thread in `chat::group::thread`).
-pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+/// here, a group chat in `chat::group::chats`).
+pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),

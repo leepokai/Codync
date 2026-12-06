@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod dream;
 pub mod errors;
 mod event;
 mod lifecycle;
@@ -24,6 +25,7 @@ mod session;
 mod side;
 mod turns;
 
+pub use dream::dream_failed;
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,

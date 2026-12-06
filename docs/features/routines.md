@@ -243,7 +243,9 @@ the same checks (`host/src/routines/hooks.rs`); the protocol is
   bot is busy, or a retry waits for its time) is queued as its own run; each runs once, in arrival
   order, one at a time (a run in the box waits while another of its routine runs).
   The bot's Stop leaves queued deliveries, since the sender was already answered.
-  Only while `MAX_QUEUED` (16) runs of it wait does the local endpoint answer `409`, and the cloud queue retries later
+  Only while as many runs of it wait as its bot's **Limit queued routine runs** allows (`limits.routineQueue`, off by
+  default, 16 unless moved: [usage brakes](usage-limits.md#usage-brakes)), or 1000 with that off (`HARD_QUEUED`: the
+  webhook is public, so this keeps a flood from filling the disk), does the local endpoint answer `409`, and the cloud queue retries later
   (30 s doubling to 15 min, for up to 72 h).
 - **Offline**: the cloud keeps public deliveries for up to 72 hours and hands them
   over one at a time once the host is back; the host acknowledges each.

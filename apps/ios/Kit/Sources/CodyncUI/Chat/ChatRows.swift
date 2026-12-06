@@ -216,13 +216,13 @@ struct UserBubble: View {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
                     let commands = SlashCommands.all(for: entry.botId, in: model)
-                    let marks = SlashCommands.skillWords(text, skills: SlashCommands.skills(in: commands),
-                                                         later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
-                    if text.hasPrefix("/"), let chip = SlashCommands.chip(text, commands: commands) {
-                        let lead = text.count - chip.rest.count
+                    let marks = SlashCommands.capsuleWords(text, commands: commands,
+                                                           later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
+                    if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
+                        let lead = text.count - leading.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            SkillChip(command: chip.command)
-                            if !chip.rest.isEmpty { words(chip.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
+                            CommandCapsule(command: leading.command, agentRegistry: model.agentRegistry)
+                            if !leading.rest.isEmpty { words(leading.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
                         }
                     } else {
                         words(text, marks: marks)
@@ -235,7 +235,7 @@ struct UserBubble: View {
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
     }
 
-    /// The text, a skill it names later on (`marks`, character offsets) set off on the chip's fill.
+    /// The text, a skill it names later on (`marks`, character offsets) set off on the capsule's fill.
     private func words(_ text: String, marks: [Range<Int>] = []) -> some View {
         var styled = AttributedString(text)
         for mark in marks {

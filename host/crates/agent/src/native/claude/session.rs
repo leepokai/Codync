@@ -23,6 +23,14 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 /// each request runs on a task of its own.
 const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
+/// How long after a turn's end Claude Code has to begin the turn of its own it owes for background work that ended
+/// unheard ([`Reader::take_unheard`]) before that turn counts as ended with nothing more to say: 30 s;
+/// `CODYNC_CLAUDE_OWN_TURN_START_SECS` sets it for the end-to-end test.
+fn own_turn_start() -> Duration {
+    let secs = std::env::var("CODYNC_CLAUDE_OWN_TURN_START_SECS").ok().and_then(|s| s.parse().ok());
+    Duration::from_secs(secs.unwrap_or(30))
+}
+
 /// How long a session that didn't start gets to say why before it counts as a plain failure.
 const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
 
@@ -47,6 +55,37 @@ struct Turn {
     /// A turn Claude Code began by itself (to answer what background work said), as a task's id.
     own: Option<String>,
     own_count: u64,
+    /// That turn is owed, not begun yet: background work ended unheard as the turn before ended. The wait's number,
+    /// so a later wait isn't ended by an earlier one's clock.
+    owed: Option<u64>,
+    waits: u64,
+}
+
+/// A turn of Claude Code's own it owes ([`Turn::owe_own`]).
+struct Owed {
+    /// The wait's number ([`Turn::owed`]).
+    wait: u64,
+    /// The turn begun for it, as a task's id, unless a turn of its own already ran and goes on.
+    began: Option<String>,
+}
+
+impl Turn {
+    /// A turn of Claude Code's own begins: its task's id.
+    fn begin_own(&mut self) -> String {
+        self.own_count += 1;
+        let id = format!("claude-turn-{}", self.own_count);
+        self.own = Some(id.clone());
+        id
+    }
+
+    /// The turn of its own Claude Code owes for background work that ended unheard: the one that ran goes on, or a
+    /// new one begins.
+    fn owe_own(&mut self) -> Owed {
+        self.waits += 1;
+        self.owed = Some(self.waits);
+        let began = if self.own.is_some() { None } else { Some(self.begin_own()) };
+        Owed { wait: self.waits, began }
+    }
 }
 
 pub struct Session {
@@ -75,7 +114,8 @@ impl Session {
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let bypass = bypass_allowed();
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &cwd)?;
+        let (process, mut rx) =
+            Process::spawn(bin, &launch::args(id, start, params, bypass), &launch::env(params), &cwd)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -256,6 +296,7 @@ impl Session {
                 Out::Line(line) => self.said(&mut reader, line).await,
                 Out::Exited { code, stderr } => {
                     self.ended.store(true, Ordering::Release);
+                    self.lost(&mut reader).await;
                     let why = if stderr.is_empty() { format!("exit code {code:?}") } else { stderr };
                     let waiting = std::mem::take(&mut *self.turn.lock().await).waiting;
                     if let Some(waiting) = waiting {
@@ -267,7 +308,7 @@ impl Session {
     }
 
     /// One line of Claude Code's stream: its updates to the client, its turn's end to the waiting prompt.
-    async fn said(&self, reader: &mut Reader, line: Value) {
+    async fn said(self: &Arc<Self>, reader: &mut Reader, line: Value) {
         if line["type"] == "user" && line["isReplay"] == true {
             if let Some(uuid) = line["uuid"].as_str() {
                 self.turn.lock().await.unread.remove(uuid);
@@ -281,7 +322,7 @@ impl Session {
         let record = reader.read(line);
         for event in record.events {
             match event {
-                Event::TurnEnded(end) => self.turn_ended(end, &record.native).await,
+                Event::TurnEnded(end) => self.turn_ended(end, &record.native, reader.take_unheard()).await,
                 Event::Task(_) if !self.tasks => {}
                 event => {
                     if let Some(update) = to_acp::update(&event) {
@@ -300,37 +341,73 @@ impl Session {
         let id = {
             let mut turn = self.turn.lock().await;
             if turn.waiting.is_some() || turn.own.is_some() {
+                turn.owed = None;
                 return;
             }
-            turn.own_count += 1;
-            let id = format!("claude-turn-{}", turn.own_count);
-            turn.own = Some(id.clone());
-            id
+            turn.begin_own()
         };
-        let change = TaskChange::Started {
-            kind: TaskKind::Turn,
-            name: "Claude is responding".to_owned(),
-            description: None,
-            tool_call: None,
-        };
-        self.task(id, change).await;
+        self.task(id, own_turn_started()).await;
     }
 
-    /// A turn's `result`: the waiting prompt's answer, once Claude Code has read every message sent for it.
-    async fn turn_ended(&self, end: TurnEnd, result: &Value) {
+    /// A turn's `result`: the waiting prompt's answer, once Claude Code has read every message sent for it. When
+    /// background work ended that the model didn't hear of (`unheard`), Claude Code goes on with a turn of its own
+    /// about it: that turn is announced before the answer (or the turn of its own that ended goes on), so the client
+    /// takes it as part of this one and waits for its end (#774 follow-up: a "still running, will report" line taken
+    /// as the report).
+    async fn turn_ended(self: &Arc<Self>, end: TurnEnd, result: &Value, unheard: bool) {
         self.fast_mode_reported(result).await;
-        let (waiting, own) = {
+        let unheard_done = unheard && self.tasks && end.outcome == TurnOutcome::Completed;
+        let (waiting, own, owed) = {
             let mut turn = self.turn.lock().await;
-            let own = turn.own.take();
             let waiting = if turn.unread.is_empty() { turn.waiting.take() } else { None };
-            (waiting.map(|w| (w, std::mem::take(&mut turn.cancelled))), own)
+            let waiting = waiting.map(|w| (w, std::mem::take(&mut turn.cancelled)));
+            let goes_on = unheard_done && waiting.as_ref().is_none_or(|(_, cancelled)| !cancelled);
+            if goes_on { (waiting, None, Some(turn.owe_own())) } else { (waiting, turn.own.take(), None) }
         };
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
             self.task(id, TaskChange::Ended(ended)).await;
         }
+        if let Some(owed) = owed {
+            if let Some(id) = owed.began {
+                self.task(id, own_turn_started()).await;
+            }
+            tokio::spawn(self.clone().owed_turn(owed.wait));
+        }
         if let Some((waiting, cancelled)) = waiting {
             let _ = waiting.send(Ended::Turn { end, result: result.clone(), cancelled });
+        }
+    }
+
+    /// Claude Code didn't begin the turn it owed within [`own_turn_start`]: it ends, with nothing more said.
+    async fn owed_turn(self: Arc<Self>, wait: u64) {
+        tokio::time::sleep(own_turn_start()).await;
+        let id = {
+            let mut turn = self.turn.lock().await;
+            if turn.owed != Some(wait) {
+                return;
+            }
+            turn.owed = None;
+            turn.own.take()
+        };
+        if let Some(id) = id {
+            tracing::debug!(target: "agent", "Claude Code didn't begin the turn it owed for background work");
+            self.task(id, TaskChange::Ended(TaskEnd::Completed)).await;
+        }
+    }
+
+    /// Claude Code exited: the tasks it ran, and a turn of its own, end with it.
+    async fn lost(&self, reader: &mut Reader) {
+        let own = {
+            let mut turn = self.turn.lock().await;
+            turn.owed = None;
+            turn.own.take()
+        };
+        if let Some(id) = own {
+            self.task(id, TaskChange::Ended(TaskEnd::Failed)).await;
+        }
+        for id in reader.lose_running() {
+            self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
         }
     }
 
@@ -433,6 +510,15 @@ impl Session {
                 Ok(json!({"action": "cancel"}))
             }
         }
+    }
+}
+
+fn own_turn_started() -> TaskChange {
+    TaskChange::Started {
+        kind: TaskKind::Turn,
+        name: "Claude is responding".to_owned(),
+        description: None,
+        tool_call: None,
     }
 }
 

@@ -94,6 +94,28 @@ impl ClaudeHome {
     pub fn own_compact_window(&self, names: &[&str]) -> Option<u64> {
         crate::acp::claude::own_compact_window(&read_json(&self.settings()), names)
     }
+
+    /// What a job opened without this login's `settings.json` still needs of it. Blocking: it reads the file.
+    pub fn job_settings(&self) -> JobSettings {
+        let Value::Object(mut settings) = read_json(&self.settings()) else { return JobSettings::default() };
+        let model = settings.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()).map(str::to_owned);
+        let mut env = match settings.remove("env") {
+            Some(Value::Object(env)) => env,
+            _ => serde_json::Map::new(),
+        };
+        env.retain(|_, value| value.is_string());
+        JobSettings { env, model }
+    }
+}
+
+/// The parts of a login's `settings.json` a job opened without it (`settingSources: []`) still needs.
+#[derive(Debug, Default)]
+pub struct JobSettings {
+    /// The variables its `env` sets (a gateway's `ANTHROPIC_BASE_URL` and token), which Claude Code adds to its
+    /// environment; only the ones with a string value.
+    pub env: serde_json::Map<String, Value>,
+    /// The model it picks (`model`), which Claude Code runs when nothing else names one.
+    pub model: Option<String>,
 }
 
 /// `file` as JSON; null when it is missing or doesn't parse.
@@ -202,6 +224,22 @@ mod tests {
         let projects = json!({"projects": {project.to_string_lossy(): {"disabledMcpjsonServers": ["jira"]}}});
         std::fs::write(profile.join(".claude.json"), projects.to_string()).expect("profile claude.json");
         assert_eq!(names(disabled(&project, Some(&ClaudeHome::ConfigDir(profile)))), ["deploy", "docs", "jira"]);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn reads_the_string_variables_of_a_logins_settings_env() {
+        let dir = std::env::temp_dir().join(format!("codync-agent-settings-env-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("profile");
+        let home = ClaudeHome::ConfigDir(dir.clone());
+        let none = home.job_settings();
+        assert!(none.env.is_empty());
+        assert_eq!(none.model, None);
+        let settings = json!({"model": "gw-model", "env": {"ANTHROPIC_BASE_URL": "http://gw", "ANTHROPIC_AUTH_TOKEN": "t", "N": 1}});
+        std::fs::write(dir.join("settings.json"), settings.to_string()).expect("settings");
+        let job = home.job_settings();
+        assert_eq!(Value::Object(job.env), json!({"ANTHROPIC_BASE_URL": "http://gw", "ANTHROPIC_AUTH_TOKEN": "t"}));
+        assert_eq!(job.model.as_deref(), Some("gw-model"));
         std::fs::remove_dir_all(dir).expect("cleanup");
     }
 

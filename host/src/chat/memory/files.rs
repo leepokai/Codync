@@ -398,3 +398,22 @@ pub fn remove_bot(id: &str) {
         tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's memory files");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A group chat's turn only adds to memory (no user's message in the bot's own chat started it), and a new note
+    /// of what the room settled is an addition: it may write one, never change or drop one.
+    #[test]
+    fn a_turn_that_only_adds_may_write_a_new_note_for_its_group() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: What the Crew group settled\n---\n- Alice ships the release on Friday\n";
+        let name = "groups/crew.md";
+        assert!(mf::valid_name(name));
+        assert!(admit(&hub, Some("a"), name, None, Some(note), false).is_ok(), "a new note");
+        let changed = note.replace("Friday", "Monday");
+        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false).is_err(), "not a change");
+        assert!(admit(&hub, Some("a"), name, Some(note), None, false).is_err(), "nor a delete");
+    }
+}

@@ -18,7 +18,7 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | An API it can't reach (the computer offline, a firewall) arrives as `server_error`, "API Error: Connection refused … (ECONNREFUSED)" (seen through claude-agent-acp 0.114.0), the same category as an overload | `host/src/agent/fallback/network.rs`, `host/src/agent/bot/fallback.rs` (`went_offline`): before moving on, the host checks the network itself; offline, the turn waits for it on the same chain | none | A distinct `errorKind` for a connection failure |
 | A usage limit arrives as `rate_limit` / `billing_error` text | `host/src/agent/fallback/reason.rs`: matches the Agent SDK's usage-limit prefixes | none | A distinct `errorKind` |
 | Behind a gateway, a stream's start (`message_start` / `response.created`) becomes a `usage_update` with `used: 0` before the model answers ([#496](https://github.com/leepokai/Codync/issues/496)) | `host/src/agent/bot/compaction.rs`: `record_usage` ignores a zero, so it is neither a fall read as a compaction nor the saved baseline | none | The adapter sends usage only once the model reports it |
-| Background shells it reported (`async_task_*` start) get no end when Claude Code drops them as its session goes on after the turn was cut off (2026-12-05: 7 shells of a thread, gone for hours, still listed): the host keeps them in `runtime.background`, so the thread reads as `background` with nothing running | **Not patched**: entries clear only on an end event or when the agent process stops (`background_lost`, `host/src/agent/bot/background_tasks.rs`); a cap for reported work is tracked in [#774](https://github.com/leepokai/Codync/issues/774) | none | Every reported task gets its end, or the adapter lists what still runs |
+| Background shells it reported (`task_started`) get no end when Claude Code drops them as its session goes on after the turn was cut off (2026-12-05: 7 shells of a thread, gone for hours, still listed), so the thread read as `background` with nothing running | `host/crates/agent/src/native/claude.rs`: the adapter ends as `lost` a task Claude Code no longer lists in `system/background_tasks_changed`, and every task when its process exits (`Reader::listed`, `lose_running`; [#774](https://github.com/leepokai/Codync/issues/774)) | [#774](https://github.com/leepokai/Codync/issues/774) | Every reported task gets its end |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
 
 ## Subagents
@@ -55,6 +55,14 @@ host's reading (`host/crates/agent/src/events/task.rs`) stayed as it was. How th
 [background work its agent reports](../features/work.md#background-work-its-agent-reports). The captures in
 `host/crates/agent/tests/fixtures/claude-background/` are from claude-agent-acp 0.113.0 (2026-11-27); the native reader's
 own test is `claude_background_tasks_start_report_progress_once_and_end` (`host/crates/agent/src/native/tests.rs`).
+
+Claude Code 2.1.337 also writes `system/background_tasks_changed` (the whole list, `tasks: [{task_id, task_type,
+description}]`) as work goes to the background and ends, and reports a foreground command as a task too
+(`is_backgrounded: false`, started and ended within its tool call). A background end that comes after the model's
+last request of a turn began (`system/status` `requesting`) is queued: Claude Code answers it with a turn of its own
+right after the `result` (a new `system/init`, then the turn); one that comes earlier reaches the model within the
+turn (a `user` line with the `<task-notification>`). The captures `native/fixtures/claude-2.1.337-background-heard.jsonl`
+and `-unheard.jsonl` show both; `host/tests/native_claude_e2e.rs` drives the adapter on them.
 
 ## Prompt cache across a reopen
 

@@ -5,6 +5,7 @@ mod graph;
 mod hooks;
 mod limits;
 mod model;
+pub use model::RunStatus;
 mod outline;
 mod run;
 mod schedule;

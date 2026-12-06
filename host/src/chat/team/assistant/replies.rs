@@ -144,7 +144,7 @@ impl Replies {
     }
 
     /// `asker`'s running requests (`request` only, when given), newest first.
-    pub(super) fn running_of(&self, asker: &str, request: Option<&str>) -> Vec<Value> {
+    pub(in crate::chat::team) fn running_of(&self, asker: &str, request: Option<&str>) -> Vec<Value> {
         let all = self.0.locked();
         all.iter()
             .rev()

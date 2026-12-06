@@ -1,10 +1,11 @@
 //! Artifacts, Grok Bot's way: a self-contained HTML document a bot publishes for the user to come back to (a report,
 //! a tracker, a dashboard). The host keeps each artifact's latest HTML and title; publishing again with its id replaces
 //! it, and the apps show the newest. A publish in the bot's own chat also posts an artifact card there — and so does a
-//! publish in a routine's run, which writes in that chat — and the user's replies to that card reach the bot as messages
-//! about the artifact (`chat::replies`).
+//! publish in a routine's run, which writes in that chat, and one from the bot's chat in a group, in that room — and
+//! the user's replies to that card reach the bot as messages about the artifact (`chat::replies`).
 
 use crate::agent::bot::Cmd;
+use crate::analytics::Refused;
 use crate::chat::files;
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
@@ -36,7 +37,7 @@ pub struct Artifact {
     pub sha256: String,
     pub created_at: i64,
     pub updated_at: i64,
-    /// Its newest card in the bot's chat: what a message about the artifact replies to.
+    /// Its newest card, in the bot's chat or a group's: what a message about the artifact replies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_id: Option<String>,
     /// The sync rev of its last change, so a client's catch-up brings changes it missed.
@@ -65,14 +66,14 @@ pub fn tools() -> [Value; 2] {
     [
         json!({
             "name": "publish_artifact",
-            "description": "Publish an Artifact: one self-contained HTML file (up to 5 MiB) the user opens from a card in your chat and from its Library. Without artifact, it creates a new artifact (title required). With artifact (an id from an earlier publish or list_artifacts), it replaces that artifact's HTML, and its title when given; notify: false refreshes its existing card instead of posting a new one in your chat. Paths are absolute or relative to your working directory.",
+            "description": "Publish an Artifact: one self-contained HTML file (up to 5 MiB) the user opens from a card in the chat you are answering and from its Library. Without artifact, it creates a new artifact (title required). With artifact (an id from an earlier publish or list_artifacts), it replaces that artifact's HTML, and its title when given; notify: false refreshes its existing card instead of posting a new one in the chat you are answering. Paths are absolute or relative to your working directory.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "The HTML file."},
                     "title": {"type": "string", "description": "The artifact's title, as the user should see it."},
                     "artifact": {"type": "string", "description": "The id of the artifact to update."},
-                    "notify": {"type": "boolean", "description": "With artifact: false updates it quietly, without a new card in your chat (default true)."},
+                    "notify": {"type": "boolean", "description": "With artifact: false updates it quietly, without a new card in the chat you are answering (default true)."},
                 },
                 "required": ["path"],
             },
@@ -111,6 +112,16 @@ pub fn html_path(bot: &str, id: &str) -> Result<PathBuf> {
 
 pub fn get(store: &Store, bot: &str, id: &str) -> Option<Artifact> {
     serde_json::from_str(&store.kv_get(&key(bot, id))?).ok()
+}
+
+/// Artifact `id` as chat `chat` shows it: its bot's own, or in a group, the one a member (or one since gone) posted
+/// there. Ids are UUIDs, so a group's card names one artifact.
+pub fn in_chat(store: &Store, chat: &str, id: &str) -> Option<Artifact> {
+    if let Some(artifact) = get(store, chat, id) {
+        return Some(artifact);
+    }
+    crate::chat::group::chats::group(store, chat)?;
+    saved(store, KEY_PREFIX).find(|artifact| artifact.id == id)
 }
 
 /// A bot's artifacts, the most recently published first.
@@ -185,23 +196,26 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
 
 async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result<Value> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-    let source = args["path"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("path is required"))?;
+    let source =
+        args["path"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| Refused::error("input", "path is required"))?;
     let existing = match args["artifact"].as_str().filter(|s| !s.is_empty()) {
-        Some(id) => {
-            Some(get(&hub.store, bot, id).ok_or_else(|| anyhow!("no artifact {id}: list_artifacts shows yours"))?)
-        }
+        Some(id) => Some(get(&hub.store, bot, id).ok_or_else(|| {
+            Refused::error("unknown_artifact", format!("no artifact {id}: list_artifacts shows yours"))
+        })?),
         None => None,
     };
     let title = match (args["title"].as_str(), &existing) {
-        (Some(value), _) => title(value)?,
+        (Some(value), _) => title(value).map_err(|e| Refused::error("input", format!("{e:#}")))?,
         (None, Some(artifact)) => artifact.title.clone(),
-        (None, None) => bail!("title is required for a new artifact"),
+        (None, None) => return Err(Refused::error("input", "title is required for a new artifact")),
     };
     let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |artifact| artifact.id.clone());
     // From the folder of the actor that publishes: a thread's may be a worktree of its own.
     let folder = hub.store.bot(actor)?.map_or_else(|| row.config.cwd.clone(), |actor| actor.config.cwd);
     let (dest, source) = (html_path(bot, &id)?, Path::new(&folder).join(source));
-    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source)).await??;
+    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source))
+        .await?
+        .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
     let now = now_ms();
     let mut artifact = Artifact {
         id,
@@ -234,23 +248,24 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
             artifact.entry_id = Some(entry);
             put(hub, &mut artifact)?;
         }
-        // A room or a bot request: the artifact is in the chat's Library, and its reply says so.
+        // A bot request: the artifact is in the bot's Library, and its reply says so.
         Err(error) => answer["card"] = format!("not posted ({error:#}); mention the artifact in your reply").into(),
     }
     Ok(answer)
 }
 
 /// The apps' artifact methods: `readArtifact {botId, artifactId, offset}` and `renameArtifact {botId, artifactId,
-/// title}`. The list is the chat's Library (`chat::library`).
+/// title}`, `botId` the chat showing it (a group, for a member's card there: [`in_chat`]). The list is the chat's
+/// Library (`chat::library`).
 pub async fn api(hub: &Arc<Hub>, method: &str, b: &Value) -> Result<Value> {
-    let bot = b["botId"].as_str().ok_or_else(|| anyhow!("`botId` is required"))?;
-    ensure!(hub.store.bot(bot)?.is_some_and(|row| !row.deleted), "unknown bot");
+    let chat = b["botId"].as_str().ok_or_else(|| anyhow!("`botId` is required"))?;
+    ensure!(hub.store.bot(chat)?.is_some_and(|row| !row.deleted), "unknown bot");
     let id = b["artifactId"].as_str().ok_or_else(|| anyhow!("`artifactId` is required"))?;
-    let mut artifact = get(&hub.store, bot, id).ok_or_else(|| anyhow!("unknown artifact"))?;
+    let mut artifact = in_chat(&hub.store, chat, id).ok_or_else(|| anyhow!("unknown artifact"))?;
     match method {
         "readArtifact" => {
             let offset = b["offset"].as_u64().ok_or_else(|| anyhow!("offset must be a nonnegative integer"))?;
-            let path = html_path(bot, id)?;
+            let path = html_path(&artifact.bot_id, id)?;
             let size = artifact.size;
             let data = tokio::task::spawn_blocking(move || read(&path, size, offset)).await??;
             Ok(

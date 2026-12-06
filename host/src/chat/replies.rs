@@ -19,7 +19,10 @@ const PART_BYTES: usize = 4000;
 /// that message, the quote is that part (`part: true`). The part is taken as sent: it comes from the user's own app, and
 /// what they select in the rendered message isn't a substring of its Markdown source.
 pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<Value> {
-    let e = store.entry(id).filter(|e| e.bot_id == chat).ok_or_else(|| anyhow!("unknown message"))?;
+    let e = store
+        .entry(id)
+        .filter(|e| e.bot_id == chat || artifact_card_for(store, e, chat))
+        .ok_or_else(|| anyhow!("unknown message"))?;
     let user = e.kind == EntryKind::User.as_str();
     ensure!(e.is_message(), "only messages take replies");
     let author = if user { "user" } else { e.data["author"].as_str().unwrap_or(chat) };
@@ -35,6 +38,18 @@ pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<
         quote["part"] = true.into();
     }
     Ok(quote)
+}
+
+/// Whether `e` is an artifact card that a message in `chat` may be about though it's in another chat: its bot's
+/// artifact is the bot's wherever its card went, so its own chat, the groups it is in and a group that holds a card of
+/// that artifact (from a member since gone) reply to it from where the user opened it (the viewer's message box).
+fn artifact_card_for(store: &Store, e: &crate::store::Entry, chat: &str) -> bool {
+    let (Some(artifact), Some(author)) = (e.data["artifact"]["id"].as_str(), e.data["author"].as_str()) else {
+        return false;
+    };
+    author == chat
+        || crate::chat::group::chats::has_member(store, chat, author)
+        || (crate::chat::group::chats::group(store, chat).is_some() && store.has_artifact_card(chat, artifact))
 }
 
 /// A `replyTo` quoting `text` of message `id` by `author`, as long as a quote keeps.
@@ -98,6 +113,37 @@ mod tests {
         assert_eq!(quote(&store, "b", &files.id, None).unwrap()["author"], "user");
         assert!(quote(&store, "b", &narration.id, None).is_err(), "the trace isn't in the chat");
         assert!(quote(&store, "other", &reply.id, None).is_err(), "another chat's message");
+    }
+
+    #[test]
+    fn an_artifact_card_is_quoted_from_any_chat_its_bot_is_in() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let group: crate::store::BotConfig = serde_json::from_value(
+            json!({"id": "g", "name": "Crew", "kind": "group", "members": ["b"], "backend": "claude", "cwd": "/tmp"}),
+        )
+        .unwrap();
+        store.save_bot(&group).unwrap();
+        let card = json!({"text": "Artifact: Plan", "final": true, "author": "b", "artifact": {"id": "a1"}});
+        let in_room = store.insert_entry(&Lane::main("g"), EntryKind::Agent, 1, &card).unwrap();
+        let in_chat = store.insert_entry(&Lane::main("b"), EntryKind::Agent, 1, &card).unwrap();
+        assert_eq!(
+            quote(&store, "b", &in_room.id, None).unwrap()["artifact"],
+            "a1",
+            "the bot's chat, about its room card"
+        );
+        assert_eq!(quote(&store, "g", &in_chat.id, None).unwrap()["artifact"], "a1", "its group, about its own chat's");
+        assert!(quote(&store, "other", &in_room.id, None).is_err(), "a chat the bot isn't in");
+        let left: crate::store::BotConfig = serde_json::from_value(
+            json!({"id": "g2", "name": "Old", "kind": "group", "members": [], "backend": "claude", "cwd": "/tmp"}),
+        )
+        .unwrap();
+        store.save_bot(&left).unwrap();
+        assert!(quote(&store, "g2", &in_chat.id, None).is_err(), "a group the bot left, without its card");
+        store.insert_entry(&Lane::main("g2"), EntryKind::Agent, 1, &card).unwrap();
+        assert_eq!(quote(&store, "g2", &in_chat.id, None).unwrap()["artifact"], "a1", "a group holding its older card");
+        let reply = json!({"text": "Plan ready", "final": true, "author": "b"});
+        let message = store.insert_entry(&Lane::main("g"), EntryKind::Agent, 1, &reply).unwrap();
+        assert!(quote(&store, "b", &message.id, None).is_err(), "only artifact cards cross chats");
     }
 
     #[test]

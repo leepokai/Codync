@@ -20,6 +20,7 @@ mod event;
 mod lifecycle;
 mod link_failure;
 mod observe;
+mod refused;
 pub mod reported;
 mod session;
 mod side;
@@ -34,6 +35,7 @@ pub use lifecycle::{
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
+pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{

@@ -56,7 +56,8 @@ struct ArtifactView: View {
             content
         }
         .safeAreaInset(edge: .bottom) {
-            // An artifact published without a card (a group chat, another bot's request) has nothing to reply to.
+            // A message here replies to the artifact's card, from this chat even when the card is in another chat of its
+            // bot's (`chat::replies`); one published without a card (another bot's request) has nothing to reply to.
             if let artifact, artifact.entryId != nil {
                 Composer(botId: botId, replyingTo: .constant(nil), artifact: artifact)
             }

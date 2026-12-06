@@ -25,11 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -104,21 +101,6 @@ import com.kyant.shapes.RoundedRectangle
                 Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-}
-
-/** A coding agent's logo by ACP registry id in its official colors ([AgentBrand]): a brand color or gradient, ink for
- * a black mark (white in dark mode); a terminal glyph otherwise. */
-@Composable internal fun AgentIcon(registry: String?, size: Dp) {
-    val brand = agentBrand(registry)
-    val gradient = brand?.takeIf { it.gradient.isNotEmpty() }
-    val res = agentIconRes(registry)
-    val modifier = Modifier.size(size).clearAndSetSemantics {}
-    when {
-        res == null -> Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = Palette.text)
-        gradient == null -> Image(painterResource(res), null, modifier, colorFilter = ColorFilter.tint(brand?.let { Color(it.color) } ?: Palette.text))
-        else -> Image(painterResource(res), null, modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent { drawContent(); drawRect(gradient.brush(this.size), blendMode = BlendMode.SrcIn) })
     }
 }
 

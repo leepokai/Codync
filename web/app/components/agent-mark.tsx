@@ -26,7 +26,7 @@ export const agents: Agent[] = ["claude", "codex", "gemini", "cursor", "copilot"
 
 // Marks drawn in their brand's color on any surface, like the apps' agent logos (docs/design/visual-language.md#agent-logos);
 // the others are black marks, drawn in ink.
-const brand: Partial<Record<Agent, string>> = { claude: "D97757", gemini: "8E75B2" };
+const brand: Partial<Record<Agent, string>> = { claude: "D97757", gemini: "9178C7" };
 
 type Ink = "light" | "dark";
 

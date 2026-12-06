@@ -24,8 +24,8 @@ public extension Palette {
 }
 
 public extension UsageProvider {
-    /// Claude keeps its orange; everyone else is ink, like the rest of the app.
-    var tint: Color { id == "claude" ? Color(hex: 0xD97757) : Palette.accent }
+    /// Claude keeps its orange (its brand color); everyone else is ink, like the rest of the app.
+    var tint: Color { (id == "claude" ? AgentBrand.color(registry: logoRegistry) : nil) ?? Palette.accent }
 
     /// The registry id this agent's logo and brand colors go by.
     var logoRegistry: String { registry ?? (["claude", "codex"].contains(id) ? "\(id)-acp" : id) }

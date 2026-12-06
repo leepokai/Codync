@@ -1,5 +1,6 @@
 import type { UsageProvider } from '@shared/models'
-import { agentIconURL, agentSolid, AgentIcon } from '../../components/AgentIcon'
+import { agentIconURL, AgentIcon } from '../../components/AgentIcon'
+import { agentSolid } from '../../components/agent-brands'
 import { CharacterAvatar, drawCharacter } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
@@ -58,7 +59,7 @@ export function drawMascot(ctx: CanvasRenderingContext2D, provider: UsageProvide
     return true
   }
   const full = nearlyUsedUp(provider)
-  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: provider.id === 'claude' ? '#D97757' : dark ? '#FFFFFF' : '#000000', size, mood: full ? 'needsYou' : 'idle', dark, t: 0, still: true })
+  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: providerTint(provider.id, dark), size, mood: full ? 'needsYou' : 'idle', dark, t: 0, still: true })
   if (full) {
     ctx.beginPath()
     ctx.arc(size * 0.92, size * 0.08, size * 0.17, 0, Math.PI * 2)

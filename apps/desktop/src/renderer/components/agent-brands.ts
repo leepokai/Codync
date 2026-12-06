@@ -2,7 +2,8 @@
  * Agents' official brand colors by ACP registry id (docs/design/visual-language.md#agent-logos). The registry's
  * logos are one-color marks, painted with these; `color` is the brand's main color, `gradient` its multi-color mark
  * (`color` is then the gradient's middle, for places that take one color). An agent missing here has a black mark,
- * drawn in ink: black, white in dark mode. Kept in step with iOS `AgentBrand` and Android `AGENT_BRANDS`.
+ * drawn in ink: black, white in dark mode. Kept in step with iOS `AgentBrand` and Android `AGENT_BRANDS` (`tools/repo-lint.mjs`
+ * checks the three tables agree).
  */
 export type AgentBrand = { color: string; gradient?: string }
 
@@ -24,3 +25,12 @@ const brands: Record<string, AgentBrand> = {
 }
 
 export const agentBrand = (registry: string | null | undefined): AgentBrand | null => (registry ? (brands[registry] ?? null) : null)
+
+/** The agent's paint for CSS (its color or gradient); ink (`--text`) for a black mark. */
+export function agentPaint(registry: string | null | undefined) {
+  const brand = agentBrand(registry)
+  return brand?.gradient ?? brand?.color ?? 'var(--text)'
+}
+
+/** One solid color, for a canvas (a gradient's middle); ink for a black mark: black, white in dark mode. */
+export const agentSolid = (registry: string | null | undefined, dark: boolean) => agentBrand(registry)?.color ?? (dark ? '#FFFFFF' : '#000000')

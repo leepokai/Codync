@@ -57,7 +57,7 @@ enum class ProviderLayout { Small, Medium, Large }
 internal val UsageProvider.logoRegistry: String get() = registry ?: if (id in listOf("claude", "codex")) "$id-acp" else id
 
 /** Claude keeps its orange; everyone else is ink, like the rest of the app. */
-@Composable internal fun UsageProvider.tint(): Color = if (id == "claude") Color(0xFFD97757) else Palette.accent
+@Composable internal fun UsageProvider.tint(): Color = if (id == "claude") claudeOrange else Palette.accent
 
 /** Gauges add Codex's blue so two providers' bars tell apart (CodyncKit `widgetTint`). */
 @Composable internal fun UsageProvider.widgetTint(): Color =

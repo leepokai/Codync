@@ -151,7 +151,7 @@ roster's badge, threads, fallbacks, agent sheets, `/` commands, usage's "Origina
 `secondary` or a caller's color. The marks are the ACP registry's one-color SVGs (`apps/desktop/src/renderer/assets/agents/`,
 copied into CodyncKit `ProviderIcons.xcassets`, and converted for Android by `apps/android/tools/agent_icons.py`), painted with the brand's color or
 gradient from one table per platform: desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift`,
-Android `AgentBrands.kt` (values from each brand's own palette, as lobe-icons records them). The colors stay the same
+Android `AgentIcon.kt` (values from each brand's own palette, as lobe-icons records them; `tools/repo-lint.mjs` fails when the three disagree). The colors stay the same
 in both themes; an agent whose official mark is black (Codex/OpenAI, Cursor, Copilot, OpenCode, Grok, Cline, Goose …)
 is drawn in ink, which is that mark's official white version in dark mode. An agent without a logo gets the `terminal`
 symbol in ink. The terminal UI draws no logos.

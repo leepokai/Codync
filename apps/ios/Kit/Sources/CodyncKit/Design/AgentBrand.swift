@@ -4,7 +4,7 @@ import SwiftUI
 /// logos are one-color marks, painted with these; `color` is the brand's main color, `gradient` its multi-color mark
 /// (`color` is then the gradient's middle, for places that take one color). An agent missing here has a black mark,
 /// drawn in ink: black, white in dark mode. Kept in step with the desktop's `agent-brands.ts` and Android's
-/// `AGENT_BRANDS`.
+/// `AGENT_BRANDS` (`tools/repo-lint.mjs` checks the three tables agree).
 public struct AgentBrand: Sendable {
     let color: UInt32
     var gradient: [UInt32] = []
@@ -27,6 +27,11 @@ public struct AgentBrand: Sendable {
         "codebuddy-code": AgentBrand(color: 0x6C4DFF, gradient: [0x2EA99D, 0x6C4DFF], start: .bottomTrailing, end: .topLeading),
         "poolside": AgentBrand(color: 0x4137FF),
     ]
+
+    /// The agent's one brand color (a gradient's middle), or nil for a black mark.
+    public static func color(registry: String?) -> Color? {
+        registry.flatMap { all[$0] }.map { Color(hex: $0.color) }
+    }
 
     /// The paint for this agent's logo: its brand color or gradient, ink for a black-and-white mark.
     public static func style(registry: String?) -> AnyShapeStyle {

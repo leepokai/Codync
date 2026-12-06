@@ -273,8 +273,8 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// Every thread a pause of `bot` has to reach: its box's threads, and its reply threads in groups, which aren't the
-/// box's (`chat::group::thread`). A room turn runs in its member's reply thread, so a pause that reached only the box
-/// left an in-flight room turn running. `of` stays the box's own list for the callers that work its tasks.
+/// box's (`chat::group::chats`). A group turn runs in its member's chat there, so a pause that reached only the
+/// box left an in-flight group turn running. `of` stays the box's own list for the callers that work its tasks.
 pub fn pause_targets(store: &Store, bot: &str) -> Vec<BotConfig> {
     let mut threads = of(store, bot);
     threads.extend(crate::chat::group::chats::all(store).into_iter().filter(|c| c.thread_of.as_deref() == Some(bot)));

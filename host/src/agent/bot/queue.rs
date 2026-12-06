@@ -303,8 +303,8 @@ impl Actor {
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything". A room's turn isn't here: it is queued on
-        // its reply thread's actor (`chat::group::thread`), so this member's Stop doesn't drop it.
+        // Queued messages are dropped too: Stop means "stop everything". A group turn isn't here: it is queued on
+        // its group chat's actor (`chat::group::chats`), so this member's Stop doesn't drop it.
         for admitted in std::mem::take(&mut self.queue) {
             let epoch = admitted.epoch;
             match admitted.item {

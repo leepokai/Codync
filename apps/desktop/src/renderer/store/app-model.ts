@@ -95,6 +95,18 @@ export class AppModel extends Observable {
     this.changed()
   }
 
+  /** Pairs a link and returns the computer's error text, or null on success: the one place both forms call. */
+  async pairFromLink(link: string): Promise<string | null> {
+    if (!link.trim()) return null
+    try {
+      await window.codync.remote.add(link)
+      this.clearPendingPairLink()
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
   /** The computers paired from a link, as `remote:change` reports them (pairing and forgetting don't touch the host). */
   setRemoteComputers(list: RemoteComputerInfo[]) {
     this.host = { ...this.host, remote: list }

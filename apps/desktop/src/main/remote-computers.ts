@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
-import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isAttended, onAttention } from './attention'
 import { readSealed, writeSealed } from './sealed-file'
@@ -301,11 +301,3 @@ export function registerRemoteComputers() {
 /** Whether a `codync://` URL is a pairing link, so `main/auth.ts` routes it here instead of to connector OAuth. */
 export const isPairingUrl = (url: string) => isPairLink(url)
 
-/** The saved computers' file, for tests. */
-export const remoteComputersFile = computersFile
-
-/** Whether a computer was paired from a link (not SSH, and not the account's). */
-export const isRemoteComputer = (id: string) => existsSync(computersFile()) && readRemotes().some((c) => c.id === id)
-
-/** A short, stable fingerprint of this app's device key, for the settings row. */
-export const deviceFingerprint = (pub: Buffer) => createHash('sha256').update(pub).digest().subarray(0, 8).toString('hex')

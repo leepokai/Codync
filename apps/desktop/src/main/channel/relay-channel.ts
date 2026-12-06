@@ -17,6 +17,8 @@ export interface Socket {
   send(text: string): void
   close(code?: number): void
   addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: { data?: unknown; code?: number }) => void): void
+  /** A WebSocket ping frame; the other end's pong is the answer. Absent on a fake that doesn't model it. */
+  ping?(): void
 }
 
 export interface ChannelSetup {
@@ -66,6 +68,12 @@ const PING = '{"t":"ping"}'
 const HEARTBEAT = 30_000
 /** Nothing heard for this long (the relay answers every ping): the socket is dead. */
 const SILENCE = 75_000
+/**
+ * A direct socket is pinged by the host every 15 s, and those frames never reach `heard`; the channel pings back on
+ * the same beat and treats its own answered ping as life (`ChannelTransport+Connection.swift` does the same).
+ */
+const DIRECT_HEARTBEAT = 15_000
+const DIRECT_SILENCE = 45_000
 const HANDSHAKE = 10_000
 /** Nothing has used it for this long: let go of it. */
 const IDLE = 15_000
@@ -226,13 +234,24 @@ export class RelayChannel {
     if (this.setup.route === 'direct') socket.addEventListener('open', () => this.socket === socket && this.startHandshake())
     socket.addEventListener('close', (e) => this.socket === socket && this.closed(e.code ?? 1006))
     socket.addEventListener('error', () => this.socket === socket && socket.close(BROKEN))
-    this.heartbeat = setInterval(() => {
-      if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
-      // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
-      // A direct socket is pinged by the host itself (a WebSocket ping frame, answered by the platform), and a
-      // JSON ping there reads as a bad frame and closes the channel.
-      else if (this.setup.route !== 'direct' && socket.readyState === WebSocket.OPEN) socket.send(PING)
-    }, HEARTBEAT)
+    if (this.setup.route === 'direct') {
+      // The host's pings are answered by the platform, below the message event, so a quiet but healthy channel would
+      // read as silent: the heartbeat is our own ping, and its answer is the sign of life. No JSON ping is sent —
+      // a direct host closes on anything that isn't a frame.
+      this.heartbeat = setInterval(() => {
+        if (Date.now() - this.heard > DIRECT_SILENCE) socket.close(BROKEN)
+        else if (socket.readyState === WebSocket.OPEN) {
+          this.heard = Date.now()
+          void socket.ping?.()
+        }
+      }, DIRECT_HEARTBEAT)
+    } else {
+      this.heartbeat = setInterval(() => {
+        if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
+        // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
+        else if (socket.readyState === WebSocket.OPEN) socket.send(PING)
+      }, HEARTBEAT)
+    }
   }
 
   private receive(text: string) {

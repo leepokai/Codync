@@ -418,19 +418,12 @@ function AddRemoteComputer() {
     if (app.pendingPairLink) setLink(app.pendingPairLink)
   }, [app.pendingPairLink])
   const add = async () => {
-    const text = link.trim()
-    if (!text || busy) return
+    if (!link.trim() || busy) return
     setBusy(true)
     setError(null)
-    try {
-      await window.codync.remote.add(text)
-      app.clearPendingPairLink()
-      setLink('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
+    setError(await app.pairFromLink(link))
+    setBusy(false)
+    if (!app.pendingPairLink) setLink('')
   }
   return (
     <>

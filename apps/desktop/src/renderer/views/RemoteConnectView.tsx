@@ -24,19 +24,13 @@ export function RemoteConnectView({ compact = false }: { compact?: boolean }) {
 
   const connect = async (event?: FormEvent) => {
     event?.preventDefault()
-    const text = link.trim()
-    if (!text || busy) return
+    if (!link.trim() || busy) return
     setBusy(true)
     setError(null)
-    try {
-      await window.codync.remote.add(text)
-      app.clearPendingPairLink()
-      setLink('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
+    // The pairing itself is the model's (`AppModel.pairFromLink`); this form only shows its outcome.
+    setError(await app.pairFromLink(link))
+    setBusy(false)
+    if (!app.pendingPairLink) setLink('')
   }
 
   return (

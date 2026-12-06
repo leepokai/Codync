@@ -1,29 +1,22 @@
-import { useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useSyncExternalStore, type ClipboardEvent, type DragEvent } from 'react'
 import type { PickedFile } from '@shared/ipc'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { MAX_FILE_SIZE, type OutgoingFile } from '../../store/outgoing-files'
 import { pastedFiles, readPicked } from './composer-files'
 
-/** The files of boxes that keep theirs beyond the box (`keep`), by key; memory only. */
-const kept = new Map<string, OutgoingFile[]>()
-
 /**
  * The files a message box sends with its next message: picked (`pick`), dropped on the box (`drop`) or pasted
- * (`paste`). Nothing is taken while `enabled` is false. A file over 100 MB is left out and says so. With `keep`
- * they are kept by that key beyond the box, so the box mounted again (a new thread's, as its bot changes) has them.
+ * (`paste`). Nothing is taken while `enabled` is false. A file over 100 MB is left out and says so. They are kept with
+ * draft `key` (`DraftFiles`), so switching chats, the box mounted again or reopening the app brings them back.
  */
-export function useComposerFiles(enabled: boolean, keep?: string) {
+export function useComposerFiles(enabled: boolean, key: string) {
   const store = useStore()
   const tr = useTr()
-  const [files, setOwn] = useState<OutgoingFile[]>(() => (keep && kept.get(keep)) || [])
-  // Kept ones are changed outside React's updater, so a send that ends after the box is gone still clears them.
-  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => {
-    if (!keep) return setOwn(next)
-    const changed = next(kept.get(keep) ?? [])
-    kept.set(keep, changed)
-    setOwn(changed)
-  }
+  const kept = store.draftFiles
+  const files = useSyncExternalStore(kept.subscribe, () => kept.get(key))
+  // Read from the store, not the render, so a send that ends after the box is gone still clears them.
+  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => kept.set(key, next(kept.get(key)))
   const append = (incoming: PickedFile[]) => {
     if (!enabled) return
     const accepted: OutgoingFile[] = []

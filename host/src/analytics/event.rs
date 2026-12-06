@@ -12,6 +12,8 @@ pub enum Event {
     /// A `PageUp` in the desktop message box found the conversation's view keyboard-scrollable: the
     /// composer-scroll bug has returned (the fix clips the hidden measuring copy).
     ComposerPageupScrolledChat,
+    /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
+    DraftFilesRestoreFailed,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
@@ -58,6 +60,8 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
+    PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     NeedsYouOpened,
     BotCreated,
@@ -277,8 +281,11 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
-    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
+    /// first.
+    ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
@@ -328,6 +335,10 @@ pub enum Event {
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
     SshStepAfterDisconnect,
+    /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
+    SshConnectProblem,
+    /// A tap on a computer's heading in the bot list; the desktop sends Reconnect on an offline one.
+    ComputerHeadingTapped,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -452,6 +463,7 @@ impl Event {
             Self::AppOpened => "app_opened",
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
+            Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LocalTokenRejected => "local_token_rejected",
@@ -484,6 +496,7 @@ impl Event {
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
             Self::GroupTaskOpened => "group_task_opened",
+            Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
@@ -588,6 +601,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
+            Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
@@ -614,6 +628,8 @@ impl Event {
             Self::VoiceCallQuality => "voice_call_quality",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
+            Self::SshConnectProblem => "ssh_connect_problem",
+            Self::ComputerHeadingTapped => "computer_heading_tapped",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",

@@ -359,14 +359,6 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Chat if params["name"] == crate::dev_servers::START => {
             ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
         }
-        // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
-        Server::Chat if params["name"] == crate::chat::decision::TOOL => {
-            ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
-        }
-        // `ask_chat` waits for the bot's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask_chat::TOOL => {
-            ("chatCall", crate::chat::work::ask_chat::WAIT + Duration::from_secs(20))
-        }
         Server::Chat => ("chatCall", Duration::from_secs(if params["name"] == "send_file" { 70 } else { 30 })),
         Server::Team => ("teamCall", Duration::from_secs(30)),
         Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),

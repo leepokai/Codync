@@ -113,13 +113,15 @@ pub enum Cmd {
         chat: String,
     },
     Stop,
-    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, the call waiting.
+    /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
+    /// unanswered.
+    TaskOver,
+    /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
+    /// `reply` gets the card's id once it is up.
     Ask {
         data: Value,
         started_at: i64,
-        /// When the call's own timeout gives up (`chat::decision::WAIT` from its start).
-        deadline: std::time::Instant,
-        reply: tokio::sync::oneshot::Sender<Result<Value>>,
+        reply: tokio::sync::oneshot::Sender<Result<String>>,
     },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {

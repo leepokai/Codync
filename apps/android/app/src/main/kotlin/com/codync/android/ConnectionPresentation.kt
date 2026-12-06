@@ -60,6 +60,10 @@ internal val AppState.isAsleep: Boolean get() = connection is LinkState.Computer
 internal val AppState.unreachable: Boolean get() =
     (connection is LinkState.ComputerOffline || connection is LinkState.Failed) && !isUpdating && cloud?.asleep != true && !isWaking
 
+/** Its heading offers Reconnect (iOS `BotStore.canReconnect`): unreachable, but not turned away (no access, or a version
+ * refusal), which a retry can't fix. */
+internal val AppState.canReconnect: Boolean get() = unreachable && !connection.unauthorized && (connection as? LinkState.Failed)?.refusal == null
+
 /** One short line for the computer's connection, next to its name (iOS `BotStore.statusText`). */
 internal fun statusText(state: AppState): String = if (state.isUpdating) "Updating…" else when (val link = state.connection) {
     is LinkState.Ready -> if (state.mismatch != null) state.updateWord else "Online"

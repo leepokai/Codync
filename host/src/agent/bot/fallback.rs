@@ -14,7 +14,7 @@ pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
 pub(crate) use park::{kept_step, leave_fallback};
 
-use super::sign_in::Held;
+use super::held::Held;
 use super::{Actor, Done, NoticeStyle};
 use crate::LockExt;
 use crate::agent::fallback::carry::Change;

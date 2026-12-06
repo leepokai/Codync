@@ -191,8 +191,9 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
+    // A card left open past the chat's turn runs nothing.
     let chat_free = over == Some(cfg.id.as_str())
-        || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
+        || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
     let near_limit =
         cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
@@ -324,7 +325,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option
         // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
         // (`thread::message`, which holds the lock from there to the actor).
         let _g = hub.work.boxes.locked();
-        if tasks::of_thread(&tasks::load(&hub.store, bot), &thread).is_none() {
+        if !tasks::thread_works(&hub.store, bot, &thread) {
             hub.stop_actor(&thread);
         }
     }

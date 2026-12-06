@@ -81,6 +81,20 @@ export class LoopbackTransport implements HostTransport {
   }
 }
 
+/** An SSH computer whose tunnel is reconnecting: there's nothing to dial, so it reads as an unreachable computer. */
+export class AwayTransport implements HostTransport {
+  readonly route = 'loopback'
+
+  call(): Promise<unknown> {
+    return Promise.reject(HostError.unreachable())
+  }
+
+  stream(_path: string, _onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
+    const timer = setTimeout(() => onEnd(HostError.unreachable()))
+    return () => clearTimeout(timer)
+  }
+}
+
 /** An account computer through the relay's encrypted channel, which the main process keeps (`main/channel`). */
 export class ChannelTransport implements HostTransport {
   readonly route = 'relay'

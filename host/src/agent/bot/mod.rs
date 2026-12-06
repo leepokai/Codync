@@ -28,6 +28,7 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod held;
 mod inflight;
 mod launch;
 mod lifecycle;
@@ -444,10 +445,11 @@ struct Actor {
     files: files::FileShares,
     /// permission entry id -> who waits for the answer
     perms: HashMap<String, updates::Answer>,
-    /// Decision card id -> the live tool call or agent question (`elicitations`) waiting for this turn's choice.
+    /// Decision card id -> the agent's own question (`elicitations`) waiting for this turn's choice.
     asked: HashMap<String, decisions::Asked>,
-    /// The chat's choice card whose call stopped waiting: the user's press or next message still answers it.
-    open_card: Option<String>,
+    /// `request_decision`'s card, open until the user answers: their press or next message becomes the asker's next
+    /// message.
+    open_card: Option<decisions::OpenCard>,
     stop_requested: bool,
     /// A plan thread's agent left its read-only mode mid-turn: it is put back before its next request is answered
     /// (`modes::hold_plan_mode`) and before its next turn.

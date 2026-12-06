@@ -153,7 +153,7 @@ already read that listing every three seconds.
 - Code: desktop `views/routines/RoutinesView.tsx` (`followUpLine` in `routine.ts`), iPhone
   `CodyncUI/Routines/RoutinesView.swift` (`FollowUp.line`), Android `RoutinesView.kt` (`FollowUp.line` in core),
   terminal `tui/sheets.rs` and `tui/manage/routines.rs`. The dashed card is `outlinedCard(dashed:)` on both
-  phones and `.follow-up-card` on the desktop.
+  phones and `.outlined-card.dashed` on the desktop.
 
 ## Analytics
 

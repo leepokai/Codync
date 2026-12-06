@@ -57,7 +57,7 @@ enum class ProviderLayout { Small, Medium, Large }
 internal val UsageProvider.logoRegistry: String get() = registry ?: if (id in listOf("claude", "codex")) "$id-acp" else id
 
 /** Claude keeps its orange; everyone else is ink, like the rest of the app. */
-@Composable internal fun UsageProvider.tint(): Color = if (id == "claude") Color(0xFFD97757) else Palette.accent
+@Composable internal fun UsageProvider.tint(): Color = if (id == "claude") claudeOrange else Palette.accent
 
 /** Gauges add Codex's blue so two providers' bars tell apart (CodyncKit `widgetTint`). */
 @Composable internal fun UsageProvider.widgetTint(): Color =
@@ -128,8 +128,7 @@ internal fun until(at: Long, now: Long): String {
     val original = remember(revision) { WidgetStore.originalIcons(context) }
     val logo = agentIconRes(provider.logoRegistry)
     Box(Modifier.size(size)) {
-        if (original && logo != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null,
-            Modifier.fillMaxSize().padding(size * 0.08f), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(provider.tint()))
+        if (original && logo != null) Box(Modifier.fillMaxSize().padding(size * 0.08f)) { AgentIcon(provider.logoRegistry, size * 0.84f) }
         else CharacterAvatar(if (provider.id == "codex") "hex" else "blob", "gray", size, if (full) "needsYou" else "idle", highlight = provider.tint())
         if (full) Box(Modifier.align(Alignment.TopEnd).offset(x = size * 0.12f, y = -size * 0.12f).size(size * 0.34f).clip(Capsule())
             .background(Palette.danger), contentAlignment = Alignment.Center) {

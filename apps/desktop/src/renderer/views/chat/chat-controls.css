@@ -63,24 +63,14 @@
   bottom: 0;
   z-index: 4;
 }
+/* Its edge (`.scroll-edge`) reaches 32px above the composer. */
 .composer-fade {
   position: absolute;
   z-index: -1;
   left: 0;
   right: 0;
-  top: -24px;
+  top: -32px;
   bottom: 0;
-  pointer-events: none;
-  backdrop-filter: blur(20px);
-  -webkit-mask-image: linear-gradient(to top, #000 40%, transparent);
-  mask-image: linear-gradient(to top, #000 40%, transparent);
-  background: linear-gradient(to top, color-mix(in srgb, var(--background) 90%, transparent) 0%, color-mix(in srgb, var(--background) 45%, transparent) 40%, transparent 100%);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .composer-fade {
-    backdrop-filter: none;
-    background: linear-gradient(to top, var(--background) 40%, transparent);
-  }
 }
 .jump-to-latest {
   position: absolute;

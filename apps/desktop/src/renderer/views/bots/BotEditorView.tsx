@@ -207,7 +207,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ) : null
 
   return (
-    <div className="bot-form">
+    <div className="bot-form scroll-edges">
       <div className="bot-form-content">
         <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
         <CardSection title="Agent" fold="bot.agent">

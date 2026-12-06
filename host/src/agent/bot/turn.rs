@@ -1,7 +1,7 @@
 //! Starting a turn and wrapping it up: final reply, notices, the reply to a requesting bot or room, alerts and memory.
 
 use super::background_work::Left;
-use super::sign_in::Held;
+use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
@@ -669,7 +669,8 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
         }
-        let needs = goes_on.as_ref().and_then(Held::needs);
+        // A card the turn left open still needs the user between turns.
+        let needs = self.needs_after(goes_on.as_ref());
         // Waiting for the network needs no one: the thread reads as working on, with what it waits for.
         let waits_alone = goes_on == Some(Held::Network);
         self.hub.set_runtime(&self.id(), |r| {

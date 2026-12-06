@@ -10,12 +10,13 @@ use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
 use super::super::sheets::page_tabs;
+use super::avatar::{Mood, avatar, large};
 use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
 use super::chat::composer_lines;
 use super::overlay::input_line;
 use super::project_settings;
 use super::set_cursor;
-use super::style::{FACE, avatar, bot_color, face_style, theme};
+use super::style::{bot_color, theme};
 use super::time::{MONTHS, local, month_day};
 use crate::store::{Limit, LimitKey, WorktreeMode};
 use codync_mem::compaction::Threshold;
@@ -233,13 +234,18 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Settings);
     let wide = inner.width >= 70;
-    let fx = if wide { inner.x + 18 } else { inner.x };
+    let fx = if wide { inner.x + 20 } else { inner.x };
     if wide {
-        for (i, row) in FACE.iter().enumerate() {
-            put(buf, inner.x + 1, inner.y + 1 + u(i), 13, row, face_style(COLORS[f.color]).patch(t.panel));
+        // The face and its captions stay above the footer in a short terminal.
+        let bottom = inner.bottom().saturating_sub(FOOTER);
+        for (y, row) in (inner.y + 1..bottom).zip(large(SHAPES[f.shape], COLORS[f.color], Mood::Idle)) {
+            put_line(buf, inner.x + 1, y, 17, &row.patch_style(t.panel));
         }
-        put(buf, inner.x + 1, inner.y + 9, 16, COLORS[f.color], t.secondary.patch(t.panel));
-        put(buf, inner.x + 1, inner.y + 10, 16, SHAPES[f.shape], t.dim.patch(t.panel));
+        for (dy, caption, style) in [(11, COLORS[f.color], t.secondary), (12, SHAPES[f.shape], t.dim)] {
+            if inner.y + dy < bottom {
+                put(buf, inner.x + 1, inner.y + dy, 18, caption, style.patch(t.panel));
+            }
+        }
     }
     let label_w = 23u16;
     let vx = fx + label_w;

@@ -189,9 +189,7 @@ impl Actor {
             let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && e.data["from"] != "host");
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
         }
-        if self.open_card.as_deref().is_some_and(|card| gone.contains(card)) {
-            self.open_card = None;
-        }
+        self.drop_open_card_if(|card| gone.contains(&card));
         self.forget_session();
         self.drop_parked();
         self.drop_handoff();

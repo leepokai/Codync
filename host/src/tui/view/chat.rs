@@ -8,10 +8,11 @@ use ratatui::text::{Line, Span};
 use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
 use super::super::l10n::tr;
 use super::super::md::{truncate, width as w};
+use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
 use super::queue::queue_band;
 use super::set_cursor;
-use super::style::{avatar, rgb, spin, theme};
+use super::style::{rgb, spin, theme};
 use super::time::elapsed;
 use super::transcript::{Built, build_chat};
 

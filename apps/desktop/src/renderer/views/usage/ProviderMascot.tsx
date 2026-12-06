@@ -1,11 +1,12 @@
 import type { UsageProvider } from '@shared/models'
 import { agentIconURL, AgentIcon } from '../../components/AgentIcon'
+import { agentSolid } from '../../components/agent-brands'
 import { CharacterAvatar, drawCharacter } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { palette } from '../../lib/theme'
 import { tightest } from './usage-logins'
-import { mascotShape, providerRegistry, providerTint, providerTintCSS } from './usage-model'
+import { mascotShape, providerRegistry, providerTint } from './usage-model'
 import './usage.css'
 
 /** Whether any of the provider's limits is nearly used up (its mascot shows a red alert). */
@@ -19,7 +20,7 @@ export function ProviderMascot({ provider, size, style = 'character' }: { provid
   if (style === 'original') {
     return (
       <span className="usage-mascot-logo" style={{ width: size, height: size }}>
-        <AgentIcon registry={providerRegistry(provider)} size={size * 0.84} color={providerTintCSS(provider.id)} />
+        <AgentIcon registry={providerRegistry(provider)} size={size * 0.84} />
       </span>
     )
   }
@@ -39,9 +40,9 @@ const loaded = new Map<string, HTMLImageElement>()
 
 /** Draws the mascot at the context's origin; false while an original logo loads (it appears on the next update). */
 export function drawMascot(ctx: CanvasRenderingContext2D, provider: UsageProvider, size: number, style: 'character' | 'original', dark: boolean): boolean {
-  const tint = provider.id === 'claude' ? '#D97757' : dark ? '#FFFFFF' : '#000000'
   if (style === 'original') {
-    const url = agentIconURL(providerRegistry(provider))
+    const registry = providerRegistry(provider)
+    const url = agentIconURL(registry)
     if (!url) return false
     const image = loaded.get(url)
     if (!image) {
@@ -53,12 +54,12 @@ export function drawMascot(ctx: CanvasRenderingContext2D, provider: UsageProvide
     const inset = size * 0.08
     ctx.drawImage(image, inset, inset, size - inset * 2, size - inset * 2)
     ctx.globalCompositeOperation = 'source-in'
-    ctx.fillStyle = tint
+    ctx.fillStyle = agentSolid(registry, dark)
     ctx.fillRect(0, 0, size, size)
     return true
   }
   const full = nearlyUsedUp(provider)
-  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: tint, size, mood: full ? 'needsYou' : 'idle', dark, t: 0, still: true })
+  drawCharacter(ctx, { shape: mascotShape(provider.id), fill: providerTint(provider.id, dark), size, mood: full ? 'needsYou' : 'idle', dark, t: 0, still: true })
   if (full) {
     ctx.beginPath()
     ctx.arc(size * 0.92, size * 0.08, size * 0.17, 0, Math.PI * 2)

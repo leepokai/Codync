@@ -455,6 +455,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -522,8 +523,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })
@@ -768,7 +769,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()

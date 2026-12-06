@@ -273,7 +273,7 @@ pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
 /// message reopened its task meanwhile (looked at under the box's lock, which `send` holds to the actor).
 pub fn rest(hub: &Hub, bot: &str, thread: &str) {
     let _g = hub.work.boxes.locked();
-    if tasks::of_thread(&tasks::load(&hub.store, bot), thread).is_none() {
+    if !tasks::thread_works(&hub.store, bot, thread) {
         hub.stop_actor(thread);
     }
 }

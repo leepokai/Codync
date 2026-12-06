@@ -167,16 +167,18 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `thread_replied`. To see what a thread is doing without asking, `work_status` and `recall_task` show its
   [phase](#phases-and-whose-move-it-is).
 - `answer_thread {thread, answer}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool
-  (listed only for threads, not chat-only): the question starts a turn in the bot's chat (`Cmd::TaskAnswer`) that
-  tells it to answer from what it knows, then `(pass)`. That turn is host-started, so it can't call
-  `request_decision`: what only the user can decide, the chat says so in its answer and the thread asks them on its
-  own card ([below](#asking-and-sharing-from-a-thread)), which makes the task `needsYou`; while it only waits for the
-  chat the task stays `working`. The thread's call waits 270 seconds (`ask_chat::WAIT`, under Codex's 300 s tool
-  timeout, as `request_decision`'s; the MCP request 20 seconds more) and returns `{answered: true, answer}`, else
-  `{answered: false, note}`: it goes on and says what it assumed. A later `answer_thread` is passed on as
-  `tell_thread`'s `now`, but never reopens a task that ended (`ended`: the answer came too late for it). Only for the
-  bot's own tasks, one question at a time a thread; it goes when its task ends or is set aside. Counted in
-  `chat_asked`.
+  (listed only for threads, not chat-only). Both are [asynchronous](../architecture/conversation-runtime.md): the
+  thread's call hands the question over and returns at once (`{asked: true, note}`), and the question starts a turn in
+  the bot's chat (`Cmd::TaskAnswer`) that tells it to answer from what it knows, then `(pass)`. That turn is
+  host-started, so it can't call `request_decision`: what only the user can decide, the chat says so in its answer and
+  the thread asks them on its own card ([below](#asking-and-sharing-from-a-thread)). The answer goes to the thread as
+  `tell_thread`'s `now` words do: at its next step, or as a turn of its own. Meanwhile the thread goes on with what
+  doesn't depend on it, or ends its turn: a turn that ends while its question is open doesn't end the task, which
+  waits for the answer (phase `awaiting`, `chat`; the agent's `Held::Question`) and goes on with it in the same
+  session. `answer_thread` closes the question first, so the turn it starts never finds it still open. An answer to a
+  task that ended is refused (`ended`). Only for the bot's own tasks, one question at a time a thread (a second is
+  refused, `busy`); it goes when its task ends or is set aside, and with the host process. Counted in `chat_asked`
+  and `chat_answered`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
@@ -470,6 +472,13 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+- **Work that ends unheard.** Work that ends after the model's last request of a turn began (the end came after
+  Claude Code's latest `system/status` `requesting`) is news the turn's last words were written without: Claude Code
+  begins a turn of its own about it right after the `result`. Codync's adapter announces that turn before it answers
+  the prompt (`Reader::take_unheard`, `Turn::owe_own` in `native/claude/session.rs`), so it joins the prompt's turn and
+  its words, not a "still running, will report" line, are the report; an own turn that ends with such news unheard
+  goes on the same way. If Claude Code doesn't begin it within 30 s (`own_turn_start`) it ends with nothing more
+  said. Before this, the host took that line as the report and stopped the agent as its own turn began.
 - **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
   past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
@@ -483,19 +492,26 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).
+- **Work Claude Code drops.** The adapter keeps what it reported running: a task Claude Code no longer lists in its
+  `system/background_tasks_changed` (dropped without an end as its session went on, #774), and everything when its
+  Claude Code process exits, ends `lost` (`TaskEnd::Lost`): the agent hears nothing of it, so the thread is asked for
+  its report as for a stop (`background_stopped`). A foreground command is a task only while its tool call runs
+  (`is_backgrounded: false`), and isn't ended by the list until it goes to the background. A paused one (its
+  `task_updated` says `paused`, and it leaves the list) ends as stopped, not lost.
 - **Its agent stops.** However it stops (it quits or crashes, or the host stops it: a cancel it ignored, a restart
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent
   began by itself ends failed, and a task that waited between turns fails (`Failure::Agent`, "its agent stopped
   while its background work still ran").
-- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped; `other` for what a
-  turn left running detached) and `thread_agent_turn` (`agent`).
+- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`; `other` for
+  what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
+  progress line taken as the report).
 
 ### Phases and whose move it is
 
 A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
-`needsYou`; `chat`: its `ask_chat` call waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
+`needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
 the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
@@ -656,9 +672,13 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
 `data.task`, so a client shows the same `Work · <title>` line and can open the task
 (`Actor::add_for_user`).
 
-- **`request_decision`**: the choice card is posted in the bot's chat, the task reads `needsYou` while it is open,
-  the alert (*needs you*) opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`).
-  The user's choice is recorded as their message in the chat, under the card.
+- **`request_decision`**: the choice card is posted in the bot's chat and the call returns at once, as everywhere
+  ([choice cards](chat-messages.md#choice-cards)). The task reads `needsYou` while it is open, the alert (*needs you*)
+  opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`). The user's choice is
+  recorded as their message in the chat, under the card, and reaches the thread as its next message (`from:
+  decision`, quoting the question; `work::tell_choice`): at its next step, or as a turn of its own. A thread whose turn
+  ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
+  same session.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,
   so it outlives the thread.
 - **`publish_artifact`, `list_artifacts`**: the artifact is the bot's (its Library), and its card is in the chat.
@@ -668,17 +688,17 @@ A card that belongs to a thread, case by case:
 | What happens | A chat's own card | A thread's card |
 | --- | --- | --- |
 | The user types a message | It answers the card, or ends it (`other_message`) | Nothing: in the chat the message is for the bot, and in the [thread](#talking-to-a-thread) it waits behind the card's turn. Only a press answers, so the card's text doesn't ask for a typed reply |
-| Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's turn. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
-| The task gives way or gets a new brief | | Ends it (`stopped`): its thread is closed |
-| The turn ends | Ends it (`turn_ended`), unless its call already ran out (the card is open) | The thread's turn, not the chat's: a card the thread left open ends with the task |
-| Four and a half minutes | The call returns `answered: false` and the card stays open: a press or the user's next message answers it later as their next message ([choice cards](chat-messages.md)) | Ends it (`timeout`), the call returns an error; the thread goes on without an answer, since a press there has no next message to become |
-| The bot asks again | Ends the open card (`asked_again`) | One card per thread, as below |
-| Host restart | Ends it (`restart`) | The same: the resumed thread has no call waiting |
+| Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
+| The task ends, gives way or gets a new brief | | Ends it (`task_ended`): its thread is closed |
+| The turn ends | Nothing: the card stays open past it (the chat reads idle) | Nothing: the task waits for the choice, needing the user |
+| The user answers | Their choice is their next message, a turn of its own | Their choice is the thread's next message |
+| The bot asks again | In the same turn, refused (one question a turn); in a later one, ends the open card (`asked_again`) | The same, in the thread |
+| Host restart | Ends it (`restart`) | The same |
 | One at a time | One card per bot | One card per thread; two threads may each have one open in the chat |
 | Alert | *needs you*, the bot's chat | The same, named for the bot |
 
-A permission card follows the same rows, except that a typed message never touched it. A task waiting on a card is
-never taken for lost by the hourly look: its turn runs.
+A permission card holds its agent's call: it ends with its turn, and a typed message never touches it. A task waiting
+on a card is never taken for lost by the hourly look: it needs the user.
 
 ## Other sources
 
@@ -695,8 +715,8 @@ result takes no turn of the bot's**: the user reads it in the thread. Only a bot
 thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host that has the method.
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, `startThread {…, plan: true}`, or the user's yes to the
-lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Outside the limit), its
-own Plans section in the threads list,
+lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
+a place in its group of the threads list after the group's other threads, under a small Plans label,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`
 ([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.
@@ -1004,7 +1024,10 @@ only recalled, never listed.
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
   `hello.threadKeepDays`. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
-  last read (desktop, iPhone, Android), without moving the next page's cursor.
+  last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
+  event lists them again from the first page, but the rows listed stay (marked stale) until that page replaces them,
+  so the list doesn't shrink and grow back on a reconnect; the apps' mirrors keep the rows listed too, so a cold
+  launch opens with them in place (`OlderThreadList.stale` on iOS, `OlderThreads.stale` on Android and the desktop).
 - **Opened and written to** as any thread: `threadEntries` and `readUpload` read a parked thread, and `send`,
   `upload` (with `taskId`), `retryWork` and `dropWork` on an archived task first bring it back into its box with its
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
@@ -1207,21 +1230,23 @@ The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers
 Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
 
-**Outside the limit.** The Details' **Threads** card lists only the live tasks that take a seat (`work[].seat`, the
+**Outside the limit.** The Details' **Threads** card lists first the live tasks that take a seat (`work[].seat`, the
 host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
-`seat` counts every live task). Right under it, a card with a **dashed outline** instead of the solid one (what runs
-there isn't counted), titled **Outside the limit** with how many rows it has, lists
-what works beside the seats: the live tasks with `seat: false`, needs-you first, as the Threads rows (same actions,
-the row opens its thread or its card), then the bot's `replyThreads`, each the group's name, what it does (else
-*Replying in the group*; *Needs you* while a card waits) and its time, opening the group's chat. It is hidden when
-empty; the Threads card shows while any task is live or waits and it has a row (a seated thread or a free seat), so
-a bot with only reply threads at work, or an Unlimited one with only threads the user started, shows the dashed card
-alone. An older host (before 2.55.0) lends the seat of a thread of the bot's own that asks the user (`seat: false`
-while it asks), so on it that thread moves to this card while its card waits. The split is each client's work sections (`workSections` on the desktop, `WorkSections`
-in CodyncKit and Android's core, `Sections` in the terminal); the terminal draws the card as its heading with a
-dashed rule, and Return on a reply row opens the group. Plan threads ([plan threads](../plans/plan-threads.md)) take
-no seat (`seat: false`), so they land here with no change in the apps. Opening a row of the card counts
-`outside_thread_opened` (`kind`: `thread` or `reply`; [analytics events](../reference/analytics-events.md)).
+`seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
+rule of its own (the desktop and phones draw a second card with a **dashed** outline, what runs there not being
+counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
+seated rows (same actions, the row opens its thread or its card), then the bot's `replyThreads`, each the group's
+name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
+chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
+terminal a dimmed marker at the row's end) whose popover says it takes none of the bot's seats under Threads at once.
+The heading's count stays the seats (`2 / 3`). Threads shows while any task is live or waits and it has a row (a
+thread of either kind or a free seat). An older host (before 2.55.0) lends the seat of a thread of the bot's own that
+asks the user (`seat: false` while it asks), so on it that thread moves to the second group while its card waits. The
+split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
+`Sections` in the terminal); Return on a reply row in the terminal opens the group. Plan threads
+([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
+apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
+[analytics events](../reference/analytics-events.md)).
 
 ## Restart and cleanup
 
@@ -1378,7 +1403,7 @@ known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands
 (`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
 only the bot's own tasks watched, a wake-up dropped once its task moved on and its analytics (`watch.rs`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
-latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer to the waiting call or passed on later, and its end after the wait or with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
+latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however

@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonDecoder
 
 /**
  * One of a bot's group reply threads at work (`bot.replyThreads`, desktop `ReplyThread`): it answers in [group] (a
- * group bot's id), takes none of the bot's seats and has no task. Its row sits in the Details' Outside the limit card.
+ * group bot's id), takes none of the bot's seats and has no task. Its row sits in the Details' Threads card, outside the limit.
  */
 @Serializable
 data class ReplyThread(

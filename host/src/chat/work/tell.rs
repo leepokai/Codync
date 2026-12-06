@@ -111,6 +111,17 @@ pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: 
     Ok(told)
 }
 
+/// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
+/// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
+/// waiting for it. Refused once its task ended.
+pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()> {
+    tasks::change(hub, thread.owner(), |tasks| {
+        let task = tasks::of_thread(tasks, &thread.id);
+        anyhow::ensure!(task.is_some_and(|task| task.status == Status::Working), "its task has ended");
+        post_to(hub, thread, data).map(drop)
+    })
+}
+
 /// The task `owner`'s words to its task `id` go to. One that ended over a week ago is in the archive: when its thread
 /// works on a task that followed it now, that one is told (it takes no seat); else it comes back to the box only once
 /// it may go on, so a refused call leaves it there.
@@ -258,6 +269,17 @@ mod tests {
 
     fn told(hub: &Arc<Hub>, id: &str, text: &str) -> Result<Told> {
         tell(hub, "b1", id, text, false, Passed::Told, Ended::Reopen)
+    }
+
+    /// A press on a thread's card after its task ended reaches no thread: refused, so the card isn't marked answered.
+    #[tokio::test]
+    async fn a_choice_never_reaches_an_ended_task() {
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "thread": "thread-1"}]);
+        let hub = boxed(None, &["thread-1"], &tasks);
+        let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+        let refused = tell_choice(&hub, &thread, json!({"text": "Staging"})).expect_err("ended");
+        assert!(refused.to_string().contains("its task has ended"));
     }
 
     /// A thread that ended waiting on CI goes on in its own session when the bot tells it to, instead of a new task

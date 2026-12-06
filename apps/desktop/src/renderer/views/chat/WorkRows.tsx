@@ -1,9 +1,10 @@
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
-import { canCutIn, heldForUsage, replyLine, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
+import { canCutIn, heldForUsage, replyLine, showsThreads, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { AnchoredPanel } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -25,25 +26,26 @@ import './work.css'
  * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`), one that needs the user
  * too (the thread shows its card); one that needs the user without a thread calls `openCard`.
  *
- * On the bot's Details they are titled cards: **Threads** (`2 / 3`, the threads in its seats, with a faint row per
- * seat not in use), **Outside the limit** (dashed: the threads that take no seat, as the host says, and its group
- * reply threads, a row each opening its group) and **Event box** (how many wait). `plain` is the view of all bots: one
+ * On the bot's Details they are titled cards: **Threads** (`2 / 3`, the seats taken: the threads in its seats with a
+ * faint row per seat not in use, then a small gap apart those that take no seat, as the host says, and its group reply
+ * threads, a row each opening its group, each with an info button that says so) and **Event box** (how many wait). `plain` is the view of all bots: one
  * card of the task rows, no titles, no free rows.
  */
 export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
   const tr = useTr()
   const store = useStore()
-  const { threads, outside, inUse, atOnce, free, box } = workSections(bot.work, bot.maxThreads)
+  const sections = workSections(bot.work, bot.maxThreads)
+  const { threads, inUse, atOnce, free, box } = sections
   const asks = pendingAsks(store.allEntries(bot.id), tr)
   const cutIn = canCutIn(bot.work, bot.maxThreads)
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
   const [cuttingIn, setCuttingIn] = useState<WorkTask | null>(null)
   const stop = (task: WorkTask) => <IconButton title="Stop" icon="stop.fill" size={24} disabled={offline} onClick={() => setStopping(task.id)} />
-  // `counted`: a row outside the seats, whose opening is counted.
-  const liveRow = (task: WorkTask, counted = false) => {
+  // `outside`: a row outside the seats: its opening is counted and it carries the info button.
+  const liveRow = (task: WorkTask, outside = false) => {
     const opened = (open: () => void) => () => {
-      if (counted) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
+      if (outside) analytics.track({ event: 'outside_thread_opened', kind: 'thread' })
       open()
     }
     // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
@@ -64,12 +66,13 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         line={(needsYou && asks.get(task.id)) || taskLine(task, tr)}
         open={open && opened(open)}
         time={!needsYou && task.startedAt !== null ? <Timer since={task.startedAt} /> : null}
+        always={outside ? <OutsideInfo /> : null}
         onHover={stop(task)}
       />
     )
   }
   const threadRows = threads.map((task) => liveRow(task))
-  const outsideRows = outside.map((task) => liveRow(task, true))
+  const outsideRows = sections.outside.map((task) => liveRow(task, true))
   const boxRows = box.map((task, at) => (
     <WorkRow
       key={task.id}
@@ -97,13 +100,13 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         <VStack className="outlined-card">{threadRows}{outsideRows}{boxRows}</VStack>
       ) : (
         <>
-          <WorkSection title="Threads" count={`${inUse} / ${atOnce ?? '∞'}`} shown={threads.length + outside.length + box.length > 0 && threads.length + free > 0}>
-            {threadRows}
-            {Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}
-          </WorkSection>
-          <WorkSection title="Outside the limit" count={String(outside.length + bot.replyThreads.length)} shown={outside.length + bot.replyThreads.length > 0} dashed>
-            {outsideRows}
-            {bot.replyThreads.map((reply) => <ReplyRow key={reply.group} reply={reply} />)}
+          <WorkSection
+            title="Threads"
+            count={`${inUse} / ${atOnce ?? '∞'}`}
+            shown={showsThreads(sections, bot.replyThreads.length > 0)}
+            apart={outsideRows.length + bot.replyThreads.length > 0 ? <>{outsideRows}{bot.replyThreads.map((reply) => <ReplyRow key={reply.group} reply={reply} />)}</> : null}
+          >
+            {threadRows.length + free > 0 ? <>{threadRows}{Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}</> : null}
           </WorkSection>
           <WorkSection title="Event box" count={String(box.length)} shown={box.length > 0}>{boxRows}</WorkSection>
         </>
@@ -114,9 +117,9 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   )
 }
 
-/** A titled card of rows, with `count` in quiet text after the title; nothing unless `shown`. `dashed`: its outline
- * is dashed, for what runs outside the bot's seats. */
-export function WorkSection({ title, count, shown, dashed = false, children }: { title: string; count?: string; shown: boolean; dashed?: boolean; children: ReactNode }) {
+/** A titled card of rows, with `count` in quiet text after the title; nothing unless `shown`. `apart`: rows of the
+ * same section that differ from the others (threads outside the limit), in a dashed card of their own a small gap below. */
+export function WorkSection({ title, count, shown, apart, children }: { title: string; count?: string; shown: boolean; apart?: ReactNode; children: ReactNode }) {
   const tr = useTr()
   if (!shown) return null
   return (
@@ -125,7 +128,8 @@ export function WorkSection({ title, count, shown, dashed = false, children }: {
         <Text className="details-section-title">{tr(title)}</Text>
         {count ? <Text size="callout" tone="secondary" tabular className="work-section-count">{count}</Text> : null}
       </HStack>
-      <VStack className={dashed ? 'outlined-card dashed' : 'outlined-card'}>{children}</VStack>
+      {children ? <VStack className="outlined-card">{children}</VStack> : null}
+      {apart ? <VStack className="outlined-card dashed">{apart}</VStack> : null}
     </section>
   )
 }
@@ -138,6 +142,24 @@ function FreeRow() {
       <WorkDot mark="waiting" />
       <Text tone="tertiary">{tr('Free')}</Text>
     </HStack>
+  )
+}
+
+/** At the end of a row that takes no seat: an info button whose panel says the thread runs outside the limit. */
+function OutsideInfo() {
+  const tr = useTr()
+  const button = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <IconButton title="Outside the thread limit" icon="info.circle" size={24} buttonRef={button} onClick={() => setOpen((o) => !o)} />
+      <AnchoredPanel open={open} onClose={() => setOpen(false)} anchor={button} width={280} className="outside-info">
+        <VStack gap={4} align="flex-start">
+          <Text weight="semibold">{tr('Outside the limit')}</Text>
+          <Text size="callout" tone="secondary">{tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.")}</Text>
+        </VStack>
+      </AnchoredPanel>
+    </>
   )
 }
 
@@ -167,6 +189,7 @@ function ReplyRow({ reply }: { reply: ReplyThread }) {
         </HStack>
         {reply.startedAt !== null ? <Timer since={reply.startedAt} /> : null}
       </button>
+      <OutsideInfo />
     </HStack>
   )
 }

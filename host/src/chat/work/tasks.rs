@@ -1006,13 +1006,16 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
     (status, chat.started_at.or(began))
 }
 
+/// Whether thread `thread` (of bot `bot`) works on a task now.
+pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
+    of_thread(&load(store, bot), thread).is_some()
+}
+
 /// The thread bots that work on a task now, on the whole computer.
 pub fn working_threads(store: &Store) -> Vec<BotConfig> {
     let threads = store.thread_bots().unwrap_or_default().into_iter().map(|row| row.config);
     threads
-        .filter(|thread| {
-            thread.thread_of.as_deref().is_some_and(|bot| of_thread(&load(store, bot), &thread.id).is_some())
-        })
+        .filter(|thread| thread.thread_of.as_deref().is_some_and(|bot| thread_works(store, bot, &thread.id)))
         .collect()
 }
 

@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
 
-// Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it on the Threads page,
-// it lists under Plans (Needs you while its start card waits), shows its plan in the panel beside it with the version
+// Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
+// the chat (the Threads page has it too),
+// it lists with its group's threads (grouped by bot, under its bot's Plans; elsewhere marked a plan; Needs you while its
+// start card waits), shows its plan in the panel beside it with the version
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
@@ -32,15 +34,20 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(notice).toBeVisible()
     await expect.poll(async () => (await work()).find((t) => t.kind === 'plan')?.status).toBe('needsYou')
 
-    // A plan takes no seat: the bot's Details lists it in the dashed Outside the limit card, not under Threads.
+    // A plan takes no seat: the bot's Details lists it under Threads with the info button that says so.
     await page.locator('.work-capsule .work-capsule-open').click()
     const details = page.locator('.details-panel')
-    const outside = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Outside the limit$/ }) })
-    await expect(outside.locator('.work-row[data-work-status]', { hasText: topic })).toBeVisible()
-    await expect(outside.locator('.outlined-card')).toHaveClass(/dashed/)
+    const threads = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Threads$/ }) })
+    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic }).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+
+    // The notice opens the plan thread in the panel beside the chat, as its tab: the window stays on Bots.
     await notice.click()
+    await expect(page.locator('.nav-rail-entry[data-page="bots"]')).toHaveAttribute('aria-current', 'page')
+    await expect(details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
 
     // On the Threads page: the plan, under Needs you while its start card waits.
+    await openPage(page, 'Threads')
+    await page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic }).click()
     const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true }).first()
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await expect(thread.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
@@ -69,8 +76,11 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await card.getByRole('button', { name: /Start working/ }).click()
     await expect.poll(async () => (await work()).find((t) => t.kind === 'plan')?.started?.length ?? 0).toBe(1)
 
-    // Once it's no longer waiting it lists under Plans, and links to the working thread, whose page links back.
-    await expect(page.locator('section[aria-label="Plans"] .thread-row', { hasText: topic })).toBeVisible()
+    // Once it's no longer waiting it lists where its group puts it, marked a plan (grouped by folder, in its bot's
+    // folder: under Recent), with no Plans section of its own; it links to the working thread, whose page links back.
+    const planRow = page.locator('aside.sidebar .thread-row', { hasText: topic })
+    await expect(planRow.locator('[title="Plan"]')).toBeVisible()
+    await expect(page.locator('section[aria-label="Plans"]')).toHaveCount(0)
     const working = page.locator('.thread-plan-line', { hasText: 'Working · Fix the login' })
     await expect(working).toBeVisible()
     await working.click()
@@ -92,7 +102,12 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
       await start.getByRole('textbox').fill('Second PLAN:save')
       await start.getByRole('textbox').press('Enter')
       await expect.poll(async () => (await work()).find((t) => t.title === 'Second PLAN:save')?.kind).toBe('plan')
-      await expect(page.locator('section[aria-label="Plans"] .thread-row', { hasText: 'Second PLAN:save' })).toBeVisible()
+      // Grouped by bot, both plans are under their bot, apart below its other threads under Plans, unmarked there.
+      const plans = section.getByRole('group', { name: 'Plans', exact: true })
+      await expect(plans.locator('.thread-row', { hasText: 'Second PLAN:save' })).toBeVisible()
+      await expect(plans.locator('.thread-row', { hasText: topic })).toBeVisible()
+      await expect(plans.locator('[title="Plan"]')).toHaveCount(0)
+      await expect(section.locator('.thread-group-rows > .thread-item .thread-row', { hasText: 'Fix the login' })).toBeVisible()
     } finally {
       await restore()
     }

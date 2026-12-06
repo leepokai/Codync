@@ -278,6 +278,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
     terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw roster");
     let badge = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::LeadAgent)).expect("lead badge").0;
+    assert_eq!(terminal.backend().buffer()[(badge.x, badge.y)].symbol(), "★", "the click lands on the star");
     app.on_mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: badge.x,

@@ -402,13 +402,18 @@ const val OWN_FOLDER_GROUP = "folder:own"
 /** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot", a phrase the view looks up. */
 const val NO_BOT_GROUP = "bot:plain"
 
-/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
-data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
+/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
+ *  its [threads], then its [plans]. */
+data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Its threads that aren't plans. */
+    val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
+    /** Its plan threads, which it lists apart below its other threads under a small Plans heading. */
+    val plans: List<ThreadRow<T>> get() = rows.filter { it.task.kind == TaskKind.Plan }
+}
 
-/** The Threads list's parts; [plans], under Needs you whatever the grouping: the plan threads that don't need the user,
- *  left out of every part after it; [byStatus], grouped by status: each [StatusGroup] below Plans that has rows, in order. */
+/** The Threads list's parts; [byStatus], grouped by status: each [StatusGroup] below Needs you that has rows, in order. */
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
-    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList(), val plans: List<ThreadRow<T>> = emptyList())
+    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
 
 /** Where a task's thread works: its folder, else its worktree's. */
 val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
@@ -421,8 +426,8 @@ private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
  * [byActivity], else by when it was added): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group; by status: [ThreadSections.byStatus]), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
- * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. Plan
- * threads list under Plans ([ThreadSections.plans]), right under Needs you.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. A plan
+ * thread lists where its group puts it; inside a group its plans come after its other threads ([ThreadGroup.plans]).
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
@@ -431,15 +436,12 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
     val order = compareByDescending<ThreadRow<T>> { time(it.task) }
     val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
     // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
-    val (needsYou, unplanned) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
-    // Plans list on their own, under Needs you (a plan's open start card keeps it there), whatever the grouping.
-    val (plans, rest) = unplanned.partition { it.task.kind == TaskKind.Plan }
+    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     if (grouping == ThreadGrouping.Status) {
         val byStatus = rest.sortedWith(order).groupBy { it.statusGroup() }
-        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } },
-            plans.sortedWith(order))
+        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } })
     }
     for (row in rest.sortedWith(order)) {
         val (of, task) = row
@@ -462,8 +464,8 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         ThreadGrouping.Bot -> roster.map(botKey).distinct().mapNotNull(groups::get)
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
-    }
-    return ThreadSections(needsYou.sortedWith(order), ordered, recent, plans = plans.sortedWith(order))
+    }.map { it.copy(rows = it.threads + it.plans) }
+    return ThreadSections(needsYou.sortedWith(order), ordered, recent)
 }
 
 /**

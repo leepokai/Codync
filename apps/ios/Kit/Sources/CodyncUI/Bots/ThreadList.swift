@@ -76,11 +76,6 @@ public struct ThreadList: View {
             label("Needs you", count: byStatus ? sections.needsYou.count : nil)
             rows(sections.needsYou, in: "needs")
         }
-        // Plan threads, whatever the grouping.
-        if !sections.plans.isEmpty {
-            label("Plans", count: byStatus ? sections.plans.count : nil)
-            rows(sections.plans, in: "plans")
-        }
         // Grouped by status: each group below Needs you, flat, under its heading and count.
         ForEach(sections.byStatus, id: \.group) { part in
             label(part.group.title(bots: false), count: part.rows.count)
@@ -111,7 +106,7 @@ public struct ThreadList: View {
     }
 
     private var rowCount: Int {
-        sections.needsYou.count + sections.plans.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.recent.count
+        sections.needsYou.count + sections.groups.reduce(0) { $0 + $1.rows.count } + sections.recent.count
     }
 
     private func title(_ kind: ThreadSections<RosterItem>.Group.Kind) -> String {
@@ -172,8 +167,22 @@ public struct ThreadList: View {
         .onChange(of: mark, initial: true) { if let folded { HeadingMarkReport.report(folded.mark, from: folded.from, store: store) } }
         if !isFolded {
             // A routine's runs are told apart by when they started.
-            rows(group.rows, in: "group/\(group.key)", indent: 26) { item in
+            let named = { (item: ThreadSections<RosterItem>.Item) in
                 group.kind == .routine ? RelativeTime.separator(Date(milliseconds: item.task.createdAt)) : item.task.title
+            }
+            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
+            // Its plans, apart below its other threads under a small Plans heading.
+            let plans = group.plans
+            if !plans.isEmpty {
+                Text(L10n.tr("Plans"))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 26)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
+                rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named)
             }
         }
     }
@@ -181,15 +190,16 @@ public struct ThreadList: View {
     /// One part's rows (`part`: Needs you, a group, Recent, the search's), with ids of that part's own: the same thread
     /// in two parts, or moving between them as it changes, is never a row the lazy stack reuses with the other part's
     /// layout (a group's row drawn without its indent).
-    private func rows(_ items: [ThreadSections<RosterItem>.Item], in part: String, indent: CGFloat = 0,
+    /// `planMark`: a plan says so on its row, except under a group's Plans heading.
+    private func rows(_ items: [ThreadSections<RosterItem>.Item], in part: String, indent: CGFloat = 0, planMark: Bool = true,
                       label: ((ThreadSections<RosterItem>.Item) -> String)? = nil) -> some View {
         ForEach(items.map { (id: "\(part)/\($0.id)", item: $0) }, id: \.id) { entry in
-            row(entry.item, label: label?(entry.item), indent: indent)
+            row(entry.item, label: label?(entry.item), indent: indent, planMark: planMark && entry.item.task.isPlan)
         }
     }
 
     /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
-    private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat) -> some View {
+    private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat, planMark: Bool) -> some View {
         HStack(spacing: 8) {
             // The coding agent it runs on; its place kept without one, so titles line up.
             Group {
@@ -200,6 +210,12 @@ public struct ThreadList: View {
                 }
             }
             .frame(width: 16, height: 16)
+            if planMark {
+                Image(systemName: "list.bullet.clipboard")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityLabel(L10n.tr("Plan"))
+            }
             Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
             // Its thread runs on a fallback.
             if item.task.fallback != nil {

@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -54,6 +55,7 @@ import com.codync.android.core.ThreadGrouping
 import com.codync.android.core.ThreadMark
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.ThreadRow
+import com.codync.android.core.TaskKind
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fill
@@ -220,10 +222,6 @@ private data object ThreadsPage
             if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
                 for (row in sections.needsYou) line(row, row.task.title, 0.dp)
             }
-            // Plan threads, whatever the grouping, right under Needs you.
-            if (sections.plans.isNotEmpty()) ThreadSection("Plans", sections.plans.size.takeIf { counted }) {
-                for (row in sections.plans) line(row, row.task.title, 0.dp)
-            }
             for ((group, rows) in sections.byStatus) ThreadSection(group.title(bots = false), rows.size) {
                 for (row in rows) line(row, row.task.title, 0.dp)
             }
@@ -357,9 +355,15 @@ private object HeadingMarkReport {
     }
     if (folded) return
     val translate = translator()
-    for (row in group.rows) line(row,
-        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title,
-        26.dp)
+    val named = { row: ThreadRow<WorkingBot> ->
+        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
+    }
+    for (row in group.threads) line(row, named(row), 26.dp)
+    // Its plans, apart below its other threads under a small Plans heading; their rows unmarked there.
+    val plans = group.plans
+    if (plans.isEmpty()) return
+    Text(tr("Plans"), Modifier.fillMaxWidth().padding(start = 26.dp, top = 8.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
+    for (row in plans) line(row, named(row), 26.dp)
 }
 
 /**
@@ -399,6 +403,11 @@ private object HeadingMarkReport {
         // The coding agent it runs on; its place kept without one, so titles line up.
         Box(Modifier.size(16.dp)) { task.agentOf(bot)?.let { AgentIcon(agentRegistry(of.state, it), 16.dp) } }
         task.fallback?.let { FallbackMark(it.headBack) }
+        // A plan says so on its row, except under a group's Plans heading (the only place a plan sits indented).
+        if (task.kind == TaskKind.Plan && indent == 0.dp) {
+            val plan = tr("Plan")
+            Symbol("list.bullet.clipboard", Modifier.semantics { contentDescription = plan }, size = 13.dp, tint = Palette.secondary)
+        }
         Text(label, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         task.pr?.let { PullRowMark(it) }
         row.mark?.let { ThreadMarkView(it) }

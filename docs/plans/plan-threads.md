@@ -300,13 +300,17 @@ Every client gets the same pieces; layout follows each platform.
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
 | New-thread page | **Plan first** chip | **Plan first** chip | **Plan first** chip | none |
-| Where plans list | **Plans** section at the top of the thread list | same | **Plans** heading in the sidebar thread list | no Threads list: live plans on the `E` page |
+| Where plans list | in their group of the thread list, under a small **Plans** label below its other threads | same | same, in the sidebar thread list | no Threads list: live plans with their bot's threads on the `E` page |
 | The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
 | Links, read-only line | under the title, tap opens / explains | same | same | in the heading |
 
-The Plans section sits under Needs you, whatever the grouping; a plan whose start card is open lists under Needs
-you until it is answered, and plans list in no other section of the threads list. On a bot's Details a working plan
+A plan lists where the list's grouping puts it, with no section of its own: grouped by bot under its bot, by folder
+under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
+its plans come after the group's other threads, under a small **Plans** label (none in a group without plans); in a
+flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
+(`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
+answered. On a bot's Details a working plan
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android

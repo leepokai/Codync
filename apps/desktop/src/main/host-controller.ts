@@ -20,6 +20,12 @@ if (identity.environment === 'dev' && (port === 19222 || resolve(dataDir) === re
 }
 export const baseURL = `http://127.0.0.1:${port}`
 
+/**
+ * This app runs no host: it only reaches computers paired from a `codync://pair` link.
+ * `CODYNC_CLIENT_ONLY=1` (or `true`) turns it on for a dev run; the remote-client build always does.
+ */
+export const clientOnly = !devPort && /^(1|true|yes)$/i.test(process.env.CODYNC_CLIENT_ONLY ?? '')
+
 interface Health {
   environment?: string
   ok?: boolean
@@ -162,6 +168,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
 
   async refresh() {
     if (this.preparingForUpdate) return
+    // A client-only app starts no host and installs none: the empty state offers a pairing link instead.
+    if (clientOnly) return this.setState({ kind: 'notInstalled' })
     if (!this.binary && devPort === null) return this.setupFailed('missing_binary', { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
     if (devPort === null && !serviceInstalled()) {
@@ -190,6 +198,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   /** A service operation must never invoke the other environment's binary. */
   async install() {
     const bin = this.binary
+    if (clientOnly) return
     if (this.preparingForUpdate || this.installing || !bin || devPort !== null) return
     this.installing = true
     this.stopLoop()

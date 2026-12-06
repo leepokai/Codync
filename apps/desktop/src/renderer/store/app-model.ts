@@ -44,7 +44,9 @@ export interface PairingAsk {
  * computer, the selection, and what the menu bar shows. Mirrors kit's `AccountStore`.
  */
 export class AppModel extends Observable {
-  host: HostSnapshot = { state: { kind: 'starting' }, local: null, dev: false, logPath: '' }
+  host: HostSnapshot = { state: { kind: 'starting' }, local: null, dev: false, logPath: '', remote: [], clientOnly: false }
+  /** A `codync://pair` link opened on this computer, waiting for the Connect field to show it. */
+  pendingPairLink: string | null = null
   computers: Computer[] = []
   stores = new Map<string, BotStore>()
   selection: BotRef | null = null
@@ -83,6 +85,18 @@ export class AppModel extends Observable {
 
   setError(message: string | null) {
     this.lastError = message
+    this.changed()
+  }
+
+  /** A pairing link opened from outside: the empty state (or Settings) shows it filled in. */
+  showPairLink(link: string) {
+    this.pendingPairLink = link
+    this.changed()
+  }
+
+  clearPendingPairLink() {
+    if (this.pendingPairLink === null) return
+    this.pendingPairLink = null
     this.changed()
   }
 

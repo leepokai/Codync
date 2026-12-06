@@ -26,8 +26,23 @@ export function registerSchemes() {
   })
 }
 
+/** The window a `codync://pair` link was opened from, brought forward so its Connect field shows. */
+let pairHandler: ((url: string) => boolean) | null = null
+
+/**
+ * Lets a pairing link be handled before connector OAuth sees it: `codync://pair` is a computer, not a sign-in
+ * callback, and `browser.handleURL` only matches a pending OAuth wait with the same scheme.
+ */
+export function registerPairLinks(handler: (url: string) => boolean) {
+  pairHandler = handler
+}
+
 /** A URL on one of our schemes reached the app (open-url, or a second instance's argv). */
 export function handleURL(url: string) {
+  if (pairHandler?.(url)) {
+    activate()
+    return
+  }
   if (!browser.handleURL(url) || !origin || origin.isDestroyed()) return
   activate()
   present(origin)

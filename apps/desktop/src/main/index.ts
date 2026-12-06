@@ -6,17 +6,18 @@ import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
-import { devPort, HostController } from './host-controller'
+import { clientOnly, devPort, HostController } from './host-controller'
 import { registerFileSaves } from './file-saves'
 import { keepArtifactsInFrame, registerArtifacts, registerArtifactScheme } from './artifacts'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
+import { isPairingUrl, readRemotes, registerRemoteComputers } from './remote-computers'
 import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
 import { AccountService } from './account'
 import { Updates, yieldsToInstall } from './updates'
-import { handleURL, registerAuthIPC, registerSchemes, urlFromArgv } from './auth'
+import { handleURL, registerAuthIPC, registerPairLinks, registerSchemes, urlFromArgv } from './auth'
 import { registerSpeech } from './speech'
 import { VoiceShortcutKeys } from './voice-shortcut'
 import { registerScreenIPC, setScreenAgent } from './screen'
@@ -81,7 +82,8 @@ function rendererURL(page: string) {
 const background = () => (nativeTheme.shouldUseDarkColors ? '#0A0A0A' : '#FFFFFF')
 
 function snapshot(): HostSnapshot {
-  return { state: host.state, local: host.local, dev: devPort !== null, logPath: host.logPath }
+  const remote = readRemotes().map(({ id, name, signKey, urls, cloud, boxKey, device }) => ({ id, name, signKey, urls, cloud, boxKey, device }))
+  return { state: host.state, local: host.local, dev: devPort !== null, logPath: host.logPath, remote, clientOnly }
 }
 
 /** The chat window: roster on the left, the conversation on the right (Grok Bot's desktop layout). */
@@ -152,6 +154,14 @@ export function send(command: WindowCommand, show = true) {
 
 function registerIPC(tray: Tray) {
   registerHostProxy()
+  // A pairing link opened from the browser, the CLI or another app becomes this window's Connect field, not a
+  // dropped URL: it names a computer, not a sign-in callback.
+  registerPairLinks((url) => {
+    if (!isPairingUrl(url)) return false
+    openChat()
+    send({ kind: 'pairLink', link: url })
+    return true
+  })
   ipcMain.on('app:hostPort', (e) => (e.returnValue = identity.port))
   ipcMain.on('app:name', (e) => (e.returnValue = app.getName()))
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))
@@ -281,6 +291,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
+    registerRemoteComputers()
     registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.

@@ -24,7 +24,13 @@ export interface ChannelSetup {
   /** The computer's Ed25519 key (b64url), which must sign the handshake. */
   signKey: string
   device: DeviceKey
-  /** Opens `GET {cloud}/v1/relay/device/{computerId}?v=1`, signed with the device key. */
+  /**
+   * `relay`: `dial()` opens the relay link and the relay answers a JSON ping. `direct`: `dial()` opens
+   * `GET {address}/channel?v=1` on the computer itself, which closes the socket on any non-frame message
+   * (`host/src/remote/channel.rs`), so the heartbeat is the WebSocket's own ping and nothing is sent.
+   */
+  route?: 'relay' | 'direct'
+  /** Opens the socket: the relay link, or the computer's own address. */
   dial: () => Socket
   /** Called once it turned this device away for good, so the next use starts over. */
   onRefused: () => void
@@ -213,7 +219,9 @@ export class RelayChannel {
     this.heartbeat = setInterval(() => {
       if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
       // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
-      else if (socket.readyState === WebSocket.OPEN) socket.send(PING)
+      // A direct socket is pinged by the host itself (a WebSocket ping frame, answered by the platform), and a
+      // JSON ping there reads as a bad frame and closes the channel.
+      else if (this.setup.route !== 'direct' && socket.readyState === WebSocket.OPEN) socket.send(PING)
     }, HEARTBEAT)
   }
 

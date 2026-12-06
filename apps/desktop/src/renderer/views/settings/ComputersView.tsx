@@ -81,6 +81,8 @@ export function ComputersView() {
           <SSHConfigSuggestions add={addSSH} />
         </div>
 
+        <PairedFromLinkSection />
+
         <CodyncCloudSection />
 
         <div>
@@ -356,6 +358,53 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
  * offline one can be removed: a computer that was reset or given away never comes back under that identity. A
  * cloud computer says where it runs, sleeping isn't offline, and it is deleted in its own section instead.
  */
+/**
+ * Computers saved from a `codync://pair` link: reached over their own address, no account or SSH. Pairing happens
+ * in the chat's empty state or from a link opened on this computer; here they can be removed.
+ */
+function PairedFromLinkSection() {
+  const tr = useTr()
+  const app = useApp()
+  const remotes = app.host.remote
+  const [removing, setRemoving] = useState<string | null>(null)
+  if (remotes.length === 0) return null
+  return (
+    <div className="settings-ssh">
+      <SectionHeader title="Paired from a link" />
+      <Text as="div" size="callout" tone="secondary">
+        {tr('Reached on their own address, with no account or SSH. Run codync-host pair on a computer, then paste its link in the chat.')}
+      </Text>
+      {remotes.map((remote) => (
+        <div key={remote.id} className="settings-card settings-appear">
+          <div className="settings-row">
+            <ComputerBadge computer={{ id: remote.id, name: remote.name, signKey: remote.signKey, urls: remote.urls, device: remote.device ?? null }} size={22} />
+            <div className="settings-stack">
+              <Text size="callout" weight="medium">{remote.name}</Text>
+              <Text size="caption" tone="secondary">{remote.urls.join(' · ')}</Text>
+            </div>
+            <Spacer />
+            <IconButton title="Forget this computer" icon="trash" onClick={() => setRemoving(remote.id)} />
+          </div>
+        </div>
+      ))}
+      <Dialog
+        open={removing !== null}
+        title={tr('Forget {name}?').replaceAll('{name}', remotes.find((r) => r.id === removing)?.name ?? tr('this computer'))}
+        message={tr("It leaves the sidebar. The computer keeps its own bots and data; pair it again with a new link to use it here.")}
+        actions={removing ? [{
+          title: 'Forget',
+          destructive: true,
+          action: () => {
+            void window.codync.remote.remove(removing)
+            setRemoving(null)
+          },
+        }] : []}
+        onClose={() => setRemoving(null)}
+      />
+    </div>
+  )
+}
+
 function AccountComputerRow({ computer, olderCopy, onRemove }: { computer: CloudComputer; olderCopy: boolean; onRemove: () => void }) {
   const tr = useTr()
   const status = accountComputerStatus(computer, olderCopy)

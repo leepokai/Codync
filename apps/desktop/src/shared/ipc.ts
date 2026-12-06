@@ -31,6 +31,22 @@ export interface HostSnapshot {
   /** Started against a manually run host (`CODYNC_PORT`). */
   dev: boolean
   logPath: string
+  /** Computers paired from a `codync://pair` link: reached on their own address, no account, no SSH. */
+  remote: RemoteComputerInfo[]
+  /** This build runs no host: it only reaches computers paired from a link. */
+  clientOnly: boolean
+}
+
+/** A computer saved from a pairing link, as Settings and the sidebar show it. */
+export interface RemoteComputerInfo {
+  id: string
+  name: string
+  signKey: string
+  urls: string[]
+  cloud: string | null
+  boxKey: string | null
+  /** The device key's public half when it was paired. */
+  device?: string | null
 }
 
 /** An account computer as the relay last told it: connected (`online`), not (`offline`: a cloud computer asleep, or
@@ -151,6 +167,8 @@ export type WindowCommand =
   | { kind: 'setUsageIconStyle'; style: 'character' | 'original' }
   | { kind: 'setRemoteScreen'; on: boolean }
   | { kind: 'computerAccess' }
+  /** A `codync://pair` link opened on this computer: the app shows its Connect field with it filled in. */
+  | { kind: 'pairLink'; link: string }
   | { kind: 'networkSettings' }
   | { kind: 'newBot' }
   | { kind: 'search' }
@@ -236,6 +254,18 @@ export interface CodyncBridge {
     stream(computerId: string, signKey: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
     /** Each presence the relay tells an open channel, as it comes. */
     onPresence(cb: (p: { computerId: string; presence: RelayPresence }) => void): () => void
+  }
+  /** Computers paired from a `codync://pair` link, reached on their own address (no account, no SSH). */
+  remote: {
+    list(): Promise<RemoteComputerInfo[]>
+    /** Proves the link's one-time code to the computer and saves it; rejects with the reason it didn't. */
+    add(link: string): Promise<RemoteComputerInfo>
+    remove(computerId: string): Promise<boolean>
+    call(computerId: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
+    /** `path`: `/events?…` or `/term/{id}`, as on a loopback host. */
+    stream(computerId: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    /** The saved list, when one is paired or removed. */
+    onChange(cb: (list: RemoteComputerInfo[]) => void): () => void
   }
   account: {
     state(): Promise<AccountState>

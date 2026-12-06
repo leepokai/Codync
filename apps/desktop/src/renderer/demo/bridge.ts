@@ -20,6 +20,8 @@ const snapshot: HostSnapshot = {
   local: { computerId: macBook.id, baseURL: LOCAL_URL, token: 'demo' },
   dev: false,
   logPath: '',
+  remote: [],
+  clientOnly: false,
 }
 const account: AccountState = { ready: true, configured: false, busy: false, error: null, user: null, cloudURL: null }
 const sshState: SSHState = {
@@ -60,6 +62,14 @@ const bridge: CodyncBridge = {
       const since = Number(new URL(url).searchParams.get('since') ?? 0)
       return hostAt(url).subscribe(since, onData)
     },
+  },
+  remote: {
+    list: async () => [],
+    add: unavailable,
+    remove: unavailable,
+    call: unavailable,
+    stream: () => none(),
+    onChange: () => none(),
   },
   channel: {
     call: async () => { throw { status: 503, message: DEMO_UNAVAILABLE } },

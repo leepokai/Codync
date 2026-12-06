@@ -98,6 +98,28 @@ const bridge: CodyncBridge = {
     },
     onPresence: (cb) => listen('channel:presence', cb),
   },
+  remote: {
+    list: () => ipcRenderer.invoke('remote:list'),
+    add: (link: string) => ipcRenderer.invoke('remote:add', link),
+    remove: (computerId: string) => ipcRenderer.invoke('remote:remove', computerId),
+    async call(computerId, method, body, timeoutMs) {
+      const result = (await ipcRenderer.invoke('remote:call', computerId, method, body, timeoutMs)) as
+        | { ok: true; value: unknown }
+        | { ok: false; error: CallError }
+      if (!result.ok) throw result.error
+      return result.value
+    },
+    stream(computerId, path, onData, onEnd) {
+      const id = `r${++streamId}`
+      streams.set(id, { onData, onEnd })
+      ipcRenderer.send('remote:stream:open', id, computerId, path)
+      return () => {
+        if (!streams.delete(id)) return
+        ipcRenderer.send('remote:stream:close', id)
+      }
+    },
+    onChange: (cb) => listen('remote:change', cb),
+  },
   account: {
     state: () => ipcRenderer.invoke('account:state'),
     onChange: (cb) => listen('account:change', cb),

@@ -281,7 +281,23 @@ A changed host key or a different computer ID blocks the connection. Sign-in is 
 ssh-agent only (`BatchMode`: nothing prompts for a password or passphrase); a refused key
 stops with a message instead of retrying. The remote command searches Homebrew,
 `~/.local/bin` and the Mac app bundle for `codync-host` too, since `sh -l` doesn't read
-`~/.zprofile`. At launch the app removes tunnels a crashed or force-quit copy left behind.
+`~/.zprofile`.
+
+A computer that doesn't answer is offline, never "not installed". ssh's `ConnectTimeout` covers only the TCP
+connect, so a computer that sleeps or drops off the network mid sign-in hangs ssh until `run` kills it (30 s, status
+-1): that, ssh's own 255 and an empty host-key scan retry with backoff (1 s doubling to 30 s, jittered; the user's
+*Connect* starts over at once). Only a session that ran and found no host (exit 127, or 0 with no identity) means
+*not installed* (`readInfo` in `main/ssh-parse.ts`), and only for a computer that never connected: one whose
+`computerId` is remembered keeps retrying (`hostMissing`: "codync-host on {name} isn't answering", which names
+`codync-host install` for a host that was really removed), since a host mid-update or a computer still waking looks
+the same. While its tunnel reconnects (connecting or retrying), a remembered computer stays in the window's list with
+its bots, as **Offline** (`sshComputers` in `shared/ssh-startup.ts`; its store reads an `AwayTransport` and restarts
+its stream when the tunnel is back); Disconnect, Remove or a stop that needs the user (failed, confirm host key) takes
+it out, back to a pending row with its reason (`sshPending`). A second profile of the same computer never replaces
+the one whose tunnel is up. `ssh_connect_problem`
+(`unreachable`, `host_missing`, `not_installed`) is sent once per change of reason.
+
+At launch the app removes tunnels a crashed or force-quit copy left behind.
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,
 so development sandboxes stay separate. Windows inspects native OpenSSH
 processes and terminates only tunnels whose executable and quoted known-hosts

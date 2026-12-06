@@ -171,6 +171,9 @@ pub enum Reported {
         outcome: WindowRecoveryOutcome,
     },
     SshStepAfterDisconnect,
+    SshConnectProblem {
+        problem: SshProblem,
+    },
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -333,6 +336,17 @@ pub enum ChipPlace {
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH computer isn't connected: it doesn't answer, a computer that had the host no longer runs it, or it never had it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshProblem {
+    Unreachable,
+    HostMissing,
+    NotInstalled,
     #[serde(other)]
     Other,
 }
@@ -981,6 +995,14 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
+                Event::SshConnectProblem,
+            ),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),
             (json!({"event": "kofi_invite_shown", "app": "tui", "ask": 2}), Event::KofiInviteShown),

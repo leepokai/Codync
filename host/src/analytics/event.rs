@@ -329,6 +329,8 @@ pub enum Event {
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
     SshStepAfterDisconnect,
+    /// An SSH computer stopped connecting, once per change of why: away, its host gone quiet, or never installed (desktop).
+    SshConnectProblem,
     RemoteScreenOpened,
     /// A viewer's screen session ended (`screen::watch_viewer`).
     RemoteScreenFinished,
@@ -616,6 +618,7 @@ impl Event {
             Self::VoiceCallQuality => "voice_call_quality",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
+            Self::SshConnectProblem => "ssh_connect_problem",
             Self::RemoteScreenOpened => "remote_screen_opened",
             Self::RemoteScreenFinished => "remote_screen_finished",
             Self::ScreenTakenOver => "screen_taken_over",

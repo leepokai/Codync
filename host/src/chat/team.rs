@@ -219,13 +219,13 @@ impl BotRequest {
     pub fn sender(&self) -> Option<&str> {
         match &self.lifetime.back {
             Back::Local { sender } => Some(sender),
-            Back::Remote(_) | Back::Assistant { .. } | Back::Lift => None,
+            Back::Remote(_) | Back::Assistant { .. } | Back::Lift(_) => None,
         }
     }
 
     /// A lead's hop-review notice stays in this chat. It is not a task in the work box.
     pub fn hop_notice(&self) -> bool {
-        matches!(self.lifetime.back, Back::Lift)
+        matches!(self.lifetime.back, Back::Lift(_))
     }
 
     /// The start of the request, as it was written.
@@ -352,7 +352,22 @@ enum Back {
         request: String,
     },
     /// A lead's hop-review notice. Not a request, and not restored after a restart.
-    Lift,
+    /// Dropped before the lead's turn starts, the matching review flag is put back.
+    Lift(LiftRoll),
+}
+
+/// Which hop-review notice a dropped delivery should roll back.
+enum LiftKind {
+    Notice,
+    Explanation,
+    Answer,
+}
+
+/// The review a lead notice belongs to, so dropping it before delivery rolls that part back.
+struct LiftRoll {
+    actor: String,
+    refusal: u64,
+    kind: LiftKind,
 }
 
 /// Owned by the recipient's command/queue/turn after admission, never by the sender.
@@ -446,7 +461,7 @@ impl MessageLifetime {
                     assistant::cancelled(&self.hub, request);
                 }
                 Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
-                Back::Local { .. } | Back::Lift => {}
+                Back::Local { .. } | Back::Lift(_) => {}
             }
             return;
         };
@@ -525,6 +540,15 @@ impl Drop for MessageLifetime {
             && let Back::Local { sender } = &self.back
         {
             self.hub.team.release_message(sender);
+        }
+        if !self.started
+            && let Back::Lift(LiftRoll { actor, refusal, kind }) = &self.back
+        {
+            match kind {
+                LiftKind::Notice => self.hub.team.abort_unsent_notice(actor, *refusal),
+                LiftKind::Explanation => self.hub.team.abort_unsent_explanation(actor, *refusal),
+                LiftKind::Answer => self.hub.team.abort_unsent_answer(actor, *refusal),
+            }
         }
     }
 }
@@ -645,6 +669,7 @@ pub(super) fn review_or_refuse(
     peer: &str,
     message: &str,
     hops: u8,
+    destination: &str,
 ) -> Result<Value> {
     let plain = || {
         anyhow!(
@@ -663,7 +688,7 @@ pub(super) fn review_or_refuse(
         return Err(plain());
     }
     let shown = truncate(message, 400);
-    let Some(refusal) = hub.team.open_review(turn, hops, peer, &shown) else { return Err(plain()) };
+    let Some(refusal) = hub.team.open_review(turn, hops, peer, message, destination) else { return Err(plain()) };
     let prompt = format!(
         "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
         source.name
@@ -675,6 +700,7 @@ pub(super) fn review_or_refuse(
         &format!("Outbound chain stopped at 8 hops. Refusal {refusal} from {}.", source.name),
         &prompt,
         &shown,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Notice },
     );
     if let Err(error) = queued {
         hub.team.abort_unsent_notice(turn, refusal);
@@ -749,9 +775,11 @@ fn lead_notice(
     heading: &str,
     prompt: &str,
     shown: &str,
+    roll: LiftRoll,
 ) -> Result<()> {
     let id = uuid::Uuid::new_v4().to_string();
-    let mut lifetime = MessageLifetime::new(hub, &id, shown, Back::Lift, &lead.name, 0);
+    let back = Back::Lift(roll);
+    let mut lifetime = MessageLifetime::new(hub, &id, shown, back, &lead.name, 0);
     let exchange = Exchange {
         request: &id,
         source: &source.id,
@@ -787,7 +815,15 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
         "The blocked bot explained why its outbound send should go through. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
         source.name
     );
-    if let Err(error) = lead_notice(hub, source, &lead, &heading, &prompt, &stored) {
+    if let Err(error) = lead_notice(
+        hub,
+        source,
+        &lead,
+        &heading,
+        &prompt,
+        &stored,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Explanation },
+    ) {
         hub.team.abort_unsent_explanation(turn, refusal);
         reviewed(hub, "explain", "not_queued");
         return Err(error);
@@ -843,7 +879,15 @@ fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args
         "The blocked bot answered your question. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
         source.name
     );
-    if let Err(error) = lead_notice(hub, source, &lead, &heading, &prompt, &stored) {
+    if let Err(error) = lead_notice(
+        hub,
+        source,
+        &lead,
+        &heading,
+        &prompt,
+        &stored,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Answer },
+    ) {
         hub.team.abort_unsent_answer(turn, refusal);
         reviewed(hub, "answer", "not_queued");
         return Err(error);

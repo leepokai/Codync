@@ -2,6 +2,7 @@
 
 use crate::LockExt;
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -49,6 +50,9 @@ struct Review {
     peer: String,
     #[expect(dead_code, reason = "stored with the review; the lead notice is built from the same text")]
     excerpt: String,
+    /// The address the refused letter was for, and the digest of its whole body.
+    destination: String,
+    body: [u8; 32],
     explained: bool,
     asked: bool,
     answered: bool,
@@ -73,10 +77,30 @@ impl Review {
     }
 }
 
-/// An approved hop, waiting for `actor`'s next send, valid only in the generation it was approved in.
+/// An approved hop, waiting for `actor`'s next send, valid only in the generation it was approved in,
+/// and only for the letter that was refused.
 struct Permit {
     refusal: u64,
     generation: u64,
+    /// The other computer's address, as `remote::message` names it.
+    destination: String,
+    /// SHA-256 of the complete message that was refused.
+    body: [u8; 32],
+}
+
+fn letter_digest(body: &str) -> [u8; 32] {
+    Sha256::digest(body.as_bytes()).into()
+}
+
+/// What `claim_approved_send` did with the permit. A mismatch or a missing permit leaves it where it was.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Claimed {
+    /// Review is off, there is no current permit, or this is a control turn.
+    None,
+    /// A permit is waiting, and this letter is not the one that was refused.
+    OtherLetter,
+    /// The permit was spent and one queue place was taken.
+    Ready(u64),
 }
 
 #[derive(Default)]
@@ -220,7 +244,7 @@ impl Requests {
 
     /// Opens the review of a refused hop: `None` while the bot's last one is open or closed but unreset by the user.
     /// Refusal ids start at 1.
-    pub fn open_review(&self, actor: &str, hops: u8, peer: &str, excerpt: &str) -> Option<u64> {
+    pub fn open_review(&self, actor: &str, hops: u8, peer: &str, message: &str, destination: &str) -> Option<u64> {
         let mut state = self.0.locked();
         if state.review_by_actor.contains_key(actor) {
             return None;
@@ -233,7 +257,9 @@ impl Requests {
                 actor: actor.to_owned(),
                 hops,
                 peer: cut(peer),
-                excerpt: cut(excerpt),
+                excerpt: cut(message),
+                destination: destination.to_owned(),
+                body: letter_digest(message),
                 explained: false,
                 asked: false,
                 answered: false,
@@ -303,14 +329,14 @@ impl Requests {
     /// turn is untouched.
     pub fn approve(&self, refusal: u64) -> Result<u8> {
         let mut state = self.0.locked();
-        let (actor, hops) = {
+        let (actor, hops, destination, body) = {
             let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
             review.live(refusal)?;
             review.approved = true;
-            (review.actor.clone(), review.hops)
+            (review.actor.clone(), review.hops, review.destination.clone(), review.body)
         };
         let generation = state.generations.get(&actor).copied().unwrap_or(0);
-        state.permits.insert(actor, Permit { refusal, generation });
+        state.permits.insert(actor, Permit { refusal, generation, destination, body });
         Ok(hops)
     }
 
@@ -333,24 +359,32 @@ impl Requests {
 
     /// Spends `turn`'s permit and takes one of `from`'s queue places under one lock.
     /// `cap` is the sender's `limits.waitingRequests` while that Limits switch is on, and none while it is off.
-    /// `Ok(None)` when review is off, the permit is missing or stale, or this is a control turn:
-    /// nothing was reserved. `Err` when the turn cannot send or that limit is full: the permit stays.
+    /// `Claimed::None` when review is off, the permit is missing or stale, or this is a control turn.
+    /// `Claimed::OtherLetter` when a permit is waiting for a different destination or body: it stays.
+    /// `Err` when the turn cannot send or that limit is full: the permit stays.
     pub(super) fn claim_approved_send(
         &self,
         from: &str,
         turn: &str,
         review_on: bool,
         cap: Option<usize>,
-    ) -> Result<Option<u64>> {
+        destination: &str,
+        message: &str,
+    ) -> Result<Claimed> {
         let mut state = self.0.locked();
         if !review_on || state.control.contains(turn) {
-            return Ok(None);
+            return Ok(Claimed::None);
         }
         let generation = state.generations.get(turn).copied().unwrap_or(0);
-        let refusal = match state.permits.get(turn) {
-            Some(permit) if permit.generation == generation => permit.refusal,
-            _ => return Ok(None),
+        let (refusal, same_letter) = match state.permits.get(turn) {
+            Some(permit) if permit.generation == generation => {
+                (permit.refusal, permit.destination == destination && permit.body == letter_digest(message))
+            }
+            _ => return Ok(Claimed::None),
         };
+        if !same_letter {
+            return Ok(Claimed::OtherLetter);
+        }
         state.next_hop(turn)?;
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if let Some(cap) = cap.filter(|cap| *count >= *cap) {
@@ -359,7 +393,16 @@ impl Requests {
         *count += 1;
         state.messages += 1;
         state.permits.remove(turn);
-        Ok(Some(refusal))
+        Ok(Claimed::Ready(refusal))
+    }
+
+    /// Drops the unspent permit for this refusal and no other. A dropped approval wake uses this.
+    pub fn revoke_matching_permit(&self, refusal: u64) {
+        let mut state = self.0.locked();
+        let Some(actor) = state.reviews.get(&refusal).map(|review| review.actor.clone()) else { return };
+        if state.permits.get(&actor).is_some_and(|permit| permit.refusal == refusal) {
+            state.permits.remove(&actor);
+        }
     }
 
     /// Drops every pending permit. Turning review back on does not bring one back.
@@ -595,7 +638,7 @@ mod tests {
     fn an_approval_is_one_permit_and_does_not_zero_the_turn() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         assert_eq!(requests.approve(refusal).unwrap(), 8);
         assert!(matches!(requests.0.locked().active.get("a"), Some(&Turn::Chat(8))));
         assert_eq!(requests.take_permit("a"), Some(refusal));
@@ -606,17 +649,17 @@ mod tests {
     #[test]
     fn a_user_message_drops_an_unspent_permit() {
         let requests = Requests::default();
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.user_message_started("a");
         assert_eq!(requests.take_permit("a"), None);
-        assert!(requests.open_review("a", 8, "peer", "again").is_some());
+        assert!(requests.open_review("a", 8, "peer", "again", "to").is_some());
     }
 
     #[test]
     fn a_control_turn_cannot_take_the_permit() {
         let requests = Requests::default();
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.control("a", true);
         assert_eq!(requests.take_permit("a"), None);
@@ -627,74 +670,77 @@ mod tests {
     #[test]
     fn a_second_review_waits_until_the_user_messages() {
         let requests = Requests::default();
-        let first = requests.open_review("a", 8, "peer", "text").unwrap();
-        assert!(requests.open_review("a", 8, "peer", "more").is_none());
+        let first = requests.open_review("a", 8, "peer", "text", "to").unwrap();
+        assert!(requests.open_review("a", 8, "peer", "more", "to").is_none());
         requests.deny(first).unwrap();
-        assert!(requests.open_review("a", 8, "peer", "more").is_none());
+        assert!(requests.open_review("a", 8, "peer", "more", "to").is_none());
         requests.user_message_started("a");
-        assert!(requests.open_review("a", 8, "peer", "more").is_some());
+        assert!(requests.open_review("a", 8, "peer", "more", "to").is_some());
     }
 
     #[test]
     fn forget_leaves_no_review() {
         let requests = Requests::default();
-        requests.open_review("a", 8, "peer", "text").unwrap();
+        requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.forget("a");
         assert!(!requests.any_review_open());
-        assert!(requests.open_review("a", 8, "peer", "text").is_some());
+        assert!(requests.open_review("a", 8, "peer", "text", "to").is_some());
     }
 
     #[test]
     fn a_full_sender_queue_keeps_the_approval() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         for _ in 0..4 {
             requests.reserve_message("a", Some(4)).unwrap();
         }
-        let error = requests.claim_approved_send("a", "a", true, Some(4)).unwrap_err();
+        let error = requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap_err();
         assert!(matches!(error.downcast_ref(), Some(Full(4))));
         assert_eq!(requests.0.locked().messages, 4);
         requests.release_message("a");
-        assert_eq!(requests.claim_approved_send("a", "a", true, Some(4)).unwrap(), Some(refusal));
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap(),
+            Claimed::Ready(refusal)
+        );
         assert_eq!(requests.0.locked().messages, 4);
-        assert_eq!(requests.claim_approved_send("a", "a", true, Some(4)).unwrap(), None);
+        assert_eq!(requests.claim_approved_send("a", "a", true, Some(4), "to", "text").unwrap(), Claimed::None);
     }
 
     #[test]
     fn an_approved_send_has_no_host_wide_cap() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         for _ in 0..64 {
             requests.reserve_message("a", None).unwrap();
         }
-        assert_eq!(requests.claim_approved_send("a", "a", true, None).unwrap(), Some(refusal));
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::Ready(refusal));
         assert_eq!(requests.0.locked().messages, 65);
-        assert_eq!(requests.claim_approved_send("a", "a", true, None).unwrap(), None);
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::None);
     }
 
     #[test]
     fn a_turn_that_cannot_send_keeps_the_approval() {
         let requests = Requests::default();
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
-        let error = requests.claim_approved_send("a", "a", true, None).unwrap_err();
+        let error = requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap_err();
         assert!(error.to_string().contains("works only while your turn runs"), "{error}");
         assert_eq!(requests.0.locked().messages, 0);
         requests.start_turn("a", Turn::Chat(8));
-        assert_eq!(requests.claim_approved_send("a", "a", true, None).unwrap(), Some(refusal));
+        assert_eq!(requests.claim_approved_send("a", "a", true, None, "to", "text").unwrap(), Claimed::Ready(refusal));
     }
 
     #[test]
     fn review_off_does_not_spend_a_permit() {
         let requests = Requests::default();
         requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
-        assert_eq!(requests.claim_approved_send("a", "a", false, Some(4)).unwrap(), None);
+        assert_eq!(requests.claim_approved_send("a", "a", false, Some(4), "to", "text").unwrap(), Claimed::None);
         assert_eq!(requests.0.locked().messages, 0);
         assert_eq!(requests.take_permit("a"), Some(refusal));
     }
@@ -702,9 +748,42 @@ mod tests {
     #[test]
     fn revoking_permits_drops_them() {
         let requests = Requests::default();
-        let refusal = requests.open_review("a", 8, "peer", "text").unwrap();
+        let refusal = requests.open_review("a", 8, "peer", "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.revoke_permits();
         assert_eq!(requests.take_permit("a"), None);
+    }
+
+    #[test]
+    fn a_different_letter_does_not_spend_the_approval() {
+        let requests = Requests::default();
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "peer", "the refused letter", "other@desk").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "other@desk", "a different letter").unwrap(),
+            Claimed::OtherLetter
+        );
+        assert_eq!(requests.0.locked().messages, 0);
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "elsewhere", "the refused letter").unwrap(),
+            Claimed::OtherLetter
+        );
+        assert_eq!(
+            requests.claim_approved_send("a", "a", true, None, "other@desk", "the refused letter").unwrap(),
+            Claimed::Ready(refusal)
+        );
+    }
+
+    #[test]
+    fn revoking_one_approval_leaves_another_actors_permit() {
+        let requests = Requests::default();
+        let one = requests.open_review("a", 8, "peer", "one", "desk").unwrap();
+        let two = requests.open_review("b", 8, "peer", "two", "other").unwrap();
+        requests.approve(one).unwrap();
+        requests.approve(two).unwrap();
+        requests.revoke_matching_permit(one);
+        assert_eq!(requests.take_permit("a"), None);
+        assert_eq!(requests.take_permit("b"), Some(two));
     }
 }

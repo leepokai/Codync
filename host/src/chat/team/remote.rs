@@ -331,6 +331,7 @@ pub(super) async fn message(
         }
         // Review off spends no permit. The place is taken with it, so a full waitingRequests
         // limit keeps the approval. That Limits switch is the queue brake. Hop review is not it.
+        let destination = to.address.to_string();
         let approved = hub
             .team
             .claim_approved_send(
@@ -338,6 +339,8 @@ pub(super) async fn message(
                 turn,
                 hub.hop_review_enabled(),
                 source.limits.count(crate::store::LimitKey::WaitingRequests),
+                &destination,
+                message,
             )
             .inspect_err(|error| {
                 if let Some(full) = error.downcast_ref::<super::requests::Full>() {
@@ -349,23 +352,54 @@ pub(super) async fn message(
                     crate::analytics::capture(hub, crate::analytics::Event::BotMessageQueueFull, properties);
                 }
             })?;
-        if approved.is_some() {
-            let properties =
-                serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
-            crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);
-            let letter = Letter::new(from, to.address.clone(), message).hops(1);
-            let result = send(hub, &node, source, to, letter).await;
-            hub.team.release_message(&source.id);
-            return result;
+        match approved {
+            super::requests::Claimed::OtherLetter => {
+                bail!("this approval is for one refused letter, and this is not that letter")
+            }
+            super::requests::Claimed::Ready(_) => {
+                let _held = HeldSend::new(hub, &source.id);
+                let properties =
+                    serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
+                crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);
+                let letter = Letter::new(from, to.address.clone(), message).hops(1);
+                return send(hub, &node, source, to, letter).await;
+            }
+            super::requests::Claimed::None => {}
         }
-        return super::review_or_refuse(hub, source, turn, &peer_name(hub, &to.network, &to.address), message, chain);
+        return super::review_or_refuse(
+            hub,
+            source,
+            turn,
+            &peer_name(hub, &to.network, &to.address),
+            message,
+            chain,
+            &destination,
+        );
     }
     let hops = super::reserve(hub, source, turn, None)?;
+    let _held = HeldSend::new(hub, &source.id);
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
     let letter = Letter::new(from, to.address.clone(), message).hops(hops);
-    let result = send(hub, &node, source, to, letter).await;
-    hub.team.release_message(&source.id);
-    result
+    send(hub, &node, source, to, letter).await
+}
+
+/// Gives a remote send's queue place back when the send future is dropped, including a cancellation
+/// during `send`.
+struct HeldSend {
+    hub: Arc<Hub>,
+    sender: String,
+}
+
+impl HeldSend {
+    fn new(hub: &Arc<Hub>, sender: &str) -> Self {
+        Self { hub: hub.clone(), sender: sender.to_owned() }
+    }
+}
+
+impl Drop for HeldSend {
+    fn drop(&mut self) {
+        self.hub.team.release_message(&self.sender);
+    }
 }
 
 async fn send(hub: &Arc<Hub>, node: &Node, source: &BotConfig, to: &Target, letter: Letter) -> Result<Value> {

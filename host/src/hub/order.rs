@@ -232,7 +232,7 @@ mod tests {
         hub.set_hop_review(false).unwrap();
         assert!(a_rx.try_recv().is_err(), "turning review off does not refresh");
 
-        assert!(hub.team.open_review("a", 8, "peer", "text").is_some());
+        assert!(hub.team.open_review("a", 8, "peer", "text", "to").is_some());
         hub.set_hop_review(true).unwrap();
         assert!(matches!(a_rx.try_recv(), Ok(Cmd::RefreshTools)));
         assert!(matches!(b_rx.try_recv(), Ok(Cmd::RefreshTools)), "a lead with a lift open gains the tools too");
@@ -247,7 +247,7 @@ mod tests {
         let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         hub.set_hop_review(true).unwrap();
         hub.team.start_turn("b", crate::chat::team::Turn::Chat(8));
-        let refusal = hub.team.open_review("b", 8, "peer", "text").unwrap();
+        let refusal = hub.team.open_review("b", 8, "peer", "text", "to").unwrap();
         hub.team.approve(refusal).unwrap();
         hub.set_hop_review(false).unwrap();
         assert_eq!(hub.team.take_permit("b"), None, "turning review off drops the permit");

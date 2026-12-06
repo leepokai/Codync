@@ -270,6 +270,15 @@ impl Actor {
                 Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                // A clarification that never started can be asked again. An approval wake that never
+                // started drops only that refusal's unspent permit.
+                Queued::RemoteReview { refusal_id, control, .. } => {
+                    if control {
+                        self.hub.team.abort_unsent_ask(refusal_id);
+                    } else {
+                        self.hub.team.revoke_matching_permit(refusal_id);
+                    }
+                }
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();

@@ -884,7 +884,7 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.team.start_turn("b", Turn::Chat(8));
-        let refusal = hub.team.open_review("b", 8, "other", "the request").unwrap();
+        let refusal = hub.team.open_review("b", 8, "other", "the request", "to").unwrap();
         assert_eq!(hub.team.approve(refusal).unwrap(), 8);
         hub.claude_usage_for_test(95.0);
         let paused = limit::brake(hub, "b", "b", limit::Via::Message, std::iter::once(&lead)).unwrap_err();
@@ -908,7 +908,7 @@ fn a_local_send_past_eight_hops_is_not_a_hop_lift() {
         assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "the local hop is the real next count");
         assert!(!hub.team.any_review_open(), "a local send opens no hop review");
         assert_eq!(hub.team.chain_hops("b"), Some(8));
-        let refusal = hub.team.open_review("b", 8, "other", "the request").unwrap();
+        let refusal = hub.team.open_review("b", 8, "other", "the request", "to").unwrap();
         assert_eq!(hub.team.approve(refusal).unwrap(), 8);
         assert!(!hub.team.any_review_open(), "approval closes the review");
         assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 9, "a stored permit does not stamp hop 1");

@@ -169,7 +169,10 @@ def task_id(title):
 
 
 def relayed(text):
-    """What the chat says of the reports in `text`: each task's report, or why it didn't finish."""
+    """What the chat says of the reports in `text`: each task's report, or why it didn't finish. In a group chat the
+    reports follow the room's lines, and the turn's closing line follows them."""
+    if "\n\nIt's your turn, " in text:
+        text = text[text.index("[Codync: your task ") :].split("\n\nIt's your turn, ", 1)[0]
     reports = text.split("\n\n[Codync: task reports, not the user", 1)[0].removeprefix("[Codync: your task ")
     parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
     # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.

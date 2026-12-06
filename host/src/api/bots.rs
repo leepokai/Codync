@@ -140,13 +140,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             } else if name == work::ask_chat::TOOL {
                 work::ask_chat::ask(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
-                crate::chat::profile::call(hub, bot, name, &b["arguments"]).await?
+                // A group chat's call changes its bot, as one from the bot's own chat does.
+                crate::chat::profile::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
             } else if name == crate::chat::decision::TOOL {
                 crate::chat::decision::ask(hub, bot, &b["arguments"]).await?
             } else if name == crate::chat::skills::TOOL {
-                crate::chat::skills::call(hub, bot, &b["arguments"]).await?
+                crate::chat::skills::call(hub, &work::chat_owner(hub, bot), &b["arguments"]).await?
             } else if crate::chat::fallbacks::TOOLS.contains(&name) {
-                crate::chat::fallbacks::call(hub, bot, name, &b["arguments"]).await?
+                crate::chat::fallbacks::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
             } else if crate::chat::artifacts::TOOLS.contains(&name) {
                 crate::chat::artifacts::call(hub, bot, name, &b["arguments"]).await?
             } else if crate::dev_servers::TOOLS.contains(&name) {
@@ -529,7 +530,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `taskId`: the message waits in the thread of one of the bot's own tasks. The caller names the task,
             // never its thread.
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_thread_id(bot) {
+            if thread.is_none() && crate::store::is_side_id(bot) {
                 bail!("unknown bot");
             }
             let bot = thread.as_deref().unwrap_or(bot);
@@ -581,7 +582,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
             let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-            if thread.is_none() && (crate::store::is_thread_id(bot) || row.config.is_group()) {
+            if thread.is_none() && (crate::store::is_side_id(bot) || row.config.is_group()) {
                 bail!("only a bot's own chat or a task's thread can be rewound");
             }
             if method == "rewindPoint" {

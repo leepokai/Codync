@@ -1516,7 +1516,7 @@ async fn another_bots_request_is_a_task_and_its_last_message_is_the_reply() {
     // What a request's turn may not do in the chat it may not do here.
     assert!(prompt.contains("Refused: request_decision works only in the current turn of your own chat"), "{prompt}");
     assert!(prompt.contains("Refused: send_message isn't available in a thread"), "{prompt}");
-    assert!(prompt.contains("Refused: follow_up works only in your own chat"), "{prompt}");
+    assert!(prompt.contains("Refused: follow_up works only in a chat of yours"), "{prompt}");
     assert!(prompt.contains("Refused: add_task isn't available in a thread"), "{prompt}");
     let prompts = host.log(&bot, "prompts.jsonl");
     let answered = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("sent you this request")).unwrap();

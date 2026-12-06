@@ -559,12 +559,12 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         shared_folders: std::collections::BTreeMap::new(),
         ..task.setup.over(&fallback::threads(cfg))
     };
-    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+    as_side(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
 }
 
 /// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
-/// here, a group reply thread in `chat::group::thread`).
-pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+/// here, a group chat in `chat::group::chats`).
+pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),

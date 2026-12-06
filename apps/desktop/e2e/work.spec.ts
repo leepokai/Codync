@@ -1316,9 +1316,9 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
   try {
     botId = await openBot(page, name, 1)
     groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
-    // The member's reply holds on `PAUSE:e2e` until released, so its reply thread is at work meanwhile.
+    // The member's reply holds on `PAUSE:e2e` until released, so its group chat is at work meanwhile.
     await api(page, 'send', { botId: groupId, text: 'PAUSE:e2e hello' })
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).map((r) => r.group), { timeout: 20_000 })
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).map((r) => r.group), { timeout: 20_000 })
       .toEqual([groupId])
 
     const details = await openDetails(page, 'Details')
@@ -1332,7 +1332,7 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
     await reply.locator('.work-row-open').click()
     await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)
     release()
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).length, { timeout: 20_000 }).toBe(0)
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).length, { timeout: 20_000 }).toBe(0)
   } finally {
     if (botId) { try { release() } catch { /* the folder may be gone */ } }
     if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})

@@ -46,9 +46,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
-            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
-            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
+            Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
@@ -136,7 +136,7 @@ impl Actor {
             }
             Cmd::Reconfigure(mut base) => {
                 // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
-                // keep it. A group reply thread answers in its bot's.
+                // keep it. A group chat answers in its bot's.
                 if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
@@ -520,10 +520,16 @@ impl Actor {
                         continue;
                     }
                     let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
+                    let reports = (turn.asked.kind == crate::chat::group::TurnKind::Report).then_some(turn.asked.hops);
                     self.active_group = Some(turn);
-                    let result = self.start_turn(lane, &[], &prompt, false, done_tx).await;
-                    if let Err(e) = result {
-                        self.start_error(e, done_tx).await;
+                    match self.start_turn(lane, &[], &prompt, false, done_tx).await {
+                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
+                        Ok(()) => {
+                            if let Some(hops) = reports {
+                                self.hub.work.answering(&self.cfg.id, hops);
+                            }
+                        }
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -647,6 +653,7 @@ impl Actor {
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.work.answered(&self.cfg.id);
             let _ = turn.reply.send(result);
         }
     }

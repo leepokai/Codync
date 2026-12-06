@@ -43,20 +43,22 @@ it has no pointer tooltip or link-opening action.
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Group room turns, bot requests (`message_bot`) and routines reject `send_message` and `send_file`: their reply
-  is the turn's last text, as before (`chat/group.rs`, `chat/team.rs`, `routines`).
+- Bot requests (`message_bot`) and routines reject `send_message` and `send_file`: their reply is the turn's last text
+  (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
+  the room as the bot, and the room reads the messages sent, or the final reply when none was
+  ([groups](groups-and-replies.md)); `send_file` and artifact cards stay the own chat's (`Actor::in_own_chat`).
 - Between turns, work the agent goes on with in the background (a subagent's result) can still `send_message`
   (`send_between_turns`): a final entry in the bot's main lane, numbered with its latest turn, plus a *done* push;
   refused when the user stopped the last turn. `send_file` and `publish_artifact` need a running turn, and say to
   use `send_message` instead. The host can't tell a background call from the running turn's own (the `chat` MCP
-  call names no session), so one that lands during a room, request or routine turn is refused like that turn's
+  call names no session), so one that lands during a request or routine turn is refused like that turn's
   and told to send again once it ends.
 - A bot request's reply stays in the recipient's trace and the request notice; it does
   not also become a message to the user. It goes back to the requesting bot as a turn of its own in
   that bot's chat, and that turn's reply is an ordinary message to the user.
-- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the bot's own
-  `chat` server only points to it (`outbox::BOT_SERVER`), and a thread's or group reply thread's server carries its
-  own. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
+- The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the `chat`
+  server of the bot's own chat and of its chats in groups only points to it (`outbox::BOT_SERVER`), and a thread's
+  server carries its own. In a group chat each `send_message` posts in the group as the bot. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
 - The same server has `set_name {name}` and `set_instructions {instructions}` (`host/src/chat/profile.rs`): the
   bot changes its own name or instructions (its description) when the user asks it to, exactly as an edit in its
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this

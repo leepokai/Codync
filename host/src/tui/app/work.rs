@@ -450,10 +450,10 @@ pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
-/// A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, outside the bot's box and seats.
+/// A bot's group chat at work (`bot.groupChats`): it answers in `group`, outside the bot's box and seats.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplyThread {
+pub struct GroupChat {
     pub group: String,
     /// Working, or waiting on the user (a card in its group).
     pub status: WorkStatus,
@@ -463,8 +463,8 @@ pub struct ReplyThread {
     pub started_at: Option<i64>,
 }
 
-impl ReplyThread {
-    /// A bot's `replyThreads`; none from a host before them.
+impl GroupChat {
+    /// A bot's `groupChats`; none from a host before them.
     pub fn list(v: &Value) -> Vec<Self> {
         Vec::deserialize(v).unwrap_or_default()
     }
@@ -479,13 +479,13 @@ impl ReplyThread {
     }
 }
 
-/// What a bot's Details page lists of its work: its box, its ceiling and its group reply threads at work.
+/// What a bot's Details page lists of its work: its box, its ceiling and its group chats at work.
 #[derive(Clone, Copy, Default)]
 pub struct BotWork<'a> {
     pub work: &'a [WorkTask],
     /// The most threads it runs at once; `None` from a host before the box.
     pub max_threads: Option<Threads>,
-    pub replies: &'a [ReplyThread],
+    pub group_chats: &'a [GroupChat],
 }
 
 impl<'a> BotWork<'a> {
@@ -494,7 +494,7 @@ impl<'a> BotWork<'a> {
         bot.map_or_else(Self::default, |b| Self {
             work: &b.work,
             max_threads: b.max_threads,
-            replies: &b.reply_threads,
+            group_chats: &b.group_chats,
         })
     }
 }

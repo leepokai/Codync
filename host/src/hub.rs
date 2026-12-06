@@ -205,7 +205,7 @@ pub struct Hub {
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
 fn entry_event(e: &Entry) -> Value {
-    if crate::store::is_thread_id(&e.bot_id) {
+    if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
         json!({"type": "entry", "rev": e.rev, "entry": e})
@@ -219,7 +219,7 @@ impl Hub {
         self.runtime
             .locked()
             .iter()
-            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_thread_id(id)))
+            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
             || self.terms.busy()
     }
 
@@ -396,7 +396,7 @@ impl Hub {
     /// until answered), so clients may call it whenever a chat is on screen. A thread bot's id marks that thread seen
     /// (`work::mark_seen`).
     pub fn mark_read(&self, id: &str) -> Result<()> {
-        if crate::store::is_thread_id(id) {
+        if crate::store::is_side_id(id) {
             return crate::chat::work::mark_seen(self, id);
         }
         let Some(row) = self.store.bot(id)? else { bail!("unknown bot") };
@@ -443,7 +443,7 @@ impl Hub {
     /// Bumps the bot's rev and broadcasts its current state. A thread bot isn't a bot to any client: its bot's state,
     /// which lists it, goes out instead.
     pub fn emit_bot(&self, id: &str) {
-        let thread = crate::store::is_thread_id(id);
+        let thread = crate::store::is_side_id(id);
         let owner = if thread { self.store.bot(id).ok().flatten().and_then(|b| b.config.thread_of) } else { None };
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
@@ -489,14 +489,14 @@ impl Hub {
         if before.status != after.status && after.status == BotStatus::NeedsYou {
             self.screen.release(id);
         }
-        if before.status != after.status && crate::store::is_room_id(id) {
-            // A group reply thread is its group's busy member: the group's Live Activity follows it.
+        if before.status != after.status && crate::store::is_group_chat_id(id) {
+            // A group chat is its group's busy member: the group's Live Activity follows it.
             for lane in [&before.lane, &after.lane].into_iter().flatten() {
                 if let Ok(Some(group)) = self.store.bot(&lane.chat) {
                     push::live_activity_update(self, &lane.chat, &self.group_runtime(&group.config));
                 }
             }
-        } else if before.status != after.status && crate::store::is_thread_id(id) {
+        } else if before.status != after.status && crate::store::is_side_id(id) {
             // A thread's status is its bot's to what follows the bot from outside its chat.
             if let Some(owner) = self.store.bot(id).ok().flatten().and_then(|row| row.config.thread_of) {
                 self.outside_changed(&owner);

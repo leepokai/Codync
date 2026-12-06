@@ -1,6 +1,6 @@
 # Bots, projects and threads
 
-Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's reply thread, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
+Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's chat in the group, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
 the separate "bot home and projects" and "thread profile" plans. Answers part of stage A in
 [personal agent: daily and project work](personal-agent-experience.md). What is built, decided or only proposed:
 
@@ -468,7 +468,7 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
   the actor's fork path in `agent/bot/session.rs` go with their tests and the `work.md` text about forks. A task
   that follows another (`after`) still goes on in that thread's session.
 - `capacity.chat_free` stays for the bot's own tasks: stopping the turn that added a task drops the task, and a
-  routine's run in the chat shares the actor, so a task still starts once that turn ends (a room's turn no longer does: it runs in the member's group reply thread). A user's thread
+  routine's run in the chat shares the actor, so a task still starts once that turn ends (a room's turn no longer does: it runs in the member's chat in the group). A user's thread
   doesn't wait for it ([§6](#6-a-users-thread-leaves-the-bots-queue)).
 - The brief carries the weight: `add_task`'s `brief` description and `work::BRIEF` say the thread knows nothing of
   the chat, so the brief has the goal, what is known, the user's words that matter and what done looks like. The

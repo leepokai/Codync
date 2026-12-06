@@ -150,7 +150,8 @@ fn may_go_on(task: &Task) -> Result<()> {
 /// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop, and a free seat under its ceiling
 /// for `seated` work. Answers the task's hops then.
 fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u8> {
-    let hops = super::next_hop(hub, owner, &owner.id).map_err(|why| Refused::error("usage", why.to_owned()))?;
+    let hops =
+        super::next_hop(hub, owner, &owner.id, &owner.id).map_err(|why| Refused::error("usage", why.to_owned()))?;
     let full = seated && super::dispatch::free_seats(hub, owner, tasks) == 0;
     if let Some(most) = owner.max_threads.filter(|_| full) {
         let why = format!(

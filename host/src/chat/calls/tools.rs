@@ -242,8 +242,8 @@ mod tests {
 
         let group =
             BotConfig { kind: BotKind::Group, members: vec!["b1".into()], ..context::tests::bot("g", "Team", "") };
-        // Its member answers it from its reply thread there.
-        hub.set_runtime(&crate::chat::group::thread::id("g", "b1"), |rt| {
+        // Its member answers it from its group chat there.
+        hub.set_runtime(&crate::chat::group::chats::id("g", "b1"), |rt| {
             rt.status = crate::hub::BotStatus::Working;
             rt.activity = "Running tests".into();
             rt.lane = Some(Lane::main("g"));

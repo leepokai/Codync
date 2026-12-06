@@ -335,30 +335,30 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
     }
 
-    @Test func threadsShowWithWorkOrAReplyThreadAndARowToShow() {
+    @Test func threadsShowWithWorkOrAGroupChatAndARowToShow() {
         var mine = task("u")
         mine.seat = false
         #expect(!sections().showsThreads(maxThreads: 3, replying: false), "an idle bot has no Threads")
-        #expect(sections().showsThreads(maxThreads: 3, replying: true), "a reply thread alone shows them")
+        #expect(sections().showsThreads(maxThreads: 3, replying: true), "a group chat alone shows them")
         #expect(sections().showsThreads(maxThreads: .unlimited, replying: true))
         #expect(sections(mine).showsThreads(maxThreads: .unlimited, replying: false), "a thread outside the limit alone")
         #expect(!sections(task("w", .waiting)).showsThreads(maxThreads: .unlimited, replying: false), "no row to show")
         #expect(sections(task("w", .waiting)).showsThreads(maxThreads: 2, replying: false), "its free seats")
     }
 
-    @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
-        let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
+    @Test func aBotCarriesItsGroupChatsAndAnOlderHostNone() throws {
+        let replies = try bot(#","groupChats":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).groupChats
         #expect(replies == [
-            ReplyThread(group: "g1", status: .working, activity: "Reading", startedAt: 5),
-            ReplyThread(group: "g2", status: .needsYou),
+            GroupChat(group: "g1", status: .working, activity: "Reading", startedAt: 5),
+            GroupChat(group: "g2", status: .needsYou),
         ], "a status it doesn't know and one without a group are left out")
         #expect(replies.map(\.id) == ["g1", "g2"])
         #expect(replies[0].line(english) == "Reading")
         #expect(replies[1].line(english) == "Needs you")
         #expect(replies[1].status.mark == .needsYou)
-        #expect(ReplyThread(group: "g", status: .working).line(english) == "Replying in the group")
-        #expect(try bot("").replyThreads.isEmpty)
-        #expect(try bot(#","replyThreads":"nonsense""#).replyThreads.isEmpty, "one that doesn't read leaves the bot usable")
+        #expect(GroupChat(group: "g", status: .working).line(english) == "Replying in the group")
+        #expect(try bot("").groupChats.isEmpty)
+        #expect(try bot(#","groupChats":"nonsense""#).groupChats.isEmpty, "one that doesn't read leaves the bot usable")
     }
 
     @Test func theOutsideWordsAreInEveryLanguage() {

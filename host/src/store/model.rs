@@ -181,6 +181,14 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_idle_minutes: Option<u32>,
+    /// The user's messages that start a dreaming run without waiting for quiet, and the most one run reads;
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_batch: Option<u32>,
     /// When Codync summarizes the bot's chat ahead of time (see `agent::bot::compaction`); only for an agent it can
     /// ask to, and the apps show it only there. `null` and values from a newer app read as the default.
     #[serde(default)]

@@ -308,6 +308,8 @@ mod tests {
             created_by: None,
             shared_memory: None,
             harness_memory: false,
+            dream_idle_minutes: None,
+            dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,

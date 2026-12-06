@@ -34,6 +34,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選 agent 和模型的清單捲動時，上下邊緣的淡出更柔和、更長，不再有一條明顯的切線。
 - Agent 的 logo 在每個地方都用該 agent 自己的官方顏色（Claude Code 的橘色、Gemini 的漸層、MiniMax、Junie、CodeBuddy、Poolside 等）；Codex、Cursor、Copilot 這類黑色 logo 在深色模式下改為白色。用量的「原始圖示」和小工具也一樣。
 - 從 bot 的聊天按返回時，底部的分頁列會跟著 Bot 列表一起滑回來，不再等返回動畫結束後才出現。
+- Bot 的記憶現在像 Claude Code 一樣記工作：你糾正或確認過的做法會記成 feedback 筆記（規則、原因、怎麼套用），做出的決定和遇到的問題與解法記進專案筆記；筆記依工作主題分資料夾（每個專案或每類任務一個，例如求職申請、旅遊規劃），連派出去的 thread 也會看到筆記清單、把學到的解法記下來；同時照樣記得關於你的事。筆記不再有 20 則的上限，也不會被自動封存或刪除；筆記太多時，bot 開場只看每個資料夾的數量和最近改過的幾則，其餘需要時再查。記憶整理（dreaming）改成閒置 20 分鐘或累積 15 則訊息才跑；agent 沒登入或沒安裝時不再一直重試，等 bot 下次成功回覆後再試。
 ### en-US
 - A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
 - A bot in a group is another chat of the bot's, with the same tools and rules as its own chat. Once the group settles on something, a member can start the work and posts Started: … there (tap it to open the thread); when it's done, the report comes back to the group and the bot tells everyone how it went, and the bots it @-mentions answer once. A follow-up set in a group comes back there too, and the bot keeps what the group decides (decisions, who does what, preferences) in its memory. The task is listed in the bot's own work, marked From group. Files and artifacts a bot shares in a group now appear right in the group, and its artifacts are in its Library too.
@@ -62,6 +63,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The agent and model list now fades out more softly and over a longer distance at its edges as it scrolls, with no visible cut line.
 - Agent logos everywhere now keep their agent's official colors (Claude Code's orange, Gemini's gradient, MiniMax, Junie, CodeBuddy, Poolside and more); black marks such as Codex's, Cursor's and Copilot's turn white in dark mode. Usage's "Original icon" and the widgets too.
 - Going Back from a bot's chat, the tab bar now slides back in with the Bots list instead of appearing only after the Back animation has finished.
+- A bot's memory now keeps the work, the way Claude Code's does: what you corrected or confirmed becomes a feedback note (the rule, why, and how to apply it), and decisions and problems solved go into notes sorted by topic, a folder for each project or kind of work (job applications, a trip); threads on a task see the list of notes and save what they learned too. It still remembers who you are. Notes no longer stop at 20, and none is archived or deleted on its own; when there are many, a bot starts with each folder's count and the notes changed last, and reads the rest when needed. Dreaming now runs after 20 quiet minutes or 15 of your messages, and no longer keeps retrying while the agent isn't signed in or installed: it tries again after the bot next replies.
 
 ## 2.57.2
 ### zh-Hant

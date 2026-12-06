@@ -1804,7 +1804,6 @@
   "computer": "computadora",
   "the agent": "el agente",
   "{backend} is done": "{backend} ha terminado",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "{count} notas, por encima del límite de {cap}. Pide al bot que fusione algunas.",
   "{count} working": "{count} trabajando",
   "{device} Using {name}.": "{device}. Usando {name}.",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} Elige OpenAI o Gemini junto al micrófono.",

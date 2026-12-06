@@ -107,6 +107,10 @@ pub enum Event {
     SideAnswered,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
+    /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
+    DreamRan,
+    /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
+    MemoryTool,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -533,6 +537,8 @@ impl Event {
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::DreamFailed => "dream_failed",
+            Self::DreamRan => "dream_ran",
+            Self::MemoryTool => "memory_tool",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",

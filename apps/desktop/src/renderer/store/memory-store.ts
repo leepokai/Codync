@@ -44,9 +44,8 @@ export interface MemoryFile {
 export interface MemoryFiles {
   yours: { files: MemoryFile[]; folder: string }
   bot: { files: MemoryFile[]; folder: string }
-  /** Tokens one file may hold, and files one folder may hold. */
+  /** Tokens one file may hold. */
   cap: number
-  folderCap: number
 }
 
 /** A file as it is on disk now. */

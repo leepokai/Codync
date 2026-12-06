@@ -354,6 +354,11 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// The project folder the task of thread `cfg` was set to work in, when it names one.
+pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
+    task_of(store, cfg)?.setup.cwd
+}
+
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).
 fn update(hub: &Hub, cfg: &BotConfig, what: &str, change: impl FnOnce(&mut Task)) -> bool {
     let Some(bot) = cfg.thread_of.as_deref() else { return false };

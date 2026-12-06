@@ -3,6 +3,7 @@
 //! is credited to is `turns`. The rules (names, checks, who wrote each fact, what a bot may change, the index) are
 //! `codync_mem::files`.
 
+use super::projects;
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
@@ -50,14 +51,22 @@ pub fn folders(cfg: &BotConfig) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The index of the notes a bot sees, for its opening.
-pub fn index(store: &Store, cfg: &BotConfig) -> String {
-    match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
-        Ok(index) => index.render(|bot| folder(bot).display().to_string()),
+/// The index of the notes a bot sees, for its opening, and where each of its projects keeps its own. `cwd`: where the
+/// session works (a thread's task folder); its project's notes are listed first, else the bot's default project's.
+pub fn index(store: &Store, cfg: &BotConfig, cwd: Option<&str>) -> String {
+    let projects = store.bot(cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default();
+    let slugs = projects::slugs(&projects);
+    let focus = cwd.or(projects.first().map(String::as_str)).and_then(|cwd| projects::of(&slugs, cwd));
+    let index = match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
+        Ok(index) => index.render(|bot| folder(bot).display().to_string(), focus),
         Err(error) => {
             tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't read the memory files");
-            String::new()
+            return String::new();
         }
+    };
+    match projects::line(&slugs) {
+        Some(line) => format!("{index}\n{line}"),
+        None => index,
     }
 }
 

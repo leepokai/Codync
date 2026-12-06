@@ -20,14 +20,12 @@ public struct MemoryFolder: Decodable, Hashable, Sendable {
     public var folder: String
 }
 
-/// Both layers' files, with the caps the host marks.
+/// Both layers' files, with the cap the host marks.
 public struct MemoryFiles: Decodable, Hashable, Sendable {
     public var yours: MemoryFolder
     public var bot: MemoryFolder
     /// Tokens one file may hold.
     public var cap: Int
-    /// Files one folder may hold.
-    public var folderCap: Int
 }
 
 /// A file as it is on disk now.

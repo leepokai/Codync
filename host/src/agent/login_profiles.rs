@@ -141,25 +141,7 @@ fn resolve(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option
 }
 
 /// A login profile that couldn't be added, changed or removed, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// The login profiles agent processes run on now, one entry per process (`Running`).
 static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -316,7 +298,7 @@ pub async fn remove(hub: &Hub, id: &str) -> Result<()> {
     if RUNNING.locked().iter().any(|running| running == id) || hub.terms.signing_in(id) {
         let why = "An agent is still running on this login profile, its usage is being checked, or its sign-in is \
                    open. Try again once it's done.";
-        return Err(Refused::error("in_use", why.into()));
+        return Err(Refused::error("in_use", why));
     }
     match profile.kind {
         Kind::Account => account::remove(&profile.account).await?,

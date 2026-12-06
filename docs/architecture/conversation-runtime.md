@@ -45,7 +45,8 @@ sessions, so a turn anywhere is keyed by a bot id:
   left; its transcript stays. No client lists it as a bot.
 - **A group chat** (`chat/group/chats.rs`, id `groupchat-<group>.<bot>`, `BotConfig::is_group_chat`): the bot's chat
   in one group, one per member and group, answering that group's room turns. It is another chat of the bot's, with
-  its own chat's tools, rules and instructions (`message_bot` aside: the room talks by @-mention), and outside the
+  its own chat's tools, rules and instructions (`message_bot` aside: the room talks by @-mention; its messages, files
+  and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.

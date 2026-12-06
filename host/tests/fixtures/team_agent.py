@@ -237,6 +237,8 @@ def prompt(request):
         # A room turn: answer only when the user spoke last, otherwise pass.
         room = text.split("New messages in the room (oldest first):\n", 1)[-1].split("\n\n", 1)[0]
         last = room.strip().splitlines()[-1] if "New messages" in text else ""
+        # Each room line starts with its message's id.
+        last = re.sub(r"^\[[^\]]+\] ", "", last)
         reply = "reply: group" if last.startswith("User:") else "(pass)"
         if last.startswith("User:") and "PING" in last:
             reply = "@b over to you"

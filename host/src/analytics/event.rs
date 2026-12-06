@@ -375,6 +375,8 @@ pub enum Event {
     ArtifactPublished,
     /// A bot's `send_file` with text: a message that carries a voice note.
     VoiceNoteSent,
+    /// A bot's `send_file`, posted or refused (`outcome`, `error`), from its own chat, a group or a thread (`source`).
+    FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -664,6 +666,7 @@ impl Event {
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",
             Self::VoiceNoteSent => "voice_note_sent",
+            Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",

@@ -341,6 +341,17 @@ impl BotConfig {
         self.is_thread() && !self.is_group_chat()
     }
 
+    /// Which chat of its bot this is, for analytics: `group` (its chat in a group), `thread` or `chat` (its own).
+    pub fn chat_kind(&self) -> &'static str {
+        if self.is_group_chat() {
+            "group"
+        } else if self.in_box() {
+            "thread"
+        } else {
+            "chat"
+        }
+    }
+
     /// The bot it is to the user: a thread's bot, else itself.
     pub fn owner(&self) -> &str {
         self.thread_of.as_deref().unwrap_or(&self.id)
@@ -474,6 +485,17 @@ mod tests {
     fn a_thread_bot_is_known_by_its_id_new_or_from_before_this_release() {
         assert!(is_side_id("thread-1") && is_side_id("task-1") && is_side_id("groupchat-g.b") && !is_side_id("b1"));
         assert_eq!(side_ids("id"), "(id GLOB 'thread-*' OR id GLOB 'task-*' OR id GLOB 'groupchat-*')");
+    }
+
+    #[test]
+    fn a_chat_kind_names_the_bots_own_chat_a_thread_or_a_group_chat() {
+        let kind = |id: &str, thread_of: Option<&str>| {
+            let cfg = serde_json::json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of});
+            serde_json::from_value::<BotConfig>(cfg).expect("a bot").chat_kind()
+        };
+        assert_eq!(kind("b", None), "chat");
+        assert_eq!(kind("thread-1", Some("b")), "thread");
+        assert_eq!(kind("groupchat-g.b", Some("b")), "group");
     }
 
     #[test]

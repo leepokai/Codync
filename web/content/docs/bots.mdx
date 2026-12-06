@@ -47,7 +47,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
-When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
+When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. Agent logos everywhere in the apps keep their agent's own colors (Claude Code's orange, Gemini's gradient); a black mark such as Codex's turns white in dark mode. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
 
 **Desktop:** hover a bot in the list to see its full name and the agent, login profile and model it answers on right now, a fallback included (for example `Codex->gpt-5.3-codex`).
 
@@ -107,7 +107,7 @@ A working folder isn't a sandbox: the bot can reach whatever its agent's own per
 Before this version a bot could live in a project folder. The first time Codync starts on a computer after the update, each such bot moves to its own folder:
 
 - The project becomes its first project, its default, so threads still work there.
-- Its routines keep running in the project, each run in a thread of its own. A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat instead, in its own folder.
+- Its routines keep running in the project, each run in a thread of its own.
 - Your next message carries a summary of the conversation, so the bot picks up where you left off in its new folder.
 - It uses **Use what your bots share** like every other bot (see [Memory](/docs/memory#two-layers)). An earlier version turned it off at the move; this version turns it back on once, even where you had turned it off yourself since. To keep it off, turn it off again under **About you** on the bot's **Memory** tab. The files you had sent it move into its own folder.
 - Nothing in the project changes, and a thread that was already working there finishes in it.

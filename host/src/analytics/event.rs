@@ -56,7 +56,7 @@ pub enum Event {
     ConversationFindOpened,
     ConversationFindSearched,
     QuoteOpened,
-    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group reply thread).
+    /// A row of a bot's threads outside its seats was opened (a thread that takes no seat, or a group chat).
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
@@ -107,6 +107,10 @@ pub enum Event {
     SideAnswered,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
+    /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
+    DreamRan,
+    /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
+    MemoryTool,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -176,6 +180,10 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
+    /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
+    /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
+    /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
+    WorkflowScriptFailed,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -241,6 +249,9 @@ pub enum Event {
     ConnectorUnavailable,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
+    /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
+    /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
+    SignInAskedBeforeFirst,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -278,8 +289,11 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
-    /// A thread's `ask_chat` finished (`outcome`): its bot answered in time, not, or the question was refused.
+    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
+    /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
+    /// first.
+    ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
@@ -299,6 +313,9 @@ pub enum Event {
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
+    /// A task of the MCP Tasks extension (`chat::team::control::tasks`): created, its end polled, a choice answered,
+    /// cancelled, or a cloud stream of tasks opened.
+    McpTask,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
@@ -310,6 +327,12 @@ pub enum Event {
     WatchdogFlagged,
     /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
     GroupTurnLimited,
+    /// A member spoke up in a group by itself (`chat::group::speak`): `why` (`report`, `followUp`), `outcome`
+    /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
+    /// instead), `asked` (the members its words @-mentioned, each asked once).
+    GroupSpoke,
+    /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
+    GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
@@ -357,6 +380,8 @@ pub enum Event {
     ArtifactPublished,
     /// A bot's `send_file` with text: a message that carries a voice note.
     VoiceNoteSent,
+    /// A bot's `send_file`, posted or refused (`outcome`, `error`), from its own chat, a group or a thread (`source`).
+    FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -516,6 +541,8 @@ impl Event {
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::DreamFailed => "dream_failed",
+            Self::DreamRan => "dream_ran",
+            Self::MemoryTool => "memory_tool",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -553,6 +580,7 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
+            Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -581,6 +609,7 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
+            Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
@@ -594,6 +623,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
+            Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::WorkRecalled => "work_recalled",
@@ -605,11 +635,14 @@ impl Event {
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",
+            Self::McpTask => "mcp_task",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
+            Self::GroupSpoke => "group_spoke",
+            Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
@@ -640,6 +673,7 @@ impl Event {
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",
             Self::VoiceNoteSent => "voice_note_sent",
+            Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",

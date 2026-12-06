@@ -131,14 +131,14 @@ fn records_versions_and_indexes_live_notes() {
     );
     assert_eq!(versions(&conn, Some("a"), "trips.md", 10).unwrap().len(), 2);
 
-    let text = index(&conn, "a", true).unwrap().render(|bot| bot.map_or("/s".into(), |b| format!("/b/{b}")));
+    let text = index(&conn, "a", true).unwrap().render(|bot| bot.map_or("/s".into(), |b| format!("/b/{b}")), None);
     assert!(text.contains("Shared with the user's other bots, in /s:\n- home.md: (no description)"), "{text}");
     assert!(text.contains("This bot's own, in /b/a:\n- people.md: The user's family and friends ("), "{text}");
     assert!(
         !text.contains("trips.md") && !text.contains("- MEMORY.md"),
         "deleted notes and MEMORY.md aren't listed: {text}"
     );
-    assert!(!index(&conn, "a", false).unwrap().render(|_| String::new()).contains("home.md"));
+    assert!(!index(&conn, "a", false).unwrap().render(|_| String::new(), None).contains("home.md"));
 
     let hits = search(&conn, "a", true, "TEA", 10).unwrap();
     assert_eq!(hits, [Hit { bot: Some("a".into()), name: MAIN.into(), line: 1, text: "- Likes tea".into() }]);
@@ -234,4 +234,43 @@ fn old_versions_and_dreams_go_but_what_files_hold_now_stays() {
     assert!(version(&conn, now.id).unwrap().is_some() && version(&conn, kept.id).unwrap().is_some());
     let dreams: i64 = conn.query_row("SELECT count(*) FROM memory_dreams", [], |row| row.get(0)).unwrap();
     assert_eq!(dreams, 0);
+}
+
+#[test]
+fn past_its_budget_the_index_lists_folders_and_the_notes_changed_last() {
+    let conn = conn();
+    for i in 0..80 {
+        let folder = if i % 2 == 0 { "feedback" } else { "projects" };
+        let note = format!("---\ndescription: How the user wants topic {i} handled, and why it matters\n---\n- x\n");
+        record(&conn, &change(Some("a"), &format!("{folder}/topic-{i}.md"), Some(&note)), i, i).unwrap();
+    }
+    let text = index(&conn, "a", false).unwrap().render(|_| "/b/a".into(), None);
+    assert!(text.contains("80 notes, too many to list here. By folder:\n- feedback/: 40\n- projects/: 40"), "{text}");
+    assert!(text.contains("Changed last:\n- projects/topic-79.md: "), "the newest first: {text}");
+    assert!(!text.contains("topic-0.md"), "the oldest waits for read_memory: {text}");
+    assert!(text.contains(" more: read_memory without a file lists them all"), "{text}");
+    let listed = text.split("This bot's own, in /b/a:\n").nth(1).unwrap();
+    assert!(tokens::estimate(listed) <= INDEX_BUDGET + 30, "{listed}");
+
+    let few = listing(&layer(&conn, Some("a")).unwrap()[..3], INDEX_BUDGET, None);
+    assert_eq!(few.len(), 3, "under budget, every note: {few:?}");
+}
+
+#[test]
+fn each_topic_has_a_folder_and_a_session_sees_its_topics_notes_first() {
+    let conn = conn();
+    for i in 0..60 {
+        let name = match i % 3 {
+            0 => format!("codync/feedback/topic-{i}.md"),
+            1 => format!("job-applications/reference/site-{i}.md"),
+            _ => format!("feedback/topic-{i}.md"),
+        };
+        let note = format!("---\ndescription: How the user wants topic {i} handled, and why it matters\n---\n- x\n");
+        record(&conn, &change(Some("a"), &name, Some(&note)), i, i).unwrap();
+    }
+    let text = index(&conn, "a", false).unwrap().render(|_| "/b/a".into(), Some("codync"));
+    assert!(text.contains("- codync/: 20\n- feedback/: 20\n- job-applications/: 20"), "{text}");
+    assert!(text.contains("This topic's, then changed last:\n- codync/feedback/topic-57.md"), "{text}");
+    assert!(text.contains("codync/feedback/topic-0.md"), "every note of the topic before others: {text}");
+    assert!(KINDS.contains("a folder per topic of work"));
 }

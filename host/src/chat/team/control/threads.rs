@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-mod follow;
+pub(super) mod follow;
 mod launch;
 mod list;
 pub use follow::wait;
@@ -32,7 +32,7 @@ fn not_found() -> anyhow::Error {
 }
 
 /// A routine's run or another bot's request is its owner's work: ending it or running it again is theirs to do.
-fn not_own() -> anyhow::Error {
+pub(super) fn not_own() -> anyhow::Error {
     denied(format!("that thread is a routine's run or another bot's request. {ACT_DIRECTLY}"))
 }
 
@@ -54,7 +54,7 @@ fn sees(p: &Principal, cfg: &BotConfig, client: Option<&str>) -> bool {
 }
 
 /// The thread `{botId, taskId}` names, if the caller sees it.
-fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String, Target)> {
+pub(super) fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String, Target)> {
     let (bot, task) = (text(args, "botId")?, text(args, "taskId")?);
     let cfg = bot_of(hub, bot).ok_or_else(not_found)?;
     let target = external::target(hub, bot, task).ok_or_else(not_found)?;
@@ -65,13 +65,13 @@ fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String,
 }
 
 /// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
-fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
+pub(super) fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
     within(found.2.level, me.ceiling_in(Some(&found.0)), "That thread")?;
     Ok(found)
 }
 
-fn by(me: &Caller, level: Level) -> StartedBy {
+pub(super) fn by(me: &Caller, level: Level) -> StartedBy {
     StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level }
 }
 
@@ -287,4 +287,4 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

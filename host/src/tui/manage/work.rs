@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::super::app::Source;
 use super::super::app::{
-    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, Overlay, ReplyThread, Sections, WorkStatus, WorkTask,
+    After, App, Background, Bot, BotWork, Confirm, ConfirmAct, GroupChat, Overlay, Sections, WorkStatus, WorkTask,
     can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
@@ -27,8 +27,8 @@ pub enum DetailRow<'a> {
     Routine(&'a Value),
     /// A task that ended in the last day.
     Recent(&'a WorkTask),
-    /// A group reply thread at work: it opens its group.
-    Reply(&'a ReplyThread),
+    /// A group chat at work: it opens its group.
+    GroupChat(&'a GroupChat),
 }
 
 impl<'a> DetailRow<'a> {
@@ -41,16 +41,16 @@ impl<'a> DetailRow<'a> {
         match self {
             Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => &task.id,
             Self::FollowUp(v) | Self::Routine(v) => v["id"].as_str().unwrap_or_default(),
-            Self::Reply(reply) => &reply.group,
+            Self::GroupChat(chat) => &chat.group,
         }
     }
 
-    /// It runs outside the bot's thread limit: a live thread that takes no seat, or a group reply thread. Its row
+    /// It runs outside the bot's thread limit: a live thread that takes no seat, or a group chat. Its row
     /// carries the ⓘ marker.
     pub(in crate::tui) fn outside(&self) -> bool {
         match self {
             Self::Plan(task) | Self::Thread(task) => task.status.live() && !task.takes_seat(),
-            Self::Reply(_) => true,
+            Self::GroupChat(_) => true,
             Self::Waiting(..) | Self::Recent(_) | Self::FollowUp(_) | Self::Routine(_) => false,
         }
     }
@@ -58,7 +58,7 @@ impl<'a> DetailRow<'a> {
     pub(super) fn task(&self) -> Option<&'a WorkTask> {
         match self {
             Self::Plan(task) | Self::Thread(task) | Self::Waiting(_, task) | Self::Recent(task) => Some(task),
-            Self::FollowUp(_) | Self::Routine(_) | Self::Reply(_) => None,
+            Self::FollowUp(_) | Self::Routine(_) | Self::GroupChat(_) => None,
         }
     }
 }
@@ -76,11 +76,11 @@ pub struct DetailSection<'a> {
 
 impl DetailsPage {
     /// The page top to bottom, empty sections left out: Threads (while it has a row: the seated threads, then those
-    /// outside the limit, plan threads among them, then the group reply threads at work; the free seats while
+    /// outside the limit, plan threads among them, then the group chats at work; the free seats while
     /// anything is live or waiting, drawn after the seated threads), Event box, Later, Routines (always: it says when
     /// there are none), Recent.
     pub fn sections<'a>(&'a self, w: BotWork<'a>) -> Vec<DetailSection<'a>> {
-        let BotWork { work, max_threads, replies } = w;
+        let BotWork { work, max_threads, group_chats } = w;
         let Sections { threads, outside, waiting, recent } = Sections::of(work);
         let (running, waits, most) = (threads.len() + outside.len(), waiting.len(), threads_at_once(max_threads));
         // As the host says: a thread the user started takes no seat.
@@ -89,10 +89,12 @@ impl DetailsPage {
         let mut out = vec![];
         // No ceiling: no Free rows, and `2 / ∞`; an idle bot shows none.
         let free =
-            if running + waits + replies.len() > 0 { most.map_or(0, |most| most.saturating_sub(taken)) } else { 0 };
+            if running + waits + group_chats.len() > 0 { most.map_or(0, |most| most.saturating_sub(taken)) } else { 0 };
         let seated = threads.into_iter().map(DetailRow::Thread);
-        let rows: Vec<_> =
-            seated.chain(outside.into_iter().map(DetailRow::of)).chain(replies.iter().map(DetailRow::Reply)).collect();
+        let rows: Vec<_> = seated
+            .chain(outside.into_iter().map(DetailRow::of))
+            .chain(group_chats.iter().map(DetailRow::GroupChat))
+            .collect();
         if !rows.is_empty() || free > 0 {
             let of = most.map_or_else(|| "∞".to_owned(), |most| most.to_string());
             out.push(DetailSection { free, ..section("Threads", format!("{taken} / {of}"), rows) });
@@ -195,7 +197,7 @@ impl WorkAct {
             (Self::Open, DetailRow::Plan(task)) => task.thread.is_some(),
             (Self::Stop, DetailRow::Plan(task)) => task.status.live(),
             (Self::Drop, DetailRow::Plan(task)) => task.status.ended(),
-            (Self::Open, DetailRow::Reply(_))
+            (Self::Open, DetailRow::GroupChat(_))
             | (Self::Stop, DetailRow::Thread(_))
             | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
@@ -279,9 +281,9 @@ impl App {
         let picked = l.picked(self.box_of(&l.bot));
         let offers = Offers::of(self.bots.get(&l.bot));
         let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
-        if let (Some(WorkAct::Open), Some(DetailRow::Reply(reply))) = (act, &picked) {
-            let group = reply.group.clone();
-            self.open_reply(&group);
+        if let (Some(WorkAct::Open), Some(DetailRow::GroupChat(chat))) = (act, &picked) {
+            let group = chat.group.clone();
+            self.open_group_chat(&group);
             return Ok(None);
         }
         let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
@@ -293,8 +295,8 @@ impl App {
         Ok(self.work_act(&bot, act, &task, Overlay::Details(l)))
     }
 
-    /// A group reply thread's row: its group's chat, where its words and cards are.
-    fn open_reply(&mut self, group: &str) {
+    /// A group chat's row: its group's chat, where its words and cards are.
+    fn open_group_chat(&mut self, group: &str) {
         self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Reply });
         self.show_chat(group, None);
     }
@@ -512,7 +514,7 @@ pub(in crate::tui) mod tests {
     }
 
     #[tokio::test]
-    async fn threads_that_take_no_seat_and_reply_threads_are_listed_under_threads_after_the_seated_ones() {
+    async fn threads_that_take_no_seat_and_group_chats_are_listed_under_threads_after_the_seated_ones() {
         let mut app = test_app();
         let group = json!({"type": "bot", "bot": {"id": "g", "name": "Crew", "kind": "group", "members": ["a"]}});
         app.on_msg(Msg::Event(group));
@@ -520,8 +522,8 @@ pub(in crate::tui) mod tests {
             {"id": "u", "title": "Mine", "status": "working", "thread": "thread-u", "seat": false},
             {"id": "b", "title": "Fix login", "status": "working", "thread": "thread-b", "seat": true},
         ]);
-        let replies = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
-        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "replyThreads": replies});
+        let chats = json!([{"group": "g", "status": "working", "activity": "Reading", "startedAt": 1}]);
+        let bot = json!({"id": "a", "name": "A", "work": work, "maxThreads": 3, "groupChats": chats});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
         app.selected = Some("a".into());
         details(&mut app);
@@ -533,27 +535,27 @@ pub(in crate::tui) mod tests {
         assert_eq!(
             listed[0],
             ("Threads", "1 / 3".into(), vec!["b", "u", "g"], 2),
-            "seated, then no seat, then replies (the cursor's order); the count is the seats"
+            "seated, then no seat, then group chats (the cursor's order); the count is the seats"
         );
         assert_eq!(listed[1].0, "Later", "no section of their own");
         let outside: Vec<bool> = sections[0].rows.iter().map(DetailRow::outside).collect();
         assert_eq!(outside, [false, true, true]);
         pick(&mut app, "g");
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!(app.selected.as_deref(), Some("g"), "a reply thread's row opens its group");
+        assert_eq!(app.selected.as_deref(), Some("g"), "a group chat's row opens its group");
         assert!(app.overlays.is_empty());
 
         // Only a thread that takes no seat, with no ceiling: Threads has its row.
         let mine = [WorkTask::list(&work)[0].clone()];
         let empty = DetailsPage::default();
-        let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), replies: &[] });
+        let sections = empty.sections(BotWork { work: &mine, max_threads: Some(Threads::Unlimited), group_chats: &[] });
         assert_eq!((sections[0].title, sections[0].count.as_str(), sections[0].rows.len()), ("Threads", "0 / ∞", 1));
     }
 
     #[test]
-    fn a_reply_thread_says_what_it_does() {
+    fn a_group_chat_says_what_it_does() {
         let reply = |status: &str, activity: &str| {
-            ReplyThread::list(&json!([{"group": "g", "status": status, "activity": activity}])).remove(0)
+            GroupChat::list(&json!([{"group": "g", "status": status, "activity": activity}])).remove(0)
         };
         assert_eq!(reply("working", "Reading").line(), "Reading");
         assert_eq!(reply("working", "").line(), "Replying in the group");
@@ -572,7 +574,7 @@ pub(in crate::tui) mod tests {
             ]))
         };
         let threads = |work: &[WorkTask]| {
-            let sections = page.sections(BotWork { work, max_threads: Some(Threads::AtMost(2)), replies: &[] });
+            let sections = page.sections(BotWork { work, max_threads: Some(Threads::AtMost(2)), group_chats: &[] });
             (sections[0].count.clone(), sections[0].free, can_cut_in(work, Some(Threads::AtMost(2))))
         };
         assert_eq!(threads(&box_of(true)), ("2 / 2".into(), 0, true), "the asking thread keeps its seat");

@@ -98,6 +98,15 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     None
 }
 
+/// The agent can't run until the user signs in or installs it, so retrying won't help: the same tests
+/// `analytics::turns::failure_kind` sorts into `not_installed` and `sign_in`.
+pub fn needs_setup(error: &anyhow::Error) -> bool {
+    if let Some(f) = error.downcast_ref::<Failure>() {
+        return matches!(f.kind, FailureKind::NotSetUp);
+    }
+    codync_agent::acp::needs_sign_in(error) || of(error) == Some(Reason::SignedOut)
+}
+
 /// Why an agent's error answer moves the bot on (see [`of`]).
 pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     if signed_out(r) {
@@ -174,6 +183,15 @@ mod tests {
         assert_eq!(of(&no_model), Some(Reason::ModelMissing));
         let no_mode = Failure::error(FailureKind::ModeMissing, "OpenCode doesn't have bypassPermissions");
         assert_eq!(of(&no_mode), Some(Reason::ModeMissing));
+    }
+
+    #[test]
+    fn only_a_missing_install_or_sign_in_needs_setup() {
+        assert!(needs_setup(&Failure::error(FailureKind::NotSetUp, "Codex isn't set up")));
+        assert!(needs_setup(&rpc(AUTH_REQUIRED, "Authentication required", None)));
+        assert!(!needs_setup(&Failure::error(FailureKind::Exited, "agent process exited")));
+        assert!(!needs_setup(&rpc(-32603, "Internal error", Some("overloaded"))));
+        assert!(!needs_setup(&anyhow::anyhow!("anything else")));
     }
 
     #[test]

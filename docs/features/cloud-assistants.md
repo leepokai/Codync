@@ -37,6 +37,11 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Cloudflare Worker turns into "update
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
   ask every online computer when none is named; the rest need `computer`.
+- **Tasks**: a client that declares the MCP Tasks extension on a call gets a task for a queued `message_bot` (it
+  completes with the reply letter) and for the worker tools that start work. It follows the task with `tasks/get`, or
+  with `subscriptions/listen`, which streams `notifications/tasks` over SSE while the account's relay Durable Object
+  stays hibernatable, fed by `assistant.task` frames the host pushes when tasks change. Others keep `check_inbox`:
+  [MCP access: tasks](mcp-access.md#tasks).
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
   (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label; a call from a cloud too old to say
   which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
@@ -165,6 +170,8 @@ pass on both instances. A local check of a deployment:
   getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
   `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
   called `cloud`.
+- `cloud/test/assistant.test.ts` (tasks): ids named for their computer, `tasks/get`/`update`/`cancel`, `-32021`, a
+  listen stream ended by a pushed completion.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`
   (code `424242`), assistants on; an OAuth client run with the dev test client "Codync MCP e2e" (public, redirect
   `http://127.0.0.1:8976/callback`) signed in on Clerk's page, got an `at+jwt` for `https://dev-mcp.codync.dev/mcp`,
@@ -180,7 +187,7 @@ assistant: [plan](../plans/cloud-assistant-addresses.md).
 | Hosts before 2.28.0 don't answer (`assistant.call` is ignored, the call times out after 10 s) | the host side ships in 2.28.0 |
 | Only computers in the account that use the Codync relay; a private relay has no accounts | by design: the account is how the cloud knows whose computer it is |
 | No hidden bots or groups | the same visibility rule as `list_bots` for bots |
-| No callback when a reply is ready | MCP can't wake a hosted assistant; it calls `check_inbox` |
+| No callback when a reply is ready, except to a client that listens to its task | MCP can't wake a hosted assistant; it calls `check_inbox`, polls `tasks/get`, or holds a `subscriptions/listen` stream ([tasks](mcp-access.md#tasks)) |
 | Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([plan](../plans/cloud-assistant-addresses.md) §2) |
 | A bot on another computer can't write to an assistant | by design: a letter waits where it was written |
 | A session's letter to an assistant can be answered only until the host restarts | the link is kept in memory; persist it if that loses answers in practice |

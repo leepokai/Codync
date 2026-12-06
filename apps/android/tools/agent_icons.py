@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerates the Android agent and cloud provider logos from the desktop app's one-color SVGs.
 
-Each `apps/desktop/src/renderer/assets/agents/<registry>.svg` made only of paths becomes
+Each `apps/desktop/src/renderer/assets/agents/<registry>.svg` made only of paths (and square-cornered rects) becomes
 `app/src/main/res/drawable/agent_<registry>.xml` (tinted at runtime, as the iOS template images
 are); logos with other shapes fall back to the terminal glyph. Also writes `AgentIcons.kt`, the
 `agentIconRes("claude-acp")` lookup. The same for `assets/providers/<id>.svg`: `provider_<id>.xml`
@@ -54,17 +54,28 @@ def compact(d: str, size: float) -> str:
     return "".join(out)
 
 
+def path_data(shape: ET.Element) -> str | None:
+    """A path's `d`, or a square-cornered rect as one; None for any other shape."""
+    tag = shape.tag.removeprefix(SVG)
+    if tag == "path":
+        return shape.attrib["d"]
+    if tag == "rect" and not {"rx", "ry"} & shape.attrib.keys():
+        x, y, w, h = (float(shape.get(name, "0")) for name in ("x", "y", "width", "height"))
+        return f"M{x:g} {y:g}h{w:g}v{h:g}h{-w:g}z"
+    return None
+
+
 def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
     root = ET.parse(svg).getroot()
     shapes = [e for e in root.iter() if e is not root and e.tag.removeprefix(SVG) not in IGNORED]
-    if not shapes or any(e.tag.removeprefix(SVG) != "path" or "transform" in e.attrib for e in shapes):
+    if not shapes or any(path_data(e) is None or "transform" in e.attrib for e in shapes):
         return None
     x, y, w, h = (float(v) for v in root.attrib["viewBox"].replace(",", " ").split())
     body = []
     for path in shapes:
         fill = path.get("fill", root.get("fill", "black"))
         stroke = path.get("stroke", root.get("stroke", "none"))
-        attrs = [f'android:pathData="{compact(path.attrib["d"], max(w, h))}"']
+        attrs = [f'android:pathData="{compact(path_data(path), max(w, h))}"']
         if fill != "none":
             attrs.append('android:fillColor="#FF000000"')
             if path.get("fill-rule", root.get("fill-rule")) == "evenodd":

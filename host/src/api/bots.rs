@@ -6,7 +6,7 @@ use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -140,13 +140,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             } else if name == work::ask_chat::TOOL {
                 work::ask_chat::ask(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
-                crate::chat::profile::call(hub, bot, name, &b["arguments"]).await?
+                // A group chat's call changes its bot, as one from the bot's own chat does.
+                crate::chat::profile::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
             } else if name == crate::chat::decision::TOOL {
                 crate::chat::decision::ask(hub, bot, &b["arguments"]).await?
             } else if name == crate::chat::skills::TOOL {
-                crate::chat::skills::call(hub, bot, &b["arguments"]).await?
+                crate::chat::skills::call(hub, &work::chat_owner(hub, bot), &b["arguments"]).await?
             } else if crate::chat::fallbacks::TOOLS.contains(&name) {
-                crate::chat::fallbacks::call(hub, bot, name, &b["arguments"]).await?
+                crate::chat::fallbacks::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
             } else if crate::chat::artifacts::TOOLS.contains(&name) {
                 crate::chat::artifacts::call(hub, bot, name, &b["arguments"]).await?
             } else if crate::dev_servers::TOOLS.contains(&name) {
@@ -165,7 +166,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             // An outside app's token, when the session brought one (`codync-host mcp network --token`).
             let token = b["mcpToken"].as_str();
-            crate::chat::team::assistant::local_call(hub, &caller, token, str_arg(&b, "name")?, &b["arguments"]).await?
+            // Whether its client takes tasks on this call (the Tasks extension), as its MCP server says.
+            let shape = crate::chat::team::control::tasks::Shape::of(b["tasks"] == true);
+            let (name, args) = (str_arg(&b, "name")?, &b["arguments"]);
+            crate::chat::team::assistant::local_call(hub, &caller, token, name, args, shape).await?
         }
         // The turn tier: a coding agent's hook asks whether letters wait (`codync-host network hook`).
         "networkHook" => {
@@ -208,25 +212,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Its files, uploaded to that bot (or the box) first.
             let uploads: Vec<String> = attachment_ids(&b).into_iter().map(str::to_owned).collect();
             let (hub, owner) = (hub.clone(), bot.clone());
-            // Plan first: a plan thread, which reads and plans with the user (`chat::work::plan`).
-            let plan = b["plan"] == true;
-            // A plan's first message is its topic alone: files go to it once it opens.
-            ensure!(!plan || uploads.is_empty(), "a plan thread starts with words only: attach files once it opens");
-            let id = tokio::task::spawn_blocking(move || {
-                if plan {
-                    let opening = work::plan::Opening {
-                        title: text.clone(),
-                        brief: text,
-                        context: None,
-                        setup,
-                        via: work::plan::Via::NewThread,
-                    };
-                    work::plan::open(&hub, &owner, opening)
-                } else {
-                    work::add_thread(&hub, &owner, &text, &uploads, setup)
-                }
-            })
-            .await??;
+            let id =
+                tokio::task::spawn_blocking(move || work::add_thread(&hub, &owner, &text, &uploads, setup)).await??;
             // The box a thread without a bot went to is named, so the app can show it.
             json!({"botId": bot, "taskId": id})
         }
@@ -447,7 +434,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `taskId`: to the thread of one of the bot's own tasks, where a running turn makes it wait as here.
             if let Some(task) = b["taskId"].as_str() {
                 if !b["replyTo"].is_null() || !b["call"].is_null() {
-                    return Err(work::ThreadRefused::error("unsupported", "a thread takes no quotes or calls".into()));
+                    return Err(work::ThreadRefused::error("unsupported", "a thread takes no quotes or calls"));
                 }
                 let hub = hub.clone();
                 let (bot, task, text, nonce) = (bot.to_owned(), task.to_owned(), text.to_owned(), nonce.to_owned());
@@ -546,7 +533,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `taskId`: the message waits in the thread of one of the bot's own tasks. The caller names the task,
             // never its thread.
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_thread_id(bot) {
+            if thread.is_none() && crate::store::is_side_id(bot) {
                 bail!("unknown bot");
             }
             let bot = thread.as_deref().unwrap_or(bot);
@@ -598,7 +585,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
             let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-            if thread.is_none() && (crate::store::is_thread_id(bot) || row.config.is_group()) {
+            if thread.is_none() && (crate::store::is_side_id(bot) || row.config.is_group()) {
                 bail!("only a bot's own chat or a task's thread can be rewound");
             }
             if method == "rewindPoint" {

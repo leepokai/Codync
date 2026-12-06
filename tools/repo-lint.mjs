@@ -28,6 +28,11 @@ export const CHECKS = [
     message: 'CLAUDE.md and AGENTS.md hold only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (CLAUDE.md, keeping this file short).',
   },
   {
+    name: 'agent-brands',
+    run: (src) => brandDrift(src),
+    message: "Keep the agents' brand tables the same (ids, colors, gradient stops and directions) in desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift` and Android `AgentIcon.kt`, each row written like the table's others (docs/design/visual-language.md#agent-logos).",
+  },
+  {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
@@ -37,6 +42,49 @@ export const CHECKS = [
 ]
 
 const SUPPRESS = String.raw`@Suppress(Lint)?\(`
+
+/** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
+const DEFAULT_DIRECTION = 'bottomLeading>topTrailing'
+const lowerFirst = (word) => word[0].toLowerCase() + word.slice(1)
+/** CSS `to top right` as `bottomLeading>topTrailing`. */
+const cssDirection = (to) => {
+  const words = to.replace(/^to /, '').split(' ')
+  const flip = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }
+  const point = (vertical, side) => {
+    const horizontal = side && (side === 'left' ? 'leading' : 'trailing')
+    return vertical ? vertical + (horizontal ? horizontal[0].toUpperCase() + horizontal.slice(1) : '') : horizontal
+  }
+  const vertical = words.find((w) => w === 'top' || w === 'bottom')
+  const side = words.find((w) => w === 'left' || w === 'right')
+  return `${point(vertical && flip[vertical], side && flip[side])}>${point(vertical, side)}`
+}
+/** `#D97757`, `0xD97757` and `0xFFD97757` all as `D97757`. */
+const hexes = (list) => list.split(',').map((c) => c.trim().slice(-6).toUpperCase())
+/** Each brand as `id color [stops direction]`. */
+const brandRows = (text, pattern, row) => [...text.matchAll(pattern)].map((m) => {
+  const { id, color, stops, direction } = row(m)
+  return [id, hexes(color)[0], ...(stops ? [hexes(stops).join(','), direction] : [])].join(' ')
+})
+const BRAND_TABLES = {
+  'apps/desktop/src/renderer/components/agent-brands.ts': (text) => brandRows(text,
+    /^\s*'?([\w-]+)'?: \{ color: '(#\w+)'(?:, gradient: 'linear-gradient\((to [a-z ]+), ([^)]+)\)')? \},?$/gm,
+    ([, id, color, to, stops]) => ({ id, color, stops, direction: to && cssDirection(to) })),
+  'apps/ios/Kit/Sources/CodyncKit/Design/AgentBrand.swift': (text) => brandRows(text,
+    /"([\w-]+)": AgentBrand\(color: (0x\w+)(?:, gradient: \[([^\]]+)\](?:, start: \.(\w+), end: \.(\w+))?)?\)/g,
+    ([, id, color, stops, start, end]) => ({ id, color, stops, direction: start ? `${start}>${end}` : DEFAULT_DIRECTION })),
+  'apps/android/app/src/main/kotlin/com/codync/android/AgentIcon.kt': (text) => brandRows(text,
+    /"([\w-]+)" to AgentBrand\((0x\w+)(?:, listOf\(([^)]+)\)(?:, Direction\.(\w+))?)?\)/g,
+    ([, id, color, stops, direction]) => ({ id, color, stops, direction: direction ? direction.split(/To(?=[A-Z])/).map(lowerFirst).join('>') : DEFAULT_DIRECTION })),
+}
+
+/** The brands a table has and another lacks, as `file: row`, once any of the tables changes. */
+const brandDrift = (src) => {
+  const files = Object.keys(BRAND_TABLES)
+  if (!src.files(files).length) return []
+  const tables = files.map((file) => new Set(BRAND_TABLES[file](src.read(file))))
+  const unread = files.filter((_, i) => !tables[i].size).map((file) => `${file}: no brand rows read`)
+  return unread.length ? unread : files.flatMap((file, i) => [...tables[i]].filter((row) => tables.some((other) => !other.has(row))).map((row) => `${file}: ${row}`))
+}
 
 /** Kotlin suppressions with no `//` reason on their own line or the line above. */
 const suppressWithoutReason = (src) => {

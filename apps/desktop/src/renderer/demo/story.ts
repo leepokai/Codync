@@ -282,3 +282,26 @@ export function usage(now: number): Usage {
     ],
   }
 }
+
+/** Where each agent comes from on the demo Mac (`agentInstall`): Claude Code through its ACP build, Codex's own CLI. */
+export function agentInstall(backend: string) {
+  switch (backend) {
+    case 'claude':
+      return { cli: { path: '/opt/homebrew/bin/claude', version: '2.1.4', addedBy: 'computer' }, build: { id: 'claude-acp', version: '0.18.0', launch: 'download', downloaded: true }, runs: 'build' }
+    case 'codex':
+      return { cli: { path: '/opt/homebrew/bin/codex', version: '0.98.0', addedBy: 'computer' }, build: null, runs: 'cli' }
+    default:
+      return { cli: null, build: null, runs: null }
+  }
+}
+
+/** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
+export const screenStatus = {
+  permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
+}
+
+/** The paired devices (`devices`): the user's iPhone, paired with the QR code, on the MacBook Pro only. */
+export function devices(computer: DemoComputer, now: number) {
+  return computer === macBook ? [{ key: 'demo-iphone', name: 'iPhone', platform: 'ios', source: 'local', createdAt: now - 20 * 86_400_000, lastSeenAt: now - 5 * 60_000, connected: true }] : []
+}

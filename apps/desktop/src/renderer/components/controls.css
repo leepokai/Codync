@@ -170,6 +170,10 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-l);
 }
+/* Its outline in dashes, for what isn't counted or hasn't happened yet (threads outside a bot's seats, a follow-up). */
+.outlined-card.dashed {
+  border-style: dashed;
+}
 
 /* Labels too long for the width scroll sideways (from the first tab) rather than spill past both edges. As a scroll
    box in a column it would otherwise shrink to nothing under a long page. */

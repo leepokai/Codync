@@ -93,8 +93,6 @@ pub(crate) enum Unkept {
     ShimGone,
     /// No actor took it in time (the bot was deleted meanwhile).
     Unclaimed,
-    /// A routine run cut off by the restart is resumed instead.
-    Routine,
     /// The bot's actor resumes no turn.
     NotResumed,
     /// The host couldn't save the record as it stopped.
@@ -112,11 +110,11 @@ pub(crate) enum Unkept {
 pub(crate) enum Tie {
     /// A cloud computer's keeper grants, which end with the host.
     Grants,
-    /// A turn the next host wouldn't resume (a request from another bot, a group's, a routine's or a workflow's).
+    /// A turn the next host wouldn't resume (a group's, a workflow step's, one under a network rule's ceiling).
     NotResumable,
     /// A card or question waiting on the user.
     Card,
-    /// Another bot's request, a group or routine turn, or a workflow step it answers.
+    /// A group turn or a workflow step it answers.
     Request,
     Compaction,
     /// A turn the agent began by itself, which no prompt answer ends.
@@ -190,7 +188,6 @@ impl Unkept {
             Self::NoMark => "no_mark",
             Self::ShimGone => "shim_gone",
             Self::Unclaimed => "unclaimed",
-            Self::Routine => "routine",
             Self::NotResumed => "not_resumed",
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",

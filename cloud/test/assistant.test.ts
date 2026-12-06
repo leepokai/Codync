@@ -84,7 +84,7 @@ describe("discovery and sign-in", () => {
     const token = await oauthToken("user_init");
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     expect(init.body.result.protocolVersion).toBe("2025-06-18");
-    expect(init.body.result.capabilities).toEqual({ tools: {} });
+    expect(init.body.result.capabilities).toEqual({ tools: {}, extensions: { "io.modelcontextprotocol/tasks": {} } });
     expect((await rpc(token, "initialize", { protocolVersion: "1999-01-01" })).body.result.protocolVersion).toBe("2025-11-25");
     expect((await rpc(token, "ping")).body.result.resultType).toBe("complete");
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
@@ -324,6 +324,113 @@ describe("assistant addresses", () => {
     expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(403);
   });
 });
+
+describe("tasks (the Tasks extension)", () => {
+  const TASKS = { "io.modelcontextprotocol/clientCapabilities": { extensions: { "io.modelcontextprotocol/tasks": {} } } };
+  const HOST_TASK = "a".repeat(64);
+  const working = { taskId: HOST_TASK, status: "working", createdAt: "2026-12-07T00:00:00.000Z", lastUpdatedAt: "2026-12-07T00:00:00.000Z", ttlMs: 604800000, pollIntervalMs: 10000 };
+
+  it("answers a declaring client's work with a task named for its computer, and only a declaring one", async () => {
+    const token = await oauthToken("user_tasks");
+    const host = await owned("user_tasks", "desk");
+    const ws = await hostSocket(host);
+    const launch = rpc(token, "tools/call", { name: "thread_launch", arguments: { botId: "b", message: "go" }, _meta: TASKS });
+    const call = await answers(ws, { ok: true, result: { ...working, resultType: "task", statusMessage: "Thread started" } });
+    expect(call).toMatchObject({ tool: "thread_launch", tasks: true });
+    const task = (await launch).body.result;
+    expect(task).toMatchObject({ resultType: "task", status: "working", taskId: `${host.cid}.${HOST_TASK}` });
+
+    const plain = callTool(token, "thread_launch", { botId: "b", message: "go" });
+    expect(await answers(ws, { ok: true, result: { thread: { botId: "b", taskId: "t" } } })).toMatchObject({ tasks: false });
+    expect((await plain).result).toEqual({ thread: { botId: "b", taskId: "t" } });
+
+    const got = rpc(token, "tasks/get", { taskId: task.taskId, _meta: TASKS });
+    const asked = await answers(ws, { ok: true, result: { ...working, status: "completed", result: { content: [{ type: "text", text: "{}" }], isError: false } } });
+    expect(asked).toMatchObject({ tool: "tasks_get", args: { taskId: HOST_TASK } });
+    expect((await got).body.result).toMatchObject({ resultType: "complete", status: "completed", taskId: task.taskId });
+
+    const lost = rpc(token, "tasks/get", { taskId: task.taskId, _meta: TASKS });
+    await answers(ws, { ok: false, error: "Task not found: no such task of yours here, or it expired (code: not_found)" });
+    expect((await lost).body.error.code).toBe(-32602);
+    const cancel = rpc(token, "tasks/cancel", { taskId: task.taskId, _meta: TASKS });
+    expect(await answers(ws, { ok: true, result: {} })).toMatchObject({ tool: "tasks_cancel" });
+    expect((await cancel).body.result).toEqual({ resultType: "complete", _meta: expect.any(Object) });
+
+    // Not a task of this account's computers, or a client that didn't declare the extension.
+    expect((await rpc(token, "tasks/get", { taskId: `other.${HOST_TASK}`, _meta: TASKS })).body.error.code).toBe(-32602);
+    expect((await rpc(token, "tasks/get", { taskId: task.taskId })).body.error).toMatchObject({
+      code: -32021,
+      data: { requiredCapabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } } },
+    });
+    expect((await rpc(token, "server/discover", {})).body.result.capabilities.extensions).toEqual({ "io.modelcontextprotocol/tasks": {} });
+    ws.ws.close();
+  });
+
+  it("streams a task's changes as the host pushes them, and ends once it ended", async () => {
+    const token = await oauthToken("user_listen");
+    const host = await owned("user_listen", "desk");
+    const ws = await hostSocket(host);
+    const taskId = `${host.cid}.${HOST_TASK}`;
+    const opening = SELF.fetch(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 77, method: "subscriptions/listen", params: { _meta: TASKS, notifications: { taskIds: [taskId, "nope"] } } }),
+    });
+    const call = await answers(ws, { ok: true, result: { tasks: [working], gone: [] } });
+    expect(call).toMatchObject({ tool: "tasks_listen", args: { tasks: [HOST_TASK] } });
+    const res = await opening;
+    expect(res.headers.get("Content-Type")).toBe("text/event-stream");
+    const events = sse(res.body!);
+    const ack = await events.next();
+    expect(ack).toMatchObject({ method: "notifications/subscriptions/acknowledged", params: { notifications: { taskIds: [taskId] }, _meta: { "io.modelcontextprotocol/subscriptionId": 77 } } });
+    expect(await events.next()).toMatchObject({ method: "notifications/tasks", params: { taskId, status: "working" } });
+    ws.send({ t: "assistant.task", sub: call.args.sub, task: { ...working, status: "completed", lastUpdatedAt: "2026-12-07T00:01:00.000Z", result: { content: [] } } });
+    expect(await events.next()).toMatchObject({ method: "notifications/tasks", params: { taskId, status: "completed" } });
+    expect(await events.next()).toMatchObject({ id: 77, result: { resultType: "complete" } });
+    ws.ws.close();
+  });
+
+  it("passes a client's answers to its task's inputRequests on to the computer", async () => {
+    const token = await oauthToken("user_task_update");
+    const host = await owned("user_task_update", "desk");
+    const ws = await hostSocket(host);
+    const inputResponses = { card1: { action: "accept", content: { option: "Ship it" } } };
+    const update = rpc(token, "tasks/update", { taskId: `${host.cid}.${HOST_TASK}`, inputResponses, _meta: TASKS });
+    expect(await answers(ws, { ok: true, result: {} })).toMatchObject({ tool: "tasks_update", args: { taskId: HOST_TASK, inputResponses } });
+    expect((await update).body.result).toMatchObject({ resultType: "complete" });
+    ws.ws.close();
+  });
+
+  it("refuses a listen for tasks from a client that didn't declare the extension", async () => {
+    const token = await oauthToken("user_listen_plain");
+    const r = await rpc(token, "subscriptions/listen", { notifications: { taskIds: ["x"] } });
+    expect(r.body.error.code).toBe(-32021);
+  });
+});
+
+/** The JSON-RPC messages of an SSE stream, one at a time. */
+function sse(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return {
+    async next(): Promise<Json> {
+      for (;;) {
+        const end = buffer.indexOf("\n\n");
+        if (end >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const data = block.split("\n").find((l) => l.startsWith("data: "));
+          if (data) return JSON.parse(data.slice(6));
+          continue;
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("the stream ended");
+        buffer += decoder.decode(value, { stream: true });
+      }
+    },
+  };
+}
 
 describe("host calls", () => {
   it("time out when the host never answers (an older host ignores them)", async () => {

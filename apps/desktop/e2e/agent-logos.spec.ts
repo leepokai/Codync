@@ -40,6 +40,17 @@ test('bots on different agents show their logos until Show agent logos is turned
     await expect(row(claude).locator('.avatar-agent')).toBeVisible()
     await expect(row(codex).locator('.avatar-agent')).toBeVisible()
     await expect(row(group).locator('.avatar-agent')).toHaveCount(0)
+    // Logos keep their brand colors: Claude's orange, and ink for Codex's black mark.
+    await expect(row(claude).locator('.avatar-agent .agent-icon')).toHaveCSS('background-color', 'rgb(217, 119, 87)')
+    const codexLogo = row(codex).locator('.avatar-agent .agent-icon')
+    const ink = await codexLogo.evaluate((logo) => {
+      const probe = logo.parentElement!.appendChild(document.createElement('span'))
+      probe.style.background = 'var(--text)'
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    })
+    await expect(codexLogo).toHaveCSS('background-color', ink)
     // Screen readers hear the agent with the bot's name.
     await expect(row(codex)).toHaveAttribute('aria-label', new RegExp(`^${codex}, Codex`))
 

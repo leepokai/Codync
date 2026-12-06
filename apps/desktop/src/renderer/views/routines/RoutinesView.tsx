@@ -120,7 +120,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <Text size="body" weight="semibold" className="routines-title">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card follow-up-card">
+              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card dashed follow-up-card">
                 <IconSlot width={14} tone="secondary" className="follow-up-icon"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>

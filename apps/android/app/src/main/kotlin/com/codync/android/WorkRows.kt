@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
-import com.codync.android.core.ReplyThread
+import com.codync.android.core.GroupChat
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkAction
@@ -197,11 +197,11 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 }
 
 /**
- * One of the bot's group reply threads at work (desktop `ReplyRow`): its mark, the group symbol and the group's name
+ * One of the bot's group chats at work (desktop `GroupChatRow`): its mark, the group symbol and the group's name
  * (one of this computer's [bots]), what it does, its time, its ⓘ (it is outside the limit). Its card row opens the
  * group's chat, where its words and cards are.
  */
-@Composable internal fun ReplyRow(reply: ReplyThread, bots: List<Bot>) {
+@Composable internal fun GroupChatRow(reply: GroupChat, bots: List<Bot>) {
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WorkMark(reply.status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -210,7 +210,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
                 Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(replyLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(groupChatLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         reply.startedAt?.let { Elapsed(it) }
         OutsideLimitInfo()

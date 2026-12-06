@@ -144,7 +144,7 @@ impl Replies {
     }
 
     /// `asker`'s running requests (`request` only, when given), newest first.
-    pub(super) fn running_of(&self, asker: &str, request: Option<&str>) -> Vec<Value> {
+    pub(in crate::chat::team) fn running_of(&self, asker: &str, request: Option<&str>) -> Vec<Value> {
         let all = self.0.locked();
         all.iter()
             .rev()
@@ -161,11 +161,19 @@ impl Replies {
         running
     }
 
-    /// The request `request`, which ended, taken.
-    fn take(&self, request: &str) -> Option<Reply> {
+    /// Marks the running request `request` as ended in `status`, keeping it listed until its letter is posted (a
+    /// look meanwhile sees it, not a lost reply): its mailbox and the address its reply is from. `None` when it
+    /// isn't running (already ended or forgotten).
+    fn claim(&self, request: &str, status: RequestStatus) -> Option<(String, String)> {
         let mut all = self.0.locked();
-        let at = all.iter().position(|r| r.request == request)?;
-        Some(all.remove(at))
+        let r = all.iter_mut().find(|r| r.request == request && r.running())?;
+        r.status = status;
+        Some((r.mailbox.clone(), r.from.clone()))
+    }
+
+    /// The request `request`, whose letter is posted, forgotten.
+    fn take(&self, request: &str) {
+        self.0.locked().retain(|r| r.request != request);
     }
 }
 
@@ -184,15 +192,20 @@ pub(in crate::chat::team) fn cancelled(hub: &Hub, request: &str) {
 }
 
 fn ended(hub: &Hub, request: &str, status: RequestStatus, text: &str) {
-    let Some(reply) = hub.assistant.take(request) else { return };
-    let Some(to) = hub.network.sessions.by_key(&hub.store, &reply.mailbox) else {
+    let Some((mailbox, from)) = hub.assistant.claim(request, status) else { return };
+    post_reply(hub, request, status, text, &mailbox, &from);
+    hub.assistant.take(request);
+}
+
+fn post_reply(hub: &Hub, request: &str, status: RequestStatus, text: &str, mailbox: &str, from: &str) {
+    let Some(to) = hub.network.sessions.by_key(&hub.store, mailbox) else {
         // Its mailbox went meanwhile (a forgotten assistant or session): nobody is there to read it, nor its kind.
         tracing::info!(status = ?status, "a reply had no mailbox left to wait in");
         crate::analytics::network_session(hub, SessionAction::ReplyLost, AgentKind::Other);
         return;
     };
     let body = codync_agent::acp::truncate(if text.trim().is_empty() { "(no reply)" } else { text }, MAX_MESSAGE_BYTES);
-    let mail = Mail { status: Some(status), ..Mail::new(None, &reply.from, &body, Some(request)) };
+    let mail = Mail { status: Some(status), ..Mail::new(None, from, &body, Some(request)) };
     if let Err(error) = mailbox::post(hub, &to, mail) {
         tracing::warn!(error = format!("{error:#}"), "couldn't leave a reply in its mailbox");
         crate::analytics::network_session(hub, SessionAction::ReplyLost, to.kind);

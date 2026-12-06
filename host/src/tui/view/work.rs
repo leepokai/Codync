@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use super::super::app::{App, Background, Bot, Origin, ReplyThread, Source, WorkStatus, WorkTask, word};
+use super::super::app::{App, Background, Bot, GroupChat, Origin, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
@@ -127,14 +127,14 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
     }
 }
 
-/// A group reply thread's row on the Details page, on `base`: its mark, the group's name, what it does, its time.
+/// A group chat's row on the Details page, on `base`: its mark, the group's name, what it does, its time.
 pub(in crate::tui) fn reply_row(
     buf: &mut Buffer,
     inner: Rect,
     y: u16,
     (selected, base): (bool, Style),
     app: &App,
-    reply: &ReplyThread,
+    reply: &GroupChat,
 ) {
     let t = theme();
     let needs_you = reply.status == WorkStatus::NeedsYou;

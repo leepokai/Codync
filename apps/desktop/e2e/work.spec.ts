@@ -451,6 +451,18 @@ test("a thread the user started runs outside the limit and never gives way: the 
     // The user's thread runs outside the limit: under Threads with an info button that says so, holding no seat.
     const mine = row(details, 'Threads', 'Mine')
     await expect(mine).toBeVisible()
+    // Its card is the dashed one, below the seats' solid card.
+    await expect(mine.locator('xpath=..')).toHaveClass(/outlined-card dashed/)
+    await expect(row(details, 'Threads', 'Long job').locator('xpath=..')).not.toHaveClass(/dashed/)
+    // In light and dark alike its dashes show in the border colour.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const outline = await mine.locator('xpath=..').evaluate((el) => { const css = getComputedStyle(el); return { borderTopStyle: css.borderTopStyle, borderTopColor: css.borderTopColor } })
+      expect(outline.borderTopStyle).toBe('dashed')
+      expect(outline.borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+      await section(details, 'Threads').screenshot({ path: test.info().outputPath(`outside-${scheme}.png`) })
+    }
+    await page.emulateMedia({ colorScheme: null })
     await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
     await mine.getByRole('button', { name: 'Outside the thread limit' }).click()
     await expect(page.locator('.outside-info')).toContainText("doesn't take one of the bot's seats")
@@ -742,10 +754,8 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await section.getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
     await expect(start).toContainText(`New thread with ${name}`)
-    // What it runs on starts as the bot's own, each a chip in the box's row (and Plan first, off); how it is approved is
-    // in the model's panel.
-    await expect(start.locator('.thread-option')).toHaveCount(4)
-    await expect(start.getByRole('button', { name: 'Plan first' })).toHaveAttribute('aria-pressed', 'false')
+    // What it runs on starts as the bot's own, each a chip in the box's row; how it is approved is in the model's panel.
+    await expect(start.locator('.thread-option')).toHaveCount(3)
     await start.locator('.thread-option[title="Model"]').click()
     // A custom command lists no modes of its own: its permission control offers Codync's.
     const approval = page.locator('.model-picker-permissions')
@@ -1306,9 +1316,9 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
   try {
     botId = await openBot(page, name, 1)
     groupId = (await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [botId] })).bot.id
-    // The member's reply holds on `PAUSE:e2e` until released, so its reply thread is at work meanwhile.
+    // The member's reply holds on `PAUSE:e2e` until released, so its group chat is at work meanwhile.
     await api(page, 'send', { botId: groupId, text: 'PAUSE:e2e hello' })
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).map((r) => r.group), { timeout: 20_000 })
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: { group: string }[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).map((r) => r.group), { timeout: 20_000 })
       .toEqual([groupId])
 
     const details = await openDetails(page, 'Details')
@@ -1322,11 +1332,44 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
     await reply.locator('.work-row-open').click()
     await expect(page.locator('.roster-row', { hasText: groupName })).toHaveAttribute('aria-current', /.+/)
     release()
-    await expect.poll(async () => ((await api<{ bot: { replyThreads?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.replyThreads ?? []).length, { timeout: 20_000 }).toBe(0)
+    await expect.poll(async () => ((await api<{ bot: { groupChats?: unknown[] } }>(page, 'updateBot', { id: botId })).bot.groupChats ?? []).length, { timeout: 20_000 }).toBe(0)
   } finally {
     if (botId) { try { release() } catch { /* the folder may be gone */ } }
     if (groupId) await api(page, 'deleteBot', { botId: groupId }).catch(() => {})
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test('a bot with computer use and Manage the team takes routine runs and requests as tasks in its box, and its chat stays free', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  let botId: string | undefined
+  let senderId: string | undefined
+  try {
+    botId = await openBot(page, `Work boxed team e2e ${stamp}`, 3)
+    const { bot } = await api<{ bot: { computer: boolean; manageTeam: boolean } }>(page, 'updateBot', { id: botId, computer: true, manageTeam: true })
+    expect([bot.computer, bot.manageTeam]).toEqual([true, true])
+    senderId = (await workBot(page, `Work boxed sender e2e ${stamp}`)).id
+
+    // A routine's run is a thread of the box, not a turn of the chat.
+    const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Digest', instruction: HOLD, triggers: [{ type: 'webhook' }] })
+    await api(page, 'runRoutine', { botId, id: routine.id })
+    const details = await openDetails(page, 'Details')
+    await expect(row(details, 'Threads', 'Digest')).toBeVisible({ timeout: 20_000 })
+
+    // Another bot's request is a task of the box too, and the sender hears that the bot is working on it.
+    await api(page, 'send', { botId: senderId, text: `MESSAGE ${botId}|check the build ${HOLD}` })
+    await expect.poll(async () => (await botState(page, botId!)).work.some((t) => t.title !== 'Digest' && t.status === 'working'), { timeout: 20_000 }).toBe(true)
+    await expect.poll(async () => JSON.stringify((await api<{ entries: unknown[] }>(page, 'history', { botId: senderId, limit: 50 })).entries), { timeout: 20_000 })
+      .toContain('is working on it')
+
+    // Both work in threads while the chat answers.
+    await api(page, 'send', { botId, text: 'still there?' })
+    await expect(page.locator('.message.agent', { hasText: 'reply: still there?' })).toBeVisible({ timeout: 20_000 })
+  } finally {
+    await cleanUp(page, botId)
+    if (senderId) await api(page, 'deleteBot', { botId: senderId }).catch(() => {})
     await browser.close()
   }
 })

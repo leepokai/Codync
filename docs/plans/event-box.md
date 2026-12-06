@@ -236,7 +236,7 @@ from the text below:
 - **`retryWork`** on a routine's task runs the routine again (a new run, a new task, the old row gone); on a
   request's it is refused. **`stopWork` / `dropWork`** cancel the run or the request. `workFirst` is as for any task.
 - **Stop in the chat** stops neither: they are the box's now.
-- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat does: no
+- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat did: no
   fork and no chat so far, so it costs and sees what it did before (corrected after stage 3 first forked it). A
   request starts like any task.
 - **A request answered with exactly `(pass)`** gives the asking bot those words, as a turn in the chat did.

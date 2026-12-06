@@ -397,7 +397,7 @@ thread only; the bot's own settings don't change. The bot itself still doesn't s
 | `team` (`list_bots`, `message_bot`) | ✗ | ✗ | ✔ | ✔ (`message_bot` refused with why, as in the chat) |
 | `computer`, `manage` | when the bot has them | when the bot has them | when the bot has them | when the bot has them |
 
-The routine and request columns are the rules of `work.md`, "Other sources", written as a profile. The `computer` and `manage` row was ✗ for every source until threads got both, under the computer lock and the team lock ([how a thread's session begins](../features/work.md#how-a-threads-session-begins)); a bot with either still keeps its routine runs and requests in its chat (`work::boxed`).
+The routine and request columns are the rules of `work.md`, "Other sources", written as a profile. The `computer` and `manage` row was ✗ for every source until threads got both, under the computer lock and the team lock ([how a thread's session begins](../features/work.md#how-a-threads-session-begins)); since then a bot with either takes its routine runs and requests in its box too, like every bot.
 
 ### The tools, by name
 

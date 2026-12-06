@@ -52,7 +52,7 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
   return (
     <div className="bot-conversation">
       <ModalHeader title={tr(line?.data.text || 'Voice chat')} />
-      <div className="bot-conversation-scroll" ref={scroller}>
+      <div className="bot-conversation-scroll scroll-edges" ref={scroller}>
         <VStack className="bot-conversation-rows">
           {line ? <CallHeader botId={botId} line={line} /> : null}
           {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{error}</Text> : null}

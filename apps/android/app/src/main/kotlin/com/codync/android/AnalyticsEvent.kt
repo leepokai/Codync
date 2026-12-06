@@ -221,6 +221,10 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
+    data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
+        override val properties get() = mapOf("files" to JsonPrimitive(files))
+    }
     /** Find in a conversation opened (iOS `conversationFindOpened`). */
     data object ConversationFindOpened : AnalyticsEvent("conversation_find_opened")
     /** A search in the find bar settled: whether it found anything, never the text (iOS `conversationFindSearched`). */
@@ -240,6 +244,11 @@ internal sealed class AnalyticsEvent(val name: String) {
      *  (Group by computer off): 0 since its fix. */
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
+    }
+    /** The Threads list moved as a computer's first answer came after launch (iOS `threadListMovedOnOpen`). The `_without_copy`
+     *  causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet. */
+    data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {
+        override val properties get() = mapOf("cause" to cause.json)
     }
     /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
     data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
@@ -277,7 +286,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
         override val properties get() = mapOf("target" to target.json)
     }
-    /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
+    /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group reply thread. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
         override val properties get() = mapOf("kind" to kind.json)
@@ -292,11 +301,24 @@ internal sealed class AnalyticsEvent(val name: String) {
 internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
-internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
-/** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
+/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+/** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
+internal enum class ThreadListMove(override val wire: String) : CatalogValue {
+    StatusWithoutCopy("status_without_copy"), StatusSwitched("status_switched"), OlderWithoutCopy("older_without_copy");
+
+    companion object {
+        /** The first hello's switch ([now]) against the one the list opened sorted by ([shown], from the copy [cached]): null when they agree. */
+        fun status(shown: Boolean, cached: Boolean?, now: Boolean): ThreadListMove? =
+            if (shown == now) null else if (cached == null) StatusWithoutCopy else StatusSwitched
+
+        /** The first page since launch ([opening]) onto a list that listed none: null unless it brought rows. */
+        fun older(opening: Boolean, listed: Boolean, paged: Boolean): ThreadListMove? = OlderWithoutCopy.takeIf { opening && !listed && paged }
+    }
+}
 
 internal enum class NeedsYouTarget(override val wire: String) : CatalogValue { Thread("thread"), Card("card"), NoCard("no_card") }
 

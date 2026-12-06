@@ -484,15 +484,14 @@ export interface ThreadGroup<T> {
 }
 
 /**
- * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the plan threads (`plans`, whatever the grouping; one whose start card waits is under Needs you), then the groups `grouping`
+ * All bots' work as the Threads page lists it, newest first (or as `sort` says, inside each group): what needs the user on top, then the groups `grouping`
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
- * the order the computers come), then the rest. `keyOf` tells the bots apart.
+ * the order the computers come), then the rest. A plan thread is listed where its group puts it; inside a group its
+ * plans come after its other threads (`groupParts`). `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', byActivity = false, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
-  /** The plan threads that don't need the user, left out of every other section. */
-  plans: ThreadRowOf<T>[]
   groups: ThreadGroup<T>[]
   /** Grouped by status: each status group below Needs you with rows, in `STATUS_GROUPS`' order. */
   byStatus: { group: StatusGroup; rows: ThreadRowOf<T>[] }[]
@@ -506,8 +505,7 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
   const asks = (r: ThreadRowOf<T>) => r.task.status === 'needsYou' && r.shown
   const needsYou = rows.filter(asks).sort(newest)
-  const plans = rows.filter((r) => !asks(r) && isPlan(r.task)).sort(newest)
-  const rest = rows.filter((r) => !asks(r) && !isPlan(r.task)).sort(newest)
+  const rest = rows.filter((r) => !asks(r)).sort(newest)
   const groups = new Map<string, ThreadGroup<T>>()
   const recent: ThreadRowOf<T>[] = []
   const byStatus = STATUS_GROUPS.map((group) => ({ group, rows: grouping === 'status' ? rest.filter((r) => threadStatusGroup(r) === group) : [] }))
@@ -528,8 +526,17 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   }
   // A bot's group keeps the bot list's order, a computer's the computers'; the others come newest first, as their rows do.
   const ordered = grouping === 'bot' ? roster.map(botKey) : grouping === 'computer' ? roster.map((of) => `computer:${computerOf(of)}`) : null
-  const byBot = ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()]
-  return { needsYou, plans, groups: byBot, byStatus, recent }
+  const byBot = (ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()])
+    .map((g) => {
+      const { threads, plans } = groupParts(g.rows)
+      return { ...g, rows: [...threads, ...plans] }
+    })
+  return { needsYou, groups: byBot, byStatus, recent }
+}
+
+/** A Threads group's two parts: its threads, then its plan threads, which it lists apart under a small Plans heading. */
+export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {
+  return { threads: rows.filter((r) => !isPlan(r.task)), plans: rows.filter((r) => isPlan(r.task)) }
 }
 
 /** How a bot stands outside its chat, as the host says it (`bot.outside`); null from a host before it. */
@@ -562,7 +569,7 @@ export interface WorkSections {
   /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
   threads: WorkTask[]
   /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
-   * started), in the same order: the dashed **Outside the limit** card, with the bot's group reply threads. */
+   * started), in the same order: listed under Threads after those, with the bot's group reply threads. */
   outside: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
@@ -591,6 +598,13 @@ export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSect
     box: of('waiting'),
     recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
   }
+}
+
+/** Whether the Details show Threads: while the bot has work or a group reply thread (`replying`), and only with a row
+ * to show; threads that take no seat alone leave an unlimited bot no free row. */
+export function showsThreads({ threads, outside, box, free }: WorkSections, replying: boolean): boolean {
+  const running = threads.length + outside.length > 0 || replying
+  return (running || box.length > 0) && (running || free > 0)
 }
 
 const counted = (text: string, count: number, tr: Translate) => tr(text).replaceAll('{count}', () => String(count))

@@ -14,6 +14,8 @@ struct SlashCommand: Identifiable, Equatable {
     let title: String
     let detail: String
     let action: Action
+    /// The agent whose logo shows in place of `icon`: its own commands and skills come from it (`CommandIcon`).
+    var logo: String?
 
     var id: Action { action }
 
@@ -33,11 +35,11 @@ struct SlashCommand: Identifiable, Equatable {
 }
 
 extension AgentCommand.Source {
-    /// The symbol an agent's command of this source shows (docs/design/visual-language.md, "Slash commands").
-    var symbol: String {
+    /// The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its
+    /// logo (docs/design/visual-language.md, "Slash commands").
+    var symbol: String? {
         switch self {
-        case .command: "terminal"
-        case .skill: "doc.text"
+        case .command, .skill: nil
         case .plugin: "puzzlepiece.extension"
         case .mcp: "point.3.connected.trianglepath.dotted"
         }
@@ -104,9 +106,10 @@ enum SlashCommands {
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
         let agent = (bot.isGroup ? [] : bot.agentCommands.map {
-            SlashCommand(name: $0.name, icon: $0.source.symbol, title: $0.name,
+            SlashCommand(name: $0.name, icon: $0.source.symbol ?? "terminal", title: $0.name,
                          detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
-                         action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill))
+                         action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill),
+                         logo: $0.source.symbol == nil ? bot.runningAgent : nil)
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []

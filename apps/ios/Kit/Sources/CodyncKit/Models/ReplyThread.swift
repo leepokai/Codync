@@ -1,7 +1,8 @@
 import Foundation
 
 /// A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes none of the bot's seats and
-/// has no task. The bot's details list it under Outside the limit, a row that opens the group's chat.
+/// has no task. The bot's details list it under Threads, after the threads in its seats, as a row outside the limit that
+/// opens the group's chat.
 public struct ReplyThread: Codable, Identifiable, Hashable, Sendable {
     public enum Status: String, Codable, Sendable {
         case working, needsYou

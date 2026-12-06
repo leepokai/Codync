@@ -54,11 +54,11 @@ pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routin
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
-pub use tasks::thread_of_task;
 pub use tasks::{
     Approval, FromGroup, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
     working_threads,
 };
+pub use tasks::{thread_of_task, thread_works};
 pub use tell::Passed;
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,

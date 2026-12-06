@@ -16,7 +16,7 @@ export type SlashAction = { kind: 'side' } | { kind: 'new' } | { kind: 'plan' } 
 export interface SlashCommand {
   /** What follows the `/`. */
   name: string
-  /** The SF Symbol of where it comes from (docs/design/visual-language.md, "Slash commands"). */
+  /** The SF Symbol of where it comes from, or the agent's logo (`agentMark`) (docs/design/visual-language.md, "Slash commands"). */
   icon: string
   title: string
   detail: string
@@ -42,12 +42,24 @@ function readsMidText(hostVersion: string | undefined): boolean {
   return !hostVersion || !isBelow(hostVersion, MID_TEXT_SKILL_HOST)
 }
 
-/** The symbol of each source of the agent's commands. */
-const SOURCE_ICON: Record<AgentCommandSource, string> = {
-  command: 'terminal',
-  skill: 'doc.text',
+/** The symbol of each source of the agent's commands; the agent's own commands and skills show its logo (`agentMark`). */
+const SOURCE_ICON: Record<AgentCommandSource, string | null> = {
+  command: null,
+  skill: null,
   plugin: 'puzzlepiece.extension',
   mcp: 'point.3.connected.trianglepath.dotted',
+}
+
+const AGENT_MARK = 'agent:'
+
+/** The icon of a command from `agent` itself: its logo (CommandIcon.tsx draws it). */
+export function agentMark(agent: string): string {
+  return `${AGENT_MARK}${agent}`
+}
+
+/** The agent whose logo `icon` is, or null for an SF Symbol. */
+export function markedAgent(icon: string): string | null {
+  return icon.startsWith(AGENT_MARK) ? icon.slice(AGENT_MARK.length) : null
 }
 
 /**
@@ -75,7 +87,7 @@ function builtIn(bot: Bot, hostVersion: string | undefined, planThreads: boolean
 /** The commands the agent a bot runs on lists, each with its source's symbol. */
 function agentCommands(bot: Bot): SlashCommand[] {
   const agent = runningAgent(bot)
-  return bot.agentCommands.map((c) => ({ name: c.name, icon: SOURCE_ICON[sourceOf(c)], title: c.name, detail: c.description || (c.hint ?? ''), action: { kind: 'agent', agent, skill: c.skill === true } }))
+  return bot.agentCommands.map((c) => ({ name: c.name, icon: SOURCE_ICON[sourceOf(c)] ?? agentMark(agent), title: c.name, detail: c.description || (c.hint ?? ''), action: { kind: 'agent', agent, skill: c.skill === true } }))
 }
 
 /** A skill: Codync's, or one of the agent's own the host hands over by file. It counts later in the text too, as a chip. */

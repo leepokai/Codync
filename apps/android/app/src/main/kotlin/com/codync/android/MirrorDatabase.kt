@@ -8,6 +8,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.MirrorSnapshot
+import com.codync.android.core.OlderThreads
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
@@ -15,6 +16,9 @@ import java.io.File
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+
+/** The Threads list's last-known state a computer's mirror keeps between launches ([MirrorDatabase.threadList]). */
+data class ThreadListCopy(val botThreadStatus: Boolean?, val olderThreads: OlderThreads?)
 
 /** All entity writes, send reconciliation and the event cursor commit together. */
 class MirrorDatabase(context: Context, directory: File, computerId: String) :
@@ -197,6 +201,24 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         setMeta(db, "versions", versions)
     }
     @Synchronized fun receive(entries: List<Entry>) = transaction { db -> entries.forEach { writeEntry(db, it) } }
+
+    /** What the Threads list goes by before the computer's hello comes, as [saveThreadList] last kept it. */
+    @Synchronized fun threadList(): ThreadListCopy {
+        val db = readableDatabase
+        return ThreadListCopy(
+            meta(db, "botThreadStatus")?.toBooleanStrictOrNull(),
+            meta(db, "olderThreads")?.let { runCatching { OlderThreads.cached(WireJson.parseToJsonElement(it).jsonObject) }.getOrNull() },
+        )
+    }
+
+    /** Keeps *Show bot threads' status* and the older threads listed, so the next launch opens the list in this order. */
+    @Synchronized fun saveThreadList(copy: ThreadListCopy) = transaction { db ->
+        copy.botThreadStatus?.let { setMeta(db, "botThreadStatus", it.toString()) } ?: db.delete("meta", "k='botThreadStatus'", null)
+        copy.olderThreads?.let { setMeta(db, "olderThreads", it.encode().toString()) } ?: db.delete("meta", "k='olderThreads'", null)
+    }
+    /** Whether the mirror started over (another host's database, or its rev went back) since last asked: what the state holds of it goes too. */
+    @Synchronized fun tookReset(): Boolean = startedOver.also { startedOver = false }
+    private var startedOver = false
     @Synchronized fun rewind() = transaction { setMeta(it, "rev", "0") }
     @Synchronized fun save(send: PendingSend) = transaction { db ->
         writePending(db, send)
@@ -256,11 +278,12 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         entry.clientNonce?.takeIf { entry.kind == "user" && it.isNotEmpty() }?.let { db.delete("pending", "nonce=?", arrayOf(it)) }
     }
     private fun reset(db: SQLiteDatabase) {
+        startedOver = true
         decodedIcons = null
         decodedIconsRevision = null
         db.delete("bots", null, null)
         dropConversation(db)
-        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision')", null)
+        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads')", null)
     }
     private fun dropConversation(db: SQLiteDatabase) {
         listOf("entries", "history").forEach { db.delete(it, null, null) }

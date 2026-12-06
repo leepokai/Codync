@@ -79,7 +79,7 @@ message at once and brings it back if the host refuses. What each does on the ho
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
-text. Deleting a bot removes its drafts.
+text and its attached files. Deleting a bot removes its drafts, files included.
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped
@@ -94,8 +94,23 @@ text if an earlier send finishes later. Save failures leave text in the session
 and display an error. Desktop/iOS submission transfers the text to their existing
 message/outbox flow and clears only that destination's draft.
 
-Drafts are local to each client, not synchronized between devices. Attachment
-bytes are not persisted across restarts.
+Drafts are local to each client, not synchronized between devices.
+
+A draft's files are kept beside its text, by the same draft key, and go when it is sent,
+when they are removed from the box, or with the draft:
+
+- iOS: copies in the caches (`SharedStore.Context.draftFilesFolder`, per account context and computer, named by
+  file id), referenced from the `composerDraftFiles` map (`BotStore+DraftFiles.swift`); reopened ones are
+  memory-mapped, not read. Start over, Delete account and forgetting the computer erase them; signing in moves them with the drafts.
+- Desktop: the files' bytes in the window's IndexedDB (`codync-draft-files`, one record per account context,
+  computer and draft; `store/draft-files.ts`). They come back a moment after the window opens; files added
+  before that go after them.
+- Android: copies in the account's outgoing folder, named in the draft book (`DraftBook`, `AppStoreDrafts.kt`).
+- Terminal UI: the dropped paths themselves (the files stay where they are), in `tui-draft-files-<URL hash>.json`
+  next to the text.
+
+A kept file that is gone at the next start (iOS emptied its caches, the terminal's file was moved) or can't be read
+is left out of its draft, and `draft_files_restore_failed` counts it ([analytics events](../reference/analytics-events.md)).
 
 ## Verification
 

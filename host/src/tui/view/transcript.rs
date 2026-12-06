@@ -7,11 +7,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Outcome, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
+use super::avatar::{Mood, large, person};
 use super::buffer::u;
 use super::chat::with_bg;
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
-use super::style::{FACE, bot_color, face_style, person, spin, theme};
+use super::style::{bot_color, spin, theme};
 use super::time::clock;
 use super::usage::when_future;
 
@@ -116,8 +117,8 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     let t = theme();
     out.lines.push(Line::default());
     if !b.group {
-        for row in FACE {
-            out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(row, face_style(&b.color))]));
+        for row in large(&b.shape, &b.color, Mood::Idle) {
+            out.lines.push(Line::from([vec![Span::raw("  ")], row.spans].concat()));
         }
         out.lines.push(Line::default());
     }

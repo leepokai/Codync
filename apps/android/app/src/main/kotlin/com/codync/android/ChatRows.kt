@@ -221,18 +221,18 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, leading, marks) }
+            }) { UserText(entry.text, quote, openQuote, leading, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
 
 /** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
 @Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
-    marks: List<IntRange> = emptyList()) {
+    marks: List<IntRange> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
         if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CommandCapsule(leading.command, Modifier.alignByBaseline())
+            CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
             val lead = text.length - leading.rest.length
             if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
         } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)

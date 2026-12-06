@@ -33,7 +33,7 @@ export function BotTemplateView({ draft }: { draft: BotDraft }) {
   return (
     <VStack className="bot-template">
       <ModalHeader icon="square.on.square" title={tr(`Create template`)} subtitle={draft.name} />
-      <VStack gap={16} className="bot-template-body">
+      <VStack gap={16} className="bot-template-body scroll-edges">
         <Text size="body" tone="secondary">{tr(`Copy this bot’s settings to reuse as a template. Conversation history and conversation ID are excluded.`)}</Text>
         <div className="bot-template-code">
           <pre className="selectable">

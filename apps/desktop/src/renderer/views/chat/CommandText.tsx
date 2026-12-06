@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import { useStore } from '../../store/context'
 import { usePlugins } from '../marketplace/plugins'
 import { isGroup } from '@shared/models'
-import { Icon } from '../../components/Icon'
+import { CommandIcon } from './CommandIcon'
 import { capsuleShows, sentPieces } from './command-capsules'
 import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-commands'
 
@@ -30,7 +30,7 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
         const shown = capsuleShows(piece.name, capsules.get(piece.name))
         return (
           <span key={i} className="command-capsule" data-command={piece.name} data-icon={shown.icon} title={shown.tooltip}>
-            <span className="command-capsule-icon"><Icon name={shown.icon} size={12} /></span>
+            <span className="command-capsule-icon"><CommandIcon icon={shown.icon} size={12} /></span>
             <span>{shown.name}</span>
           </span>
         )

@@ -504,7 +504,7 @@ pub struct Sections<'a> {
     /// The threads that run now in the bot's seats: tasks that need the user, then the working ones.
     pub threads: Vec<&'a WorkTask>,
     /// The threads that run now outside its seats (`seat: false`: one the user or an outside app started), in the
-    /// same order: the Outside the limit section, with the bot's group reply threads.
+    /// same order: listed in Threads after the seated ones, each marked outside the limit.
     pub outside: Vec<&'a WorkTask>,
     /// What waits for a thread, in the order it will be taken.
     pub waiting: Vec<&'a WorkTask>,

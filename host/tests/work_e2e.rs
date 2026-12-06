@@ -367,6 +367,22 @@ async fn a_stopped_workflow_has_its_thread_asked_for_the_report() {
     );
 }
 
+/// Background work the agent lost track of (#774) is taken as a stop: no turn of its own follows, so the thread is
+/// asked for the report and its task doesn't stay in the background phase.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_lost_workflow_has_its_thread_asked_for_the_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review LOST").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
+    release(&host, &bot, "review");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert!(done["result"].as_str().is_some_and(|r| r.ends_with("Report after the stop")), "{done}");
+}
+
 /// A turn the agent begins by itself just as the thread's turn ends is part of it: the task ends once both have, with
 /// the agent's own turn's last message as the report.
 #[cfg(unix)]

@@ -303,7 +303,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
         // (`thread::message`, which holds the lock from there to the actor).
         let _g = hub.work.boxes.locked();
-        if tasks::of_thread(&tasks::load(&hub.store, bot), &thread).is_none() {
+        if !tasks::thread_works(&hub.store, bot, &thread) {
             hub.stop_actor(&thread);
         }
     }

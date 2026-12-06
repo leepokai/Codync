@@ -189,7 +189,7 @@ mod tests {
         ]);
         let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
-        // A plan takes no seat: it follows the threads in the seats, as the Details page's Outside the limit does.
+        // A plan takes no seat: it follows the threads in the seats, as on the Details page's Threads.
         assert_eq!(listed(&app), ["A", "w", "p"]);
         let rows = AllWork::rows(&app.roster());
         assert!(matches!(rows[2], AllWorkRow::Task(_, DetailRow::Plan(_))));

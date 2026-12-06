@@ -34,7 +34,8 @@ The renderer owns all state; closing the window hides it, so the menu bar keeps 
 HTTP to the host leaves from the main process (the loopback API has no CORS).
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
-`localStorage`, so switching conversations or restarting the app restores the exact text. Submitting clears only that conversation's draft. Drafts are
+`localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
+are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are
 cleared when the host identity changes or the bot is deleted. iOS and the TUI keep drafts the
 same way; the shared desktop behavior covers macOS and Linux.
 
@@ -74,7 +75,10 @@ The TUI connects to one host at a time, so it keeps its single roster.
   exist. With no online computer, the detail pane shows each profile's connection
   progress, failures, reconnect and host-key confirmation controls, plus local host
   install/retry actions. Manage computers stays reachable throughout. The computer
-  filter distinguishes connecting, attention, disconnected and opening states and
+  filter distinguishes connecting, attention, disconnected and opening states (an SSH
+  computer that connected before is listed with the other computers as Offline while it
+  reconnects, not as a pending profile; an Offline heading on any client has
+  Reconnect, `arrow.clockwise`, that tries at once with a spinner while it runs) and
   keeps local recovery actions reachable when a remote computer is already online.
   iOS uses direct/encrypted host connections, and the TUI connects to one host;
   neither manages desktop SSH profiles. Windows uses the native OpenSSH Client

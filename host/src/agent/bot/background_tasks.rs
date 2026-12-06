@@ -92,15 +92,15 @@ impl Actor {
         });
         // An end the adapter reports twice (with its output file the second time) is one.
         let Some(task) = ended else { return };
-        self.capture(task.kind, outcome(end));
+        self.capture(task.kind, end.as_str());
         self.idle_from_now();
         if self.turn.is_some() || self.runs_in_background() {
             return;
         }
-        // The agent hears nothing of a stop, so no turn of its own follows: the thread is asked for its report now.
-        // Otherwise the agent begins a turn by itself about what the work said, whose end is the report; if it
-        // doesn't within `own_turn_wait`, the host asks (`tend_background`).
-        if end == TaskEnd::Stopped && !self.held() {
+        // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
+        // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
+        // the report; if it doesn't within `own_turn_wait`, the host asks (`tend_background`).
+        if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
             work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundStopped);
         } else {
             self.own_turn_due = Some(Instant::now() + own_turn_wait());
@@ -151,7 +151,11 @@ impl Actor {
             r.message = None;
             r.session = session;
         });
-        let properties = json!({"agent": self.cfg.backend});
+        // A turn of the agent's own after its task ended: the task took a progress line as its report (the bug this
+        // property tracks).
+        let after_end =
+            self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
+        let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
     }
 
@@ -160,7 +164,7 @@ impl Actor {
     fn agent_turn_ended(&mut self, end: TaskEnd) {
         self.end_agent_turn(match end {
             TaskEnd::Completed | TaskEnd::Stopped => Ok(json!({"stopReason": "end_turn"})),
-            TaskEnd::Failed => Err(anyhow::anyhow!("its agent's turn failed")),
+            TaskEnd::Failed | TaskEnd::Lost => Err(anyhow::anyhow!("its agent's turn failed")),
         });
     }
 
@@ -217,14 +221,6 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
         TaskKind::Workflow => BackgroundKind::Workflow,
         TaskKind::Monitor => BackgroundKind::Monitor,
         _ => BackgroundKind::Other,
-    }
-}
-
-fn outcome(end: TaskEnd) -> &'static str {
-    match end {
-        TaskEnd::Completed => "completed",
-        TaskEnd::Failed => "failed",
-        TaskEnd::Stopped => "stopped",
     }
 }
 

@@ -25,12 +25,14 @@ import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, ty
 import { Observable } from '../lib/observable'
 import { hostHasSections } from '../lib/roster-sections'
 import { ComposerDrafts } from '@shared/composer-drafts'
+import { DraftFiles, indexedDbShelf } from './draft-files'
+import { analytics } from './analytics'
 import { canLoadHistory } from '@shared/mirror-window'
 import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
 import { trNow } from '../lib/tr-now.ts'
 import { ThreadTranscripts } from './thread-transcripts'
-import { OlderThreads } from './older-threads'
+import { OlderThreads, type OlderThread } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
 
 /** The first host where the user picks the lead and may delete it. */
@@ -99,6 +101,8 @@ export class BotMirror extends Observable {
   private threadTranscripts = new ThreadTranscripts()
   /** Ended threads from before the last day, listed on the Threads page (`hello.threadKeepDays` hosts). */
   readonly olderThreads = new OlderThreads(() => this.changed())
+  /** *Show bot threads' status* as the mirror last saved it: what the Threads list goes by until a hello comes. */
+  private cachedBotThreadStatus: boolean | undefined
   usage: Usage = { providers: [] }
   /** The agents' model lists this computer gave, by agent and login profile: a model picker opens on one at once. */
   private readonly modelLists = new Map<string, AgentModels>()
@@ -119,6 +123,8 @@ export class BotMirror extends Observable {
   recoveryCode: RecoveryCode | null = null
   historyComplete = new Set<string>()
   readonly composerDrafts: ComposerDrafts
+  /** The files of each draft, kept with it as its text is. */
+  readonly draftFiles: DraftFiles
   lastError: string | null = null
   /** Set when `lastError` must not open the generic failure dialog. */
   quietError = false
@@ -168,7 +174,28 @@ export class BotMirror extends Observable {
     this.computer = computer
     this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${JSON.stringify([contextId, computer.id])}`,
       () => this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.")))
+    this.draftFiles = new DraftFiles(indexedDbShelf(JSON.stringify([contextId, computer.id])),
+      (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
+      () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
     this.loadCache()
+  }
+
+  // MARK: drafts (text and files together)
+
+  /** A deleted bot's drafts: its chat's, artifacts' and threads'. */
+  protected forgetDrafts(botId: string) {
+    this.composerDrafts.removeBot(botId)
+    this.draftFiles.removeBot(botId)
+  }
+
+  protected clearDrafts() {
+    this.composerDrafts.clear()
+    this.draftFiles.clear()
+  }
+
+  protected retireDrafts() {
+    this.composerDrafts.retire()
+    this.draftFiles.retire()
   }
 
   // MARK: derived
@@ -212,9 +239,16 @@ export class BotMirror extends Observable {
   }
 
   /** Whether this computer's bot-started threads show their status marks: its switch, always on an older host, which
-   * has none and hides nothing, and hidden until its hello says which (the cache keeps no hello). */
+   * has none and hides nothing; before its hello, as the mirror last saved it, so the Threads list opens in its last
+   * order; else hidden. */
   get showsBotThreadStatus() {
-    return this.hello ? (this.hello.botThreadStatus ?? true) : false
+    return this.knownBotThreadStatus ?? false
+  }
+
+  /** *Show bot threads' status* as far as known (see `showsBotThreadStatus`); undefined while neither the hello nor the
+   *  mirror's copy says, which the cache keeps. */
+  private get knownBotThreadStatus() {
+    return this.hello ? (this.hello.botThreadStatus ?? true) : this.cachedBotThreadStatus
   }
 
   /** *Show bot threads' status* as the computer has it: switched here, or its `botThreadStatus` event (another device). */
@@ -272,6 +306,11 @@ export class BotMirror extends Observable {
   /** A Codync Cloud computer that's asleep, or on its way up: a connection or a message wakes it, so it isn't offline. */
   get isAsleep() {
     return this.connection.kind === 'computerOffline' && (this.isWaking || this.cloudHosting?.state === 'stopped' || this.cloudHosting?.state === 'stopping')
+  }
+
+  /** Can't be reached, and not because it's updating or asleep (or waking), which come back on their own (iOS `BotStore.isUnreachable`). */
+  get isUnreachable() {
+    return this.isOffline && !this.isUpdating && !this.isAsleep
   }
 
   /** The relay is waking this cloud computer (about 10 to 30 seconds): it's coming, not offline. Only the relay says so:
@@ -562,7 +601,9 @@ export class BotMirror extends Observable {
     try {
       const raw = localStorage.getItem(this.cacheKey)
       if (!raw) return
-      const cache = JSON.parse(raw) as { stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[] }
+      const cache = JSON.parse(raw) as {
+        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]
+      }
       this.cacheStamp = cache.stamp ?? ''
       this.hostId = cache.hostId ?? null
       this.rev = cache.rev
@@ -571,6 +612,9 @@ export class BotMirror extends Observable {
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
+      this.cachedBotThreadStatus = cache.botThreadStatus
+      // As saved, as the cached bots are: already read once, so nothing (`startedBy`) is lost to a second reading.
+      this.olderThreads.restore((cache.olderThreads ?? []).filter((t) => typeof t?.botId === 'string' && typeof t.id === 'string'))
     } catch (error) {
       console.warn('bot cache: unreadable, starting from the host', error)
     }
@@ -594,7 +638,11 @@ export class BotMirror extends Observable {
     const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => ({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads) }))
     // Saved partway through a refetch, the cache says so: the next launch begins it again.
     const stamp = this.refetched ? '' : this.cacheStamp ?? ''
-    const cache = { stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept }
+    const cache = {
+      stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept,
+      // The Threads list as it last read, so the next launch opens it in this order before the hello comes.
+      botThreadStatus: this.knownBotThreadStatus, olderThreads: this.olderThreads.shown,
+    }
     try {
       localStorage.setItem(this.cacheKey, JSON.stringify(cache))
     } catch (error) {

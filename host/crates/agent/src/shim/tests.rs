@@ -1,5 +1,5 @@
 use super::serve;
-use super::{Spec, sockets};
+use super::{Spec, sockets, valid_slice};
 use crate::acp::{Acp, Incoming};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -148,4 +148,28 @@ async fn an_agent_that_cant_start_says_why() {
     let spec = Spec { command: "true".into(), cwd: dir.join("missing").display().to_string(), env: vec![] };
     let error = serve::start(&spec, &dir.join("b.sock")).err().expect("no such folder");
     assert!(format!("{error:#}").contains("starting `true`"), "{error:#}");
+}
+
+#[test]
+fn only_slice_unit_names_are_valid_slices() {
+    let longest = format!("{}.slice", "a".repeat(249));
+    for good in ["codync-agents.slice", "user-agents.slice", "a:b_c.d.slice", &longest] {
+        assert!(valid_slice(good), "{good}");
+    }
+    let long = format!("{}.slice", "a".repeat(250));
+    for bad in ["", ".slice", "agents", "agents.service", "agents.slice --uid=0", "a/b.slice", "-a.slice", "a-.slice"]
+        .into_iter()
+        .chain(["a--b.slice", "-.slice", &long])
+    {
+        assert!(!valid_slice(bad), "{bad}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_slice_puts_the_shims_scope_in_it() {
+    let default = super::scope_args(None);
+    assert_eq!(default, ["--user", "--scope", "--quiet", "--collect", "--"]);
+    let sliced = super::scope_args(Some("codync-agents.slice"));
+    assert_eq!(sliced, ["--user", "--scope", "--quiet", "--collect", "--slice=codync-agents.slice", "--"]);
 }

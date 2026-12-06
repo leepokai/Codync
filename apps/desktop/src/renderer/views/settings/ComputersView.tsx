@@ -421,9 +421,11 @@ function AddRemoteComputer() {
     if (!link.trim() || busy) return
     setBusy(true)
     setError(null)
-    setError(await app.pairFromLink(link))
+    const problem = await app.pairFromLink(link)
+    setError(problem)
     setBusy(false)
-    if (!app.pendingPairLink) setLink('')
+    // A failed attempt keeps the link, so a typo or a temporary network problem can be retried without pasting again.
+    if (problem === null) setLink('')
   }
   return (
     <>

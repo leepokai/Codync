@@ -27,10 +27,12 @@ export function RemoteConnectView({ compact = false }: { compact?: boolean }) {
     if (!link.trim() || busy) return
     setBusy(true)
     setError(null)
-    // The pairing itself is the model's (`AppModel.pairFromLink`); this form only shows its outcome.
-    setError(await app.pairFromLink(link))
+    // The pairing itself is the model's (`AppModel.pairFromLink`); this form only shows its outcome. A failed
+    // attempt keeps the link so it can be corrected instead of pasted again.
+    const problem = await app.pairFromLink(link)
+    setError(problem)
     setBusy(false)
-    if (!app.pendingPairLink) setLink('')
+    if (problem === null) setLink('')
   }
 
   return (

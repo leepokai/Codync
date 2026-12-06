@@ -17,8 +17,6 @@ export interface Socket {
   send(text: string): void
   close(code?: number): void
   addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: { data?: unknown; code?: number }) => void): void
-  /** A WebSocket ping frame; the other end's pong is the answer. Absent on a fake that doesn't model it. */
-  ping?(): void
 }
 
 export interface ChannelSetup {
@@ -239,11 +237,22 @@ export class RelayChannel {
       // read as silent: the heartbeat is our own ping, and its answer is the sign of life. No JSON ping is sent —
       // a direct host closes on anything that isn't a frame.
       this.heartbeat = setInterval(() => {
-        if (Date.now() - this.heard > DIRECT_SILENCE) socket.close(BROKEN)
-        else if (socket.readyState === WebSocket.OPEN) {
-          this.heard = Date.now()
-          void socket.ping?.()
-        }
+        if (this.socket !== socket) return
+        // Only the computer's own answer proves the link is alive: a network that stops passing traffic leaves the
+        // socket OPEN, so sending would keep `heard` fresh while nothing arrives. `hello` is a real round trip
+        // through the encrypted frames, and it runs only while something uses the channel, so an idle one still lets
+        // go after `IDLE` (`settle`).
+        if (Date.now() - this.heard > DIRECT_SILENCE) return void socket.close(BROKEN)
+        if (socket.readyState !== WebSocket.OPEN) return
+        if (!this.calls.size && !this.subs.size) return
+        this.call('hello', {}, DIRECT_HEARTBEAT).then(
+          () => {
+            if (this.socket === socket) this.heard = Date.now()
+          },
+          () => {
+            if (this.socket === socket) socket.close(BROKEN)
+          },
+        )
       }, DIRECT_HEARTBEAT)
     } else {
       this.heartbeat = setInterval(() => {

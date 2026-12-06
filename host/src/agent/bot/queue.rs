@@ -237,9 +237,8 @@ impl Actor {
                 self.settle_chain(&old).await;
             }
             Cmd::Shutdown => {
-                // A restart keeps the rest of the queue for the next start, but a hop-review wake whose bot never heard
-                // it is rolled back here: an approval its permit, a clarification the lead's next ask. The actor ends,
-                // so nothing else would ever take them.
+                // The actor ends here and its queue goes with it, so no queued work is replayed. A hop-review wake it
+                // never heard is rolled back first: an approval its permit, a clarification the lead's next ask.
                 let wakes: Vec<(u64, bool)> = self
                     .queue
                     .iter()

@@ -313,6 +313,28 @@ fn destination_of(to: &Target) -> String {
     format!("{}:{}", to.network, to.address)
 }
 
+/// Both `review_or_refuse` and `claim_approved_send` must be given the same string, and it must name the network:
+/// the same address on another network is enough to make it a different letter.
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+    use codync_network::Address;
+
+    #[test]
+    fn the_destination_names_the_network_and_the_address() {
+        let on = |network: &str| Target {
+            network: network.into(),
+            address: Address { agent: "ada".into(), computer: "desk".into() },
+        };
+        assert_eq!(destination_of(&on("home")), "home:ada@desk");
+        assert_ne!(
+            destination_of(&on("home")),
+            destination_of(&on("office")),
+            "the same address on another network is a different bot"
+        );
+    }
+}
+
 /// One of this computer's bots asks a bot on another computer.
 pub(super) async fn message(
     hub: &Arc<Hub>,

@@ -267,10 +267,10 @@ impl Requests {
         hops: u8,
         message: &str,
         destination: &str,
-        require_on: bool,
+        only_if_on: bool,
     ) -> Option<u64> {
         let mut state = self.0.locked();
-        if (require_on && !state.review) || state.review_by_actor.contains_key(actor) {
+        if (only_if_on && !state.review) || state.review_by_actor.contains_key(actor) {
             return None;
         }
         state.next_refusal += 1;
@@ -450,22 +450,6 @@ impl Requests {
         true
     }
 
-    /// The approved retry never sent: the brake tripped, or its wake never queued. `refusal`'s permit is used up,
-    /// nothing is stamped, and that review opens again so the lead can approve anew. Keyed by refusal as well as
-    /// actor: a permit this actor holds for a *later* review is not this refusal's to spend. Answers whether it had
-    /// that permit.
-    pub fn spend_permit_unsent(&self, actor: &str, refusal: u64) -> bool {
-        let mut state = self.0.locked();
-        if state.permits.get(actor).is_none_or(|permit| permit.refusal != refusal) {
-            return false;
-        }
-        state.permits.remove(actor);
-        if let Some(review) = state.reviews.get_mut(&refusal) {
-            review.approved = false;
-        }
-        true
-    }
-
     /// The refusal `actor`'s current permit is for, when it has one that isn't stale.
     pub fn current_permit(&self, actor: &str) -> Result<u64> {
         let state = self.0.locked();
@@ -477,19 +461,15 @@ impl Requests {
     }
 
     /// Rolls back a hop-review wake that never reached its bot: an approval wake gives back its permit and opens its
-    /// review; a clarification wake lets the lead ask again. One refusal only.
+    /// review; a clarification wake lets the lead ask again. One refusal only. An approval whose permit was already
+    /// spent has nothing to give back and its review stays as it is: reopening it would let the lead approve a second
+    /// hop-1 send for a letter that already went.
     pub fn roll_back_unstarted(&self, refusal: u64, control: bool) {
         if control {
             self.abort_unsent_ask(refusal);
-            return;
+        } else {
+            self.revoke_matching_permit(refusal);
         }
-        let actor = {
-            let mut state = self.0.locked();
-            let Some(review) = state.reviews.get_mut(&refusal) else { return };
-            review.approved = false;
-            review.actor.clone()
-        };
-        self.spend_permit_unsent(&actor, refusal);
     }
 
     /// The refusal `actor`'s open review was opened as, for tests and diagnostics.
@@ -580,11 +560,16 @@ impl RequestState {
     }
 
     /// Drops every permit and opens the reviews those approvals closed: an approval with no permit left would
-    /// otherwise strand its chain on `approved = true` with nothing to spend.
+    /// otherwise strand its chain on `approved = true` with nothing to spend. Only the reviews a dropped permit
+    /// belonged to: one whose letter already went has no permit to give back, and reopening it would let the lead
+    /// approve a second hop-1 send for it.
     fn clear_permits(&mut self) {
+        let closed: Vec<u64> = self.permits.values().map(|permit| permit.refusal).collect();
         self.permits.clear();
-        for review in self.reviews.values_mut() {
-            review.approved = false;
+        for refusal in closed {
+            if let Some(review) = self.reviews.get_mut(&refusal) {
+                review.approved = false;
+            }
         }
     }
 
@@ -880,35 +865,55 @@ mod tests {
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
     }
 
-    /// Fix A: a permit spent unsent opens its own review again, and no other.
+    /// Fix A: a rollback keyed by refusal opens only that refusal's review, and an approval whose permit was already
+    /// spent keeps its review closed: reopening it would allow a second hop-1 send for a letter that already went.
     #[test]
-    fn spending_a_permit_unsent_opens_only_its_own_review() {
+    fn a_rollback_opens_only_its_own_review_and_not_one_already_spent() {
         let requests = Requests::default();
         requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
         let first = requests.open_review("a", 8, "one", "to").unwrap();
         requests.approve(first).unwrap();
         requests.user_message_started("a");
         let second = requests.open_review("a", 8, "two", "to").unwrap();
         requests.approve(second).unwrap();
 
-        // Spending the *first* refusal's permit must not take the second one, which the actor holds now.
-        assert!(!requests.spend_permit_unsent("a", first), "there is no permit of that refusal to spend");
-        assert!(!requests.revoke_matching_permit(first), "nor one to revoke");
+        // Rolling back the *first* refusal must not take the second one, which the actor holds now.
+        requests.roll_back_unstarted(first, false);
         assert_eq!(requests.take_permit("a"), Some(second), "the second permit is untouched");
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
+
+        // A permit already spent by a send that went: its rollback gives nothing back and leaves the review closed.
+        requests.start_turn("c", Turn::Chat(8));
+        let sent = requests.open_review("c", 8, "three", "to").unwrap();
+        requests.approve(sent).unwrap();
+        assert_eq!(requests.claim_approved_send("c", "c", None, "to", "three").unwrap(), Claimed::Ready(sent));
+        requests.roll_back_unstarted(sent, false);
+        assert!(requests.explain("c", sent, "why").is_err(), "a letter that already went is not approved again");
     }
 
-    /// Turning review off drops every approval and opens the reviews they closed, in one step.
+    /// Turning review off drops every approval and opens the reviews they closed, in one step. A review whose letter
+    /// already went keeps its closed state: there is no permit to give back, and reopening it would allow a second
+    /// hop-1 send.
     #[test]
     fn turning_review_off_opens_the_reviews_it_drops() {
         let requests = Requests::default();
         requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
+        // A second review whose letter has already gone: its permit is spent.
+        requests.start_turn("c", Turn::Chat(8));
+        let sent = requests.open_review("c", 8, "sent text", "to").unwrap();
+        requests.approve(sent).unwrap();
+        assert_eq!(requests.claim_approved_send("c", "c", None, "to", "sent text").unwrap(), Claimed::Ready(sent));
+
         requests.set_review_on(false);
-        assert_eq!(requests.take_permit("a"), None);
+        assert_eq!(requests.take_permit("a"), None, "the unspent approval's permit is gone");
+
         requests.set_review_on(true);
-        assert!(requests.explain("a", refusal, "why").is_ok(), "the review is open again, not stranded approved");
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the unspent review is open again, not stranded");
+        assert!(requests.explain("c", sent, "why").is_err(), "a letter that already went is not approved again");
     }
 
     /// Fix C: the approval is the SHA-256 of the excerpt the lead is shown, not of the whole body. Two letters that

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { isGroup } from '@shared/models'
-import { AgentIcon, agentTint } from '../../components/AgentIcon'
+import { AgentIcon } from '../../components/AgentIcon'
 import { AvatarWithStatus } from '../../components/Avatar'
 import { Button, DropdownMenu, Switch } from '../../components/Controls'
 import type { MenuItem } from '../../components/Menu'
@@ -345,7 +345,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
               ...providers.map((p) => ({
                 title: p.name,
                 verbatim: true,
-                leading: <AgentIcon registry={store.agentRegistry(p.id)} size={14} color={agentTint(store.agentRegistry(p.id))} />,
+                leading: <AgentIcon registry={store.agentRegistry(p.id)} size={14} />,
                 selected: p.id === chosenProvider?.id,
                 action: () => setProvider(p.id),
               })),

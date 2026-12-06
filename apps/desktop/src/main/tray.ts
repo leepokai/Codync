@@ -111,15 +111,18 @@ export class Tray {
         items.push({ label: this.tr('Copy host install command'), icon: this.symbol('square.on.square'), click: () => clipboard.writeText('brew install leepokai/codync/codync-host') })
         break
       case 'notInstalled':
-        items.push({ label: this.tr('Install host'), icon: this.symbol('arrow.down.circle'), click: () => void host.install() })
+        // A client-only app reports this state too (it manages no host), so it must not offer to install one.
+        if (!clientOnly) items.push({ label: this.tr('Install host'), icon: this.symbol('arrow.down.circle'), click: () => void host.install() })
         break
       case 'starting':
         items.push({ label: this.tr('Starting the host…'), enabled: false })
         break
       case 'failed':
         items.push({ label: this.tr(state.message), enabled: false })
-        items.push({ label: this.tr('Restart host'), icon: this.symbol('arrow.clockwise.circle'), click: () => host.restart() })
-        items.push({ label: this.tr('Open log'), icon: this.symbol('list.bullet.rectangle'), click: () => void shell.openPath(host.logPath) })
+        if (!clientOnly) {
+          items.push({ label: this.tr('Restart host'), icon: this.symbol('arrow.clockwise.circle'), click: () => host.restart() })
+          items.push({ label: this.tr('Open log'), icon: this.symbol('list.bullet.rectangle'), click: () => void shell.openPath(host.logPath) })
+        }
         break
       case 'running':
         if (s?.approval) {

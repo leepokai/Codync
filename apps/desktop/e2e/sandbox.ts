@@ -482,3 +482,11 @@ export async function setViewport(cdp: CDPSession, width: number, height: number
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await new Promise((done) => setTimeout(done, settleMs))
 }
+
+/** A bot's or a group's Limits card, in `scope` (the page by default). */
+export const limitsCard = (page: Page, scope: Page | Locator = page) =>
+  scope.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+
+/** A bot's limits as the host has them: an update that changes nothing answers with the bot. */
+export const botLimits = async (page: Page, botId: string) =>
+  (await api<{ bot: { limits?: Record<string, { on: boolean; at: number }> } }>(page, 'updateBot', { id: botId })).bot.limits

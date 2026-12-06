@@ -1,5 +1,14 @@
 use super::*;
 
+/// `app` drawn on a `width` × `height` terminal, one string per row.
+fn screen_rows(app: &mut App, width: u16, height: u16) -> Vec<String> {
+    use ratatui::{Terminal, backend::TestBackend};
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    terminal.draw(|frame| crate::tui::view::draw(frame, app)).expect("draw");
+    let cells = terminal.backend().buffer().content();
+    cells.chunks(usize::from(width)).map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect()).collect()
+}
+
 #[tokio::test]
 async fn routines_keep_the_chat_draft_until_the_user_returns_to_chat() {
     use crate::tui::manage::DetailsPage;
@@ -292,7 +301,6 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
 
 #[tokio::test]
 async fn the_settings_form_scrolls_to_keep_the_focused_field_in_sight() {
-    use ratatui::{Terminal, backend::TestBackend};
     let mut app = test_app();
     app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "backend": "claude"})).expect("valid bot"));
     app.selected = Some("b".into());
@@ -300,9 +308,7 @@ async fn the_settings_form_scrolls_to_keep_the_focused_field_in_sight() {
     let mut drawn = |field: usize| {
         let Some(Overlay::Form(f)) = app.overlays.last_mut() else { panic!("the editor opens") };
         f.field = field;
-        let mut terminal = Terminal::new(TestBackend::new(100, 44)).expect("terminal");
-        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
-        terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>()
+        screen_rows(&mut app, 100, 44).concat()
     };
     assert!(!drawn(0).contains("Skills"), "more fields than the form has rows");
     assert!(drawn(FIELDS.len() - 1).contains("Skills"), "scrolled to the focused one");
@@ -310,7 +316,6 @@ async fn the_settings_form_scrolls_to_keep_the_focused_field_in_sight() {
 
 #[tokio::test]
 async fn a_long_field_help_wraps_to_a_second_row() {
-    use ratatui::{Terminal, backend::TestBackend};
     let mut app = test_app();
     let bot = json!({"id": "b", "name": "B", "backend": "claude", "compaction": "early",
         "compactionTokens": {"min": 50_000, "max": 960_000, "step": 10_000, "presets": [100_000]}});
@@ -319,9 +324,7 @@ async fn a_long_field_help_wraps_to_a_second_row() {
     app.edit_bot();
     let Some(Overlay::Form(f)) = app.overlays.last_mut() else { panic!("the editor opens") };
     f.field = FIELDS.iter().position(|x| *x == Field::Compaction).expect("a compaction field");
-    let mut terminal = Terminal::new(TestBackend::new(100, 44)).expect("terminal");
-    terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
-    let drawn = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>();
+    let drawn = screen_rows(&mut app, 100, 44).concat();
     assert!(drawn.contains("50K–960K"), "the sizes one can type, after a description longer than a row");
 }
 
@@ -364,7 +367,6 @@ async fn an_open_thread_with_a_white_or_red_dot_is_marked_seen_once_and_amber_wa
 #[tokio::test]
 async fn install_is_offered_only_when_it_can_help() {
     use crossterm::event::{KeyCode, KeyEvent};
-    use ratatui::{Terminal, backend::TestBackend};
     let mut app = test_app();
     app.error = Some(crate::tui::net::NOT_INSTALLED.into());
     assert!(app.offers_install(), "no host here: installing starts one");
@@ -373,9 +375,7 @@ async fn install_is_offered_only_when_it_can_help() {
     assert!(!app.offers_install());
     app.on_key(KeyEvent::from(KeyCode::Char('I')));
     assert!(app.hint.is_none(), "I starts no install");
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
-    terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw roster");
-    let lines: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+    let lines = screen_rows(&mut app, 100, 30).concat();
     assert!(lines.contains("isn't yours"), "{lines}");
     assert!(!lines.contains("Press I"), "{lines}");
     app.on_this_computer = false;
@@ -387,7 +387,6 @@ async fn install_is_offered_only_when_it_can_help() {
 async fn the_approval_wait_limit_draws_off_then_after_its_minutes_and_sends_only_itself() {
     use crate::store::LimitKey;
     use crossterm::event::{KeyCode, KeyEvent};
-    use ratatui::{Terminal, backend::TestBackend};
     let mut app = test_app();
     let bot = json!({"id": "b", "name": "B", "backend": "claude", "limits": {"approvalWait": {"on": false, "at": 30}}});
     app.bots.insert("b".into(), Bot::parse(&bot).expect("valid bot"));
@@ -405,29 +404,26 @@ async fn the_approval_wait_limit_draws_off_then_after_its_minutes_and_sends_only
         }
         let changes = f.changes();
         app.overlays.push(Overlay::Form(f));
-        let mut terminal = Terminal::new(TestBackend::new(120, 44)).expect("terminal");
-        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
-        let rows = terminal
-            .backend()
-            .buffer()
-            .content()
-            .chunks(120)
-            .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect::<String>())
-            .collect::<Vec<_>>();
-        (rows.join("\n"), changes)
+        (screen_rows(&mut app, 120, 44), changes)
     };
     // The label column cuts the title (as it does other long limit titles); the help line under the form explains it.
+    let row = |screen: &[String]| {
+        screen
+            .iter()
+            .find(|l| l.contains("Decline unanswered appr"))
+            .cloned()
+            .unwrap_or_else(|| panic!("the limit's row:\n{}", screen.join("\n")))
+    };
     let (off, changes) = drawn(&[]);
-    let row = off
-        .lines()
-        .find(|l| l.contains("Decline unanswered appr"))
-        .unwrap_or_else(|| panic!("the limit's row:\n{off}"));
-    assert!(row.contains("○ On   ◉ Off"), "off until turned on: {row}");
-    assert!(off.contains("Work without you · An approval card nobody answers"), "its help line under the form");
+    let off_row = row(&off);
+    assert!(off_row.contains("○ On   ◉ Off"), "off until turned on: {off_row}");
+    assert!(
+        off.concat().contains("Work without you · An approval card nobody answers"),
+        "its help line under the form"
+    );
     assert_eq!(changes, json!({}));
     let (on, changes) = drawn(&[KeyCode::Char(' '), KeyCode::Right]);
-    let row =
-        on.lines().find(|l| l.contains("Decline unanswered appr")).unwrap_or_else(|| panic!("the limit's row:\n{on}"));
+    let row = row(&on);
     assert!(row.contains("◉ On   ○ Off   After ‹ 35 min ›"), "on, its minutes one step up: {row}");
     assert_eq!(changes, json!({"limits": {"approvalWait": {"on": true, "at": 35}}}), "only the one changed");
 }

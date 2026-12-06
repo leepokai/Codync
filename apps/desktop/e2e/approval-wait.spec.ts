@@ -1,10 +1,7 @@
-import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, openDetails, useEnglish } from './sandbox.ts'
+import { test, expect } from '@playwright/test'
+import { api, attach, botLimits as limits, echoBot, limitsCard, openDetails, useEnglish } from './sandbox.ts'
 
 useEnglish()
-
-type Limits = Record<string, { on: boolean; at: number }>
-const limits = async (page: Page, botId: string) => (await api<{ bot: { limits?: Limits } }>(page, 'updateBot', { id: botId })).bot.limits
 
 // The bot's Limits → Work without you: Decline unanswered approvals is off and at 30 minutes until turned on; on, it
 // shows "After" with its minutes, steps by 5 between 5 and 240, and saves `limits.approvalWait` (docs/features/usage-limits.md).
@@ -17,7 +14,7 @@ test('Decline unanswered approvals turns on, steps its minutes and saves limits.
     expect((await limits(page, botId))?.approvalWait).toEqual({ on: false, at: 30 })
     await page.locator('.roster-row', { hasText: name }).click()
     const details = await openDetails(page, 'Settings')
-    const card = details.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const card = limitsCard(page, details)
     const decline = card.getByRole('switch').filter({ hasText: 'Decline unanswered approvals' })
     await decline.scrollIntoViewIfNeeded()
     await expect(decline).toContainText('An approval card nobody answers in this long is declined')

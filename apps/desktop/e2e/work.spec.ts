@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, limitsCard, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -1002,7 +1002,7 @@ test("a group's Limits section stops its room turns at the rounds the user picks
     const details = page.locator('.details-panel')
     if (!(await details.isVisible())) await page.locator('.title-pill').click()
     await details.locator('.details-members .member-row', { hasText: 'Add Member' }).click()
-    const limits = page.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const limits = limitsCard(page)
     const rounds = limits.getByRole('switch').filter({ hasText: 'Limit rounds' })
     await expect(rounds).toHaveAttribute('aria-checked', 'false')
     await expect(limits.getByRole('switch').filter({ hasText: 'Limit replies' })).toHaveAttribute('aria-checked', 'false')

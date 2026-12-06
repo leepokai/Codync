@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, appPage, attach, openPage } from './sandbox.ts'
+import { api, appPage, attach, limitsCard, openPage } from './sandbox.ts'
 
 type View = { networks: { id: string; name: string; rules: unknown[] }[]; sessions?: { address: string; tier: string; registry?: string }[] }
 
@@ -59,7 +59,7 @@ test("the Network page's Limits card turns on and steps the computer's session w
   try {
     await api(page, 'setSessionWakes', { on: false, at: 12 })
     await openPage(page, 'Network')
-    const limits = appPage(page).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const limits = limitsCard(page, appPage(page))
     const wakes = limits.getByRole('switch').filter({ hasText: 'Limit session wake-ups' })
     await expect(wakes).toHaveAttribute('aria-checked', 'false')
     await wakes.click()

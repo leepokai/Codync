@@ -416,7 +416,7 @@ fn default_shape() -> String {
     "blob".into()
 }
 
-/// kv key for the agent session of one of a bot's routine runs (`slot`: see `routines::session_slot`).
+/// kv key for the agent session of one of a bot's workflow steps (`slot`: see `workflows::session_slot`).
 pub fn run_session_key(bot_id: &str, slot: &str) -> String {
     format!("lane.session.{bot_id}@{bot_id}/{slot}")
 }

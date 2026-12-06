@@ -1,4 +1,4 @@
-//! The bot's ACP sessions: starting its agent, new/reopen, routine runs' sessions.
+//! The bot's ACP sessions: starting its agent, new/reopen, workflow steps' sessions.
 
 use super::fast_mode::Listing;
 use super::launch::{
@@ -28,13 +28,10 @@ impl Actor {
         mcp_names::avoid_clashes(agent, servers, &self.cfg.cwd, home, crate::agent::APP).await
     }
 
-    /// Which session the running turn uses: a routine run has one of its own (by its slot); everything else uses
+    /// Which session the running turn uses: a workflow step has one of its own (by its slot); everything else uses
     /// the main one.
     pub(super) fn slot(&self) -> Option<String> {
-        self.active_workflow
-            .as_deref()
-            .map(crate::workflows::session_slot)
-            .or_else(|| self.active_routine.as_deref().map(crate::routines::session_slot))
+        self.active_workflow.as_deref().map(crate::workflows::session_slot)
     }
 
     pub(super) fn session_for(&mut self, slot: Option<&str>) -> Option<String> {
@@ -69,11 +66,11 @@ impl Actor {
             self.hub.store.kv_delete(&key)
         };
         if let Err(error) = stored {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the routine run's session");
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the workflow step's session");
         }
     }
 
-    /// Slots of the routine runs that have a session (stored or loaded).
+    /// Slots of the workflow steps that have a session (stored or loaded).
     pub(super) fn run_slots(&self) -> Vec<String> {
         let prefix = run_session_key(&self.cfg.id, "");
         let mut slots: Vec<String> = self.run_sessions.keys().cloned().collect();
@@ -220,7 +217,7 @@ impl Actor {
         Ok(conn)
     }
 
-    /// `ensure_session` for the turn: a routine run's setup must end by its time limit, and setup cut short
+    /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
     /// mustn't leave the agent opening a session the host never learns of.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
         let Some(deadline) = self.routine_deadline else { return self.ensure_session(slot).await };
@@ -228,10 +225,10 @@ impl Actor {
         if setup.is_err() {
             self.drop_unanswered().await;
         }
-        setup.context("routine session setup timed out")?
+        setup.context("session setup timed out")?
     }
 
-    /// Makes sure the agent runs and `slot`'s session (main, or a routine run's) is live;
+    /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
     async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
         let profile = self.cfg.login_profile.as_deref();
@@ -456,7 +453,7 @@ impl Actor {
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
-    /// A routine's time limit cut a session request short. An agent that can resume stops, so a session it might
+    /// A time limit cut a session request short. An agent that can resume stops, so a session it might
     /// still open goes with its process; one that can't keeps running rather than lose the sessions it has.
     async fn drop_unanswered(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };

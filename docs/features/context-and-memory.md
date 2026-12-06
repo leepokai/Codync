@@ -326,9 +326,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
   that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
-  `via: "command"`; never a group's) cancels the running turn as Stop does (a routine's run in the chat too; tasks that
+  `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new
-  session, waiting routines each in their own, and running threads report into it. A handoff card still in draft is
+  session, and running threads report into it. A handoff card still in draft is
   withdrawn, so no summary of the old conversation is carried in. The chat gets a notice `{"text": "New session",
   "newSession": true}` (`Actor::new_session_line`), which every client draws as a divider (a hairline either side of
   the label; the terminal a `─` rule): the messages above it stay in sight, but the new start is marked at it

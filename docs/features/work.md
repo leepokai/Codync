@@ -822,10 +822,13 @@ the user's messages; the user's words reach the agent as written. Its approval a
 the box's chat, which the Threads page shows in the thread, as for any thread. Everything else is a thread the user
 started: it takes messages, can be stopped, steered and tried again, and reports to no chat.
 
-**Kept as turns in the chat, for now**: a bot with **computer use** or **Manage the team** on still takes its routine
-runs and requests in its chat (`work::boxed`), as it did when its threads had neither server. Its threads now have
-both, under the computer lock and the team lock; moving these runs and requests to the box, and deleting the chat's
-run and request turns, is a change of its own. Rooms keep their own path.
+**Every bot's runs and requests are tasks**: a bot with **computer use** or **Manage the team** on takes them in its
+box too, its threads having both under the computer lock and the team lock. The chat no longer runs a routine or
+answers a request as a turn of its own. A run or a request an older host left running in the chat is settled at the
+first start after the update: a run becomes a box run that lost its thread (`routines::from_the_chat`, then
+`sources::settle_runs`: `interrupted`, retried or offered a retry by its routine's rules), its chat turn isn't
+resumed and its session is let go; a request that was running fails as interrupted and one still waiting is sent
+again, into the box (`team::restart`). Rooms keep their own path.
 
 ## Memory
 
@@ -875,8 +878,7 @@ nothing in.
 Before anything changes, every config and routine it rewrites goes to `<data dir>/backups/bot-projects-<ms>.json`
 (logged). Per bot: its uploads move from `bots/<id>/uploads` into its own folder's `uploads` (`uploads::root`
 follows `workspace::is_managed`; one already there stays), each routine without a folder is stamped with the old
-`cwd` (so its runs keep working there, in a thread; not on a bot whose routines run in its chat, computer use or
-Manage the team on, which keep their tools and run at home), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
+`cwd` (so its runs keep working there, in a thread), the chat owes a recap of the session it leaves (as a folder move does: `owe_move`, read by
 `carry_in`), its sessions are let go, and the config is saved last. A failure is logged and the host starts; the
 next start finishes it. Groups, threads and the box of threads without a bot are left as they are; a working
 thread keeps its folder until its task ends. The harness's own memory and the Memory screen's Claude Code section
@@ -1412,7 +1414,7 @@ latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however
-old and not once its task ended (`market/agent_sign_in.rs`), a task's end and the restart rule, also for a run and a request (`mod.rs`), a source on the wire (`tasks.rs`), which bots keep runs in the chat (`sources.rs`), the waiting-tasks limit and the title and brief lengths (`tools.rs`), the prompts and the box's lines. Not
+old and not once its task ended (`market/agent_sign_in.rs`), a task's end and the restart rule, also for a run and a request (`mod.rs`), a source on the wire (`tasks.rs`), a bot's own work's source (`sources.rs`), the waiting-tasks limit and the title and brief lengths (`tools.rs`), the prompts and the box's lines. Not
 covered by a test: a reopened task's kept worktree becoming its folder again and a removed one's thread moving to the bot's folder end to end (the unit test covers the folder), a message to a task whose thread is on a task that followed it, a message that arrives as the task's turn ends (the lock that orders them), a real agent resuming a reopened session, a replaced brief carrying what waited, a worktree reused by a task that starts again, one inherited by a task that follows, a
 stopped task's worktree looked over, a task stopped while it waits for a sign-in ending its thread, a worktree's dev server and artifact, git failing, a real agent in a worktree, the host-start reclaim end to end (`tidy` spawning
 `tidy_orphans`, `pick_up` settling what `recheck` took),

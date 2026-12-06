@@ -40,6 +40,16 @@ export function parseLocal(value: string): number | null {
 }
 
 /**
+ * The instant a save is made for. A message already held for a time keeps that exact instant unless the user
+ * moved the picker: `datetime-local` holds whole minutes, so reading it back would move a 14:30:50 schedule to
+ * 14:30:00 - up to 59 seconds early, or under the 30-second floor on Save.
+ */
+export function savedTime(touched: boolean, picked: string, original?: number): number | null {
+  if (!touched && original !== undefined) return original
+  return parseLocal(picked)
+}
+
+/**
  * A host row that is still scheduled, but is not this draft. The sheet stays open and may bind that row's
  * revision for the next submit. A row that already fired or was cancelled is not this case.
  */

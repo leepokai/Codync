@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   nextSheetGeneration,
   parseLocal,
+  savedTime,
   scheduleClick,
   scheduleCloseFocus,
   scheduleFinalFocus,
@@ -154,6 +155,24 @@ test('a picker value is epoch milliseconds in this zone, and an incomplete one i
   assert.equal(parseLocal('2026-06-15T14'), null)
   assert.equal(parseLocal('2026-06-15T14:30'), new Date(2026, 5, 15, 14, 30, 0, 0).getTime())
   assert.equal(parseLocal('2026-13-40T99:99'), null)
+})
+
+test('a save keeps a held message’s own instant unless the user moves the picker', () => {
+  const stored = new Date(2026, 5, 15, 14, 30, 50, 0).getTime()
+  // The picker shows 14:30; reading that back would lose the 50 seconds.
+  const picked = '2026-06-15T14:30'
+  assert.equal(savedTime(false, picked, stored), stored, 'an edit to the words keeps the seconds')
+  assert.equal(
+    savedTime(true, picked, stored),
+    new Date(2026, 5, 15, 14, 30, 0, 0).getTime(),
+    'moving the picker takes the minute it names',
+  )
+  assert.equal(
+    savedTime(false, '2026-06-16T09:00', undefined),
+    new Date(2026, 5, 16, 9, 0, 0, 0).getTime(),
+    'a new schedule has no earlier instant to keep',
+  )
+  assert.equal(savedTime(true, '', stored), null, 'an incomplete pick is not a time, even over a held one')
 })
 
 test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {

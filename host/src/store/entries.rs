@@ -294,14 +294,16 @@ impl Store {
         logged("max turn", n).unwrap_or(0)
     }
 
-    /// The turn the chat is on: [`Self::max_turn`] without the queued messages, which already hold the turns after
-    /// it. What every client takes as the running turn, so an aside (`chat::side`) stamped with it moves nothing.
+    /// The turn the chat is on: [`Self::max_turn`] without the messages that haven't gone out, which already hold
+    /// the turns after it - a queued one, and a scheduled one (`save_scheduled` numbers it `max_turn + 1`). What
+    /// every client takes as the running turn, so an aside (`chat::side`) stamped with it moves nothing.
     pub fn live_turn(&self, bot_id: &str) -> i64 {
         let c = self.db.locked();
         let n = c.query_row(
             &format!(
                 "SELECT COALESCE(MAX(turn), 0) FROM entries
-                 WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued' AND {NOT_REMOVED}"
+                 WHERE bot_id = ?1 AND COALESCE(json_extract(data, '$.status'), '') NOT IN ('queued', 'scheduled')
+                 AND {NOT_REMOVED}"
             ),
             [bot_id],
             |r| r.get(0),
@@ -701,6 +703,28 @@ mod tests {
         assert_eq!(texts(&["SWIFT", "6"]), ["Swift 6 strict mode is on", "我們用 Swift 6 寫 Codync"]);
         assert_eq!(texts(&["codync", "寫"]), ["我們用 Swift 6 寫 Codync"]);
         assert_eq!(texts(&["narration"]).len(), 0);
+    }
+
+    /// A message that hasn't gone out holds the turn after the chat's own: queued behind the running turn, or
+    /// scheduled for later. Neither is the turn a client shows as live, which is where a `/side` aside lands.
+    #[test]
+    fn live_turn_steps_past_the_messages_that_havent_gone_out() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let said = |turn, data| s.insert_entry(&main, EntryKind::User, turn, &data).unwrap().id;
+        said(2, json!({"text": "hi"}));
+        assert_eq!(s.live_turn("b1"), 2, "the chat's own last turn");
+
+        said(3, json!({"text": "waiting", "status": "queued"}));
+        assert_eq!(s.live_turn("b1"), 2, "a queued message already holds the turn after it");
+        assert_eq!(s.max_turn("b1"), 3, "but the chat has moved on to its number");
+
+        said(4, json!({"text": "later", "status": "scheduled", "notBefore": 9_999_999_999_999i64}));
+        assert_eq!(s.live_turn("b1"), 2, "nor does a scheduled one count as the running turn");
+
+        // A message that went out is the chat's turn again, as is a row with no status at all.
+        said(5, json!({"text": "sent"}));
+        assert_eq!(s.live_turn("b1"), 5);
     }
 
     #[test]

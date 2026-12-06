@@ -6,7 +6,7 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import {
   nextSheetGeneration,
-  parseLocal,
+  savedTime,
   scheduleFinalFocus,
   scheduleRowConflict,
   sheetAfter,
@@ -129,11 +129,12 @@ function ScheduleForm({
   const busy = sheetInputsLocked(answer)
   busyRef.current = busy
   const invalid = useMemo(() => {
-    const at = parseLocal(time)
+    // A held message's own time is judged as it is stored, not as the minute-rounded picker shows it.
+    const at = savedTime(touched, time, entry?.data.notBefore)
     if (at === null) return tr('Pick a time')
     if (at <= Date.now() + 30_000) return tr('Pick a time at least 30 seconds out')
     return null
-  }, [time, tr])
+  }, [time, touched, entry?.data.notBefore, tr])
   const ready = text.trim().length > 0 && touched && invalid === null && !store.answering.has(entry?.id ?? '')
   /** Hands `action` to the host: the sheet closes only once the host took it, and stays - words intact - when
    *  it refused (a stale revision, the link down). */
@@ -199,7 +200,7 @@ function ScheduleForm({
             className="press schedule-confirm"
             disabled={!ready || busy}
             onClick={() => {
-              const at = parseLocal(time)
+              const at = savedTime(touched, time, entry?.data.notBefore)
               if (at === null) return
               // An existing row is named by its id. A new send reuses this sheet's nonce, so a retry cannot
               // schedule a second message when the first ask had already landed. A draft changed after that
@@ -237,7 +238,7 @@ function defaultTime(atMs?: number): string {
   return toLocalInput(at)
 }
 
-/** The local-time `datetime-local` value of `at`. */
+/** The `datetime-local` value of `at`, to the minute: the picker has no seconds. */
 function toLocalInput(at: Date): string {
   const pad = (n: number, w = 2) => String(n).padStart(w, '0')
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`

@@ -65,8 +65,8 @@ a slot. It belongs on the one thing a counter can bound cheaply, the queue of re
 
 ### 1. A request holds its sender's slot only until it starts (built: stage 1)
 
-`MessageLifetime::start` gives the slot back when the recipient starts the request: either its chat turn takes it
-(`queue.rs`, `Queued::BotRequest`) or a thread of its box does (`sources::begin`). This matches what already happens
+`MessageLifetime::start` gives the slot back when the recipient starts the request: a thread of its box takes it
+(`sources::begin`). This matches what already happens
 for another computer (`remote::message`) and for a coding agent's session. A request that never starts (cancelled,
 recipient deleted, host shutting down) gives the slot back when it is dropped, as before. After a host restart a
 request that hadn't started is sent again with its slot (`restart`). One that had started fails at once and gives its

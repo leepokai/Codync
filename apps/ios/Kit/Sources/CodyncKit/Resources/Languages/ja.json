@@ -1808,7 +1808,6 @@
   "computer": "コンピューター",
   "the agent": "エージェント",
   "{backend} is done": "{backend} が完了しました",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "メモ {count} 件、上限 {cap} 件を超えています。ボットに一部の統合を依頼してください。",
   "{count} working": "{count} 件作業中",
   "{device} Using {name}.": "{device}。{name} を使用中。",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} マイクの横で OpenAI または Gemini を選択してください。",

@@ -1808,7 +1808,6 @@
   "computer": "電腦",
   "the agent": "智慧體",
   "{backend} is done": "{backend} 已完成",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "筆記有 {count} 則，超過 {cap} 則的上限。請讓 Bot 合併一些。",
   "{count} working": "{count} 進行中",
   "{device} Using {name}.": "{device}。正在使用 {name}。",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} 請在麥克風旁選擇 OpenAI 或 Gemini。",

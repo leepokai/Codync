@@ -188,6 +188,19 @@ impl Store {
         logged("entry", row.optional()).flatten()
     }
 
+    /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).
+    pub fn has_artifact_card(&self, bot_id: &str, artifact: &str) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.artifact.id') = ?2 AND {NOT_REMOVED} LIMIT 1"
+            ),
+            params![bot_id, artifact],
+            |_| Ok(()),
+        );
+        logged("artifact card", row.optional()).is_some_and(|found| found.is_some())
+    }
+
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
         let c = self.db.locked();
         let row = c.query_row(

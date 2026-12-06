@@ -2,7 +2,6 @@ use super::super::STOPPED;
 use super::super::tests::Fixture;
 use super::*;
 use crate::LockExt;
-use crate::agent::bot::Cmd;
 use crate::chat::team::control::tasks::Shape;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
@@ -163,7 +162,7 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     let stopped = ask("BLOCK long work").await;
     let running = || hub.assistant.running_of(&cloud_id(GPT), Some(&stopped));
     f.until(|| running().first().is_some_and(|r| r["status"] == "sent")).await;
-    hub.send_cmd("b", Cmd::Stop).unwrap();
+    f.stop_box("b");
     f.until(|| status(&stopped) == Some(RequestStatus::Cancelled)).await;
     assert_eq!(reply(hub, &gpt_box(), &stopped).unwrap().body, STOPPED);
     assert!(running().is_empty(), "only running requests are kept in memory");

@@ -1808,7 +1808,6 @@
   "computer": "компьютер",
   "the agent": "агент",
   "{backend} is done": "{backend} завершил работу",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "Заметок: {count}, это больше лимита {cap}. Попросите бота объединить некоторые.",
   "{count} working": "Работает: {count}",
   "{device} Using {name}.": "{device}. Используется {name}.",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} Выберите OpenAI или Gemini рядом с микрофоном.",

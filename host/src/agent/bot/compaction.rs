@@ -153,14 +153,12 @@ impl Actor {
             && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
     }
 
-    /// The bot's own chat, not a room, a routine or another bot's request: the conversation the user comes
+    /// The bot's own chat, not a room or a workflow step: the conversation the user comes
     /// back to, and the only one compacted ahead of time.
     fn in_main_chat(&self) -> bool {
         self.lane.chat == self.cfg.id
             && self.active_group.is_none()
-            && self.active_routine.is_none()
             && self.active_workflow.is_none()
-            && self.active_request.is_none()
             && self.turn_session.is_some()
             && self.turn_session == self.session_id
     }

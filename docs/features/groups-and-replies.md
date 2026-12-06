@@ -72,7 +72,7 @@ quotes itself.
   `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
 - A member's chat in the group lists every tool of its own chat. `message_bot` is refused there
   (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead, since the answer
-  would land away from the room; `send_file` and artifact cards stay the own chat's (`Actor::in_own_chat`). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
+  would land away from the room. `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
   `follow_up` works and comes back to the group ([follow-ups](follow-ups.md)); `add_task` and the rest of the box's
   tools work as in its own chat ([starting work from a group](#starting-work-from-a-group)).
 - A group's `description` ("About") tells its members what the room is for.
@@ -101,8 +101,9 @@ quotes itself.
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
   @-mentions). Replying `(pass)` says nothing. A round where nobody speaks ends the room turn. A member can also
   react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
-  Room lines carry their reactions: `Ann: Shipped. (reactions: User 👍, Ben 🎉)`, and a reply
-  its quote: `User: [Codync: this replies to Ann's message: "…"] text`.
+  Each room line leads with its message's id, which `reply_to` takes (`group::line`), and carries its reactions:
+  `[<id>] Ann: Shipped. (reactions: User 👍, Ben 🎉)`, and a reply its quote:
+  `[<id>] User: [Codync: this replies to Ann's message: "…"] text`.
 - A member that runs longer than 10 minutes counts as a pass and the room moves on; its answer
   still lands in the room when it's done. Such a late answer that @-mentions teammates gets a
   *late room turn*: it asks the members named from that answer on who haven't spoken or been asked
@@ -210,16 +211,20 @@ message, so with one the phones offer no Select Text and the desktop's Reply quo
 
 ## Bots quote too
 
-`send_message` and `send_file` take an optional `reply_to`: the id of a message in the bot's own
-chat (the user's, its own, an artifact card), built into `data.replyTo` by the same
+`send_message` and `send_file` take an optional `reply_to`: the id of a message in the chat the bot's message lands
+in (the user's, its own, an artifact card), built into `data.replyTo` by the same
 `replies::quote`, so a late answer shows what it answers (issue #402). The bot learns ids from
 the note that leads every user message in its own chat, `[Codync: message <id>]`
 (`prompt::of_entry`; left out of a message that is the agent's own `/command`, which only runs
-while it starts the prompt, and of what the host wrote, a task's brief), and from `search_history`.
+while it starts the prompt, and of what the host wrote, a task's brief), from the `[<id>]` that leads each room line in
+a group chat (`group::line`), and from `search_history`.
 A [thread](work.md)'s file shows in its bot's chat, so its `send_file` quotes
 a message of that chat. An id it can't quote (unknown, deleted, another
 chat's, not a message) doesn't fail the send: the message goes out unquoted and the tool's
-answer carries a `warning`. In a group chat, `send_message` posts in the room.
+answer carries a `warning`. In a group chat, `send_message` and `send_file` post in the room and quote its messages
+(`outbox::landing`). An artifact card is the one message another chat may quote: a message about an artifact quotes its
+card from the bot's own chat or a group the bot is in, wherever the card is (`replies::artifact_card_for`), so an
+artifact's message box works where the user opened it.
 
 ## Client checklist
 

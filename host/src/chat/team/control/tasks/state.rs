@@ -147,9 +147,8 @@ fn routine(hub: &Hub, p: &Principal, bot: &str, id: &str) -> Result<State> {
     }
     let run = hub.routines.run(id).filter(|r| r.bot_id == bot).ok_or_else(gone)?;
     let (status, message) = match run.status {
-        RunStatus::Pending => (Status::Working, "Queued: it starts when its bot is free."),
+        RunStatus::Pending => (Status::Working, "Queued: it starts when its bot has a free thread."),
         RunStatus::Starting | RunStatus::Running => (Status::Working, "Running."),
-        RunStatus::Recovering => (Status::Working, "Picking up again after Codync restarted."),
         RunStatus::Succeeded => (Status::Completed, "Done."),
         RunStatus::Failed | RunStatus::Interrupted => (Status::Completed, "It failed: the result says why."),
         RunStatus::Cancelled => (Status::Cancelled, "Cancelled."),

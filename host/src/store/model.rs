@@ -181,6 +181,14 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_idle_minutes: Option<u32>,
+    /// The user's messages that start a dreaming run without waiting for quiet, and the most one run reads;
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_batch: Option<u32>,
     /// When Codync summarizes the bot's chat ahead of time (see `agent::bot::compaction`); only for an agent it can
     /// ask to, and the apps show it only there. `null` and values from a newer app read as the default.
     #[serde(default)]
@@ -337,6 +345,17 @@ impl BotConfig {
         self.is_thread() && !self.is_group_chat()
     }
 
+    /// Which chat of its bot this is, for analytics: `group` (its chat in a group), `thread` or `chat` (its own).
+    pub fn chat_kind(&self) -> &'static str {
+        if self.is_group_chat() {
+            "group"
+        } else if self.in_box() {
+            "thread"
+        } else {
+            "chat"
+        }
+    }
+
     /// The bot it is to the user: a thread's bot, else itself.
     pub fn owner(&self) -> &str {
         self.thread_of.as_deref().unwrap_or(&self.id)
@@ -397,7 +416,7 @@ fn default_shape() -> String {
     "blob".into()
 }
 
-/// kv key for the agent session of one of a bot's routine runs (`slot`: see `routines::session_slot`).
+/// kv key for the agent session of one of a bot's workflow steps (`slot`: see `workflows::session_slot`).
 pub fn run_session_key(bot_id: &str, slot: &str) -> String {
     format!("lane.session.{bot_id}@{bot_id}/{slot}")
 }
@@ -470,6 +489,17 @@ mod tests {
     fn a_thread_bot_is_known_by_its_id_new_or_from_before_this_release() {
         assert!(is_side_id("thread-1") && is_side_id("task-1") && is_side_id("groupchat-g.b") && !is_side_id("b1"));
         assert_eq!(side_ids("id"), "(id GLOB 'thread-*' OR id GLOB 'task-*' OR id GLOB 'groupchat-*')");
+    }
+
+    #[test]
+    fn a_chat_kind_names_the_bots_own_chat_a_thread_or_a_group_chat() {
+        let kind = |id: &str, thread_of: Option<&str>| {
+            let cfg = serde_json::json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of});
+            serde_json::from_value::<BotConfig>(cfg).expect("a bot").chat_kind()
+        };
+        assert_eq!(kind("b", None), "chat");
+        assert_eq!(kind("thread-1", Some("b")), "thread");
+        assert_eq!(kind("groupchat-g.b", Some("b")), "group");
     }
 
     #[test]

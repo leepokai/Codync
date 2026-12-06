@@ -20,6 +20,23 @@ A form with exactly one field and a question of at most 2000 characters (as `req
 
 The card waits with no time limit: the request stays open until the user answers (`{action: "accept", content: {<field>: <value>}}`: the words, the option's value, or `true`/`false`), and is cancelled (`{action: "cancel"}`) when its card stops waiting unanswered: the user stops the turn or sends a message the card can't take, the turn ends, or the actor or host goes away (the card expires as above). One card waits at a time, so `request_decision` is refused while a question waits. Analytics: `decision_asked` with `asker: agent`, the card's usual `decision_answered` / `decision_expired`, and `elicitation_replied` with what the agent was told.
 
+## Markdown emphasis
+
+The phone renderers first parse inline Markdown with Foundation (iPhone) or CommonMark
+(Android). They then (`MarkdownInline.swift`, `MarkdownStrong.kt`, one pairing rule) recover literal, unescaped `**` pairs on one line when the source
+character before the closing `**` is whitespace, punctuation or a symbol (a code span's
+closing backtick, `C++`), such as `**狀態：**完成` or `**Status: **ready`. An opening `**`
+right after an ASCII letter, digit, `(` or `{` (or `[` outside a link label) stays literal,
+so code written outside backticks (`f(**kwargs)`, `{**a, **b}`, `a**(b)**c`) keeps its
+asterisks. Known trade-off: `pass **kwargs and **opts` has the same shape as
+`**Status: **ready` and renders `kwargs and ` bold.
+Only exact double-asterisk runs in unchanged text nodes qualify; code spans, escaped
+markers, entities, link destinations and existing emphasis remain owned by the parser.
+Nested inline styles and links keep their attributes, and whitespace stays in place.
+Unclosed pairs, pairs across lines and pairs split by a link's edge remain literal. Fenced
+code bypasses inline parsing. The desktop and terminal renderers already accept these
+boundaries.
+
 ## Markdown links
 
 Markdown links in bot replies are underlined on desktop and iPhone so they remain
@@ -43,10 +60,10 @@ it has no pointer tooltip or link-opening action.
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Bot requests (`message_bot`) and routines reject `send_message` and `send_file`: their reply is the turn's last text
+- Bot requests (`message_bot`) and routines reject `send_message` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
   (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
   the room as the bot, and the room reads the messages sent, or the final reply when none was
-  ([groups](groups-and-replies.md)); `send_file` and artifact cards stay the own chat's (`Actor::in_own_chat`).
+  ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
 - Between turns, work the agent goes on with in the background (a subagent's result) can still `send_message`
   (`send_between_turns`): a final entry in the bot's main lane, numbered with its latest turn, plus a *done* push;
   refused when the user stopped the last turn. `send_file` and `publish_artifact` need a running turn, and say to

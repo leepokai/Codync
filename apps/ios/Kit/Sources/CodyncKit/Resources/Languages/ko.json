@@ -1808,7 +1808,6 @@
   "computer": "컴퓨터",
   "the agent": "에이전트",
   "{backend} is done": "{backend} 완료",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "메모 {count}개, 한도 {cap}개 초과. 봇에게 일부 병합을 요청하세요.",
   "{count} working": "{count}개 작업 중",
   "{device} Using {name}.": "{device}. {name} 사용 중.",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} 마이크 옆에서 OpenAI 또는 Gemini를 선택하세요.",

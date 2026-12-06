@@ -1340,3 +1340,36 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
     await browser.close()
   }
 })
+
+test('a bot with computer use and Manage the team takes routine runs and requests as tasks in its box, and its chat stays free', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  let botId: string | undefined
+  let senderId: string | undefined
+  try {
+    botId = await openBot(page, `Work boxed team e2e ${stamp}`, 3)
+    const { bot } = await api<{ bot: { computer: boolean; manageTeam: boolean } }>(page, 'updateBot', { id: botId, computer: true, manageTeam: true })
+    expect([bot.computer, bot.manageTeam]).toEqual([true, true])
+    senderId = (await workBot(page, `Work boxed sender e2e ${stamp}`)).id
+
+    // A routine's run is a thread of the box, not a turn of the chat.
+    const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Digest', instruction: HOLD, triggers: [{ type: 'webhook' }] })
+    await api(page, 'runRoutine', { botId, id: routine.id })
+    const details = await openDetails(page, 'Details')
+    await expect(row(details, 'Threads', 'Digest')).toBeVisible({ timeout: 20_000 })
+
+    // Another bot's request is a task of the box too, and the sender hears that the bot is working on it.
+    await api(page, 'send', { botId: senderId, text: `MESSAGE ${botId}|check the build ${HOLD}` })
+    await expect.poll(async () => (await botState(page, botId!)).work.some((t) => t.title !== 'Digest' && t.status === 'working'), { timeout: 20_000 }).toBe(true)
+    await expect.poll(async () => JSON.stringify((await api<{ entries: unknown[] }>(page, 'history', { botId: senderId, limit: 50 })).entries), { timeout: 20_000 })
+      .toContain('is working on it')
+
+    // Both work in threads while the chat answers.
+    await api(page, 'send', { botId, text: 'still there?' })
+    await expect(page.locator('.message.agent', { hasText: 'reply: still there?' })).toBeVisible({ timeout: 20_000 })
+  } finally {
+    await cleanUp(page, botId)
+    if (senderId) await api(page, 'deleteBot', { botId: senderId }).catch(() => {})
+    await browser.close()
+  }
+})

@@ -38,25 +38,41 @@ pub(super) fn seeded() -> (Store, Routines) {
     (store, routines)
 }
 #[test]
-fn pending_runs_survive_restart_but_running_runs_are_not_duplicated() {
+fn pending_runs_survive_restart_and_a_run_an_older_host_ran_in_the_chat_goes_to_the_box_to_settle() {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let routines = Routines::default();
     let r = routine();
     let pending = new_run(&r, Value::Null, None);
     let mut running = new_run(&r, Value::Null, None);
     running.status = Status::Running;
+    let mut boxed = new_run(&r, Value::Null, None);
+    boxed.status = Status::Running;
+    boxed.boxed = true;
     routines
         .change(&store, |s| {
             s.routines.push(r);
-            s.runs.extend([pending, running]);
+            s.runs.extend([pending, running, boxed]);
             Ok(())
         })
         .unwrap();
+    // What an older host left: a resuming run (`recovering`), its chat turn marked running, and the run's session.
+    let mut raw: Value = serde_json::from_str(&store.kv_read(STATE_KEY).unwrap().unwrap()).unwrap();
+    raw["runs"][1]["status"] = "recovering".into();
+    store.kv_set(STATE_KEY, &raw.to_string()).unwrap();
+    let run = raw["runs"][1]["id"].as_str().unwrap().to_owned();
+    let session = crate::store::run_session_key("bot", &format!("routine-{run}"));
+    store.kv_set("turn.inflight.bot", "1").unwrap();
+    store.kv_set(&session, "s1").unwrap();
+
     let restored = Routines::default();
     restored.restore(&store).unwrap();
     let state = restored.state.locked();
-    assert!(state.runs[0].status == Status::Pending);
-    assert!(state.runs[1].status == Status::Recovering);
+    assert!(state.runs[0].status == Status::Pending && !state.runs[0].boxed);
+    // `chat::work::sources::settle_runs` finds no task holding it, and interrupts it.
+    assert!(state.runs[1].status == Status::Running && state.runs[1].boxed);
+    assert!(state.runs[2].status == Status::Running && state.runs[2].boxed);
+    assert!(store.kv_get("turn.inflight.bot").is_none(), "the chat doesn't resume the run's turn");
+    assert!(store.kv_get(&session).is_none());
 }
 #[test]
 fn pause_cancels_pending_and_resume_recalculates_schedule() {
@@ -196,7 +212,7 @@ fn a_queued_run_waits_for_its_routines_started_run_and_the_next_starts_in_order(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_routine_run_cannot_add_task_to_the_bots_box() {
+async fn add_task_needs_a_turn_in_the_bots_own_chat() {
     let dir = std::env::temp_dir().join(format!("codync-routine-work-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open(&dir.join("t.db")).unwrap();
@@ -215,19 +231,6 @@ async fn a_routine_run_cannot_add_task_to_the_bots_box() {
         r.status = crate::hub::BotStatus::Working;
         r.lane = Some(Lane::main("bot"));
     });
-    assert!(!hub.routines.running("bot"));
     assert_eq!(add().await.unwrap()["status"], "waiting");
-
-    // The same lane, but the turn is a run's: its reply is the run's result, not a message to the user.
-    let r = routine();
-    let mut run = new_run(&r, Value::Null, None);
-    run.status = Status::Running;
-    let started = hub.routines.change(&hub.store, |s| {
-        s.runs.push(run);
-        Ok(())
-    });
-    started.unwrap();
-    assert!(hub.routines.running("bot"));
-    assert_eq!(add().await.unwrap_err().to_string(), refusal);
     let _ = std::fs::remove_dir_all(dir);
 }

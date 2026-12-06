@@ -50,7 +50,7 @@ pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
-pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
+pub use sources::{access_of, add_request, add_routine, add_thread, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
@@ -352,6 +352,11 @@ pub fn card_actor(card: &Entry) -> String {
 /// The task thread `cfg` works on.
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
+}
+
+/// The project folder the task of thread `cfg` was set to work in, when it names one.
+pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
+    task_of(store, cfg)?.setup.cwd
 }
 
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).

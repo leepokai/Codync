@@ -1808,7 +1808,6 @@
   "computer": "Computer",
   "the agent": "der Agent",
   "{backend} is done": "{backend} ist fertig",
-  "{count} notes, over the {cap}-note cap. Ask the bot to merge some.": "{count} Notizen, über dem Limit von {cap}. Bitte den Bot, einige zusammenzuführen.",
   "{count} working": "{count} aktiv",
   "{device} Using {name}.": "{device}. Verwendet {name}.",
   "{error} Pick OpenAI or Gemini beside the mic.": "{error} Wähle OpenAI oder Gemini neben dem Mikrofon.",

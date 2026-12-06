@@ -1,6 +1,7 @@
 # Threads outside the limit, on the phones: a thread the user started and the bot's reply in a group take no seat, so
 # with one thread at once and "Audit the repo" working, Threads still reads `1 / 1`; both are listed under Threads, in a
-# second card below the seats' (no heading of their own), each with an ⓘ that says what outside the limit means; the
+# second, dashed card below the seats' (no heading of their own; Maestro can't assert the dash, so look at the
+# outside-limit screenshot in light and dark), each with an ⓘ that says what outside the limit means; the
 # reply's row opens the group's chat. Run it as `tasks.yaml` says (signed in and paired
 # with the worktree's sandbox, HOST_PORT, HOST_TOKEN and TASK_AGENT passed with `-e`).
 appId: com.pokai.Codync.ios.dev
@@ -48,7 +49,7 @@ onFlowComplete:
     visible: "1 / 1"
     timeout: 10000
 - assertVisible: ".*Audit the repo.*"
-# No card of their own any more: the rows sit under Threads.
+# No heading of their own: the rows sit under Threads, in the dashed card below the seats'.
 - assertNotVisible: "Outside the limit"
 - scrollUntilVisible:
     element: ".*Reply group check.*"

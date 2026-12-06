@@ -30,7 +30,7 @@ struct WorkTimeline<Between: View>: View {
                 // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
                 // rows; with no seats to list, the heading's own card is the dashed one).
                 VStack(alignment: .leading, spacing: 10) {
-                    CardSection("Threads") {
+                    CardSection("Threads", style: seats ? nil : .dashed) {
                         if seats {
                             rows(work.seated, in: work)
                             ForEach(0..<free, id: \.self) { _ in FreeRow() }
@@ -40,9 +40,8 @@ struct WorkTimeline<Between: View>: View {
                     } accessory: {
                         count(work.threadsCount(maxThreads: bot.maxThreads))
                     }
-                    .environment(\.cardStyle, seats ? .outlined : .dashed)
                     if seats, !work.outside.isEmpty || !bot.replyThreads.isEmpty {
-                        CardSection { outsideRows(work) }.environment(\.cardStyle, .dashed).transition(.opacity)
+                        CardSection(style: .dashed) { outsideRows(work) }.transition(.opacity)
                     }
                 }
                 .transition(.opacity)

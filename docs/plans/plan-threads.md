@@ -346,7 +346,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 All additions; `minApp` doesn't move.
 
 - An app from before sees a plan thread as a thread the user started; its start card is an ordinary decision card it
-  can answer. It doesn't show the plan, the links or the Plans section. A typed `/plan …` still works.
+  can answer. It doesn't show the plan, the links, the Plans label or the clipboard on a plan's row. A typed `/plan …` still works.
 - A new app on an older host: no `hello.planThreads`, so no `/plan` row, + menu item or Plan first chip.
 - `Task::kind` defaults to `work`, so stored boxes read as before.
 

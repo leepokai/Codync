@@ -93,8 +93,8 @@ export function registerChannels(account: AccountService) {
     streams.delete(id)
     stop?.()
   })
-  const offAttention = onAttention((on) => {
-    for (const channel of channels.values()) channel.setAttended(on)
+  const offAttention = onAttention((on, immediate) => {
+    for (const channel of channels.values()) channel.setAttended(on, immediate)
   })
   const offWake = onWake(() => {
     for (const channel of channels.values()) channel.onWake()

@@ -395,3 +395,80 @@ test('unattended grace does not abort an in-flight call at 90s and closes once i
     mock.timers.reset()
   }
 })
+
+test('immediate unattended transition bypasses the 90s grace and cancels a pending grace timer', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.subscribe('events', { since: 4, client: 'desktop' }, () => {}, () => {})
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false)
+    assert.equal(relays[0]!.closedWith, null)
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('immediate unattended transition waits for an in-flight call and closes once settled', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('longRpc', {}, 300_000)
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, null)
+    relays[0]!.answer({ id: 1, ok: { done: true } })
+    assert.deepEqual(await answer, { done: true })
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('graceExpired closes once presence drops an in-flight call instead of heartbeating indefinitely', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('longRpc', {}, 300_000)
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false)
+    for (let i = 0; i < 6; i++) {
+      mock.timers.tick(15_000)
+      relays[0]!.push({ t: 'pong' })
+    }
+    assert.equal(relays[0]!.closedWith, null)
+    relays[0]!.sent = []
+    relays[0]!.push({ t: 'presence', online: true })
+    await assert.rejects(answer, { status: 0 })
+    assert.equal(relays[0]!.closedWith, 1000)
+    assert.equal(relays[0]!.sent.some((m) => m.t === 'hello'), false)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('graceExpired closes when a queued call times out during the handshake', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('shortRpc', {}, 5_000)
+    relays[0]!.answersHello = false
+    relays[0]!.push({ t: 'presence', online: true })
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, null)
+    mock.timers.tick(5_000)
+    await assert.rejects(answer, { status: 0 })
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})

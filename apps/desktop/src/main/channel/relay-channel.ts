@@ -157,17 +157,17 @@ export class RelayChannel {
    * cuts a channel. Looking again cancels the pending close. After the grace, the socket goes and whatever views
    * still ask for (a list they refresh) waits until someone does, up to each call's timeout.
    */
-  setAttended(on: boolean) {
-    if (on === this.attended) return
+  setAttended(on: boolean, immediate = false) {
+    if (on === this.attended && (on || !immediate)) return
     this.attended = on
     if (on) {
       if (this.unattended) clearTimeout(this.unattended)
       this.unattended = null
       this.closingForGrace = false
       this.graceExpired = false
-      if (this.socket) {
-        if (!this.heartbeat) this.startHeartbeat(this.socket)
+      if (this.socket && !this.heartbeat) {
         this.heard = Date.now()
+        this.startHeartbeat(this.socket)
       }
       if (this.calls.size || this.subs.size) {
         this.clearRetry()
@@ -179,17 +179,22 @@ export class RelayChannel {
     }
     if (this.idle) clearTimeout(this.idle)
     this.idle = null
-    if (!this.socket) return
     if (this.unattended) clearTimeout(this.unattended)
-    this.graceExpired = false
-    this.unattended = setTimeout(() => {
-      this.unattended = null
+    this.unattended = null
+    if (!this.socket) return
+    const finishGrace = () => {
       if (this.attended || !this.socket) return
       if (this.calls.size > 0) {
         this.graceExpired = true
         return
       }
       this.closeForGrace()
+    }
+    if (immediate) return finishGrace()
+    this.graceExpired = false
+    this.unattended = setTimeout(() => {
+      this.unattended = null
+      finishGrace()
     }, UNATTENDED_GRACE)
   }
 
@@ -202,7 +207,7 @@ export class RelayChannel {
     this.socket.close(1000)
   }
 
-  /** The computer just resumed or unlocked: a half-open socket and its backoff belong to the old sleep. */
+  /** The computer just resumed from sleep: a half-open socket and its backoff belong to the old sleep. */
   onWake() {
     if (this.refusal) return
     this.clearRetry()
@@ -303,9 +308,13 @@ export class RelayChannel {
         const presence: RelayPresence = wire.online === true ? 'online' : wire.waking != null ? 'waking' : 'offline'
         // The computer (re)joined: whatever channel there was is gone; a fresh handshake.
         this.drop(presence === 'online' ? unreachable() : asleep(presence))
-        if (presence === 'online') this.startHandshake()
-        else this.state = presence
+        if (presence === 'online') {
+          if (this.attended || !this.graceExpired || this.calls.size > 0) this.startHandshake()
+        } else {
+          this.state = presence
+        }
         this.setup.onPresence(presence)
+        this.settle()
         break
       }
       case 'welcome':
@@ -340,6 +349,7 @@ export class RelayChannel {
     this.backoff = 0
     for (const call of this.calls) if (call.id === null) this.sendCall(call)
     for (const sub of this.subs) if (sub.id === null) this.sendSub(sub)
+    this.settle()
   }
 
   private rejected(wire: Record<string, unknown>) {

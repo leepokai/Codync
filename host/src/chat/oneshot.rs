@@ -14,6 +14,19 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The job stopped because its bot was paused: it spent nothing, and its caller's own pause check could not see a
+/// pause that landed since (before the agent started, or while it and its session were being set up).
+#[derive(Debug)]
+pub struct Paused;
+
+impl std::fmt::Display for Paused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the bot is paused")
+    }
+}
+
+impl std::error::Error for Paused {}
+
 /// Whether the throwaway agent may use tools. A side question (`chat::side`) must not, and only Claude's adapter
 /// can be opened with none: a harness that can't is refused rather than run with its own tools.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +59,12 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
 /// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
 /// open a session without them, before that session is created.
 pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
+    // Paused, or a pause transaction that has already closed admission: the job would spend, so it starts nothing at
+    // all (not even the agent). The flag alone is not enough here: `Pause::block` closes admission first and saves
+    // the flag after it has waited for a prompt write already in progress.
+    if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
+        return Err(Paused.into());
+    }
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -101,8 +120,21 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
         if conn.adapter() != Adapter::Claude || gateway {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
-        let prompt =
-            async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
+        // Unlocking the vault, starting the agent and opening its session take time, and a pause can land while they
+        // do: this prompt would spend for a paused bot, so the check sits as late as it can -- reading the transition's
+        // admission bit as well as the flag, since `Pause::block` closes admission before it saves the flag -- with no
+        // await between the check and the write it guards. That narrows the window; it does not close it, and the job
+        // never hears the pause afterwards: it runs on a connection of its own, outside the bot's actor, so a pause
+        // saved after the check -- even one that lands while the write is still in flight -- leaves the job streaming
+        // to its own timeout (`TIMEOUT`, three minutes). A turn's prompt write is admitted and waited for; this one is
+        // not, which is the bounded spend a pause can miss. The follow-up is to subscribe a job to the pause notice and
+        // send `session/cancel`, as a turn does.
+        let prompt = async {
+            if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
+                return Err(Paused.into());
+            }
+            acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await
+        };
         tokio::pin!(prompt);
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);
@@ -210,7 +242,58 @@ fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, Store};
     use codync_agent::acp::RpcError;
+    use serde_json::json;
+
+    /// A paused bot's background job spends nothing: the check is before the agent starts, so the backend named here
+    /// (which cannot launch) is never reached. If it were, the call would fail with that launch error instead.
+    #[tokio::test]
+    async fn a_paused_bot_starts_no_background_job() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-paused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "oneshot-paused".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": "b",
+            "backend": "not-an-agent",
+            "cwd": dir,
+            "paused": true,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let error = one_shot(&hub, &cfg, "system", "user").await.unwrap_err();
+        assert!(error.downcast_ref::<Paused>().is_some(), "the job reports a pause, not a launch failure: {error:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pause transaction that has closed admission but not yet saved the flag: the job stays unstarted too, which is
+    /// the window `Pause::block` opens while it waits for a turn's prompt write.
+    #[tokio::test]
+    async fn a_pause_in_flight_starts_no_background_job() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-blocked-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "oneshot-blocked".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": "b",
+            "backend": "not-an-agent",
+            "cwd": dir,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        hub.pause.block("b");
+        assert!(!hub.paused("b"), "the flag is not saved yet");
+        let error = one_shot(&hub, &cfg, "system", "user").await.unwrap_err();
+        assert!(error.downcast_ref::<Paused>().is_some(), "a closed admission is a pause: {error:#}");
+        hub.pause.unblock("b");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn claudes_job_gets_the_settings_env_and_no_haiku_behind_a_gateway() {

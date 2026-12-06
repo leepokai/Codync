@@ -72,6 +72,7 @@ impl App {
             project: 0,
             shared_name: Editor::default(),
             mode: b.mode.clone(),
+            paused: b.paused,
             notify: b.notify,
             computer: b.computer,
             manage_team: b.manage_team,
@@ -222,6 +223,7 @@ impl App {
                         | Field::WorktreeMode
                         | Field::ProjectSettings
                         | Field::Permissions
+                        | Field::Paused
                         | Field::Compaction
                         | Field::Notify
                         | Field::Computer
@@ -295,6 +297,7 @@ impl App {
                         f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
                     Field::Permissions => self.cycle_mode(&mut f, d),
+                    Field::Paused => f.paused = !f.paused,
                     Field::Compaction => f.cycle_compaction(d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,
@@ -366,10 +369,17 @@ impl App {
             return;
         }
         let mut body = f.changes();
-        body["id"] = f.bot_id.clone().into();
+        // Checked at send, not when the form opened: the connection can change. An unsupported host
+        // never receives `paused`, so the rest of the profile can still save.
+        let pause = if self.bot_pause { body.get("paused").and_then(Value::as_bool) } else { None };
+        if !self.bot_pause {
+            body.as_object_mut().map(|fields| fields.remove("paused"));
+        }
+        let id = f.bot_id.clone();
+        body["id"] = id.clone().into();
         f.saving = true;
         f.error = None;
-        self.call("updateBot", body, After::Saved);
+        self.call("updateBot", body, After::BotSaved { id, pause });
     }
 
     /// Whether bot `id` runs on a fallback now.
@@ -412,6 +422,7 @@ impl Form {
             "fastMode": self.fast,
             "fallbacks": self.fallbacks,
             "selfFallbacks": self.self_fallbacks,
+            "paused": self.paused,
             "notify": self.notify,
             "computer": self.computer,
             "manageTeam": self.manage_team.unwrap_or_default(),
@@ -771,8 +782,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: this one, Worktree per thread, the two usage brakes and the nine limits"
+            at + 14,
+            "past the fields it doesn't have: this one, Worktree per thread, the two usage brakes, the nine limits and Paused"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (at - 1, json!({})));
@@ -873,5 +884,30 @@ mod tests {
         assert!(request.contains(r#""loginProfile":"pro-7""#), "{request}");
         assert!(matches!(app.models_for("claude", Some("pro-7")), Some(None)), "its list is loading");
         assert!(app.models_for("claude", None).is_none(), "the default login's list is another one");
+    }
+
+    #[tokio::test]
+    async fn pause_is_hidden_without_bot_pause_and_a_missing_echo_stays_on_the_form() {
+        use super::super::Msg;
+        let mut app = test_app();
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "paused": false});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::Paused), "hello has not said botPause");
+        app.bot_pause = true;
+        assert!(app.field_shown(&f, Field::Paused));
+        let mut f = f;
+        f.paused = true;
+        app.overlays.push(Overlay::Form(f));
+        app.on_msg(Msg::Reply(
+            After::BotSaved { id: "b".into(), pause: Some(true) },
+            Ok(json!({"bot": {"id": "b", "name": "B"}})),
+        ));
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!(f.error.as_deref(), Some("Not applied on this computer"));
+        assert!(!f.paused, "a missing flag is not a confirmed pause");
+        assert!(!f.saving);
     }
 }

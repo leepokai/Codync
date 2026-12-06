@@ -76,6 +76,80 @@ fn pause_cancels_pending_and_resume_recalculates_schedule() {
     assert!(routines.state.locked().routines[0].next_runs[0].unwrap() > now_ms());
 }
 #[test]
+fn pause_cancels_boxed_and_webhook_runs_too() {
+    let (store, routines) = seeded();
+    let routine = routine();
+    let mut boxed = new_run(&routine, Value::Null, None);
+    boxed.boxed = true;
+    let mut webhook = new_run(&routine, json!({"text": "delivered"}), Some("delivery-1".into()));
+    webhook.status = Status::Running;
+    let waiting = new_run(&routine, Value::Null, None);
+    routines.state.locked().runs.extend([boxed, webhook, waiting]);
+    routines.cancel_for_pause(&store, "bot").unwrap();
+    let state = routines.state.locked();
+    assert!(state.runs.iter().all(|run| run.status == Status::Cancelled && run.event.is_null()));
+    assert_eq!(state.runs[1].detail.as_deref(), Some("the bot is paused"));
+}
+
+#[test]
+fn resume_discards_runs_made_during_the_pause_and_advances_due_schedules() {
+    let (store, routines) = seeded();
+    let due = new_run(&routine(), json!({"source": "delivery"}), Some("during-pause".into()));
+    routines.state.locked().runs.push(due);
+    routines.state.locked().routines[0].next_runs[0] = Some(0);
+    routines.resume_after_pause(&store, "bot").unwrap();
+    let state = routines.state.locked();
+    assert!(state.runs[0].status == Status::Cancelled);
+    assert!(state.runs[0].event.is_null());
+    assert!(state.routines[0].next_runs[0].is_some_and(|at| at > now_ms()), "{:?}", state.routines[0].next_runs);
+}
+
+#[test]
+fn a_pause_that_cancels_a_recovering_run_gives_back_the_bots_slot() {
+    // Host startup: `restore` marks a cut-off run `Recovering` and reserves its bot in `active` so the actor can
+    // settle it. A pause landing before the actor looks cancels that run; with nothing left for `complete` to
+    // release, the slot used to stay taken and every later unboxed run of the bot waited in `Pending` for good.
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let routines = Routines::default();
+    let r = routine();
+    let mut running = new_run(&r, Value::Null, None);
+    running.status = Status::Running;
+    routines
+        .change(&store, |s| {
+            s.routines.push(r);
+            s.runs.push(running);
+            Ok(())
+        })
+        .unwrap();
+    let restored = Routines::default();
+    restored.restore(&store).unwrap();
+    assert!(restored.active.locked().contains("bot"), "restore reserves the bot for its recovering run");
+    assert!(restored.recovery("bot").is_some());
+
+    restored.cancel_for_pause(&store, "bot").unwrap();
+    assert!(restored.recovery("bot").is_none(), "the pause ended the recovering run");
+    assert!(!restored.active.locked().contains("bot"), "the cancelled run's reservation is gone");
+    // What the scheduler does next: a run that comes due is admitted instead of waiting forever.
+    assert!(restored.active.locked().insert("bot".into()), "a later run gets the bot");
+    restored.release("bot");
+}
+
+#[test]
+fn a_pause_leaves_a_slot_that_is_not_a_recovering_runs() {
+    // A pause may not take back a slot that belongs to a run it is not ending: a boxed run's reservation is the
+    // thread's, and a bot with no recovering run has nothing of `restore`'s to give back.
+    let (store, routines) = seeded();
+    let routine = routine();
+    let mut boxed = new_run(&routine, Value::Null, None);
+    boxed.boxed = true;
+    boxed.status = Status::Recovering;
+    routines.state.locked().runs.push(boxed);
+    routines.active.locked().insert("bot".into());
+    routines.cancel_for_pause(&store, "bot").unwrap();
+    assert!(routines.active.locked().contains("bot"), "a boxed recovering run does not own the unboxed slot");
+}
+
+#[test]
 fn duplicate_delivery_is_idempotent_and_cross_bot_edits_fail() {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     let routines = Routines::default();

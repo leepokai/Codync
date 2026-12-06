@@ -27,7 +27,9 @@ mod lead;
 pub(crate) mod once;
 mod order;
 mod patch;
+mod pause;
 pub(crate) mod projects;
+pub use pause::{PROMPT_WRITE_TIMEOUT, Pause};
 mod reactions;
 mod sections;
 mod switch;
@@ -144,6 +146,8 @@ pub struct Hub {
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
     pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
+    /// Pause transactions and prompt admission (see [`pause`]).
+    pub pause: Pause,
     pub groups: crate::chat::group::Rooms,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
@@ -240,6 +244,7 @@ impl Hub {
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
+            pause: Pause::default(),
             groups: crate::chat::group::Rooms::default(),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -291,6 +296,12 @@ impl Hub {
             if row.deleted {
                 self.routines.disable_bot(&self.store, &row.config.id)?;
             } else if !row.config.is_group() {
+                // A pause outlives the process in the saved flag, but the admission gate is in memory: a bot paused
+                // before the restart would take a message that arrives now into its queue instead of refusing it.
+                // Close the gate again before its actor can accept one; a resume reopens it.
+                if row.config.paused {
+                    self.pause.block(&row.config.id);
+                }
                 self.spawn_bot(row.config);
             }
         }
@@ -307,12 +318,23 @@ impl Hub {
     }
 
     pub(crate) fn spawn_bot(self: &Arc<Self>, cfg: BotConfig) {
+        // Outermost holder for this actor: the flag and the active ids, one read, then the pair is passed in.
+        // `spawn` does not take the transition. A caller that already holds it uses [`Self::spawn_bot_with`].
+        let startup = {
+            let _transition = self.pause.transition();
+            bot::startup_pair(self, &cfg)
+        };
+        self.spawn_bot_with(cfg, startup);
+    }
+
+    /// [`Self::spawn_bot`] when `startup` was already read under the pause transition this thread holds.
+    pub(crate) fn spawn_bot_with(self: &Arc<Self>, cfg: BotConfig, startup: (bool, Vec<String>)) {
         if self.stopping.load(Ordering::SeqCst) {
             return;
         }
         let id = cfg.id.clone();
         self.runtime.locked().insert(id.clone(), Runtime::default());
-        let handle = bot::spawn(self.clone(), cfg);
+        let handle = bot::spawn(self.clone(), cfg, startup);
         let mut bots = self.bots.locked();
         if self.stopping.load(Ordering::SeqCst) {
             let _ = handle.tx.send(Cmd::Shutdown);

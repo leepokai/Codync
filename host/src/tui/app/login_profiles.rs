@@ -50,6 +50,7 @@ impl App {
             }
             Field::ThreadSettings => f.has_thread_settings,
             Field::ThreadAgent | Field::ThreadFallbacks => f.thread_agent.is_some(),
+            Field::Paused => self.bot_pause,
             _ => true,
         }
     }

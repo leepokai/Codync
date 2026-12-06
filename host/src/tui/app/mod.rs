@@ -241,6 +241,8 @@ pub struct App {
     pub plan_threads: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
+    /// `hello.botPause` is true. An older host ignores `paused`, whatever version it reports.
+    pub bot_pause: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
 }
@@ -333,6 +335,7 @@ impl App {
             rename_threads: false,
             plan_threads: false,
             keeps_work: false,
+            bot_pause: false,
             seen: analytics::Seen::default(),
         }
     }

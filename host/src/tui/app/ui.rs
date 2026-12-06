@@ -249,6 +249,8 @@ pub enum Field {
     /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
     Permissions,
     Compaction,
+    /// Paused: it answers nothing and spends nothing until it is resumed.
+    Paused,
     Notify,
     Computer,
     Team,
@@ -260,7 +262,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 41] = [
+pub const FIELDS: [Field; 42] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -297,6 +299,8 @@ pub const FIELDS: [Field; 41] = [
     Field::Limit(LimitKey::CreatedBots),
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
+    // Execution brake, not a usage limit: it answers nothing and spends nothing until it is resumed.
+    Field::Paused,
     Field::Notify,
     Field::Computer,
     Field::Team,
@@ -356,6 +360,7 @@ pub struct Form {
     pub shared_name: Editor,
     /// Permissions: the agent's mode (`codync_agent::modes`).
     pub mode: Option<String>,
+    pub paused: bool,
     pub notify: bool,
     pub computer: bool,
     /// `None`: the host has no Manage the team.

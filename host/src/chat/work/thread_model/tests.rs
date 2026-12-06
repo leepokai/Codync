@@ -70,7 +70,7 @@ async fn a_running_thread_is_reconfigured_and_a_model_picked_on_a_fallback_heads
     let mut actor = hub.attach_bot_for_test("thread-1");
 
     set_model(&hub, "b1", "i1", &Pick::Model(sonnet(), None)).expect("switched");
-    let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+    let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("the running thread is reconfigured") };
     assert_eq!(
         (cfg.model.as_deref(), cfg.model_options.get("effort").map(String::as_str)),
         (Some("sonnet"), Some("high"))
@@ -83,7 +83,7 @@ async fn a_running_thread_is_reconfigured_and_a_model_picked_on_a_fallback_heads
     let o4 = Model { id: Some("o4".into()), options: BTreeMap::new() };
     let switched = set_model(&hub, "b1", "i1", &Pick::Model(o4.clone(), None)).expect("picked");
     assert_eq!((switched.on_fallback, switched.agent, switched.login), (OnFallback::StepModel, false, false));
-    let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+    let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("the running thread is reconfigured") };
     assert_eq!((cfg.backend.as_str(), cfg.model.as_deref()), ("codex", Some("o4")));
     assert_eq!(
         (cfg.fallbacks[0].backend.as_str(), cfg.fallbacks[0].model.as_deref()),
@@ -99,7 +99,7 @@ async fn a_running_thread_is_reconfigured_and_a_model_picked_on_a_fallback_heads
     // This computer's agents as a fixture: CI runners don't have Claude Code.
     let switched = set_on(&hub, "b1", "i1", &Pick::Follow, &agents()).expect("followed");
     assert!(switched.agent && switched.login);
-    let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
+    let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("reconfigured") };
     assert_eq!(
         (cfg.backend.as_str(), cfg.model.as_deref(), cfg.fallbacks[0].backend.as_str()),
         ("claude", Some("opus"), "codex")
@@ -147,7 +147,7 @@ async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
         set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("claude", None))), &agents()).expect("switched");
     // The login of the fallback it runs on (the bot's own, behind the pick): a pick of that step.
     assert_eq!(switched.on_fallback, OnFallback::StepModel);
-    let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
+    let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("reconfigured") };
     assert_eq!(cfg.login_profile, None);
     assert!(matches!(actor.try_recv(), Ok(Cmd::SwitchBack)), "it goes back to its own login");
 }
@@ -346,7 +346,7 @@ async fn a_running_thread_restarts_on_the_agent_picked() {
     let mut actor = hub.attach_bot_for_test("thread-1");
     let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
     set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("codex", None))), &agents).expect("switched");
-    let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("the running thread is reconfigured") };
+    let Ok(Cmd::Reconfigure { base: cfg }) = actor.try_recv() else { panic!("the running thread is reconfigured") };
     assert_eq!(cfg.backend, "codex");
     assert!(hub.store.kv_get("fallback.handoff.thread-1").is_none(), "its actor owes the recap");
 }

@@ -64,6 +64,11 @@ pub enum After {
     Backends,
     Update,
     Saved,
+    /// A bot profile save. `pause` is the boolean this request sent, when it sent one.
+    BotSaved {
+        id: String,
+        pause: Option<bool>,
+    },
     Connectors,
     Skills,
     Installed,

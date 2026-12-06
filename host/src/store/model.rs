@@ -141,6 +141,10 @@ pub struct BotConfig {
     /// one only, and the thread gets them even without a bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
+    /// Paused by the user (or a managing bot): it answers nothing and spends nothing until it is resumed. New
+    /// messages are refused with a notice, queued routine runs are cancelled, and no turn of its starts.
+    #[serde(default)]
+    pub paused: bool,
     /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
     /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

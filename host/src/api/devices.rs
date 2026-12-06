@@ -46,6 +46,10 @@ const LOCAL_ONLY: &[&str] = &[
     "resetCredentials",
     // An export file is a path on this computer.
     "previewImport",
+    // Workspace previews read files on this computer; phones never receive them.
+    "previewFiles",
+    "previewRead",
+    "previewRaw",
     "importBots",
     "exportBots",
     "pairing",

@@ -163,7 +163,8 @@ test('a pairing channel sends no keepalive: the host answers nothing while it as
   ch.close()
 })
 
-test('a direct channel dials the next address on each reconnect', async () => {
+// Which address a reconnect picks is `shared/address-cycle.test.ts`; this covers that a reconnect dials again at all.
+test('a direct channel dials again after its socket drops', async () => {
   const dialed: string[] = []
   const ch = new RelayChannel({
     computerId: b64url(computerIdRaw(hostPub)),
@@ -190,7 +191,7 @@ test('a direct channel dials the next address on each reconnect', async () => {
   sockets[0]!.emit('close', { code: 1006 })
   const retry = ch.call('hello', {}, 5000)
   await new Promise((r) => setTimeout(r, 1200))
-  assert.equal(dialed.length, 2, 'a reconnect dials again rather than reusing the old socket')
+  assert.equal(dialed.length, 2, 'a reconnect dials again rather than reusing the dropped socket')
   sockets[1]!.emit('open', {})
   await tick()
   sockets[1]!.answer({ id: 2, ok: {} })

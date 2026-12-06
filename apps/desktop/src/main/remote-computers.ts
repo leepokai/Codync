@@ -6,6 +6,7 @@ import { isAttended, onAttention } from './attention'
 import { readSealed, writeSealed } from './sealed-file'
 import { computerIdRaw, privateKey, rawPublic, type DeviceKey } from './channel/crypto.ts'
 import { RelayChannel, unreachable, type ChannelError, type ChannelSetup, type Socket } from './channel/relay-channel.ts'
+import { rotating } from '../shared/address-cycle'
 import { channelUrl, isPairLink, parsePairLink, type PairedComputer } from '../shared/pair-link'
 
 // Computers this app reaches from a `codync://pair` link, over the computer's own address and no account: the same
@@ -79,7 +80,7 @@ function socketFor(address: string): Socket | null {
  */
 function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pairing?: boolean; addresses?: string[] } = {}) {
   const addresses = options.addresses ?? computer.urls
-  let next = 0
+  const nextAddress = rotating(addresses)
   const setup: ChannelSetup = {
     computerId: computer.id,
     signKey: computer.signKey,
@@ -87,9 +88,7 @@ function channelFor(computer: SavedRemote, deviceKey: DeviceKey, options: { pair
     route: 'direct',
     pairing: options.pairing,
     dial: () => {
-      const address = addresses[next % Math.max(addresses.length, 1)] ?? ''
-      next += 1
-      const socket = socketFor(address)
+      const socket = socketFor(nextAddress())
       if (!socket) throw { status: 0, message: "This computer's address isn't usable." } satisfies ChannelError
       return socket
     },

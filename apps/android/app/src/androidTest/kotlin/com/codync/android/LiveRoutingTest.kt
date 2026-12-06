@@ -38,7 +38,7 @@ class LiveRoutingTest {
                     // No Activity owns a sync channel while we create this new fixture bot.
                     val bots = HostClient.bots(channel)
                     val parent = bots.single { it.name == "Android chat acceptance" }
-                    val response = channel.call("createBot", BotDraft.from(parent).copy(id = null, name = "Routing acceptance " + UUID.randomUUID().toString().take(6)).body())
+                    val response = channel.call("createBot", BotDraft.from(parent).copy(id = null, name = "Routing acceptance " + UUID.randomUUID().toString().take(6)).body(null))
                     val bot = HostClient.decode(response.jsonObject.getValue("bot").jsonObject)
                     val cached = MirrorDatabase(context, local.directory, computer.id).use { it.snapshot().bots }
                     assertFalse(cached.any { it.id == bot.id })

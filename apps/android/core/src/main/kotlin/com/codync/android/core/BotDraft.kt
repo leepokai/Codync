@@ -109,8 +109,12 @@ data class BotDraft(
     }
     fun withoutSharedFolder(project: String, name: String): BotDraft =
         copy(sharedFolders = (sharedFolders.orEmpty() + (project to sharedFolders(project) - name)).filterValues { it.isNotEmpty() })
-    fun body(): JsonObject {
-        val normalized = if (backend == "custom") this else copy(command = null)
+    /**
+     * What the host should get: the typed command only on a custom agent; on the built-in agent the bot already runs
+     * ([saved], null for a new bot), the bot's own command (#786); any other agent, none.
+     */
+    fun body(saved: Bot?): JsonObject {
+        val normalized = if (backend == "custom") this else copy(command = saved?.command?.takeIf { backend == saved.backend })
         // updateBot merges a patch: null clears model, command or the connector choice, but an unset
         // switch or fallback list must stay out (the host's booleans and lists don't take null). Thread settings' agent goes
         // as null (off) only to a host that has it.
@@ -123,7 +127,7 @@ data class BotDraft(
     }
     /** A template carries the bot's setup, not its fallbacks or its threads' agent (they name this computer's agents): readable JSON, keys sorted as on iOS. */
     fun template(): String = TemplateJson.encodeToString(JsonObject.serializer(),
-        JsonObject(body().filterKeys { it !in TEMPLATE_SKIPS }.toSortedMap()))
+        JsonObject(body(saved = null).filterKeys { it !in TEMPLATE_SKIPS }.toSortedMap()))
 
     /**
      * This draft with each field it hasn't changed from [base] (the bot as the form loaded it) taken from [fresh] (the

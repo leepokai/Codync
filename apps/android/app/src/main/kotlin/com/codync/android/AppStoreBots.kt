@@ -62,7 +62,7 @@ private fun AppStore.moveSections(ids: List<String>, section: String?, method: S
 private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withSeenThreads(withMoves(mirrorBots, pendingSectionMoves), seenThreads)) }
 
 fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
-    val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body())
+    val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body(saved(draft)))
     val bot = HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
     withContext(Dispatchers.IO) { requireNotNull(database).receive(bot) }
     refresh()
@@ -71,10 +71,13 @@ fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
     onSaved()
 }
 
+/** The bot [draft] edits as the host has it; null for a new one. */
+private fun AppStore.saved(draft: BotDraft): Bot? = draft.id?.let { id -> state.value.bots.firstOrNull { it.id == id } }
+
 /** A saved bot's settings from its details, saved as they're edited; [done] gets the error, or null once it took. */
 fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action("settings:" + draft.id) {
     try {
-        receiveReply(callHost("updateBot", draft.body()))
+        receiveReply(callHost("updateBot", draft.body(saved(draft))))
         done(null)
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (error: Exception) { done(error.message ?: "Couldn't save the changes.") }

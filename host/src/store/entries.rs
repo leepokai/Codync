@@ -1,6 +1,6 @@
 //! The `entries` table: the transcript of every chat.
 
-use super::model::{Entry, EntryKind, Lane, thread_ids};
+use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
@@ -268,6 +268,19 @@ impl Store {
         logged("entry", row.optional()).flatten()
     }
 
+    /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).
+    pub fn has_artifact_card(&self, bot_id: &str, artifact: &str) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.artifact.id') = ?2 AND {NOT_REMOVED} LIMIT 1"
+            ),
+            params![bot_id, artifact],
+            |_| Ok(()),
+        );
+        logged("artifact card", row.optional()).is_some_and(|found| found.is_some())
+    }
+
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
         logged("entry by nonce", nonce_entry(&self.db.locked(), bot_id, nonce)).flatten()
     }
@@ -328,7 +341,7 @@ impl Store {
     /// newest `cap` entries per bot and pages older ones in with `history`.
     pub fn entries_since(&self, since: i64, cap: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let threads = thread_ids("bot_id");
+        let threads = side_ids("bot_id");
         let sql = if since == 0 {
             format!(
                 "SELECT {ENTRY_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id ORDER BY seq DESC) AS rn FROM entries

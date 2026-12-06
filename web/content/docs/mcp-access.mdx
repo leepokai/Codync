@@ -34,6 +34,10 @@ CODYNC_MCP_TOKEN=cdy_mcp_… codync-host mcp network
 
 Keep the token out of chats and repositories: anyone who has it can act as that app.
 
+## Apps that follow tasks
+
+Some apps, Claude Code among them, support MCP tasks. When such an app starts a thread, sends one a message, or runs a routine or workflow, it gets a task it can check on, or be told about as it changes, instead of asking again and again. When a thread asks you to choose (a question with options), the app shows the question and can pass on your answer. Approvals are never answered from an app: the app shows that the thread is waiting for you in Codync. An app can cancel the threads it started, never your own work. Apps without task support work as before.
+
 ## What you see
 
 A thread an app started names the app under its title, for example **Started by Cursor (MCP)**, on the desktop, iPhone, Android and in the terminal UI. Its messages are marked as coming from that app, not from you, so the agent and your bot's memory never take them as your own words.

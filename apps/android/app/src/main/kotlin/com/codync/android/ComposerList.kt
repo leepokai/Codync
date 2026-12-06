@@ -46,7 +46,7 @@ import com.kyant.shapes.RoundedRectangle
  * (iOS `CommandList`). While any of the agent's own commands is listed, headings set Codync's (built-in commands, skills) apart from
  * the agent's.
  */
-@Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String,
+@Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String, agentRegistry: (String) -> String,
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
     ComposerList(modifier) {
@@ -55,7 +55,7 @@ import com.kyant.shapes.RoundedRectangle
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             for (command in rows) ComposerListRow(command.title, command.detail, { pick(command) }) {
-                Symbol(command.icon, size = 17.dp, tint = Palette.secondary)
+                CommandIcon(command, agentRegistry, 17.dp, Palette.secondary)
             }
         }
     }

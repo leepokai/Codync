@@ -436,10 +436,7 @@ extension View {
         padding(.horizontal, 14)
             .padding(.vertical, vertical)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
-            )
+            .overlay(CardOutline(dashed: dashed))
     }
 }
 

@@ -326,7 +326,7 @@ export class BotStore extends BotSync {
     return this.hello?.threadPlace === true
   }
 
-  /** Plan threads here: `/plan`, the new thread's Plan first (`startThread` with `plan`), `readPlan`. */
+  /** Plan threads here: `/plan`, the + menu's Plan, `readPlan`. */
   get hasPlanThreads() {
     return this.hello?.planThreads === true
   }
@@ -384,12 +384,12 @@ export class BotStore extends BotSync {
 
   /** A thread the user starts with `botId` themselves (null: without a bot, on the agent `setup` names), opened by
    *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
-   *  and the task's. `plan`: it starts as a plan thread (Plan first), which takes no files. */
-  async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = [], plan = false): Promise<{ botId: string; taskId: string }> {
+   *  and the task's. */
+  async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = []): Promise<{ botId: string; taskId: string }> {
     // Its files go to the bot first (without one, to the computer's box of threads without a bot).
     const started = await this.withLink(async (c) => {
-      const attachments = files.length && !plan ? await uploadFiles(c, botId ?? '', files) : undefined
-      return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}), ...(plan ? { plan: true } : {}) })
+      const attachments = files.length ? await uploadFiles(c, botId ?? '', files) : undefined
+      return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}) })
     })
     noteActiveDay()
     return started
@@ -464,6 +464,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -535,8 +536,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })
@@ -871,7 +872,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()

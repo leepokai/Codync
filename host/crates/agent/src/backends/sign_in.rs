@@ -1,5 +1,6 @@
 //! Whether each harness is signed in, as its own CLI tells it.
 
+use super::codex_login::{CodexLogin, codex_login};
 use super::{HARNESSES, Harness, on_path, which};
 use crate::LockExt;
 use serde_json::Value;
@@ -19,11 +20,13 @@ pub fn agent_checks_off() -> bool {
     std::env::var("CODYNC_AGENT_CHECKS").is_ok_and(|value| value == "off")
 }
 
-/// `<bin> <args>`, judged by exit code and stdout.
+/// How a harness's CLI tells its sign-in.
 #[derive(Clone, Copy)]
-pub struct SignInCheck {
-    pub args: &'static str,
-    pub ok: fn(bool, &str) -> bool,
+pub enum SignInCheck {
+    /// `<bin> <args>`, judged by exit code and stdout.
+    Cli { args: &'static str, ok: fn(bool, &str) -> bool },
+    /// Codex's `app-server` ([`codex_login`]).
+    Codex,
 }
 
 pub(super) fn exit_ok(success: bool, _: &str) -> bool {
@@ -95,42 +98,55 @@ pub async fn refresh_sign_in() {
 /// What `h`'s own CLI says about its sign-in, run with `env` (the keys its agent gets, so both
 /// judge the same login). `None`: it has no such check, isn't installed or didn't answer.
 pub async fn cli_signed_in(h: &Harness, env: &[(String, String)]) -> Option<bool> {
-    let check = h.signed_in?;
-    let out = run_cli(h, check.args, env).await?;
-    Some((check.ok)(out.status.success(), &String::from_utf8_lossy(&out.stdout)))
+    match h.signed_in? {
+        SignInCheck::Cli { args, ok } => {
+            let out = run_cli(h, args, env).await?;
+            Some(ok(out.status.success(), &String::from_utf8_lossy(&out.stdout)))
+        }
+        SignInCheck::Codex => {
+            let bin = h.bins.iter().find_map(|b| which(b))?;
+            guarded(codex_login(&bin, env)).await?.map(CodexLogin::signed_in)
+        }
+    }
 }
 
 /// Runs `h`'s own CLI with `args` and `env`. `None`: it isn't installed, didn't answer in time, or the tests
 /// turned the agents' CLIs off.
 pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Option<std::process::Output> {
+    let bin = h.bins.iter().find_map(|b| which(b))?;
+    let mut command = tokio::process::Command::new(bin);
+    crate::shell::apply_env(command.as_std_mut(), env);
+    command
+        .args(args.split_whitespace())
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    // tokio's `output()` starts the CLI as soon as it's called, so it's called only once `guarded` lets the check run.
+    // Dropping its future kills the CLI (`kill_on_drop`): at the timeout, or when the host stops.
+    let run = async move { tokio::time::timeout(Duration::from_secs(15), command.output()).await };
+    match guarded(run).await? {
+        Ok(Ok(out)) => Some(out),
+        Ok(Err(e)) => {
+            tracing::info!(backend = h.id, args, error = format!("{e:#}"), "the agent's CLI didn't run");
+            None
+        }
+        Err(_) => None,
+    }
+}
+
+/// Runs a check on an agent's CLI, counted for [`end_checks`], which ends it. `None`: the tests turned the agents'
+/// CLIs off, or the host is stopping.
+async fn guarded<T>(check: impl Future<Output = T>) -> Option<T> {
     if agent_checks_off() {
         return None;
     }
-    let bin = h.bins.iter().find_map(|b| which(b))?;
     let mut ending = ENDING.subscribe();
     if *ending.borrow() {
         return None;
     }
     let _running = Running::new();
-    let mut command = tokio::process::Command::new(bin);
-    crate::shell::apply_env(command.as_std_mut(), env);
-    let run = command
-        .args(args.split_whitespace())
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    // Dropping `run` kills the CLI (`kill_on_drop`): at the timeout, or when the host stops.
-    let run = tokio::time::timeout(Duration::from_secs(15), run);
     tokio::select! {
-        ran = run => match ran {
-            Ok(Ok(out)) => Some(out),
-            Ok(Err(e)) => {
-                tracing::info!(backend = h.id, args, error = format!("{e:#}"), "the agent's CLI didn't run");
-                None
-            }
-            Err(_) => None,
-        },
+        done = check => Some(done),
         _ = ending.wait_for(|ending| *ending) => None,
     }
 }

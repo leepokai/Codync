@@ -52,7 +52,8 @@ const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 /// `reply_to` in the send tools' input schemas.
 const REPLY_TO: &str = "Optional: the id of a message in this chat to quote above yours, so a late answer shows what it answers. \
-A user message reaches you with its id ([Codync: message <id>]); search_history returns older ones, yours included. \
+In your own chat a user message reaches you with its id ([Codync: message <id>]); in a group's room each line starts \
+with its message's [<id>]. search_history returns older ones, yours included. \
 Leave it out when you answer the message you were just sent.";
 
 pub fn tools() -> Value {
@@ -70,7 +71,7 @@ pub fn tools() -> Value {
         "annotations": {"readOnlyHint": false, "idempotentHint": false},
     }, {
         "name": SEND_FILE,
-        "description": "Share one regular file with the user in your own chat. Any file type, including empty files, up to 100 MiB. The host saves an immutable copy. Paths are absolute or relative to your working directory. With text, the file is a voice note (mp3, m4a, wav or aac, up to 20 MiB) that plays at the top of that message, which counts as one you sent. A successful response means the file message was published; do not repeat it.",
+        "description": "Share one regular file with the user in the chat you are answering (your own chat, or the group's room). Any file type, including empty files, up to 100 MiB. The host saves an immutable copy. Paths are absolute or relative to your working directory. With text, the file is a voice note (mp3, m4a, wav or aac, up to 20 MiB) that plays at the top of that message, which counts as one you sent. A successful response means the file message was published; do not repeat it.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string"},
             "name": {"type": "string", "description": "Optional display filename, without folders."},
@@ -95,7 +96,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
         bail!("unknown chat tool: {name}");
     }
     let text = message_text(args["text"].as_str().unwrap_or_default())?;
-    let (quote, sent) = reply_quote(hub, bot, args);
+    let (quote, sent) = reply_quote(hub, &landing(hub, bot, bot.to_owned()), args);
     deliver(hub, bot, |reply| Cmd::SendToUser { text, quote, reply }).await?;
     Ok(sent)
 }
@@ -103,6 +104,11 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
 /// The id a send tool's `reply_to` names, if it names one.
 pub fn reply_to(args: &Value) -> Option<&str> {
     args["reply_to"].as_str().map(str::trim).filter(|id| !id.is_empty())
+}
+
+/// The chat `bot`'s message lands in: the room its group chat answers, else `chat`.
+fn landing(hub: &Hub, bot: &str, chat: String) -> String {
+    crate::chat::group::chats::answering(hub, bot).map_or(chat, |group| group.id)
 }
 
 /// `reply_to`'s quote (`replies::quote`) of a message in `chat`, where the bot's message lands, and what the tool
@@ -152,8 +158,9 @@ async fn send_file(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         Some(value) => Some(message_text(value.as_str().ok_or_else(|| anyhow!("text must be a string"))?)?),
         None => None,
     };
-    // A thread's file shows in its bot's chat (`Actor::add_for_user`), so that is the chat it quotes from.
-    let (quote, sent) = reply_quote(hub, &crate::chat::work::owner(&hub.store, bot), args);
+    // A group chat's file shows in its room, a thread's in its bot's chat (`Actor::add_for_user`): the chat it quotes
+    // from.
+    let (quote, sent) = reply_quote(hub, &landing(hub, bot, crate::chat::work::owner(&hub.store, bot)), args);
     let guard = CancelCopy(Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let (reply, delivered) = oneshot::channel();
     hub.send_cmd(bot, Cmd::SendFile { path: path.to_owned(), name, text, quote, cancelled: guard.0.clone(), reply })?;

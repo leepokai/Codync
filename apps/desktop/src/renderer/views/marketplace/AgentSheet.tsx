@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
-import { AgentIcon, agentTint } from '../../components/AgentIcon'
+import { AgentIcon } from '../../components/AgentIcon'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -27,7 +27,7 @@ type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; m
 export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
   return (
     <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: radius }}>
-      <AgentIcon registry={registry} size={icon} color={agentTint(registry)} />
+      <AgentIcon registry={registry} size={icon} />
     </div>
   )
 }

@@ -33,6 +33,12 @@ try {
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
+  const brands = {
+    desktop: ['apps/desktop/src/renderer/components/agent-brands.ts', (gemini) => `  'claude-acp': { color: '#D97757' },\n  gemini: { color: '#9178C7', gradient: 'linear-gradient(to ${gemini}, #4796E3, #9178C7, #C96673)' },\n`],
+    ios: ['apps/ios/Kit/Sources/CodyncKit/Design/AgentBrand.swift', () => '"claude-acp": AgentBrand(color: 0xD97757),\n"gemini": AgentBrand(color: 0x9178C7, gradient: [0x4796E3, 0x9178C7, 0xC96673]),\n'],
+    android: ['apps/android/app/src/main/kotlin/com/codync/android/AgentIcon.kt', () => '"claude-acp" to AgentBrand(0xFFD97757),\n"gemini" to AgentBrand(0xFF9178C7, listOf(0xFF4796E3, 0xFF9178C7, 0xFFC96673)),\n'],
+  }
+  for (const [path, text] of Object.values(brands)) write(path, text('top right'))
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
@@ -43,6 +49,10 @@ try {
     check(names().includes('tracing-error-format'), `flags ${shorthand}`)
   }
   rmSync(join(repo, 'host/src/c.rs'))
+  // The brand tables agree on the gradient's direction, written each platform's way.
+  write(brands.desktop[0], brands.desktop[1]('bottom'))
+  check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
+  write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
   write('CLAUDE.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)

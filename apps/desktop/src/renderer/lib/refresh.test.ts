@@ -162,13 +162,46 @@ test("another device's choice of when old threads are deleted shows here", async
   store.olderThreads.rows = [{ id: 'a', botId: 'b1' } as (typeof store.olderThreads.rows)[number]]
   send({ type: 'threadKeepDays', days: 30 })
   assert.equal(store.hello?.threadKeepDays, 30)
-  // What the new choice no longer keeps is gone on the computer: the older list loads again.
-  assert.deepEqual(store.olderThreads.rows, [])
+  // What the new choice no longer keeps is gone on the computer: the older list loads again, its rows listed meanwhile.
+  assert.deepEqual([store.olderThreads.stale, store.olderThreads.started], [true, false])
   // The daily look deleted some under the same choice: listed again too.
-  store.olderThreads.rows = [{ id: 'a', botId: 'b1' } as (typeof store.olderThreads.rows)[number]]
+  store.olderThreads.stale = false
+  store.olderThreads.started = true
   send({ type: 'threadKeepDays', days: 30 })
-  assert.deepEqual(store.olderThreads.rows, [])
+  assert.deepEqual([store.olderThreads.stale, store.olderThreads.started], [true, false])
   store.retire()
+})
+
+test('a relaunch lists the threads as they last read until the hello and first page come; another computer drops them', async () => {
+  storage.delete('codync-mirror-local-test')
+  let send!: (event: object) => void
+  const ready = deferred()
+  const store = sync({
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
+    stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
+  })
+  store.start()
+  await ready.promise
+  send({ type: 'hello', hostId: 'h1', rev: 1 })
+  const older = { botId: 'b1', id: 'old', title: 'Old', status: 'done', thread: 'th-old', createdAt: 1, startedAt: 1, endedAt: 5, startedBy: { label: 'Claude' } }
+  await store.olderThreads.loadNext(async () => ({ threads: [older], more: false }))
+  store.saveCache()
+  store.retire()
+
+  let relaunched!: (event: object) => void
+  const opened = deferred()
+  const again = sync({
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
+    stream: (_path, onData) => { relaunched = (event) => onData(JSON.stringify(event)); opened.resolve(); return () => {} },
+  })
+  assert.equal(again.showsBotThreadStatus, true, 'sorted by the switch as it last read, before any hello')
+  assert.deepEqual(again.olderThreads.shown.map((t) => [t.id, t.startedBy]), [['old', 'Claude']])
+  assert.equal(again.olderThreads.stale, true)
+  again.start()
+  await opened.promise
+  relaunched({ type: 'hello', hostId: 'h2', rev: 1 })
+  assert.deepEqual(again.olderThreads.shown, [], "another computer's database: its older threads go at once")
+  again.retire()
 })
 
 test('a computer that turns the channel handshake down shows which side to update', async (t) => {

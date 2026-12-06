@@ -42,6 +42,8 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
@@ -72,6 +74,8 @@ export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
   | { event: 'composer_pageup_scrolled_chat' }
+  /** A draft came back without `files` of its files (0: none of the kept files could be read). */
+  | { event: 'draft_files_restore_failed'; files: number }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
@@ -97,9 +101,11 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
-  /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group reply thread. */
+  /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   | { event: 'group_task_opened'; found: boolean }
+  /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
+  | { event: 'plan_notice_opened'; panel: boolean }
   | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
@@ -108,6 +114,10 @@ export type AnalyticsEvent =
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }
+  /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */
+  | { event: 'computer_heading_tapped'; target: 'reconnect' }
+  /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
+  | { event: 'ssh_connect_problem'; problem: SSHProblem }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }

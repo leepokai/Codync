@@ -221,7 +221,7 @@ struct UserBubble: View {
                     if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
                         let lead = text.count - leading.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            CommandCapsule(command: leading.command)
+                            CommandCapsule(command: leading.command, agentRegistry: model.agentRegistry)
                             if !leading.rest.isEmpty { words(leading.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
                         }
                     } else {

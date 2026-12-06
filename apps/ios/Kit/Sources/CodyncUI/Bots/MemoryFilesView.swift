@@ -19,9 +19,6 @@ struct MemoryFilesList: View {
         if live.isEmpty {
             Text(L10n.tr("Longer notes, one topic each. The bot reads one when its topic comes up."))
                 .font(.footnote).foregroundStyle(Palette.tertiary)
-        } else if live.count > files.folderCap {
-            Text(L10n.tr("\(live.count) notes, over the \(files.folderCap)-note cap. Ask the bot to merge some."))
-                .font(.footnote).foregroundStyle(Palette.attention)
         }
         ForEach(live) { file in row(file, cap: files.cap) }
     }

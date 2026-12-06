@@ -13,7 +13,7 @@ class MemoryTest {
             "bot": {"entries": [{"id": 7, "bot": "b", "state": "archived", "text": "Prefers tabs", "author": "bot", "authorBot": "b", "updatedAt": 3}],
                 "used": 4, "cap": 600},
             "files": {"yours": {"files": [], "folder": "/m"}, "bot": {"files": [{"bot": "b", "name": "release.md", "description": "How releases go",
-                "tokens": 812, "deleted": false, "updatedAt": 5}], "folder": "/m/b"}, "cap": 800, "folderCap": 20},
+                "tokens": 812, "deleted": false, "updatedAt": 5}], "folder": "/m/b"}, "cap": 800},
             "dreams": [{"id": 1, "at": 9, "undone": false, "added": [{"id": 8, "text": "Ships on Fridays"}], "archived": [],
                 "files": [{"name": "release.md", "shared": false, "version": 2}]}],
             "dreamFailure": {"at": 5, "error": "Not logged in", "failures": 3},

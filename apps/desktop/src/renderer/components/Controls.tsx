@@ -213,7 +213,7 @@ export function ChoiceList<T extends string>({ selection, options, onChange }: {
 /** A scrolling page of cards: the replacement for `Form` / grouped `List`. */
 export function CardForm({ children }: { children: ReactNode }) {
   return (
-    <div className="card-form">
+    <div className="card-form scroll-edges">
       <div className="card-form-content">{children}</div>
     </div>
   )

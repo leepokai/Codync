@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
-import { Icon } from '../../components/Icon'
+import { CommandIcon } from './CommandIcon'
 import { usePresence } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -115,7 +115,7 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
   const section = (c: SlashCommand) => c.action.kind === 'agent' ? agentName(c.action.agent) : null
   return <ComposerMenu menu={menu} label={tr('Commands')} section={section} ownSection="Codync" row={(c) => ({
     key: `${c.action.kind}:${c.name}`,
-    icon: <Icon name={c.icon} size={12} color="var(--secondary)" />,
+    icon: <CommandIcon icon={c.icon} size={12} color="var(--secondary)" />,
     title: c.action.kind === 'agent' ? c.title : tr(c.title),
     detail: c.action.kind === 'agent' ? c.detail : tr(c.detail),
   })} />

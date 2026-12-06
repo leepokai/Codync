@@ -475,7 +475,8 @@ struct BotListView: View {
                             extensions: store.connection == .online && store.mismatch == nil
                                 ? { headingTapped(.extensions) { app.marketplace = id } } : nil,
                             workflows: store.connection == .online && store.hello?.workflows == true
-                                ? { headingTapped(.workflows) { app.showWorkflows(on: id) } } : nil)
+                                ? { headingTapped(.workflows) { app.showWorkflows(on: id) } } : nil,
+                            reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: fold)
             updateCard(store)

@@ -95,7 +95,8 @@ host_tests() {
             host/src/chat/work/*) add="work_e2e background_work_e2e" ;;
             host/src/chat/team*) add="team_e2e" ;;
             host/src/chat/manage*) add="manage_e2e" ;;
-            host/src/chat/decision*) add="decision_e2e decision_cancellation_e2e" ;;
+            host/src/chat/decision*) add="decision_e2e" ;;
+            host/src/agent/bot/decisions.rs|host/src/agent/bot/held.rs) add="decision_e2e work_e2e elicitation_e2e" ;;
             host/src/workflows/*) add="workflows_e2e" ;;
             host/src/agent/fallback/*) add="fallback_e2e" ;;
             host/src/dev_servers/*) add="dev_server_e2e" ;;

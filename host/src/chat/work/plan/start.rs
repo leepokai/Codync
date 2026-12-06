@@ -32,6 +32,19 @@ pub struct Part {
     pub after: Option<String>,
 }
 
+/// The part `parts[i]` follows (`after`), by position; a part named after itself follows none.
+fn follows(parts: &[Part], i: usize) -> Option<usize> {
+    let title = parts[i].after.as_deref()?;
+    parts.iter().position(|p| p.title == title).filter(|at| *at != i)
+}
+
+/// Whether some parts follow each other round in a loop (A after B, B after A): each would wait on the other forever.
+pub(super) fn parts_loop(parts: &[Part]) -> bool {
+    (0..parts.len()).any(|start| {
+        std::iter::successors(follows(parts, start), |at| follows(parts, *at)).take(parts.len()).any(|at| at == start)
+    })
+}
+
 /// How a start card ended (`plan_work_answered`'s `outcome`).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -286,9 +299,8 @@ fn start_work(
     } else {
         parts.iter().map(|p| working(&p.title, &super::prompts::work_brief(&plan.text, Some(&p.brief)))).collect()
     };
-    for (i, part) in parts.iter().enumerate() {
-        let after = part.after.as_deref().and_then(|t| parts.iter().position(|p| p.title == t)).filter(|at| *at != i);
-        made[i].after = after.map(|at| made[at].id.clone());
+    for i in 0..parts.len() {
+        made[i].after = follows(parts, i).map(|at| made[at].id.clone());
     }
     for task in &mut made {
         task.from_plan = Some(from.clone());

@@ -119,16 +119,22 @@ export const pauseBatch = async (
     const key = refKey(item.ref)
     if (remainingTargets([item], shownNow()).length === 0) continue
     let client: Awaited<ReturnType<RosterItem['store']['ready']>>
-    try {
-      client = await item.store.ready()
-    } catch (e) {
+    // The wait for a reconnect may outlast the run: `run.dead` ends it here, as the catalog check's does.
+    const waking = item.store
+      .ready()
+      .then((c) => ({ c }))
+      .catch((e) => ({ e }))
+    const woke = await Promise.race([waking, run.dead.then(() => null)])
+    if (!woke) continue
+    if ('e' in woke) {
       // The link never woke. A bot the filter hid while it was waking is left alone, like one hidden before the
       // wait, so its failure is not counted. Nothing was sent, so this is the only place a wake failure lands.
-      if (remainingTargets([item], shownNow()).length === 0) continue
+      if (!run.live() || remainingTargets([item], shownNow()).length === 0) continue
       countFailure(tally, 'error')
-      if (run.live()) report(key, { ok: false, text: words.error(e) })
+      report(key, { ok: false, text: words.error(woke.e) })
       continue
     }
+    client = woke.c
     // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
     if (!run.live()) continue
     if (remainingTargets([item], shownNow()).length === 0) continue
@@ -233,16 +239,29 @@ export const applyBatch = async (
     let client: Awaited<ReturnType<RosterItem['store']['ready']>>
     try {
       patch = applyPatch(row.item, plan)
-      client = await row.item.store.ready()
     } catch (e) {
-      // The patch could not be built, or the link never woke. A row the filter hid while it was waking is left
-      // alone, like one hidden before the wait, so its failure is not counted. Nothing was sent, so these are the
-      // only failures that land before a write.
+      // The patch could not be built. A row the filter hid since is left alone, like one hidden before the wait,
+      // so its failure is not counted. Nothing was sent, so this is the only failure that lands before a write.
       if (remainingTargets([row.item], shownNow()).length === 0) continue
       countFailure(tally, 'saveError')
       if (run.live()) report(key, { ok: false, text: words.error(e) })
       continue
     }
+    // The wait for a reconnect may outlast the run: `run.dead` ends it here, as the catalog check's does, so one
+    // offline computer cannot hold the rest of the batch (and the sheet's `applying`) for its whole patience.
+    const waking = row.item.store
+      .ready()
+      .then((c) => ({ c }))
+      .catch((e) => ({ e }))
+    const woke = await Promise.race([waking, run.dead.then(() => null)])
+    if (!woke) continue
+    if ('e' in woke) {
+      if (!run.live() || remainingTargets([row.item], shownNow()).length === 0) continue
+      countFailure(tally, 'saveError')
+      report(key, { ok: false, text: words.error(woke.e) })
+      continue
+    }
+    client = woke.c
     // The wait may outlast the run, or the filter may have hidden this bot: re-check before anything is sent.
     if (!run.live()) continue
     if (remainingTargets([row.item], shownNow()).length === 0) continue

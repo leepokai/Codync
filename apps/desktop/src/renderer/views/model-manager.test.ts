@@ -215,11 +215,12 @@ test('loginProfileFor keeps a bot\'s login only while its agent stays the same',
   assert.equal(loginProfileFor({ backend: 'claude', loginProfile: '' }, 'claude'), null)
 })
 
-test('applyPatch separately pins the login snapshot the host must not replace', () => {
+test('applyPatch separately pins the agent and login snapshots the host must not replace', () => {
   const original = item('mac', 'Mac', 'b1', 'Alpha', '', 'work')
   original.bot.backend = 'claude'
   const plan: ApplyPlan = { items: [original], backend: 'codex', model: 'gpt', options: { effort: 'high' } }
   assert.equal(applyPatch(original, plan).expectedLoginProfile, 'work', 'the catalog-checked snapshot is the expectation')
+  assert.equal(applyPatch(original, plan).expectedBackend, 'claude', 'the catalog was read for that agent')
   assert.equal(applyPatch(original, plan).loginProfile, null, 'moving agents uses the default login')
   assert.equal(applyPatch(original, { ...plan, backend: 'claude' }).loginProfile, 'work', 'staying uses the same login')
   assert.equal(applyPatch(original, plan).model, 'gpt')
@@ -282,6 +283,9 @@ test('stepSize steps only the axis the handle advertises, toward the drag direct
   const vh = 1000
   assert.deepEqual(stepSize('left', size, 'ArrowLeft', vw, vh), { width: 656, height: 560 })
   assert.deepEqual(stepSize('left', size, 'ArrowRight', vw, vh), { width: 624, height: 560 })
+  // A side handle says width: its Up/Down keys do nothing either.
+  assert.deepEqual(stepSize('left', size, 'ArrowUp', vw, vh), { width: 640, height: 560 })
+  assert.deepEqual(stepSize('right', size, 'ArrowDown', vw, vh), { width: 640, height: 560 })
   assert.deepEqual(stepSize('right', size, 'ArrowRight', vw, vh), { width: 656, height: 560 })
   // The bottom handle says height: its Left/Right keys do nothing.
   assert.deepEqual(stepSize('bottom', size, 'ArrowDown', vw, vh), { width: 640, height: 576 })

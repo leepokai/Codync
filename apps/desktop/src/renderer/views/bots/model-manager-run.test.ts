@@ -178,6 +178,21 @@ test('a pause whose run went stale while the link woke never writes, even though
   assert.deepEqual(calls, [])
 })
 
+test('a link that never wakes does not hold the batch once its run is gone', async () => {
+  const { runs, run } = started()
+  // A reconnect that hangs far past any patience: only the run ending can release the batch.
+  const { item, calls } = row('b1', () => ({ bot: { paused: true } }), { before: () => new Promise(() => {}) })
+  const pending = pauseBatch([item], true, run, allShown([item]), words, () => {})
+  runs.cancel()
+
+  assert.deepEqual(
+    await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve('still waiting')))]),
+    { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 },
+    'a cancelled run does not wait out the reconnect',
+  )
+  assert.deepEqual(calls, [])
+})
+
 test('an apply with the agent default writes the patch without asking a computer to check', async () => {
   const { item, calls } = row('b1', () => ({ bot: {} }))
   const { run } = started()
@@ -194,6 +209,7 @@ test('an apply with the agent default writes the patch without asking a computer
     id: 'b1',
     backend: 'claude',
     loginProfile: null,
+    expectedBackend: 'claude',
     expectedLoginProfile: null,
     model: null,
     modelOptions: {},

@@ -79,6 +79,7 @@ export const applyPatch = (item: RosterItem, plan: ApplyPlan): Record<string, un
   id: item.ref.botId,
   backend: plan.backend,
   loginProfile: loginProfileFor(item.bot, plan.backend),
+  expectedBackend: item.bot.backend,
   expectedLoginProfile: item.bot.loginProfile ?? null,
   model: plan.model,
   modelOptions: { ...plan.options },
@@ -385,12 +386,14 @@ export const stepSize = (
   const d = 16
   const growsWest = kind === 'left' || kind === 'corner-bl'
   const horizontal = kind !== 'bottom'
+  // A side handle is width only, as `resizeFrom` drags it; the arrows there must not change height.
+  const vertical = kind !== 'left' && kind !== 'right'
   let dw = 0
   let dh = 0
   if (horizontal && key === 'ArrowLeft') dw = growsWest ? d : -d
   if (horizontal && key === 'ArrowRight') dw = growsWest ? -d : d
-  if (key === 'ArrowDown') dh = d
-  if (key === 'ArrowUp') dh = -d
+  if (vertical && key === 'ArrowDown') dh = d
+  if (vertical && key === 'ArrowUp') dh = -d
   return clampSheetSize(size.width + dw, size.height + dh, viewportWidth, viewportHeight)
 }
 

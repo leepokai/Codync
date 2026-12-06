@@ -101,12 +101,22 @@ impl Hub {
             .transpose()
             .context("expectedLoginProfile must be a string or null")?
             .map(|expected| expected.filter(|id| !id.is_empty()));
+        // The agent the catalog check was made against: a bot moved to another agent meanwhile was checked
+        // against a list that bot no longer uses.
+        let expected_backend = patch
+            .get("expectedBackend")
+            .map(|expected| serde_json::from_value::<String>(expected.clone()))
+            .transpose()
+            .context("expectedBackend must be a string")?;
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
         let (before, cfg) = {
             let _g = self.emit_lock.locked();
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             if expected_login.is_some_and(|expected| row.config.login_profile != expected) {
                 bail!("the bot's login profile changed while the model manager was applying; try the row again");
+            }
+            if expected_backend.is_some_and(|expected| row.config.backend != expected) {
+                bail!("the bot's agent changed while the model manager was applying; try the row again");
             }
             check(&row)?;
             let mut cfg = patch::patched(&row.config, patch)?;
@@ -311,6 +321,35 @@ mod tests {
             serde_json::to_value(cfg).unwrap(),
             "neither the newer login nor its model is overwritten"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The check behind an apply was made against one agent's catalog. A bot moved to another agent
+    /// meanwhile must not have its model written for a list it no longer uses.
+    #[test]
+    fn a_stale_expected_backend_cannot_write_a_model_for_the_old_agents_catalog() {
+        let dir = std::env::temp_dir().join(format!("codync-bots-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "bots-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "dev", "name": "dev", "backend": "claude", "cwd": dir, "model": "old-model"
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        let mut moved = cfg.clone();
+        moved.backend = "codex".into();
+        hub.store.save_bot(&moved).unwrap();
+
+        let error = hub
+            .update_bot(&json!({
+                "id": "dev", "expectedBackend": "claude", "backend": "claude", "model": "checked-elsewhere"
+            }))
+            .expect_err("an agent the user did not see refuses the stale apply");
+        assert!(error.to_string().contains("agent changed"), "{error}");
+        let saved = hub.store.bot("dev").unwrap().unwrap().config;
+        assert_eq!(saved.backend, "codex", "the newer agent is not overwritten");
+        assert_eq!(saved.model.as_deref(), Some("old-model"), "nor is its model replaced by one for another agent");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

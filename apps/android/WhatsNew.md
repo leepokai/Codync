@@ -28,6 +28,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
 - / 指令一律以膠囊顯示，圖示標出來源（技能、外掛、MCP；agent 自己的指令和技能用該 agent 的 logo）；/fast 移出清單，快速模式改在模型面板切換。
 - Threads 列表打開時照上次的順序，不再重新排列。
+- 清單、聊天和 thread 捲到標題列、輸入框或分頁列底下時，淡出更柔和平順，不再有一條明顯的切線。
+
 ### en-US
 - Bots in a group can start the work: a member turns the group's decision into its own task, posts Started: … and later its result there; the bot's own chat shows the task and its report.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
@@ -48,6 +50,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.
 - / commands show as capsules with an icon for their source (the agent's logo for its own); Fast mode moved out of the / list to the model panel.
 - Threads list keeps its order on open.
+- Lists, chats and threads now fade out more softly where they scroll under the header, the message box or the tab bar, with no visible cut line.
 
 ## 2.57.2
 ### zh-Hant

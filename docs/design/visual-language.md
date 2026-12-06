@@ -70,8 +70,11 @@ A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
   under it.
 - Between cards in a conversation: the transcript's own gap; never extra margins on a card.
 - Pages take the whole width beside the rail. A scrolling page or panel blurs and fades what scrolls past its top or
-  bottom edge into the ground, only while there is more that way (desktop: the scroll-edge rule in
-  `styles/theme.css`; add a new scroller to its list).
+  bottom edge into the ground, only while there is more that way. Every edge (under a header, the panel's tabs, the
+  composer, a list's end) is one treatment: the ground whole over the chrome, then eased out along a smoothstep over
+  about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
+  `.scroll-edges` in `components/controls.css`, a new page scroller added to its list; Android: `ScrollEdge` in the
+  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
 
 ## Shape
 

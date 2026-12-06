@@ -22,6 +22,34 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// The protocol versions the `codync` server speaks, newest first (`server/discover`).
 const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", PROTOCOL_VERSION, "2025-03-26"];
 
+/// `agy acp` forwards MCP schemas to Gemini's `GenerateContentRequest`, which rejects an array
+/// without `items`. Normalize every schema in `tools/list` before it leaves Codync: missing or null
+/// `items` becomes the loosest legal object schema; an existing `items` is left untouched.
+pub(crate) fn normalize_tool_schemas(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_str) == Some("array") && map.get("items").is_none_or(Value::is_null) {
+                map.insert("items".into(), json!({"type": "object"}));
+            }
+            for child in map.values_mut() {
+                normalize_tool_schemas(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                normalize_tool_schemas(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn tools_list(value: Value) -> Value {
+    let mut value = value;
+    normalize_tool_schemas(&mut value);
+    value
+}
+
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
 
@@ -190,10 +218,10 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                 }
                 "ping" => Ok((json!({}), None)),
                 "tools/list" => Ok((
-                    match server {
+                    tools_list(match server {
                         Server::Computer => computer_tools(port, &token, &bot).await,
                         _ => json!({"tools": available_tools}),
-                    },
+                    }),
                     None,
                 )),
                 "tools/call" => Ok(match server {
@@ -534,6 +562,25 @@ pub(crate) mod tests {
         ] {
             assert_tool_arrays_declare_items(server, &tools);
         }
+    }
+
+    #[test]
+    fn tools_list_fills_missing_array_items_without_touching_existing_schemas() {
+        let listed = tools_list(json!({"tools": [{
+            "name": "save_workflow",
+            "inputSchema": {"type": "object", "properties": {
+                "triggers": {"type": "array", "description": "triggers"},
+                "nested": {"type": "array", "items": {"type": "string"}},
+                "nulled": {"type": "array", "items": null},
+                "composed": {"anyOf": [{"type": "array"}, {"oneOf": [{"allOf": [{"type": "array"}]}]}]}
+            }}
+        }]}));
+        let properties = &listed["tools"][0]["inputSchema"]["properties"];
+        assert_eq!(properties["triggers"]["items"], json!({"type": "object"}));
+        assert_eq!(properties["nested"]["items"], json!({"type": "string"}));
+        assert_eq!(properties["nulled"]["items"], json!({"type": "object"}));
+        assert_eq!(properties["composed"]["anyOf"][0]["items"], json!({"type": "object"}));
+        assert_eq!(properties["composed"]["anyOf"][1]["oneOf"][0]["allOf"][0]["items"], json!({"type": "object"}));
     }
 
     #[tokio::test]

@@ -122,8 +122,9 @@ internal class KeptRow(
  * of the reserve ([unprovenReserve]). A queued user message past the edge is kept too, as a stub record outside the
  * transcript budget: the queue strip reads only these resident entries, and paging cannot bring a message back once
  * the 480,000-character cap is spent. A pending agent sign-in card is kept the same way, as itself rather than a stub:
- * its row is small, its Sign in is the only one a bot's chat offers, and a thread's card lives in that chat, so paging
- * cannot reach it either. A pending choice card, a notice whose data says it is a decision, joins from the
+ * its Sign in is the only one a bot's chat offers, and a thread's card lives in that chat, so paging cannot reach it
+ * either. Its characters are charged to [signInReserve], its own slice, never to the approval reserve. A pending choice
+ * card, a notice whose data says it is a decision, joins from the
  * same reserve as a pending approval and is marked past the window, so the next read can replace that stub. Nothing
  * else past the edge is kept, and
  * the rows come from a query that is already bounded, so the scan past the edge is bounded too. [seq] missing from an
@@ -131,7 +132,8 @@ internal class KeptRow(
  */
 internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long,
                         approvalReserve: Long = APPROVAL_RESERVE_CHARS,
-                        unprovenReserve: Long = approvalReserve / 2): List<KeptRow> {
+                        unprovenReserve: Long = approvalReserve / 2,
+                        signInReserve: Long = SIGN_IN_RESERVE_CHARS): List<KeptRow> {
     val decoded = mutableListOf<KeptRow>()
     var shown = 0
     var bytes = 0L
@@ -139,6 +141,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     var reserve = approvalReserve
     // Characters of the unproven candidates' own slice: half of the reserve, kept apart so they cannot spend it all.
     var unproven = unprovenReserve
+    // Its own slice, so a sign-in card can never spend the room a pending approval needs, nor the reverse.
+    var signIn = signInReserve
     var pastEdge = false
     val rows = newestFirst.iterator()
     /**
@@ -166,20 +170,29 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     /**
      * A pending agent sign-in card that does not fit the transcript window. The card is the only place a bot's chat
      * offers Sign in, and a thread's card lives in its bot's chat ([ConnectionRequestCard]), so paging cannot bring it
-     * back once the budget is spent. Its row is a sentence and its request, well under [PER_MESSAGE_CHARS], so it is
-     * kept as the host wrote it: the title, the sentence and the request the screen decodes all stay. Not an approval:
-     * it takes neither the reserve nor the behind-the-edge read an approval draws.
+     * back once the budget is spent. Kept as the card, not as a generic stub: [ConnectionRequestCard] decodes
+     * `connectionRequest` to offer Sign in, and [boundedEntry] would drop it. Only the characters it costs are
+     * charged, to [signInReserve] alone: it takes nothing from the approval reserve, and it is not marked
+     * [Entry.isBeyondWindow], which would widen the mirror's whole-row read by [BEYOND_EDGE_READ_CHARS].
+     *
+     * The host grows the card's `connectionRequest.entryIds` as messages wait on it (`market/agent_sign_in.rs`), so a
+     * card that has waited a long time can exceed [PER_MESSAGE_CHARS]. That one keeps its head closed into a whole
+     * object ([closedPayloadSlice]): the fields the screen needs — title, backend, status, bot id, login profile —
+     * sit before the list, and the list itself is only the host's record of what to resend.
      */
     fun keepSignIn(row: StoredRow): Boolean {
         if (!row.namesAgentSignIn()) return false
-        // The row is small in production, so its payload arrives whole; an oversized one keeps the stub instead.
-        if (row.tail != null || row.chars > PER_MESSAGE_CHARS) return false
+        val whole = row.tail == null && row.chars <= PER_MESSAGE_CHARS
         val entry = try {
-            WireJson.decodeFromString<Entry>(row.text)
+            WireJson.decodeFromString<Entry>(if (whole) row.text else closedPayloadSlice(row.text))
         } catch (_: Exception) {
             return false
         }
-        decoded += KeptRow(entry.outsideSignInWindow(), row.chars.toInt(), entry.routingThreadId(), row.routingAmbiguous)
+        // A whole card costs the row it stands in for; a closed head costs what is kept of it.
+        val cost = if (whole) row.chars.toInt() else row.text.length
+        if (cost > signIn) return false
+        signIn -= cost
+        decoded += KeptRow(entry.outsideSignInWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
         return true
     }
     /**
@@ -270,7 +283,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         if (decoded.isNotEmpty() && bytes + cost > budget) {
             // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
             // push it out: it is offered the reserve the rows behind it would get, and the walk goes on past it. A
-            // pending sign-in card takes the same place as a queued message: kept as itself, charged to no slice.
+            // pending sign-in card takes the same place as a queued message: kept as itself, charged to its own slice.
             pastEdge = true
             if (!keepFromReserve(row, entry) && !keepQueued(row)) keepSignIn(row)
             continue
@@ -303,6 +316,13 @@ internal const val UNPROVEN_RESERVE_CHARS = APPROVAL_RESERVE_CHARS / 2
  */
 internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RESERVE_CHARS
 
+/**
+ * Characters the pending agent sign-in cards kept past a chat's budget edge may add. Its own slice, so a card the
+ * screen must offer Sign in for cannot be starved by pending approvals past the edge, nor starve them. Two whole
+ * cards fit; a card the host let grow past [PER_MESSAGE_CHARS] keeps its closed head, which fits here.
+ */
+internal const val SIGN_IN_RESERVE_CHARS = 16_384L
+
 /** Whether [this] row's own fields name a permission: one row the reserve past [windowRows]' edge admits. */
 private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"
 
@@ -318,13 +338,16 @@ private fun StoredRow.namesDecision(): Boolean {
 
 /**
  * Whether [this] row is a pending agent sign-in card: a notice whose `data.connectionRequest` names the `agent` kind
- * and still says `pending`. The host posts one card per login per chat (`market/agent_sign_in.rs`), so the head of a
- * row that size holds its whole request. A settled card (`ready`) is not kept past the edge: the host has already
- * answered it and its Sign in button is gone.
+ * and still says `pending`. The host posts one card per login per chat (`market/agent_sign_in.rs`). A card the host grew
+ * past [PER_MESSAGE_CHARS] has its request cut off by the head, so the head is closed first
+ * ([closedPayloadSlice]): the members the walk reads sit before the list the host appends to, and a complete member is
+ * what [completeDataFields] can return. A settled card (`ready`) is not kept past the edge: the host answered it.
  */
 private fun StoredRow.namesAgentSignIn(): Boolean {
     if (headFields(text)["kind"] != "notice") return false
-    val request = completeDataFields(text)["connectionRequest"] as? JsonObject ?: return false
+    val whole = tail == null && chars <= PER_MESSAGE_CHARS
+    val fields = completeDataFields(if (whole) text else closedPayloadSlice(text))
+    val request = fields["connectionRequest"] as? JsonObject ?: return false
     if ((request["kind"] as? JsonPrimitive)?.contentOrNull != "agent") return false
     return (request["status"] as? JsonPrimitive)?.contentOrNull == "pending"
 }

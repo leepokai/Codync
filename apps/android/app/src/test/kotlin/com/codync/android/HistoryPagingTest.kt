@@ -768,6 +768,70 @@ class HistoryPagingTest {
         assertTrue("the row past the card still waits its page", kept.none { it.seq == 1L })
     }
 
+    @Test fun `a pending sign-in card the host grew past the bound keeps its closed head`() {
+        // The host appends every message that waits on a card to `connectionRequest.entryIds`, so a card that waited a
+        // long time really does pass PER_MESSAGE_CHARS. Its Sign in must survive that: the fields the screen reads sit
+        // before the list, and the list is only what the host resends.
+        val held = (1L..2_000L).map { "entry-$it-with-a-reasonably-long-id" }
+        val huge = WireJson.encodeToString(row(2, "notice").copy(data = buildJsonObject {
+            put("text", "Needs you to sign in. Your message goes out again once you're signed in.")
+            put("connectionRequest", buildJsonObject {
+                put("kind", "agent"); put("status", "pending"); put("title", "Claude Code")
+                put("botId", "a"); put("backend", "claude"); put("loginProfile", "work")
+                put("entryIds", JsonArray(held.map(::JsonPrimitive)))
+            })
+        }))
+        assertTrue("the fixture is over the per-row bound", huge.length > PER_MESSAGE_CHARS)
+        val before = WireJson.encodeToString(row(3, "user").copy(data = buildJsonObject { put("text", "x".repeat(600)) }))
+        // The card is the row that trips the edge, with the row that fills the budget already kept.
+        val kept = windowRows(sequenceOf(before, huge).map(::storedRow), 10, before.length.toLong())
+        val card = kept.map { it.entry }.singleOrNull { it.data["connectionRequest"] != null }
+        assertNotNull("a sign-in card past the bound is not dropped", card)
+        val request = card!!.data["connectionRequest"] as JsonObject
+        assertEquals("Claude Code", request.text("title"))
+        assertEquals("agent", request.text("kind"))
+        assertEquals("pending", request.text("status"))
+        assertEquals("claude", request.text("backend"))
+        assertEquals("work", request.text("loginProfile"))
+        assertTrue(card.isSignInOutsideWindow)
+        assertFalse(card.isBeyondWindow)
+        // What it costs is the closed head, not the row: the approval reserve and the read budget stay untouched.
+        val cost = kept.single { it.entry.isSignInOutsideWindow }.cost
+        assertTrue("the kept card is charged as the head it is, not the row", cost <= PAYLOAD_HEAD_CHARS && cost < huge.length)
+        assertTrue("and that is inside its own slice", cost <= SIGN_IN_RESERVE_CHARS)
+        // A card whose head will not decode is left out rather than half-kept.
+        assertFalse(windowRows(sequenceOf(StoredRow("{not json", 9)), 10, 1_000).any { it.entry.isSignInOutsideWindow })
+    }
+
+    @Test fun `the sign-in slice is its own, so approvals and cards cannot starve each other`() {
+        val conversation = (2L..301L).map { seq ->
+            WireJson.encodeToString(row(seq, "user").copy(createdAt = seq, data = buildJsonObject { put("text", "x".repeat(1_800)) }))
+        }
+        fun signIn(seq: Long, pad: Int): String = WireJson.encodeToString(row(seq, "notice").copy(createdAt = seq, data = buildJsonObject {
+            put("text", "Needs you to sign in.")
+            put("connectionRequest", buildJsonObject {
+                put("kind", "agent"); put("status", "pending"); put("title", "Codex")
+                put("botId", "a"); put("backend", "codex"); put("leftover", "y".repeat(pad))
+            })
+        }))
+        val approval = WireJson.encodeToString(row(1, "permission").copy(createdAt = 1, data = buildJsonObject {
+            put("status", "pending"); put("toolKind", "execute"); put("title", "npm test")
+        }))
+        // Cards of about 11,000 characters: one fits the 16,384-character slice, a second does not.
+        val cards = listOf(signIn(900, 11_000), signIn(901, 11_000), signIn(902, 11_000))
+        val kept = windowRows((cards + approval + conversation).reversed().asSequence().map(::storedRow),
+            Residency.DEFAULT_WINDOW, 160_000)
+        val entries = kept.map { it.entry }
+        assertEquals("one card fits the slice and the next is dropped", 1, entries.count { it.isSignInOutsideWindow })
+        assertTrue("and the pending approval still got its own reserve", entries.any { it.kind == "permission" && it.isBeyondWindow })
+        assertTrue("the budget the chat counted still holds",
+            kept.filterNot { it.entry.isBeyondWindow || it.entry.isSignInOutsideWindow }.sumOf { it.cost.toLong() } <= 160_000L)
+        val floor = entries.windowFloor()
+        assertNotNull(floor)
+        assertTrue("the cards do not pin the paging floor: $floor vs cards ${entries.filter { it.isSignInOutsideWindow }.map { it.seq }}",
+            entries.filterNot { it.isSignInOutsideWindow || it.isBeyondWindow }.any { it.seq == floor })
+    }
+
     @Test fun `an approval kept past the window's edge does not pin the chat's paging floor`() {
         // The same production state as the test above: a small pending card older than the rows that fill the window,
         // admitted past its edge from the approval reserve. Its `seq` is now the smallest in the chat.

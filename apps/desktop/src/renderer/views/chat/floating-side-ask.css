@@ -1,0 +1,254 @@
+/* The floating side question stays interactive even over a draggable header, and moving it by its own bar is not the same
+   as dragging the app window itself (its own bar moves it with pointer events). */
+.floating-side-ask,
+.floating-side-ask * {
+  -webkit-app-region: no-drag;
+}
+
+.floating-side-ask {
+  --side-ask-titlebar-h: 40px;
+  --side-ask-edge-hit: 8px;
+  --side-ask-corner-hit: 16px;
+  --side-ask-back-h: 28px;
+  --side-ask-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --side-ask-enter: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --side-ask-exit: 160ms cubic-bezier(0.4, 0, 1, 1);
+  --side-ask-glass-edge: rgba(255, 255, 255, 0.34);
+  --side-ask-glass-glint: rgba(var(--text-rgb), 0.1);
+  --side-ask-glass-sheen: rgba(255, 255, 255, 0.2);
+  --side-ask-glass-sheen-soft: rgba(255, 255, 255, 0.06);
+  --side-ask-glass-halo: rgba(255, 255, 255, 0.16);
+  position: fixed;
+  z-index: 80;
+  container-type: inline-size;
+  container-name: side-ask;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--outline) 72%, transparent);
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--frosted) 72%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 var(--side-ask-glass-edge),
+    inset 0 -1px 0 var(--side-ask-glass-glint);
+  color: var(--text);
+}
+
+.floating-side-ask[data-state='open'] {
+  animation: side-ask-shell-in var(--side-ask-enter) both;
+}
+
+.floating-side-ask[data-state='closing'] {
+  pointer-events: none;
+  animation: side-ask-shell-out var(--side-ask-exit) both;
+}
+
+.floating-side-ask::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(135deg, var(--side-ask-glass-sheen) 0%, var(--side-ask-glass-sheen-soft) 28%, transparent 52%),
+    radial-gradient(120% 80% at 50% -20%, var(--side-ask-glass-halo), transparent 68%);
+}
+
+@keyframes side-ask-shell-in {
+  from { opacity: 0; transform: translateY(14px) scale(.965); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes side-ask-shell-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(10px) scale(.975); }
+}
+
+.floating-side-ask-titlebar {
+  flex: none;
+  height: var(--side-ask-titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  background: color-mix(in srgb, var(--window-chrome) 48%, transparent);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  min-width: 0;
+  position: relative;
+}
+
+.floating-side-ask-back {
+  flex: none;
+  position: relative;
+  z-index: 3;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  height: var(--side-ask-back-h);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.floating-side-ask-titlebar > .icon-button {
+  position: relative;
+  z-index: 3;
+}
+
+.floating-side-ask-back:hover {
+  background: var(--side-ask-hover);
+  color: var(--text);
+}
+
+.floating-side-ask-back:active {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.floating-side-ask-back:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 2px;
+}
+
+.floating-side-ask-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+.floating-side-ask-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.floating-side-ask-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(11.5px * var(--scale, 1));
+  font-weight: 500;
+  color: var(--tertiary);
+}
+
+.floating-side-ask-space {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.floating-side-ask-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.floating-side-ask-body .side-ask,
+.floating-side-ask .side-ask-turns,
+.floating-side-ask .side-ask-footer {
+  background: transparent;
+}
+
+.floating-side-ask .side-ask-turns {
+  padding: 12px 12px 8px;
+}
+
+.floating-side-ask .side-ask-footer {
+  padding: 8px 12px 12px;
+}
+
+.floating-side-ask-resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+
+.floating-side-ask-resize.resize-n,
+.floating-side-ask-resize.resize-s {
+  left: var(--side-ask-corner-hit);
+  right: var(--side-ask-corner-hit);
+  height: var(--side-ask-edge-hit);
+  cursor: ns-resize;
+}
+
+.floating-side-ask-resize.resize-n { top: 0; }
+.floating-side-ask-resize.resize-s { bottom: 0; }
+
+.floating-side-ask-resize.resize-e,
+.floating-side-ask-resize.resize-w {
+  top: var(--side-ask-corner-hit);
+  bottom: var(--side-ask-corner-hit);
+  width: var(--side-ask-edge-hit);
+  cursor: ew-resize;
+}
+
+.floating-side-ask-resize.resize-e { right: 0; }
+.floating-side-ask-resize.resize-w { left: 0; }
+
+.floating-side-ask-resize.resize-ne,
+.floating-side-ask-resize.resize-nw,
+.floating-side-ask-resize.resize-se,
+.floating-side-ask-resize.resize-sw {
+  width: var(--side-ask-corner-hit);
+  height: var(--side-ask-corner-hit);
+}
+
+.floating-side-ask-resize.resize-ne { top: 0; right: 0; cursor: nesw-resize; }
+.floating-side-ask-resize.resize-nw { top: 0; left: 0; cursor: nwse-resize; }
+.floating-side-ask-resize.resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.floating-side-ask-resize.resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+
+@container side-ask (max-width: 379px) {
+  .floating-side-ask-back-text {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .floating-side-ask {
+    background: var(--panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .floating-side-ask {
+    --side-ask-glass-edge: rgba(255, 255, 255, 0.14);
+    --side-ask-glass-glint: rgba(var(--text-rgb), 0.07);
+    --side-ask-glass-sheen: rgba(255, 255, 255, 0.08);
+    --side-ask-glass-sheen-soft: rgba(255, 255, 255, 0.035);
+    --side-ask-glass-halo: rgba(255, 255, 255, 0.07);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating-side-ask[data-state='open'],
+  .floating-side-ask[data-state='closing'],
+  .floating-side-ask {
+    animation: none;
+    transform: none;
+  }
+}

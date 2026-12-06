@@ -429,6 +429,13 @@ export interface ReplyQuote {
   part?: boolean
   /** The artifact, when it quotes an artifact card: the message is about that artifact. */
   artifact?: string
+  /** A conclusion brought back from a side question, sent as its own text and not an entry in this chat. */
+  sideAsk?: true
+}
+
+/** Whether a quote is a side question's conclusion rather than a message in this chat. */
+export function isSideAskQuote(quote: ReplyQuote): boolean {
+  return quote.sideAsk === true || quote.author === 'side-ask' || quote.id.startsWith('side-ask:')
 }
 
 export interface Attachment {
@@ -653,6 +660,8 @@ export interface EntryData {
   /** The voice call it was said in (user), answered during (agent), or that it ends (notice): the chat shows those
    * messages only in the call's conversation. */
   call?: string
+  /** A `/side` aside: answered away from the conversation and kept out of its readers by the host. */
+  side?: boolean
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string

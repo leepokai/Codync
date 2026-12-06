@@ -29,6 +29,12 @@ import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
 
+/** A typed `/side …`: its words are the question, not a command the host runs in the chat. */
+function sideQuestionOf(draft: string): string | null {
+  const match = /^\s*\/side\b\s*/i.exec(draft)
+  return match ? draft.slice(match[0].length) : null
+}
+
 /** Where the box writes in place of the bot's chat: one of the bot's threads, or the one its first message starts. */
 export interface ThreadBox {
   /** The draft's key: the bot's id first, so the draft goes with the bot (`removeBot`). */
@@ -55,7 +61,7 @@ export interface ThreadBox {
  * the same box, writing there: text, dictation and files where the thread takes them, without what only the chat takes
  * (replies, calls).
  */
-export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, onCall, onInterrupt }: {
+export function Composer({ botId, reply = null, about = null, thread = null, cancelReply, onCall, onInterrupt, onSideAsk, focusRequest = 0 }: {
   botId: string
   reply?: ReplyQuote | null
   about?: Artifact | null
@@ -65,15 +71,19 @@ export function Composer({ botId, reply = null, about = null, thread = null, can
   onCall?: (() => void) | null
   /** Interrupts the bot while it is speaking in a voice call. */
   onInterrupt?: (() => void) | null
+  /** Opens the floating side-ask window, optionally with a question and a quoted message. */
+  onSideAsk?: (question?: string, quote?: ReplyQuote | null) => void
+  /** A rising number focuses the box when a side conclusion is brought back. */
+  focusRequest?: number
 }) {
   const store = useStore()
   // Remount transient editor state (selection, attachments, IME) when its destination changes.
   return <DestinationComposer key={JSON.stringify([store.contextId, store.computer.id, botId, about?.id, thread?.draftKey])}
-    botId={botId} reply={reply} about={about} thread={thread} cancelReply={cancelReply} onCall={onCall} onInterrupt={onInterrupt} />
+    botId={botId} reply={reply} about={about} thread={thread} cancelReply={cancelReply} onCall={onCall} onInterrupt={onInterrupt} onSideAsk={onSideAsk} focusRequest={focusRequest} />
 }
 
-function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall, onInterrupt }: {
-  botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; onCall?: (() => void) | null; onInterrupt?: (() => void) | null
+function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall, onInterrupt, onSideAsk, focusRequest }: {
+  botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; onCall?: (() => void) | null; onInterrupt?: (() => void) | null; onSideAsk?: (question?: string, quote?: ReplyQuote | null) => void; focusRequest: number
 }) {
   const store = useStore()
   const tr = useTr()
@@ -95,7 +105,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const canAttach = thread ? !!thread.files : !!bot
   const attach = useComposerFiles(canAttach, thread?.keepFiles ?? draftKey)
   const files = attach.files
-  const empty = !draft.trim() && !files.length
+  // A brought-back quote alone is enough to send; the user's typed words stay their own.
+  const empty = !draft.trim() && !files.length && !reply
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
   const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
@@ -125,6 +136,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   useEffect(() => {
     if (thread) field.current?.focus({ preventScroll: true })
   }, [])
+  // A conclusion brought back from the side window puts the caret here.
+  useEffect(() => {
+    if (focusRequest) field.current?.focus()
+  }, [focusRequest])
 
   const suggestions = mentionSuggestions(draft, members)
   const mention = (member: Bot) => {
@@ -144,6 +159,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     if (!bot) return
     switch (command.action.kind) {
       case 'side':
+        setDraft('')
+        cancelReply?.()
+        onSideAsk?.(undefined, reply)
+        break
       case 'plan':
         setDraft(`/${command.name} `)
         break
@@ -163,8 +182,17 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
-    if (!command && !canSend) return
+    const side = thread ? null : sideQuestionOf(draft)
+    const command = side || files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
+    if (!side && !command && !canSend) return
+    // `/side …` opens the floating window; it never becomes a turn of the main chat.
+    if (side) {
+      const quote = reply ?? null
+      cancelReply?.()
+      setDraft('')
+      onSideAsk?.(side || undefined, quote)
+      return
+    }
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)
     if (command) return run(command)

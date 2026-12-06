@@ -85,6 +85,7 @@ export function applyMenu(language: TraySummary['language'], send: (command: Win
         { label: tr('Previous match'), accelerator: 'Shift+CmdOrCtrl+G', click: () => send({ kind: 'findStep', forward: false }, false) },
         { label: tr('Toggle Sidebar'), accelerator: 'Ctrl+CmdOrCtrl+S', click: () => send({ kind: 'toggleSidebar' }, false) },
         { label: tr('Conversation details'), accelerator: 'Alt+CmdOrCtrl+I', click: () => send({ kind: 'toggleDetails' }, false) },
+        { label: tr('Side question'), accelerator: 'Alt+CmdOrCtrl+O', click: () => send({ kind: 'toggleSideAsk' }, false) },
         { label: tr('Refresh'), accelerator: 'CmdOrCtrl+R', click: () => send({ kind: 'refresh' }, false) },
         { type: 'separator' },
         // The dev page reload sits on ⇧⌘R, leaving ⌘R to Refresh.

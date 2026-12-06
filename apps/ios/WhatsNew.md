@@ -33,6 +33,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 連不上的電腦，在 Bot 列表的電腦標題上多了「重新連線」按鈕（圓形箭頭）：點一下立刻重試，重試中會顯示轉圈，失敗就回到按鈕；Codync 仍會在背景自動重連。
 - 選 agent 和模型的清單捲動時，上下邊緣的淡出更柔和、更長，不再有一條明顯的切線。
 - Agent 的 logo 在每個地方都用該 agent 自己的官方顏色（Claude Code 的橘色、Gemini 的漸層、MiniMax、Junie、CodeBuddy、Poolside 等）；Codex、Cursor、Copilot 這類黑色 logo 在深色模式下改為白色。用量的「原始圖示」和小工具也一樣。
+- 從 bot 的聊天按返回時，底部的分頁列會跟著 Bot 列表一起滑回來，不再等返回動畫結束後才出現。
 ### en-US
 - A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
 - A bot in a group is another chat of the bot's, with the same tools and rules as its own chat. Once the group settles on something, a member can start the work and posts Started: … there (tap it to open the thread); when it's done, the report comes back to the group and the bot tells everyone how it went, and the bots it @-mentions answer once. A follow-up set in a group comes back there too, and the bot keeps what the group decides (decisions, who does what, preferences) in its memory. The task is listed in the bot's own work, marked From group.
@@ -60,6 +61,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - An offline computer's heading in the bot list has a Reconnect button (the circular arrow): tap it to try again right away, with a spinner while it tries. Codync still reconnects on its own in the background.
 - The agent and model list now fades out more softly and over a longer distance at its edges as it scrolls, with no visible cut line.
 - Agent logos everywhere now keep their agent's official colors (Claude Code's orange, Gemini's gradient, MiniMax, Junie, CodeBuddy, Poolside and more); black marks such as Codex's, Cursor's and Copilot's turn white in dark mode. Usage's "Original icon" and the widgets too.
+- Going Back from a bot's chat, the tab bar now slides back in with the Bots list instead of appearing only after the Back animation has finished.
 
 ## 2.57.2
 ### zh-Hant

@@ -117,6 +117,11 @@ pub struct Run {
 }
 
 impl Run {
+    /// What it came to, once it ended: the bot's reply, or why it failed.
+    pub fn result(&self) -> Option<&str> {
+        self.result.as_deref().or(self.detail.as_deref())
+    }
+
     /// A retry still waiting for its time: it holds nothing up and nothing takes it yet.
     fn waiting(&self, now: i64) -> bool {
         self.status == Status::Pending && self.not_before.is_some_and(|at| at > now)
@@ -269,6 +274,11 @@ impl Routines {
         json!({"routines": state.routines.iter().filter(|r| r.bot_id == bot && !r.deleted).map(public).collect::<Vec<_>>(),
             "runs": state.runs.iter().rev().filter(|r| r.bot_id == bot).take(200).collect::<Vec<_>>(),
             "followUps": follow_ups})
+    }
+
+    /// Run `id`, while the routines still keep it.
+    pub fn run(&self, id: &str) -> Option<Run> {
+        self.state.locked().runs.iter().find(|r| r.id == id).cloned()
     }
 
     pub fn owns(&self, bot: &str, id: &str) -> bool {

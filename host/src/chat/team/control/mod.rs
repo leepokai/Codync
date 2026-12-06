@@ -10,6 +10,7 @@ mod capabilities;
 pub mod clients;
 mod runs;
 mod schema;
+pub mod tasks;
 mod threads;
 
 pub use access::Level;
@@ -26,6 +27,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct Control {
     calls: calls::Calls,
+    /// The cloud's task streams this computer pushes to.
+    pub listens: tasks::Listens,
 }
 
 /// One admitted call.
@@ -90,14 +93,27 @@ pub fn has(tool: &str) -> bool {
     access::class(tool, &Value::Null).is_some_and(|class| class != access::Class::Messages)
 }
 
-/// Runs worker tool `tool` for `principal`, after it is admitted, and keeps the call in the audit.
-pub async fn call(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
+/// Runs worker tool `tool` for `principal`, after it is admitted, and keeps the call in the audit. For a client that
+/// takes tasks (`shape`), work it starts is answered as a task ([`tasks`]).
+pub async fn call(
+    hub: &Arc<Hub>,
+    principal: &Principal,
+    tool: &str,
+    args: &Value,
+    shape: tasks::Shape,
+) -> Result<Value> {
     let outcome = admitted(hub, principal, tool, args).await;
     // Every cloud assistant is filed under the one cloud row; `via` names which.
     let client = if principal.is_cloud() { clients::CLOUD } else { principal.id.as_str() };
     let who = json!({"client": client, "via": principal.via});
-    keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
-    outcome
+    // A poll that answered is no call to remember: only the calls that did something, and refusals, fill the audit.
+    if !(access::follows_tasks(tool) && outcome.is_ok()) {
+        keep(hub, who, principal.is_cloud(), tool, args, outcome.as_ref().err());
+    }
+    match shape {
+        tasks::Shape::Task => tasks::of_result(hub, principal, tool, args, outcome?),
+        tasks::Shape::Result => outcome,
+    }
 }
 
 /// A call whose token was refused before it named an app (unknown, revoked or expired): kept in the audit and
@@ -134,6 +150,8 @@ fn keep(hub: &Arc<Hub>, who: Value, cloud: bool, tool: &str, args: &Value, failu
 async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Value) -> Result<Value> {
     // Each session on this computer without a token counts its own calls, as it keeps its own `clientRequestId`s.
     let caller = principal.session.as_deref().map_or_else(|| principal.id.clone(), |s| format!("{}/{s}", principal.id));
+    // Polling and following tasks count apart, so they never use up the calls that do something.
+    let caller = if access::follows_tasks(tool) { format!("{caller}/tasks") } else { caller };
     hub.control.calls.take(&caller)?;
     let limit = level_arg(args, "accessLimit")?;
     let ceiling = access::ceiling(principal.approved, limit);
@@ -153,6 +171,11 @@ async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
         "routine_run" => runs::run_routine(hub, &me, args).await,
         "workflow_list" => runs::workflows(hub),
         "workflow_run" => runs::run_workflow(hub, &me, args).await,
+        "tasks_get" => tasks::get(hub, &me, args),
+        "tasks_update" => tasks::update(hub, &me, args).await,
+        "tasks_cancel" => tasks::cancel(hub, &me, args).await,
+        "tasks_watch" => tasks::watch(hub, &me, args).await,
+        "tasks_listen" => tasks::listen(hub, &me, args).await,
         _ => Err(Refusal::err(Code::NotFound, format!("unknown tool: {tool}"))),
     }
 }

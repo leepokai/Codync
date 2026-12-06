@@ -39,19 +39,24 @@ const updates: UpdateState = {
   autoCheck: false, autoDownload: false, lastCheck: null, error: null,
 }
 
-/** On-device speech that never hears anything: dictating or a call shows the notice and stops at once. */
+/** On-device speech that never hears anything: dictating shows the notice and stops at once; a call shows the
+ *  notice and stays quiet until it's hung up (a stop before it started would read as a failed call). */
 const speechListeners = new Set<(e: SpeechEvent) => void>()
-const speech: Pick<CodyncBridge['speech'], 'available' | 'locales' | 'start' | 'stop' | 'onEvent'> = {
+let calling = false
+const speech: Pick<CodyncBridge['speech'], 'available' | 'locales' | 'start' | 'stop' | 'onEvent' | 'setCalling'> = {
   available: true,
   locales: () => [],
   start() {
     demoOnly()
-    setTimeout(() => speechListeners.forEach((l) => l({ type: 'stopped' })), 0)
+    if (!calling) setTimeout(() => speechListeners.forEach((l) => l({ type: 'stopped' })), 0)
   },
   stop() {},
   onEvent(listener) {
     speechListeners.add(listener)
     return () => speechListeners.delete(listener)
+  },
+  setCalling(on) {
+    calling = on
   },
 }
 
@@ -99,7 +104,7 @@ const bridge: CodyncBridge = {
     deleteAccount: async () => false,
     token: () => Promise.reject(new Error(UNREACHABLE)),
   },
-  speech: { ...speech, shortcut: async () => 'off', setShortcut: async () => 'off', setCalling() {} },
+  speech: { ...speech, shortcut: async () => 'off', setShortcut: async () => 'off' },
   ssh: {
     state: async () => sshState,
     onChange: none,

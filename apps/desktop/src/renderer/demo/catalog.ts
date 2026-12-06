@@ -1,17 +1,18 @@
+import type { CallError } from '@shared/ipc'
 import type { InstalledConnector, InstalledSkill, MarketConnector, MarketSkill } from '../views/marketplace/market-models'
 
 // The demo Mac's Extensions: the connectors and skills it has, and a few of the registries' to browse. Installing,
-// removing or signing in shows the demo notice (fake-host.ts's default).
+// removing or signing in shows the demo notice (fake-host.ts).
 
 const remote = (url: string) => [{ id: 'remote', kind: 'remote', label: `Remote · ${new URL(url).host}`, inputs: [] }]
 const npm = (label: string, inputs: MarketConnector['options'][number]['inputs'] = []) => [{ id: 'npm', kind: 'npm', label, inputs }]
 
-export const installedConnectors: InstalledConnector[] = [
+const installedConnectors: InstalledConnector[] = [
   { id: 'github', name: 'GitHub', description: 'Issues, pull requests and code search', registryName: 'io.github.github/github-mcp-server', kind: 'remote', url: 'https://api.githubcopilot.com/mcp/', keys: [], auth: 'signedIn' },
   { id: 'postgres', name: 'Postgres', description: 'Read-only queries against the pace database', kind: 'local', command: 'npx -y @modelcontextprotocol/server-postgres', keys: ['DATABASE_URL'] },
 ]
 
-export const marketConnectors: MarketConnector[] = [
+const marketConnectors: MarketConnector[] = [
   { name: 'io.github.github/github-mcp-server', title: 'GitHub', description: 'Issues, pull requests and code search', website: 'https://github.com', options: remote('https://api.githubcopilot.com/mcp/') },
   { name: 'com.linear/linear', title: 'Linear', description: 'Find, create and update issues and projects', website: 'https://linear.app', options: remote('https://mcp.linear.app/mcp') },
   { name: 'com.notion/notion', title: 'Notion', description: 'Search and edit pages and databases', website: 'https://notion.so', options: remote('https://mcp.notion.com/mcp') },
@@ -20,12 +21,12 @@ export const marketConnectors: MarketConnector[] = [
   { name: 'com.microsoft/playwright-mcp', title: 'Playwright', description: 'Drive a browser: open pages, click, fill forms, screenshot', options: npm('npm · @playwright/mcp') },
 ]
 
-export const installedSkills: InstalledSkill[] = [
+const installedSkills: InstalledSkill[] = [
   { id: 'release', name: 'release', description: 'Cut a release: bump, changelog, tag', source: 'own', path: '/Users/demo/.codync/skills/release' },
   { id: 'webapp-testing', name: 'webapp-testing', description: 'Test a web app in a real browser with Playwright', source: 'webapp-testing', path: '/Users/demo/.codync/skills/webapp-testing' },
 ]
 
-export const marketSkills: MarketSkill[] = [
+const marketSkills: MarketSkill[] = [
   { source: 'webapp-testing', installedId: 'webapp-testing', name: 'webapp-testing', description: 'Test a web app in a real browser with Playwright' },
   { source: 'pdf', installedId: 'pdf', name: 'pdf', description: 'Read, fill and merge PDF files' },
   { source: 'xlsx', installedId: 'xlsx', name: 'xlsx', description: 'Build and edit spreadsheets with formulas and charts' },
@@ -34,4 +35,30 @@ export const marketSkills: MarketSkill[] = [
 ]
 
 /** A skill's `SKILL.md`, as the details sheet shows it. */
-export const skillMarkdown = (name: string) => `# ${name}\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill.`
+const skillMarkdown = (name: string) => `# ${name}\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill.`
+
+/** The Extensions reads; null for any other method. */
+export function call(method: string, b: Record<string, unknown>): object | null {
+  const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+  switch (method) {
+    case 'connectors':
+      return { items: installedConnectors }
+    case 'marketConnectors': {
+      const search = str('search').toLowerCase()
+      return { items: marketConnectors.filter((c) => `${c.title} ${c.description ?? ''}`.toLowerCase().includes(search)), nextCursor: null }
+    }
+    case 'connectorInfo': {
+      const found = marketConnectors.find((c) => c.name === str('registryName'))
+      if (!found) throw { status: 400, message: 'That connector is gone from the registry.' } satisfies CallError
+      return found
+    }
+    case 'skills':
+      return { items: installedSkills }
+    case 'marketSkills':
+      return { items: marketSkills }
+    case 'skillDetails':
+      return { markdown: skillMarkdown(str('id') || str('source')) }
+    default:
+      return null
+  }
+}

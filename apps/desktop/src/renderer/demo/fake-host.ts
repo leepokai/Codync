@@ -8,7 +8,7 @@ import * as catalog from './catalog'
 import { DemoMcpClients } from './mcp-clients'
 import { demoModels } from './models'
 import { DemoNetwork } from './network'
-import { demoOnly } from './notice'
+import { demoOnly, demoRefusal } from './notice'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
 // host's JSON shapes (host/src/api/), and the events stream (hello, then catch-up in rev
@@ -41,7 +41,8 @@ export class FakeHost {
     private readonly computer: story.DemoComputer,
     now = Date.now(),
   ) {
-    this.network = new DemoNetwork(computer, { book: story.macBook, mini: story.macMini })
+    // A change goes out as the host's `network` event, like a member's presence would.
+    this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
       const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
@@ -215,14 +216,8 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-    const networked = this.network.call(method, b)
-    if (networked) {
-      // A change goes out as the host's `network` event, like a member's presence would.
-      if (method !== 'networkView') this.emit({ type: 'network', network: this.network.current })
-      return networked
-    }
-    const apps = this.mcpClients.call(method, b)
-    if (apps) return apps
+    const answered = this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
+    if (answered) return answered
     switch (method) {
       case 'hello':
         return {
@@ -361,29 +356,11 @@ export class FakeHost {
         return { routines: [], runs: [] }
       case 'agentGear':
         return { skills: [], connectors: [], rules: [], plugins: [] }
-      case 'connectors':
-        return { items: catalog.installedConnectors }
-      case 'marketConnectors': {
-        const search = str('search').toLowerCase()
-        return { items: catalog.marketConnectors.filter((c) => `${c.title} ${c.description ?? ''}`.toLowerCase().includes(search)), nextCursor: null }
-      }
-      case 'connectorInfo': {
-        const found = catalog.marketConnectors.find((c) => c.name === str('registryName'))
-        if (!found) throw fail('That connector is gone from the registry.')
-        return found
-      }
-      case 'skills':
-        return { items: catalog.installedSkills }
-      case 'marketSkills':
-        return { items: catalog.marketSkills }
-      case 'skillDetails':
-        return { markdown: catalog.skillMarkdown(str('id') || str('source')) }
       case 'credentialLogins':
       case 'composioToolkits':
         return { items: [] }
-      // The user's iPhone, paired with the QR code, on the MacBook Pro only.
       case 'devices':
-        return { devices: this.computer === story.macBook ? [{ key: 'demo-iphone', name: 'iPhone', platform: 'ios', source: 'local', createdAt: Date.now() - 20 * 86_400_000, lastSeenAt: Date.now() - 5 * 60_000, connected: true }] : [] }
+        return { devices: story.devices(this.computer, Date.now()) }
       case 'voiceStatus':
         return { providers: [] }
       case 'composioStatus':
@@ -412,12 +389,8 @@ export class FakeHost {
         if (!plan) throw fail('no plan saved yet')
         return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
       }
-      // Codync Screen set up, every permission granted: Settings → Computer access shows it ready.
       case 'screenStatus':
-        return {
-          permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
-          displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
-        }
+        return story.screenStatus
       case 'agentInstall':
         return story.agentInstall(str('backend'))
       // The demo's threads opened no pull requests.
@@ -425,11 +398,32 @@ export class FakeHost {
         return {}
       case 'olderThreads':
         return { threads: [], more: false }
+      case 'library':
+        return { items: [] }
+      case 'workflows':
+        return { workflows: [] }
+      case 'lastPlainThread':
+        return { setup: null }
       case 'track':
         return {}
-      // What only the installed app does: the demo notice, and the call does nothing.
+      // A code no phone can use: the pairing sheet shows what a real one looks like.
+      case 'pairing':
+        return demoOnly({ pairingUrl: 'https://codync.dev/download', urls: ['192.168.1.24:19222'], expiresAt: Date.now() + 5 * 60_000 })
+      // What only the installed app does, where the caller ignores the answer: the notice, and nothing happens.
+      case 'installSkill':
+      case 'removeSkill':
+      case 'removeConnector':
+        return demoOnly()
+      // What only the installed app does, where the caller reads the answer: the notice, and the caller stops.
+      case 'installConnector':
+      case 'importConnectors':
+      case 'connectorSignIn':
+      case 'startThread':
+      case 'botTerminal':
+      case 'startCall':
+        throw demoRefusal()
       default:
-        // Logged, so a screen reading a method the demo doesn't answer yet is easy to find.
+        // Logged, so a screen calling a method the demo doesn't answer yet is easy to find.
         console.warn('web demo: no demo answer for', method)
         return demoOnly()
     }

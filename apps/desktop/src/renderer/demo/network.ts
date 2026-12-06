@@ -1,5 +1,5 @@
 import type { AccessGroup, AccessRow, Network, NetworkComputer, NetworkRule, NetworkView } from '@shared/network'
-import type { DemoComputer } from './story'
+import { macBook, macMini, type DemoComputer } from './story'
 import { demoOnly } from './notice'
 
 // The demo's codync-network: one `home` network of three computers, the MacBook Pro (owner, the app's own), the
@@ -8,6 +8,8 @@ import { demoOnly } from './notice'
 // rules, promotions and the session limit change in memory; what needs another real computer shows the demo notice.
 
 const KEY = 'demo-network-home'
+const BOOK = 'macbook-pro'
+const MINI = 'mac-mini'
 
 /** The Linux box: in the network, not managed by the app, so only its row and bots show. */
 const linuxBox: NetworkComputer = {
@@ -24,17 +26,18 @@ const member = (c: DemoComputer, name: string, role: NetworkComputer['role']): N
 export class DemoNetwork {
   private view: NetworkView
 
-  constructor(me: DemoComputer, computers: { book: DemoComputer; mini: DemoComputer }) {
-    const own = me === computers.book
-    const name = own ? 'macbook-pro' : 'mac-mini'
-    const computersIn = [member(computers.book, 'macbook-pro', 'owner'), member(computers.mini, 'mac-mini', 'admin'), linuxBox]
+  /** `onChange`: the view changed, to go out as the host's `network` event. */
+  constructor(me: DemoComputer, private readonly onChange: (view: NetworkView) => void) {
+    const own = me === macBook
+    const name = own ? BOOK : MINI
+    const computersIn = [member(macBook, BOOK, 'owner'), member(macMini, MINI, 'admin'), linuxBox]
       .map((c) => (c.name === name ? { ...c, me: true, canRemove: false, canPromote: false } : c))
     const rules: NetworkRule[] = own
       ? [
-          { fromComputer: 'mac-mini', fromAgent: '*', toAgent: '*', access: 'allow' },
+          { fromComputer: MINI, fromAgent: '*', toAgent: '*', access: 'allow' },
           { fromComputer: 'build-box', fromAgent: 'builder', toAgent: 'reviewer', access: 'ask' },
         ]
-      : [{ fromComputer: 'macbook-pro', fromAgent: '*', toAgent: '*', access: 'allow' }]
+      : [{ fromComputer: BOOK, fromAgent: '*', toAgent: '*', access: 'allow' }]
     const home: Network = {
       id: 'home', key: KEY, name: 'home', computer: name, role: own ? 'owner' : 'admin', canInvite: true, canRecover: false,
       connector: 'public', computers: computersIn, rules, defaultAccess: 'auto',
@@ -57,23 +60,24 @@ export class DemoNetwork {
 
   /** The `network*` and access methods; null for any other. */
   call(method: string, b: Record<string, unknown>): object | null {
-    const net = this.view.networks[0]!
+    // The network a call names, or the first, as the host has it.
+    const net = this.view.networks.find((n) => n.id === b.network) ?? this.view.networks[0]!
     switch (method) {
       case 'networkView':
         return this.view
       case 'networkPeers':
         return {}
       case 'setNetworkRules':
-        this.change({ rules: Array.isArray(b.rules) ? (b.rules as NetworkRule[]) : net.rules })
+        this.change(net.id, { rules: Array.isArray(b.rules) ? (b.rules as NetworkRule[]) : net.rules })
         return {}
       case 'networkPromote':
-        this.change({ computers: net.computers.map((c) => (c.name === b.computer ? { ...c, role: 'admin', canPromote: false } : c)) })
+        this.change(net.id, { computers: net.computers.map((c) => (c.name === b.computer ? { ...c, role: 'admin', canPromote: false } : c)) })
         return {}
       case 'setSessionWakes':
-        this.view = { ...this.view, sessionWakes: { on: b.on === true, at: typeof b.at === 'number' ? b.at : 12 } }
+        this.set({ ...this.view, sessionWakes: { on: b.on === true, at: typeof b.at === 'number' ? b.at : 12 } })
         return {}
       case 'setAccessRules':
-        this.view = { ...this.view, accessRules: regrouped(this.view.accessRules ?? [], (b.rows as AccessRow[] | undefined) ?? []) }
+        this.set({ ...this.view, accessRules: regrouped(this.view.accessRules ?? [], (b.rows as AccessRow[] | undefined) ?? []) })
         return {}
       // An invite no computer can use, and a network only this computer is in: they show what the real ones look like.
       case 'networkInvite':
@@ -91,22 +95,31 @@ export class DemoNetwork {
     }
   }
 
+  /** A network named `asked`, numbered (`home-2`) when that name is taken, as the host does. */
   private create(asked: string) {
     const home = this.view.networks[0]!
-    const name = asked.trim() || 'work'
+    const base = asked.trim() || 'work'
+    const taken = new Set(this.view.networks.map((n) => n.id))
+    let name = base
+    for (let i = 2; taken.has(name); i++) name = `${base}-${i}`
     const me = home.computers.find((c) => c.me)!
-    this.view = {
+    this.set({
       ...this.view,
       networks: [...this.view.networks, {
         id: name, key: `demo-network-${crypto.randomUUID()}`, name, computer: home.computer, role: 'owner', canInvite: true, canRecover: false,
         connector: 'public', computers: [{ ...me, role: 'owner' }], rules: [], defaultAccess: 'auto',
       }],
-    }
+    })
     return { recoveryCode: 'DEMO-7K2Q-9XWF-4MPA-ONLY', computer: home.computer, name }
   }
 
-  private change(patch: Partial<Network>) {
-    this.view = { ...this.view, networks: this.view.networks.map((n, i) => (i === 0 ? { ...n, ...patch } : n)) }
+  private change(id: string, patch: Partial<Network>) {
+    this.set({ ...this.view, networks: this.view.networks.map((n) => (n.id === id ? { ...n, ...patch } : n)) })
+  }
+
+  private set(view: NetworkView) {
+    this.view = view
+    this.onChange(view)
   }
 }
 

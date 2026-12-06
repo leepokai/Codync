@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { appHeader } from '../../shared/compat'
 import type { AccountService } from '../account'
-import { isAttended, onAttention } from '../attention'
+import { isAttended, onAttention, onWake } from '../attention'
 import { identity, signatureHeader } from '../cloud'
 import { unb64url } from './crypto.ts'
 import { RelayChannel, unreachable, type ChannelError, type Socket } from './relay-channel.ts'
@@ -93,8 +93,15 @@ export function registerChannels(account: AccountService) {
     streams.delete(id)
     stop?.()
   })
-  onAttention((on) => {
+  const offAttention = onAttention((on) => {
     for (const channel of channels.values()) channel.setAttended(on)
+  })
+  const offWake = onWake(() => {
+    for (const channel of channels.values()) channel.onWake()
+  })
+  app.once('before-quit', () => {
+    offAttention()
+    offWake()
   })
   // Another account (or none): this one's channels go.
   let user = account.state.user?.userId ?? null

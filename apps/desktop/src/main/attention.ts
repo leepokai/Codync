@@ -10,6 +10,7 @@ const CHECK_MS = 30_000
 
 let attended = false
 const listeners = new Set<(attended: boolean) => void>()
+const wakeListeners = new Set<() => void>()
 
 export const isAttended = () => attended
 
@@ -19,10 +20,20 @@ export function onAttention(cb: (attended: boolean) => void) {
   return () => void listeners.delete(cb)
 }
 
+/** Calls `cb` when the computer resumes or the screen unlocks. */
+export function onWake(cb: () => void) {
+  wakeListeners.add(cb)
+  return () => void wakeListeners.delete(cb)
+}
+
 function setAttended(now: boolean) {
   if (now === attended) return
   attended = now
   for (const cb of listeners) cb(now)
+}
+
+function wake() {
+  for (const cb of wakeListeners) cb()
 }
 
 export function watchAttention(window: BrowserWindow) {
@@ -42,12 +53,29 @@ export function watchAttention(window: BrowserWindow) {
     return last
   })
   for (const event of ['show', 'hide', 'minimize', 'restore'] as const) window.on(event as 'show', check)
-  const events = ['lock-screen', 'unlock-screen', 'suspend', 'resume'] as const
-  for (const event of events) powerMonitor.on(event as 'suspend', check)
+  const handlers = {
+    'lock-screen': () => check(),
+    'unlock-screen': () => {
+      check()
+      wake()
+    },
+    suspend: () => check(),
+    resume: () => {
+      check()
+      wake()
+    },
+  }
+  powerMonitor.on('lock-screen', handlers['lock-screen'])
+  powerMonitor.on('unlock-screen', handlers['unlock-screen'])
+  powerMonitor.on('suspend', handlers.suspend)
+  powerMonitor.on('resume', handlers.resume)
   const timer = setInterval(check, CHECK_MS)
   window.on('closed', () => {
     setAttended(false)
     clearInterval(timer)
-    for (const event of events) powerMonitor.off(event as 'suspend', check)
+    powerMonitor.off('lock-screen', handlers['lock-screen'])
+    powerMonitor.off('unlock-screen', handlers['unlock-screen'])
+    powerMonitor.off('suspend', handlers.suspend)
+    powerMonitor.off('resume', handlers.resume)
   })
 }

@@ -81,7 +81,6 @@ function channel() {
 }
 
 const tick = () => new Promise((r) => setImmediate(r))
-
 test('a call waits while the computer sleeps, then goes out once it is back', async () => {
   const { ch, relays } = channel()
   const answer = ch.call('hello', {}, 5000)
@@ -178,7 +177,7 @@ test('a close 4400 with no reject reads as a host too old to say its version', a
   assert.equal(refused(), 1)
 })
 
-test('nobody looking at the window closes the socket; calls wait until someone looks again', async () => {
+test('a short look away keeps the healthy socket and cancels the pending close', async () => {
   const { ch, relays } = channel()
   const first = ch.call('hello', {}, 5000)
   relays[0]!.push({ t: 'presence', online: true })
@@ -186,17 +185,29 @@ test('nobody looking at the window closes the socket; calls wait until someone l
   relays[0]!.answer({ id: 1, ok: {} })
   await first
   ch.setAttended(false)
-  assert.equal(relays[0]!.closedWith, 1000)
-  const waiting = ch.call('routines', {}, 5000)
-  await tick()
-  assert.equal(relays.length, 1)
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  assert.equal(relays[0]!.closedWith, null)
   ch.setAttended(true)
-  assert.equal(relays.length, 2)
-  relays[1]!.push({ t: 'presence', online: true })
-  await tick()
-  relays[1]!.answer({ id: 2, ok: { routines: [] } })
-  assert.deepEqual(await waiting, { routines: [] })
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(relays[0]!.closedWith, null)
+  assert.equal(relays.length, 1)
   ch.close()
+})
+
+test('a long look away closes the socket gracefully and looking again reconnects at once', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.subscribe('events', { since: 4, client: 'desktop' }, () => {}, () => {})
+    ch.setAttended(false)
+    mock.timers.tick(90_000)
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.setAttended(true)
+    assert.equal(relays.length, 2)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 test('an open socket is pinged; one still opening is not, and is closed if it never opens', () => {
@@ -206,14 +217,14 @@ test('an open socket is pinged; one still opening is not, and is closed if it ne
     // eslint-disable-next-line no-restricted-syntax -- the test watches the pings: the call is left pending
     void ch.call('hello', {}, 600_000).catch(() => {})
     const pinged = () => relays[0]!.sent.some((m) => m.t === 'ping')
-    mock.timers.tick(30_000)
+    mock.timers.tick(15_000)
     assert.ok(pinged())
     relays[0]!.sent = []
     relays[0]!.readyState = WebSocket.CONNECTING
-    mock.timers.tick(31_000)
+    mock.timers.tick(16_000)
     assert.ok(!pinged())
     assert.equal(relays[0]!.closedWith, null)
-    mock.timers.tick(30_000)
+    mock.timers.tick(20_000)
     assert.equal(relays[0]!.closedWith, 4000)
     ch.close()
   } finally {
@@ -228,13 +239,44 @@ test('a socket that goes quiet or fails is closed and dialed again', async () =>
     const answer = ch.call('hello', {}, 600_000)
     relays[0]!.emit('error', {})
     assert.equal(relays[0]!.closedWith, 4000)
-    mock.timers.tick(31_000)
+    mock.timers.tick(16_000)
     assert.equal(relays.length, 2)
     relays[1]!.push({ t: 'presence', online: true })
-    mock.timers.tick(120_000)
+    mock.timers.tick(50_000)
     assert.equal(relays[1]!.closedWith, 4000)
     ch.close()
     await assert.rejects(answer)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waking clears the half-open socket and backoff and reconnects at once', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('hello', {}, 600_000)
+    relays[0]!.emit('error', {})
+    assert.equal(relays.length, 1)
+    ch.onWake()
+    assert.equal(relays.length, 2)
+    assert.equal(relays[0]!.closedWith, 4000)
+    relays[1]!.push({ t: 'presence', online: true })
+    relays[1]!.answer({ id: 1, ok: { name: 'Codync Cloud' } })
+    assert.deepEqual(await answer, { name: 'Codync Cloud' })
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waking without an active call or subscription does not dial a socket', () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.onWake()
+    assert.equal(relays.length, 0)
+    ch.close()
   } finally {
     mock.timers.reset()
   }

@@ -20,6 +20,23 @@ A form with exactly one field and a question of at most 2000 characters (as `req
 
 The card waits with no time limit: the request stays open until the user answers (`{action: "accept", content: {<field>: <value>}}`: the words, the option's value, or `true`/`false`), and is cancelled (`{action: "cancel"}`) when its card stops waiting unanswered: the user stops the turn or sends a message the card can't take, the turn ends, or the actor or host goes away (the card expires as above). One card waits at a time, so `request_decision` is refused while a question waits. Analytics: `decision_asked` with `asker: agent`, the card's usual `decision_answered` / `decision_expired`, and `elicitation_replied` with what the agent was told.
 
+## Markdown emphasis
+
+The phone renderers first parse inline Markdown with Foundation (iPhone) or CommonMark
+(Android). They then (`MarkdownInline.swift`, `MarkdownStrong.kt`, one pairing rule) recover literal, unescaped `**` pairs on one line when the source
+character before the closing `**` is whitespace, punctuation or a symbol (a code span's
+closing backtick, `C++`), such as `**狀態：**完成` or `**Status: **ready`. An opening `**`
+right after an ASCII letter, digit, `(` or `{` (or `[` outside a link label) stays literal,
+so code written outside backticks (`f(**kwargs)`, `{**a, **b}`, `a**(b)**c`) keeps its
+asterisks. Known trade-off: `pass **kwargs and **opts` has the same shape as
+`**Status: **ready` and renders `kwargs and ` bold.
+Only exact double-asterisk runs in unchanged text nodes qualify; code spans, escaped
+markers, entities, link destinations and existing emphasis remain owned by the parser.
+Nested inline styles and links keep their attributes, and whitespace stays in place.
+Unclosed pairs, pairs across lines and pairs split by a link's edge remain literal. Fenced
+code bypasses inline parsing. The desktop and terminal renderers already accept these
+boundaries.
+
 ## Markdown links
 
 Markdown links in bot replies are underlined on desktop and iPhone so they remain

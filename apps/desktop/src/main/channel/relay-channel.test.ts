@@ -203,6 +203,19 @@ test('a socket that never opens is closed, so a pairing moves on instead of wait
   }
 })
 
+test('a pairing whose socket drops rejects instead of retrying a spent code', async () => {
+  const { ch, sockets } = directChannel({ pairing: true, answersHello: false })
+  const pairing = ch.call('pair', { code: 'c', name: 'e2e', platform: 'android' }, 150_000)
+  await tick()
+  sockets[0]!.emit('open', {})
+  await tick()
+  // The host never answers: the socket goes, as one that failed to open or was cut does.
+  sockets[0]!.emit('close', { code: 1006 })
+  await assert.rejects(pairing, { status: 0, message: /Can't reach your computer/ })
+  assert.equal(sockets.length, 1, 'no second dial: the caller walks the addresses, not this channel')
+  ch.close()
+})
+
 // Which address a reconnect picks is `shared/address-cycle.test.ts`; this covers that a reconnect dials again at all.
 test('a direct channel dials again after its socket drops', async () => {
   const dialed: string[] = []

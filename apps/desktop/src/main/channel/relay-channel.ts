@@ -370,6 +370,10 @@ export class RelayChannel {
     if (code === 4001 || code === 4003) return this.refuse({ status: 401, message: "This device isn't allowed on that computer anymore." })
     // Closed `4400` without a `reject` first: a host that says nothing of its version, as one before 2.58.1.
     if (code === 4400) return this.refuse(versionRefused({ version: null, minApp: null }))
+    // A pairing ends with its socket: its code is spent or expires, and a second attempt on another address has to be
+    // the caller's (`addRemote` walks them). Keeping the request for a retry would wait forever on a code the host
+    // never saw — the address loop this channel is one attempt of would never move on.
+    if (this.setup.pairing) return this.refuse(this.lost(), false)
     this.drop(this.lost())
     this.state = 'idle'
     if (this.attended && (this.calls.size || this.subs.size)) this.again()

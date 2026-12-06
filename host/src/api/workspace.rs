@@ -173,7 +173,10 @@ fn disallowed_root(path: &Path) -> bool {
 }
 
 fn windows_system_root(path: &Path) -> bool {
-    let lower = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let mut lower = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("\\\\?\\") {
+        lower = rest.to_owned();
+    }
     let root = lower.trim_end_matches('\\');
     [r"c:\windows", r"c:\program files", r"c:\program files (x86)", r"c:\programdata"]
         .iter()
@@ -335,9 +338,13 @@ fn local_target(hub: &Hub, body: &Value) -> std::result::Result<(PathBuf, Vec<St
 }
 
 fn read_bytes(path: &Path, max: usize) -> std::result::Result<Vec<u8>, Error> {
-    let file = fs::File::open(path).map_err(|_| Error::NotFound("file unavailable".into()))?;
-    let meta = file.metadata().map_err(|e| Error::Internal(format!("{e:#}")))?;
+    let meta = fs::symlink_metadata(path).map_err(|_| Error::NotFound("file unavailable".into()))?;
     if !meta.is_file() {
+        return Err(Error::BadRequest("not a file".into()));
+    }
+    let file = fs::File::open(path).map_err(|_| Error::NotFound("file unavailable".into()))?;
+    let opened = file.metadata().map_err(|e| Error::Internal(format!("{e:#}")))?;
+    if !opened.is_file() {
         return Err(Error::BadRequest("not a file".into()));
     }
     let mut bytes = Vec::new();
@@ -493,8 +500,11 @@ mod tests {
     #[test]
     fn windows_system_roots_are_blocked() {
         assert!(windows_system_root(Path::new(r"C:\Windows\System32")));
+        assert!(windows_system_root(Path::new(r"\\?\C:\Windows\System32")));
         assert!(windows_system_root(Path::new(r"C:\Program Files\App")));
+        assert!(windows_system_root(Path::new(r"\\?\C:\Program Files\App")));
         assert!(windows_system_root(Path::new(r"C:\ProgramData\App")));
+        assert!(windows_system_root(Path::new(r"\\?\C:\ProgramData\App")));
         assert!(!windows_system_root(Path::new(r"C:\Users\me\project")));
     }
 

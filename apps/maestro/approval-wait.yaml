@@ -28,6 +28,14 @@ onFlowComplete:
       - swipe:
           from: "Library"
           direction: LEFT
+# iOS counts the half-shown Settings tab, clipped by the strip's edge, as visible: swipe the strip once regardless.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          from: "Library"
+          direction: LEFT
 - tapOn: "Settings"
 # iOS reads the switch row as one element, its title then its detail.
 - scrollUntilVisible:

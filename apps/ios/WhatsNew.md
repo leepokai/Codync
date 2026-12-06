@@ -6,7 +6,7 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.2
+## 2.58.3
 ### zh-Hant
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
@@ -37,6 +37,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agent 的 logo 在每個地方都用該 agent 自己的官方顏色（Claude Code 的橘色、Gemini 的漸層、MiniMax、Junie、CodeBuddy、Poolside 等）；Codex、Cursor、Copilot 這類黑色 logo 在深色模式下改為白色。用量的「原始圖示」和小工具也一樣。
 - 從 bot 的聊天按返回時，底部的分頁列會跟著 Bot 列表一起滑回來，不再等返回動畫結束後才出現。
 - Bot 的記憶現在像 Claude Code 一樣記工作：你糾正或確認過的做法會記成 feedback 筆記（規則、原因、怎麼套用），做出的決定和遇到的問題與解法記進專案筆記；筆記依工作主題分資料夾（每個專案或每類任務一個，例如求職申請、旅遊規劃），連派出去的 thread 也會看到筆記清單、把學到的解法記下來；同時照樣記得關於你的事。筆記不再有 20 則的上限，也不會被自動封存或刪除；筆記太多時，bot 開場只看每個資料夾的數量和最近改過的幾則，其餘需要時再查。記憶整理（dreaming）改成閒置 20 分鐘或累積 15 則訊息才跑；agent 沒登入或沒安裝時不再一直重試，等 bot 下次成功回覆後再試。
+- 記憶頁的「這個 bot」多了「記住關於你的事」開關（預設開）：關掉後 bot 和 dreaming 只記工作，不記你個人的事。Agent 自己的記憶開著時（例如 Claude Code），還可以關掉「Codync 的記憶」，只用 agent 自己的；已記下的內容會保留。「夢境」區可以選它用的模型（Auto 或這個 bot 的 agent 的模型）、閒置多久後執行（預設 20 分鐘）和每次處理幾則（預設 15 則）。
+
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
@@ -68,6 +70,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agent logos everywhere now keep their agent's official colors (Claude Code's orange, Gemini's gradient, MiniMax, Junie, CodeBuddy, Poolside and more); black marks such as Codex's, Cursor's and Copilot's turn white in dark mode. Usage's "Original icon" and the widgets too.
 - Going Back from a bot's chat, the tab bar now slides back in with the Bots list instead of appearing only after the Back animation has finished.
 - A bot's memory now keeps the work, the way Claude Code's does: what you corrected or confirmed becomes a feedback note (the rule, why, and how to apply it), and decisions and problems solved go into notes sorted by topic, a folder for each project or kind of work (job applications, a trip); threads on a task see the list of notes and save what they learned too. It still remembers who you are. Notes no longer stop at 20, and none is archived or deleted on its own; when there are many, a bot starts with each folder's count and the notes changed last, and reads the rest when needed. Dreaming now runs after 20 quiet minutes or 15 of your messages, and no longer keeps retrying while the agent isn't signed in or installed: it tries again after the bot next replies.
+- The memory page's This bot section has a Remember things about you switch (on by default): off, the bot and dreaming keep only the work, nothing about you as a person. Where the agent's own memory is on (Claude Code, say), you can turn Codync's memory off and use the agent's alone; what Codync kept stays. Dreams lets you pick dreaming's model (Auto or one of the bot's agent's), the quiet time before it runs (20 minutes by default) and the messages it reads a run (15 by default).
 
 ## 2.57.2
 ### zh-Hant

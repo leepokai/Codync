@@ -2775,5 +2775,17 @@
   "Every": "間隔",
   "Per hour": "1時間あたり",
   "The room stopped after {count} rounds, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} ラウンドで止まりました。",
-  "The room stopped after {count} replies, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} 件の返信で止まりました。"
+  "The room stopped after {count} replies, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} 件の返信で止まりました。",
+  "Codync's memory": "Codync のメモリ",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "オフ：このボットは {name} 自身のメモリを使います。Codync が覚えた内容はここに残ります。",
+  "Remember things about you": "あなたについて覚える",
+  "Off: this bot remembers only the work, nothing about you as a person.": "オフ：このボットは仕事のことだけを覚え、あなた個人のことは覚えません。",
+  "Runs after quiet time": "待機時間のあとに実行",
+  "Messages a run": "1 回あたりのメッセージ数",
+  "remembers you: on": "あなたを覚える：オン",
+  "remembers you: off, work only": "あなたを覚える：オフ、仕事のみ",
+  "Codync's memory on": "Codync のメモリ：オン",
+  "Codync's memory off: {harness}'s own is this bot's": "Codync のメモリ：オフ、{harness} 自身のものを使用",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "モデル {model} · {idle} 分の待機後 · 1 回最大 {batch} 件",
+  "Dreaming is off while Codync's memory is off.": "Codync のメモリがオフの間、記憶の整理も止まります。"
 }

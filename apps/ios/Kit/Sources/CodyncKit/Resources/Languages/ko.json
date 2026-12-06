@@ -2775,5 +2775,17 @@
   "Every": "간격",
   "Per hour": "시간당",
   "The room stopped after {count} rounds, its limit in the group's settings.": "그룹 설정의 한도대로 방이 {count}라운드 후 멈췄습니다.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "그룹 설정의 한도대로 방이 답장 {count}개 후 멈췄습니다."
+  "The room stopped after {count} replies, its limit in the group's settings.": "그룹 설정의 한도대로 방이 답장 {count}개 후 멈췄습니다.",
+  "Codync's memory": "Codync 메모리",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "꺼짐: 이 봇은 {name} 자체 메모리를 사용합니다. Codync가 기억한 내용은 여기에 남습니다.",
+  "Remember things about you": "나에 대한 내용 기억하기",
+  "Off: this bot remembers only the work, nothing about you as a person.": "꺼짐: 이 봇은 작업만 기억하고 개인적인 내용은 기억하지 않습니다.",
+  "Runs after quiet time": "대기 시간 후 실행",
+  "Messages a run": "실행당 메시지 수",
+  "remembers you: on": "나 기억하기: 켬",
+  "remembers you: off, work only": "나 기억하기: 끔, 작업만",
+  "Codync's memory on": "Codync 메모리: 켬",
+  "Codync's memory off: {harness}'s own is this bot's": "Codync 메모리: 끔, {harness} 자체 메모리 사용",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "모델 {model} · {idle}분 대기 후 · 실행당 최대 {batch}개",
+  "Dreaming is off while Codync's memory is off.": "Codync 메모리가 꺼져 있는 동안 기억 정리도 멈춥니다."
 }

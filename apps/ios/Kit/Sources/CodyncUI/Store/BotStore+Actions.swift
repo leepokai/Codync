@@ -357,6 +357,17 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// One of the bot's memory settings (Codync's memory, remembering the person, dreaming's model, quiet time,
+    /// messages a run), set on the draft and on the bot shown until the host's update lands.
+    public func setMemorySetting(_ bot: Bot, _ change: (inout BotDraft, inout Bot) -> Void) {
+        // The bot as the store has it now, not the view's copy, so a change that landed meanwhile stays.
+        guard var shown = bots[bot.id] else { return }
+        var d = BotDraft(shown)
+        change(&d, &shown)
+        bots[bot.id] = shown
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
     /// Saves the user's version of a handoff that hasn't been sent. Whether it did.
     public func editHandoff(_ entry: Entry, text: String) async -> Bool {
         do {

@@ -2775,5 +2775,17 @@
   "Every": "Toutes les",
   "Per hour": "Par heure",
   "The room stopped after {count} rounds, its limit in the group's settings.": "La salle s’est arrêtée après {count} tours, sa limite dans les réglages du groupe.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "La salle s’est arrêtée après {count} réponses, sa limite dans les réglages du groupe."
+  "The room stopped after {count} replies, its limit in the group's settings.": "La salle s’est arrêtée après {count} réponses, sa limite dans les réglages du groupe.",
+  "Codync's memory": "Mémoire de Codync",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "Désactivée : ce bot utilise la mémoire propre de {name}. Ce que Codync a gardé reste ici.",
+  "Remember things about you": "Se souvenir de vous",
+  "Off: this bot remembers only the work, nothing about you as a person.": "Désactivé : ce bot ne retient que le travail, rien sur vous en tant que personne.",
+  "Runs after quiet time": "Se lance après inactivité",
+  "Messages a run": "Messages par passage",
+  "remembers you: on": "se souvient de vous : oui",
+  "remembers you: off, work only": "se souvient de vous : non, travail seulement",
+  "Codync's memory on": "mémoire de Codync : oui",
+  "Codync's memory off: {harness}'s own is this bot's": "mémoire de Codync : non, celle de {harness}",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "Modèle {model} · après {idle} min d'inactivité · jusqu'à {batch} messages par passage",
+  "Dreaming is off while Codync's memory is off.": "Tant que la mémoire de Codync est désactivée, la consolidation l'est aussi."
 }

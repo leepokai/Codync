@@ -1,0 +1,59 @@
+# A bot's memory settings on the phones (details > Memory): This bot's Remember things about you switch, off shows the
+# work-only note and the host keeps it; the Dreams tab's quiet time and messages a run pickers, which the host keeps,
+# beside the Model picker on Auto. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: memory-settings.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: memory-settings.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Memory"
+- tapOn: "This bot"
+- tapOn: "Remember things about you"
+- assertVisible: "Off: this bot remembers only the work, nothing about you as a person."
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: rememberPerson
+      STORED: "false"
+- tapOn: "Dreams"
+- assertVisible: "Auto"
+# The host's defaults show until the user picks.
+- tapOn: "20 min"
+- tapOn: "5 min"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamIdleMinutes
+      STORED: "5"
+- tapOn: "15"
+- tapOn: "40"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamBatch
+      STORED: "40"

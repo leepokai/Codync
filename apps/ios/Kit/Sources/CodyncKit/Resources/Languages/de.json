@@ -2775,5 +2775,17 @@
   "Every": "Alle",
   "Per hour": "Pro Stunde",
   "The room stopped after {count} rounds, its limit in the group's settings.": "Der Raum hat nach {count} Runden angehalten, dem Limit in den Einstellungen der Gruppe.",
-  "The room stopped after {count} replies, its limit in the group's settings.": "Der Raum hat nach {count} Antworten angehalten, dem Limit in den Einstellungen der Gruppe."
+  "The room stopped after {count} replies, its limit in the group's settings.": "Der Raum hat nach {count} Antworten angehalten, dem Limit in den Einstellungen der Gruppe.",
+  "Codync's memory": "Codyncs Gedächtnis",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "Aus: Dieser Bot nutzt das eigene Gedächtnis von {name}. Was Codync behalten hat, bleibt hier.",
+  "Remember things about you": "Dinge über dich merken",
+  "Off: this bot remembers only the work, nothing about you as a person.": "Aus: Dieser Bot merkt sich nur die Arbeit, nichts über dich als Person.",
+  "Runs after quiet time": "Läuft nach Ruhezeit",
+  "Messages a run": "Nachrichten pro Lauf",
+  "remembers you: on": "merkt sich dich: an",
+  "remembers you: off, work only": "merkt sich dich: aus, nur Arbeit",
+  "Codync's memory on": "Codyncs Gedächtnis: an",
+  "Codync's memory off: {harness}'s own is this bot's": "Codyncs Gedächtnis: aus, das von {harness} gilt",
+  "Model {model} · after {idle} quiet minutes · up to {batch} messages a run": "Modell {model} · nach {idle} ruhigen Minuten · bis zu {batch} Nachrichten pro Lauf",
+  "Dreaming is off while Codync's memory is off.": "Solange Codyncs Gedächtnis aus ist, ruht auch die Gedächtnispflege."
 }

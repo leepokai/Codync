@@ -279,3 +279,13 @@ fn the_prompt_numbers_messages_and_marks_the_users_lines() {
     assert!(system.contains("who they are, their people"), "and the person");
     assert!(!system.contains("Leave out project"), "{system}");
 }
+
+#[test]
+fn with_remembering_the_person_off_the_prompt_keeps_only_the_work() {
+    let conn = db();
+    let mut snapshot = snapshot(&conn, "a", false, "2026-12-07").unwrap();
+    snapshot.person = false;
+    let (system, _) = prompt(&snapshot, &[user("u1", "hello there friend")]);
+    assert!(system.contains("nothing about the user as a person") && !system.contains("standing requests"));
+    assert!(system.contains("how the user wants work done"), "{system}");
+}

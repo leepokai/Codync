@@ -151,8 +151,8 @@ The same setting turns on `post-checkout`, which seeds each new worktree's Rust 
 
 Every commit first goes through `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit changes as the index holds them; well under a second), and `commit-msg` checks the message against [the commit rules](../../AGENTS.md#commit--pull-request-guidelines) (`tools/commit-msg.mjs`).
 Then it runs CI's checks for each part a commit touches, so a failure shows up before the push:
-host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five tests that wait out the
-270-second choice deadline, which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
+host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile without the five open-choice-card tests its filter names
+(`the_open_card`), which CI still runs: install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
 relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`; a commit that changes only iPhone, Android or terminal UI sources runs just the desktop's
 `catalogs.test.ts`, which checks their `tr()` phrases against the catalogs), the Android app (detekt, core and app unit tests, and a Kotlin compile of
 the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks (when `shellcheck` is installed), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS

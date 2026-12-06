@@ -301,7 +301,7 @@ internal sealed class AnalyticsEvent(val name: String) {
 internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
-internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }

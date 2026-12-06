@@ -297,6 +297,11 @@ public final class BotStore {
     /// Can't be reached, and not because it's updating or asleep (or waking): messaging a sleeping cloud computer
     /// wakes it (Android `AppState.unreachable`).
     public var isUnreachable: Bool { isOffline && !isUpdating && !isAsleep && refusal == nil }
+    /// Its heading offers Reconnect: unreachable with access, since a retry without it fails the same way.
+    public var canReconnect: Bool {
+        if case .unauthorized = connection { return false }
+        return isUnreachable
+    }
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {

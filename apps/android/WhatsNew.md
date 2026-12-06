@@ -28,6 +28,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 詳細資料裡需要你的 thread 點下去會打開它，卡片在裡面；等用量重置的也不會再點了沒反應。
 - / 指令一律以膠囊顯示，圖示標出來源（技能、外掛、MCP；agent 自己的指令和技能用該 agent 的 logo）；/fast 移出清單，快速模式改在模型面板切換。
 - Threads 列表打開時照上次的順序，不再重新排列。
+- 連不上的電腦，標題上多了「重新連線」按鈕：點一下立刻重試，重試中顯示轉圈。
 - 清單、聊天和 thread 捲到標題列、輸入框或分頁列底下時，淡出更柔和平順，不再有一條明顯的切線。
 
 ### en-US
@@ -50,6 +51,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A thread that needs you opens from a bot's details, its card inside; one waiting for a usage limit used to do nothing.
 - / commands show as capsules with an icon for their source (the agent's logo for its own); Fast mode moved out of the / list to the model panel.
 - Threads list keeps its order on open.
+- An offline computer's heading has a Reconnect button: tap to try again now, with a spinner while it tries.
 - Lists, chats and threads now fade out more softly where they scroll under the header, the message box or the tab bar, with no visible cut line.
 
 ## 2.57.2

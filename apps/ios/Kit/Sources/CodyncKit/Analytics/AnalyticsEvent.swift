@@ -215,7 +215,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             self.recent = recent
         }
     }
-    public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions }
+    public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
     public enum OutsideThread: String, Sendable { case thread, reply }
     public enum PlanLink: String, Sendable { case working, plan }
     public enum NeedsYouTarget: String, Sendable { case thread, card, noCard = "no_card" }

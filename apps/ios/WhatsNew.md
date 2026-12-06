@@ -29,6 +29,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 所有 / 指令現在都以膠囊顯示，圖示說明指令來自哪裡（Codync 技能、外掛、MCP 伺服器；agent 自己的指令和技能顯示該 coding agent 的 logo，例如 Claude Code）；指令清單和送出的訊息用同一個圖示。/plan、/side 和 agent 的指令（例如 /compact）開頭的訊息也會以膠囊開頭。/fast 已從指令清單移除，快速模式請在模型面板或 bot 設定裡切換。
 - 聊天裡還沒送出的訊息現在連附加的圖片和檔案也會一起暫存：切到別的聊天或重開 app 後，草稿會帶著它們回來。
 - 打開 app 時，Threads 列表會照上次的順序顯示，不再於連上電腦後重新排列：手機會記住「顯示 bot thread 的狀態」和已載入的較舊 thread。
+- 連不上的電腦，在 Bot 列表的電腦標題上多了「重新連線」按鈕（圓形箭頭）：點一下立刻重試，重試中會顯示轉圈，失敗就回到按鈕；Codync 仍會在背景自動重連。
 - 選 agent 和模型的清單捲動時，上下邊緣的淡出更柔和、更長，不再有一條明顯的切線。
 
 ### en-US
@@ -54,6 +55,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Every / command now shows as a capsule whose icon says where it comes from (a Codync skill, a plugin, an MCP server; the agent's own commands and skills show that coding agent's logo, such as Claude Code's), the same icon in the / list and the sent message; messages starting with /plan, /side or an agent's command (such as /compact) lead with its capsule too. /fast is no longer in the / list: switch Fast mode in the model panel or the bot's settings.
 - An unsent message now keeps the pictures and files you attached along with its text: switch chats or reopen the app and the draft comes back with them.
 - The Threads list opens in the order you left it instead of reshuffling once your computer answers: the phone now remembers Show bot threads' status and the older threads it loaded.
+- An offline computer's heading in the bot list has a Reconnect button (the circular arrow): tap it to try again right away, with a spinner while it tries. Codync still reconnects on its own in the background.
 - The agent and model list now fades out more softly and over a longer distance at its edges as it scrolls, with no visible cut line.
 
 ## 2.57.2

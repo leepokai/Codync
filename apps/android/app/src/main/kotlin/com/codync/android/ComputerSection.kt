@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -48,7 +52,12 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
  * its own Extensions while it's reachable.
  */
 @Composable internal fun ComputerSection(state: AppState, empty: Boolean, folded: Boolean, stale: Boolean, toggle: () -> Unit,
-    move: (Int) -> Unit, extensions: (() -> Unit)?, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null) {
+    move: (Int) -> Unit, extensions: (() -> Unit)?, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null,
+    reconnect: (() -> Unit)? = null) {
+    // Reconnect was pressed: a spinner stands in its place while that attempt runs, then the button again if it failed.
+    var reconnecting by remember { mutableStateOf(false) }
+    val connecting = state.connection == LinkState.Connecting
+    LaunchedEffect(connecting) { if (!connecting) reconnecting = false }
     // Shown only while its bots, which show their own, are folded away, as a folded section's.
     val shownDot = dot.takeIf { folded }
     val translate = translator()
@@ -64,7 +73,8 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                 stateDescription = translate(if (folded) "Collapsed" else "Expanded")
                 customActions = listOf(CustomAccessibilityAction(translate(if (folded) "Expand" else "Collapse")) { toggle(); true }) +
                     moveActions(translate, move) +
-                    listOfNotNull(extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
+                    listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } },
+                        extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
             }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
             // The name and the connection share the row; the connection sits at the trailing edge, before the heading's buttons.
@@ -76,6 +86,12 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
             }
             if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
             shownDot?.let { NotificationDotView(it, Modifier.padding(start = 4.dp)) }
+            if (reconnecting && connecting) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnecting…") },
+                contentAlignment = Alignment.Center) { Spinner() }
+            else if (reconnect != null) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnect"); this.role = Role.Button }
+                .plainButton(action = { reconnecting = true; reconnect() }), contentAlignment = Alignment.Center) {
+                Symbol("arrow.clockwise", size = 16.dp, tint = Palette.secondary)
+            }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Symbol("chevron.down", Modifier.rotate(turn), size = 14.dp, tint = Palette.tertiary)
             }

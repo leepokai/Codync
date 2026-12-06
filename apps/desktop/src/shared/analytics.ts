@@ -42,6 +42,8 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
@@ -112,6 +114,10 @@ export type AnalyticsEvent =
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }
+  /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */
+  | { event: 'computer_heading_tapped'; target: 'reconnect' }
+  /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
+  | { event: 'ssh_connect_problem'; problem: SSHProblem }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }

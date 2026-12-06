@@ -938,10 +938,9 @@ fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Res
             "Refusal {refusal} was approved for one outbound letter. Send that remote message once with message_bot. Your own hop count was not reset. A second remote send in this chain is refused again."
         ),
     ) {
-        // The wake never queued: the permit is spent and the review opens again, so the lead can approve it anew
-        // rather than the chain sitting closed as approved with no permit to spend.
-        hub.team.spend_permit_unsent(&actor);
-        hub.team.revoke_matching_permit(refusal);
+        // The wake never queued: its refusal's permit is spent and that review opens again, so the lead can approve it
+        // anew rather than the chain sitting closed as approved with no permit to spend.
+        hub.team.roll_back_unstarted(refusal, false);
         reviewed(hub, "approve", "not_queued");
         return Err(error);
     }

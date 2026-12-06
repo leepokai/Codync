@@ -43,7 +43,9 @@ impl Hub {
     }
 
     /// Whether another bot may review an outbound chain stopped at 8 network hops. Off unless the key is exactly "1".
-    /// Read through the request lock, so a send samples the switch and its permit together.
+    /// Read through the request lock, so a send samples the switch and its permit together. The stored key is the
+    /// authority, and `Requests.review` is seeded from it when the host starts (`Hub::new`): a switch the user turned
+    /// on survives a restart.
     pub fn hop_review_enabled(&self) -> bool {
         self.team.review_on()
     }
@@ -256,11 +258,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The switch a send samples and the permit it may spend are one value under one lock: off, the send claims
-    /// nothing even while it would otherwise have found the permit, and the review is open again rather than closed
-    /// as approved with no permit to show for it.
+    /// The switch a send samples is off the moment review is turned off, and a turn-on re-seeds it: one value in one
+    /// lock, alongside the permit a send may spend.
     #[tokio::test]
-    async fn the_hop_review_switch_and_a_permit_are_sampled_together() {
+    async fn the_hop_review_switch_is_the_value_a_send_samples() {
         let dir = std::env::temp_dir().join(format!("codync-hop-review-race-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -272,11 +273,32 @@ mod tests {
 
         hub.set_hop_review(false).unwrap();
         assert!(!hub.hop_review_enabled(), "the switch the send reads is off");
-        assert_eq!(hub.team.take_permit("b"), None, "off, the permit is gone before the send could find it");
-        assert!(!hub.team.review_on(), "and the switch a send samples is off too");
+        assert!(!hub.team.review_on(), "the value a send samples agrees");
+        assert_eq!(hub.team.take_permit("b"), None, "the permit is gone before a send could find it");
 
         hub.set_hop_review(true).unwrap();
+        assert!(hub.hop_review_enabled());
+        assert!(hub.team.review_on());
         assert!(hub.team.explain("b", refusal, "why").is_ok(), "the review is open again, not stranded approved");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The switch survives a restart: a host started over a store whose key is set samples it as on, so a user who
+    /// turned review on does not silently lose it.
+    #[tokio::test]
+    async fn the_hop_review_switch_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("codync-hop-review-restart-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+            hub.set_hop_review(true).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        hub.start().unwrap();
+        assert!(hub.hop_review_enabled(), "the setting the user turned on comes back");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

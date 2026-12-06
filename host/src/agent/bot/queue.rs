@@ -237,16 +237,19 @@ impl Actor {
                 self.settle_chain(&old).await;
             }
             Cmd::Shutdown => {
-                // A restart keeps queued work, so this is not `stop`'s drain. Only a hop-review wake whose bot never
-                // heard it goes: its refusal must not sit closed as approved, or asked, with no bot left to act on
-                // it. A wake that already started is the running turn's; `start_failed` rolls that one back.
-                for queued in &self.queue {
-                    let Queued::RemoteReview { refusal_id, control, .. } = *queued else { continue };
-                    if control {
-                        self.hub.team.abort_unsent_ask(refusal_id);
-                    } else {
-                        self.hub.team.revoke_matching_permit(refusal_id);
-                    }
+                // A restart keeps queued work, so this is not `stop`'s drain. What never reached this bot's queue as
+                // a wake is rolled back here, by refusal: a clarification the lead could ask again, an approval whose
+                // permit must not sit spent with no letter sent.
+                let wakes: Vec<(u64, bool)> = self
+                    .queue
+                    .iter()
+                    .filter_map(|q| match q {
+                        Queued::RemoteReview { refusal_id, control, .. } => Some((*refusal_id, *control)),
+                        _ => None,
+                    })
+                    .collect();
+                for (refusal, control) in wakes {
+                    self.hub.team.roll_back_unstarted(refusal, control);
                 }
                 return false;
             }
@@ -254,8 +257,8 @@ impl Actor {
         true
     }
 
-    /// Rolls back and drops every turn this actor never started. `stop` and `Shutdown` both end here, so a queued
-    /// hop-review wake is rolled back the same way whichever path drops it.
+    /// Rolls back and drops every turn this actor never started, for `Stop`. A queued hop-review wake is rolled back
+    /// the same way here as on the shutdown path (`on_cmd`'s `Shutdown` arm).
     fn drain_queue(&mut self) {
         for queued in std::mem::take(&mut self.queue) {
             match queued {
@@ -539,11 +542,13 @@ impl Actor {
                     }
                     // The chain's real hop count. Not zero: hop 0 would skip the usage brake.
                     self.reply_hops = Some(hops);
-                    self.review_refusal = Some(refusal_id);
+                    // Only an approval wake holds a permit to roll back; a clarification wake says so itself.
+                    self.review_refusal = Some((refusal_id, control));
                     self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
-                        // The wake never reached its bot: keep it queued so the stop path rolls it back, as it would
-                        // for one that never got this far.
+                        // The wake never reached its bot at all: put it back so the stop path rolls it back, rather
+                        // than `finish_turn` doing that for a turn that never began.
+                        self.review_refusal = None;
                         self.reply_hops = None;
                         self.host_turn = None;
                         self.queue.push_front(Queued::RemoteReview { text, refusal_id, hops, control });
@@ -666,11 +671,10 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.reply_hops = None;
-        // A hop-review wake that never reached its bot spends that refusal's permit and opens its review again, so
-        // an approval that can't be delivered doesn't strand the chain closed as approved.
-        if let Some(refusal) = self.review_refusal.take() {
-            self.hub.team.spend_permit_unsent(&self.cfg.id);
-            self.hub.team.revoke_matching_permit(refusal);
+        // A hop-review wake that never reached its bot gives back what it took: an approval its permit, a
+        // clarification the lead's next ask. A turn that did start keeps its permit for the send it is about to make.
+        if let Some((refusal, control)) = self.review_refusal.take() {
+            self.hub.team.roll_back_unstarted(refusal, control);
         }
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);

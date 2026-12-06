@@ -915,7 +915,7 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
         hub.claude_usage_for_test(95.0);
         let paused = limit::brake(hub, "b", "b", limit::Via::Message, std::iter::once(&lead)).unwrap_err();
         assert!(paused.contains("near its usage limit"), "{paused}");
-        hub.team.spend_permit_unsent("b");
+        hub.team.spend_permit_unsent("b", refusal);
         assert_eq!(hub.team.take_permit("b"), None, "the permit was spent, not kept as a hop-0 carry");
         assert_eq!(hub.team.chain_hops("b"), Some(8));
     });

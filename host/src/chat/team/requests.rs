@@ -428,15 +428,46 @@ impl Requests {
         }
     }
 
-    /// The approved retry never sent: the brake tripped, or its wake never queued. The permit is used up, nothing is
-    /// stamped, and the review opens again so the lead can approve anew. Reset by the permit's refusal, not by actor:
-    /// a later review of the same bot must not be put back by this one's rollback.
-    pub fn spend_permit_unsent(&self, actor: &str) {
+    /// The approved retry never sent: the brake tripped, or its wake never queued. `refusal`'s permit is used up,
+    /// nothing is stamped, and that review opens again so the lead can approve anew. Keyed by refusal as well as
+    /// actor: a permit this actor holds for a *later* review is not this refusal's to spend. Answers whether it had
+    /// that permit.
+    pub fn spend_permit_unsent(&self, actor: &str, refusal: u64) -> bool {
         let mut state = self.0.locked();
-        let Some(permit) = state.permits.remove(actor) else { return };
-        if let Some(review) = state.reviews.get_mut(&permit.refusal) {
+        if state.permits.get(actor).is_none_or(|permit| permit.refusal != refusal) {
+            return false;
+        }
+        state.permits.remove(actor);
+        if let Some(review) = state.reviews.get_mut(&refusal) {
             review.approved = false;
         }
+        true
+    }
+
+    /// The refusal `actor`'s current permit is for, when it has one that isn't stale.
+    pub fn current_permit(&self, actor: &str) -> Result<u64> {
+        let state = self.0.locked();
+        let generation = state.generations.get(actor).copied().unwrap_or(0);
+        match state.permits.get(actor) {
+            Some(permit) if permit.generation == generation => Ok(permit.refusal),
+            _ => bail!("no hop approval is waiting for this bot"),
+        }
+    }
+
+    /// Rolls back a hop-review wake that never reached its bot: an approval wake gives back its permit and opens its
+    /// review; a clarification wake lets the lead ask again. One refusal only.
+    pub fn roll_back_unstarted(&self, refusal: u64, control: bool) {
+        if control {
+            self.abort_unsent_ask(refusal);
+            return;
+        }
+        let actor = {
+            let mut state = self.0.locked();
+            let Some(review) = state.reviews.get_mut(&refusal) else { return };
+            review.approved = false;
+            review.actor.clone()
+        };
+        self.spend_permit_unsent(&actor, refusal);
     }
 
     pub fn refusal_open(&self, refusal: u64) -> bool {
@@ -815,23 +846,27 @@ mod tests {
         let second = requests.open_review("a", 8, "two", "to").unwrap();
         requests.approve(second).unwrap();
 
-        // A dropped wake for the first refusal arrives late: it removes no permit for the second, and must not
-        // reopen the second's review either.
-        requests.revoke_matching_permit(first);
+        // A dropped wake for the first refusal arrives late: it spends nothing, and must not reopen the second.
+        requests.roll_back_unstarted(first, false);
         assert_eq!(requests.take_permit("a"), Some(second), "the second approval is untouched");
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
     }
 
-    /// Fix A: a permit spent unsent (the brake tripped) opens its own review again, and no other.
+    /// Fix A: a permit spent unsent opens its own review again, and no other.
     #[test]
     fn spending_a_permit_unsent_opens_only_its_own_review() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
-        requests.approve(refusal).unwrap();
-        requests.spend_permit_unsent("a");
-        assert_eq!(requests.take_permit("a"), None, "the permit is used up");
-        assert!(requests.explain("a", refusal, "why").is_ok(), "and the chain has a way back on");
+        let first = requests.open_review("a", 8, "one", "to").unwrap();
+        requests.approve(first).unwrap();
+        requests.user_message_started("a");
+        let second = requests.open_review("a", 8, "two", "to").unwrap();
+        requests.approve(second).unwrap();
+
+        // Spending the *first* refusal's permit must not take the second one, which the actor holds now.
+        assert!(!requests.spend_permit_unsent("a", first), "there is no permit of that refusal to spend");
+        assert_eq!(requests.take_permit("a"), Some(second), "the second permit is untouched");
+        assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
     }
 
     /// Turning review off drops every approval and opens the reviews they closed, in one step.

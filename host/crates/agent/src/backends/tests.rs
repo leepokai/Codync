@@ -121,7 +121,7 @@ fn an_outdated_cli_is_told_to_update() {
 fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
     let dir = TempDir::new("codync-native");
     for name in ["claude", "codex"] {
-        write_cli(&*dir, name);
+        write_cli(&dir, name);
     }
     let _path = TestSearchPath::set(dir.to_path_buf());
     registry::set_cache(Some(json!({"agents": [{"id": "claude-acp"}, {"id": "codex-acp"}]})));

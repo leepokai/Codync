@@ -6,7 +6,7 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.1
+## 2.58.2
 ### zh-Hant
 - Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
 - 群組裡的 bot 現在可以直接開工：群組討論出結論後，成員 bot 會把它變成自己的工作，在群組貼出「已開始：…」（點一下打開那個 thread），做完再貼一行結果。這項工作也會出現在 bot 自己的聊天裡，標示「從群組開始」，bot 知道是從哪個群組、要做什麼，完整報告也回到那裡。

@@ -7,7 +7,7 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.1
+## 2.58.2
 ### zh-Hant
 - Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
 - 群組裡的 bot 可以直接開工：成員把結論變成自己的工作，在群組貼「已開始：…」，做完貼結果；bot 自己的聊天也看得到這項工作和報告。

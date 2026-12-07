@@ -7,13 +7,10 @@
 //! only the point it needs.
 //!
 //! The points are named for the ordering they hold still:
-//! - `unboxed_request_queued` — a `BotRequest` has passed the intake epoch check and sits in
-//!   `self.queue` behind a running turn.
 //! - `before_next_in_queue` — a turn just finished and the queued work has not been started.
 //!   A pause and a resume can both be saved, with their `Reconfigure`s still unread.
 //! - `before_boxed_request_insert` — the boxed-request arm passed the epoch check and has not
 //!   called `work::add_request`. Pause cleanup can run in that gap.
-//! - `routine_queued` — a `Queued::Routine` sits behind a running turn.
 //! - `workflow_step_queued` — a `Queued::WorkflowStep` sits behind a running turn.
 //! - `before_refuse_paused` — a pause notification has cancelled the running turn and has not
 //!   yet refused the queue. A resume and a fresh `runRoutine` can land first.

@@ -1,4 +1,4 @@
-Every bot keeps a long-term memory about you that lasts across sessions: your name, time zone, the people you mention, your lasting preferences. Memory is about you as a person. What a bot learns about a project goes in a note of its own, and into the project's `CLAUDE.md` or `AGENTS.md` only when you ask.
+Every bot keeps a long-term memory that lasts across sessions, the way Claude Code's own memory does: how you want work done (what you corrected, or confirmed), decisions and their reasons, problems it hit and how they were solved, where things are, and who you are (your name, time zone, the people you mention, your lasting preferences). It keeps the most important things in the fewest words, and leaves out what the code or the project's `CLAUDE.md` or `AGENTS.md` already say; it writes to those files only when you ask.
 
 Memory is plain Markdown files on your computer. The bot keeps them up to date itself; you change them by telling the bot.
 
@@ -13,14 +13,14 @@ Every bot uses **About you** unless you turn it off for that bot; its threads do
 
 Each layer has two kinds of file:
 
-- **MEMORY.md**: the short version, one fact per line. Every session starts with it in full. It has a size limit, and the app shows how much is in use: about 400 tokens for the shared About you layer and 1,200 for a bot's own, with at most 150 per line. Codync estimates tokens as one per Chinese, Japanese or Korean character and one per four other characters.
-- **Notes**: the detail, one topic per note, in topic folders such as `health/allergies.md`. The bot sees the list of its notes and reads one when its topic comes up. A note holds up to about 2,000 tokens, a layer up to 20 notes, in folders up to 3 deep.
+- **MEMORY.md**: the index, one short rule or fact per line, or one line pointing to a note. Every session starts with it in full. It has a size limit, and the app shows how much is in use: about 400 tokens for the shared About you layer and 1,200 for a bot's own, with at most 150 per line. Codync estimates tokens as one per Chinese, Japanese or Korean character and one per four other characters.
+- **Notes**: the detail, one point per note, sorted by topic. Each kind of work you give the bot has a folder of its own, whether it's one of the bot's projects (named after the project's folder, such as `my-app/`) or something else (`job-applications/`, `trip-kyoto/`). In it: `decisions.md` (decisions, problems and their fixes, where the work stands), `feedback/` (how you want that work done: the rule, why, and how to apply it) and `reference/` (where things are). What holds across all your work sits at the top in `feedback/` and `reference/`, and what's about you in folders such as `health/allergies.md`. The bot picks the topic a note belongs to and starts a new folder when none fits. In MEMORY.md, lines about one topic sit under its own heading. The bot sees the list of its notes and reads one when its topic comes up; when there are too many to list in about 1,000 tokens, it sees each folder's count and the notes changed last, and finds the rest by searching. A note holds up to about 2,000 tokens, in folders up to 3 deep. There's no limit on how many notes a bot keeps, and none is archived or deleted on its own.
 
 The files are in `~/.codync/shared-memory/` (About you) and `~/.codync/bots/<bot id>/bot-memory/` (each bot), in your user folder.
 
 ## How the bot updates memory
 
-The bot edits its memory files itself, with Codync's built-in memory tools, which work the same with every agent. Claude Code and Codex can also use their own file tools on those folders. Changes go in right away, whatever the bot's approval setting, and nothing about memory shows in the chat.
+The bot edits its memory files itself as it works, with Codync's built-in memory tools, which work the same with every agent. When you correct how it works, or confirm an approach, it saves the rule in a feedback note; when a decision is made or a problem is solved, it adds it to the project's note. A [thread](/docs/conversations#work) on a task sees the list of its bot's notes, its project's first, and adds what it learned (a problem's cause and fix) to that topic's folder. Claude Code and Codex can also use their own file tools on those folders. Changes go in right away, whatever the bot's approval setting, and nothing about memory shows in the chat.
 
 To change what a bot remembers, tell it in its chat: "Remember that I'm vegetarian", "Forget my old address."
 
@@ -61,8 +61,8 @@ The tab has these sections:
 
 Between chats, the bot tidies its memory from your own words. This is called dreaming.
 
-- **When:** after five quiet minutes or eight of your messages (each thing you say on a call counts as one), sooner after a new session and before Codync compacts a conversation, and once a day to update lines whose date has passed (putting them in the past tense).
-- **What:** it reads what you said since its last run, then adds lines to MEMORY.md, takes out lines that went out of date, and adds lines to notes.
+- **When:** after 20 quiet minutes or 15 of your messages (each thing you say on a call counts as one), sooner after a new session and before Codync compacts a conversation, and once a day to update lines whose date has passed (putting them in the past tense).
+- **What:** it reads what you said since its last run, then adds lines to MEMORY.md, takes out lines that went out of date, and adds lines to notes. It's the backstop for what the bot didn't save itself.
 - **Only your words:** every change has to quote something you typed yourself, or said on a call (from the call's transcript). Pasted text, code blocks, quoted or forwarded messages, the voice's wording of what it passed on, the bot's replies and other bots don't count. What you write in a group chat counts as your words to each bot in it, but dreaming there only adds to memory, and teammates' replies don't count. Bot requests never feed it.
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
 - **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
@@ -71,7 +71,7 @@ Dreaming runs in a session of its own, away from the chat, on the bot's own agen
 
 The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
 
-If dreaming fails (for example, the agent can't sign in), the **Dreams** tab says **Dreaming failed**, with when, how many times in a row, and the agent's error. Dreaming keeps trying, waiting longer each time (up to a few hours), and nothing new is remembered until a run goes through; then the notice goes away. If your Claude Code reaches Anthropic through a gateway set in the `env` of its `settings.json`, dreaming uses that too.
+If dreaming fails (for example, the agent can't sign in), the **Dreams** tab says **Dreaming failed**, with when, how many times in a row, and the agent's error. Dreaming keeps trying, waiting longer each time (up to a few hours), and nothing new is remembered until a run goes through; then the notice goes away. When the agent isn't signed in or isn't installed, it doesn't keep retrying: it tries again after the bot next finishes a reply. If your Claude Code reaches Anthropic through a gateway set in the `env` of its `settings.json`, dreaming uses that too.
 
 ## The agent's own memory
 

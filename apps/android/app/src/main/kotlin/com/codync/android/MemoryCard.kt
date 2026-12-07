@@ -154,10 +154,6 @@ private fun CardRows.noteRows(files: MemoryFiles, shared: Boolean, open: (Memory
     val live = (if (shared) files.yours else files.bot).files.filter { !it.deleted }
     row { Text(tr("Notes"), style = Type.footnote.semibold, color = Palette.secondary) }
     if (live.isEmpty()) row { Text(tr("Longer notes, one topic each. The bot reads one when its topic comes up."), style = Type.footnote, color = Palette.tertiary) }
-    else if (live.size > files.folderCap) row {
-        Text(tr("{count} notes, over the {cap}-note cap. Ask the bot to merge some.").replace("{count}", "${live.size}").replace("{cap}", "${files.folderCap}"),
-            style = Type.footnote, color = Palette.attention)
-    }
     for (file in live) row {
         Column(Modifier.fillMaxWidth().plainButton { open(MemoryNote(file.name, shared)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

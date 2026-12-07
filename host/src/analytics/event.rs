@@ -110,6 +110,10 @@ pub enum Event {
     SideAnswered,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
+    /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
+    DreamRan,
+    /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
+    MemoryTool,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -179,6 +183,10 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
+    /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
+    /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
+    /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
+    WorkflowScriptFailed,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -537,6 +545,8 @@ impl Event {
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::DreamFailed => "dream_failed",
+            Self::DreamRan => "dream_ran",
+            Self::MemoryTool => "memory_tool",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -574,6 +584,7 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
+            Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",

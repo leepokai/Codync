@@ -162,7 +162,7 @@ refuses the rest, so anything added later is refused until listed.
 | Tool | Plan thread | Elsewhere |
 | --- | --- | --- |
 | `save_plan {text, title?}` → `{version}` | Saves a new version and posts the `Plan saved` row; ends an open start card | Refused: "works only in a plan thread" |
-| `propose_start_work {note?, parts?: [{title, brief, after?}]}` → `{proposed, version}` | Posts the start card for the latest version and returns at once; refused with no plan saved, or while a card is open; 2 to 6 parts | Refused |
+| `propose_start_work {note?, parts?: [{title, brief, after?}]}` → `{proposed, version}` | Posts the start card for the latest version and returns at once; refused with no plan saved, or while a card is open; 2 to 6 parts, whose `after` may not go round in a loop | Refused |
 | `request_decision` | Yes, its card in the plan thread | as today |
 | `list_artifacts`, `dev_server_logs`, `list_dev_servers` | Yes (reads) | as today |
 | everything else of `chat` | Refused: "isn't available in a plan thread: it reads and plans" | as today |
@@ -227,13 +227,17 @@ refused flags:
 
 | Command | Allowed | Refused flags / subcommands |
 | --- | --- | --- |
-| `git` | `log`, `show`, `diff`, `status`, `blame`, `grep`, `ls-files`, `ls-tree`, `rev-parse`, `describe`, `shortlog`, `cat-file`, `branch` (listing flags only), `tag` (`-l`/`--list` only), `remote` (`-v` only), `reflog` (no subcommand) | `-c`, `-C`, `--output`, `--ext-diff`, `--textconv`, `--exec`; every other subcommand |
+| `git` | `log`, `show`, `diff`, `status`, `blame`, `grep`, `ls-files`, `ls-tree`, `rev-parse`, `describe`, `shortlog`, `cat-file`, `branch` (listing flags only), `tag` (`-l`/`--list` only), `remote` (`-v` only), `reflog` (no subcommand) | `-c`, `-C`, `--output`, `--ext-diff`, `--textconv`, `--filters`, `--exec`; every other subcommand |
 | `rg` | any search | `--pre`, `--pre-glob`, `--search-zip`, `--hostname-bin` |
 | `grep`, `egrep`, `fgrep`, `ls`, `pwd`, `cat`, `head`, `wc`, `stat`, `du`, `df`, `which`, `type`, `realpath`, `basename`, `dirname`, `cut`, `tr`, `diff`, `cmp`, `jq`, `echo` | as typed | none |
 | `sort`, `tree`, `file`, `uniq` | as typed | `sort -o`, `tree -o`, `tree -R`, `file -C`, `uniq` with an output file (`uniq - out` too) |
 | `tail` | as typed | `-f`, `-F` |
 | `find` | as typed | `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls` |
 | `fd` | as typed | `-x`, `-X`, `--exec`, `--exec-batch` |
+
+The `git` row refuses only flags written out: a textconv driver, external diff or filter from the user's own git
+config still runs on a plain `git show`, `diff`, `log -p` or `blame` (the host doesn't add `--no-textconv` /
+`--no-ext-diff`).
 
 Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package managers, build and test tools, `curl`,
 `wget`, `gh`, `make`. A plan that needs a test run says so; the working thread runs it.

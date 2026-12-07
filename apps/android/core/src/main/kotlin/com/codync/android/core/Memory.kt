@@ -41,8 +41,8 @@ import kotlinx.serialization.Serializable
 /** One layer's folder of notes, and where it is on the computer. */
 @Serializable data class MemoryFolder(val files: List<MemoryFile> = emptyList(), val folder: String = "")
 
-/** Both layers' notes, with the caps the host marks: tokens per note, notes per folder. */
-@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0, val folderCap: Int = 0)
+/** Both layers' notes, with the cap the host marks: tokens per note. */
+@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0)
 
 /** A note as it is on disk now; [content] null when it's gone. */
 @Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null, val path: String = "")

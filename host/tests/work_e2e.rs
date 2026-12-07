@@ -1334,30 +1334,11 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
 }
 
 #[tokio::test]
-async fn a_routine_with_a_folder_runs_in_a_thread_even_for_a_bot_that_runs_routines_in_its_chat() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
-    host.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
-    let folder = std::env::temp_dir().join(format!("codync-routine-folder-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let body = json!({"botId": bot, "name": "Team elsewhere", "instruction": "PASS",
-        "triggers": [{"type": "webhook"}], "folder": folder});
-    let id = host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned();
-
-    host.call("runRoutine", json!({"botId": bot, "id": id})).await;
-    run(&host, &bot, &id, "succeeded").await;
-    let there = logged(&folder, "prompts.jsonl");
-    assert!(
-        there.iter().any(|p| p["text"].as_str().unwrap().contains("Scheduled routine: Team elsewhere")),
-        "{there:?}"
-    );
-    remove(&folder).await;
-}
-
-#[tokio::test]
 async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in_the_chat() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
+    // With computer use on or not, a run is a task in the box.
+    host.call("updateBot", json!({"id": bot, "computer": true})).await;
     host.reply(&bot, "hello").await;
     let digest = routine(&host, &bot, "Digest", "HOLD:digest PROGRESS ASK SEND NEST").await;
     let mut events = host.events().await;

@@ -726,8 +726,6 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(true, None, "paused");
         }
-        self.finish_routine(crate::routines::Status::Cancelled, Some("the bot is paused".into()), None);
-        self.complete_request(Err(crate::chat::team::no_reply::not_started("this bot is paused")), false);
         self.complete_group(Err(anyhow::anyhow!("this bot is paused")));
         let mut told = !self.turn_entries.is_empty();
         for id in std::mem::take(&mut self.turn_entries) {
@@ -743,9 +741,7 @@ impl Actor {
         self.reply_hops = None;
         self.end_host_turn(false);
         crate::chat::memory::turns::drop_turn(&self.cfg.id);
-        if self.routine_completion.is_none() {
-            self.set_inflight(false);
-        }
+        self.set_inflight(false);
         let needs = goes_on.as_ref().and_then(Held::needs);
         self.hub.set_runtime(&self.id(), |runtime| {
             runtime.status =

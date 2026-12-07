@@ -275,4 +275,7 @@ fn the_prompt_numbers_messages_and_marks_the_users_lines() {
     assert!(material.contains("[m2] Bot"));
     assert!(material.contains("Notes now:\n(none)"));
     assert!(!system.contains("moveOut"), "only offered when memory is nearly full");
+    assert!(system.contains("how the user wants work done") && system.contains("feedback/ ("), "it keeps the work");
+    assert!(system.contains("who they are, their people"), "and the person");
+    assert!(!system.contains("Leave out project"), "{system}");
 }

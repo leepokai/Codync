@@ -14,8 +14,8 @@ mod replies;
 use super::control::clients::Principal;
 use super::control::tasks::{Shape, Work};
 use super::{
-    Back, Exchange, MessageLifetime, RequestStatus, check_message, directory, message_args, remote, request_prompt,
-    visible_bot,
+    Back, Exchange, MessageLifetime, RequestStatus, check_message, directory, message_args, recipient_bot, remote,
+    request_prompt,
 };
 use crate::access::{self as rules, Level, Row, Sender};
 use crate::analytics::{SessionAction, ToolOutcome};
@@ -553,7 +553,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
         }
     };
     limit()?;
-    let target = visible_bot(hub, &to)?;
+    let target = recipient_bot(hub, &to)?;
     let level = asker.level_on(hub, &target);
     if !level.sends() {
         return Err(closed(&target.name, level));

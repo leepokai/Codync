@@ -23,8 +23,7 @@ pub(super) struct Capacity {
     pub running: usize,
     /// The bot's agent is near its usage limit and the bot slows down there (`slowNearLimit`): one thread at a time.
     pub near_limit: bool,
-    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task;
-    /// a routine's run or a room's turn shares the bot's actor and ends first too.
+    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task.
     pub chat_free: bool,
 }
 

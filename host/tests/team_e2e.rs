@@ -182,7 +182,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
+    // Managing the team or not, a request is a task in the reviewer's box.
     host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
     let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
@@ -214,14 +214,18 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(conversation["entries"].as_array().unwrap().len(), 1);
     let recipient_history = host.call("history", json!({"botId": reviewer})).await;
     assert_eq!(finals(&recipient_history), Vec::<&str>::new(), "the answer is the lead's, not the reviewer's chat's");
+    // The request was a task in the reviewer's box: its trace is its thread's, not the reviewer's chat's.
     assert!(recipient_history["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "user"));
+    let row = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == reviewer).expect("the reviewer's row");
+    let thread = row["work"][0]["thread"].as_str().expect("the request's thread").to_owned();
+    let trace = host.call("history", json!({"botId": thread})).await;
     assert!(
-        recipient_history["entries"]
+        trace["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|e| e["kind"] == "agent" && e["data"]["text"] == "reply: PERMISSION review the changes"),
-        "the reply remains available in the trace"
+            .any(|e| e["data"]["text"] == "reply: PERMISSION review the changes"),
+        "the reply remains available in the thread's trace"
     );
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
@@ -235,8 +239,6 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
-    host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
     host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["text"] == "Relayed: Answer for the requesting bot")
         .await;
@@ -255,12 +257,10 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
 }
 
 #[tokio::test]
-async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat() {
+async fn a_user_turn_beside_a_request_reports_in_the_recipient_chat() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Answers in its chat, not in its box (`work_e2e` has that): these are about the chat's own queue and trace.
-    host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
     let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     host.call("send", json!({"botId": reviewer, "text": "REPORT"})).await;
@@ -271,7 +271,7 @@ async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat(
     .await;
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: reply: PERMISSION review the changes").await;
     let sync = host.wait_finished().await;
-    // The request's limits were its turn's: the user's own turn after it reports as usual.
+    // The request's limits were its thread's: the user's own turn in the chat reports as usual.
     let entries: Vec<_> = sync["entries"].as_array().unwrap().iter().filter(|e| e["botId"] == reviewer).collect();
     let reports: Vec<_> = entries
         .iter()
@@ -286,7 +286,11 @@ async fn user_report_queued_behind_a_request_is_delivered_in_the_recipient_chat(
     assert_eq!(prompts.len(), 2);
     assert!(prompts[0].as_str().unwrap().contains("Your final reply goes back to lead"));
     assert_eq!(prompts[1], "REPORT");
-    assert_eq!(host.fixture_log("reviewer", "sessions.jsonl").len(), 1, "the existing session must be reused");
+    assert_eq!(
+        host.fixture_log("reviewer", "sessions.jsonl").len(),
+        2,
+        "the chat's session and the request's thread's"
+    );
 }
 
 #[tokio::test]

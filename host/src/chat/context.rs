@@ -237,8 +237,11 @@ and where (files, branch). When you need something only the bot that gave you th
 user meant, a choice within the task), ask it with ask_chat instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
 depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
-publish_artifact. Save what should outlast this task with edit_memory. When the bot that gave you the task asks you \
-a question, answer it in one short message, then go on with your task.";
+publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
+comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
+edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
+and How to apply:), never the task's progress. When the bot that gave you the task asks you a question, answer it in one short message, then go \
+on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "Away from your chat: the user opened this thread to work with you directly. It starts without \
@@ -413,6 +416,13 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     if matches!(source, Source::Routine { .. }) {
         lines.push(String::new());
         lines.push(OTHER_COMPUTERS.to_owned());
+    }
+    // Told the task alone, it still gets the bot's notes by name, its task's project's first: what was learned on
+    // earlier tasks.
+    if !as_bot {
+        let task = crate::chat::work::task_folder(store, cfg);
+        lines.push(String::new());
+        lines.push(crate::chat::memory::files::index(store, &cfg.as_owner(), task.as_deref().or(Some(&cfg.cwd))));
     }
     closing(store, cfg, lines, as_bot)
 }
@@ -593,6 +603,11 @@ mod tests {
         }
         assert!(text.contains("Workspace: you work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
+        assert!(
+            text.contains("\nNotes: one topic each") && text.contains("feedback/"),
+            "the bot's notes by name: {text}"
+        );
+        assert!(!text.contains("Memory: what you have learned"), "not the bot's MEMORY.md: {text}");
     }
 
     #[test]

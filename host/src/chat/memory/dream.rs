@@ -12,15 +12,39 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-/// Quiet time after the last turn before a run.
-const IDLE: Duration = Duration::from_mins(5);
-/// User messages that start a run without waiting, and the most one run reads.
-const BATCH: usize = 8;
-/// Entries (the user's messages and final replies) one run looks at.
-const READ_LIMIT: i64 = 40;
+/// Quiet time after the last turn before a run, unless the bot sets its own (`dreamIdleMinutes`).
+const IDLE_MINUTES: u32 = 20;
+/// User messages that start a run without waiting, and the most one run reads, unless the bot sets its own
+/// (`dreamBatch`).
+const BATCH: u32 = 15;
 const MESSAGE_CHARS: usize = 4_000;
 /// How often an idle bot checks whether its daily time review is due.
 const REVIEW_CHECK: Duration = Duration::from_hours(1);
+
+/// How often a bot dreams: its own settings, else the defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pace {
+    idle: Duration,
+    /// User messages that start a run without waiting, and the most one run reads.
+    batch: usize,
+}
+
+impl Pace {
+    fn of(cfg: Option<&BotConfig>) -> Self {
+        let idle = cfg.and_then(|c| c.dream_idle_minutes).unwrap_or(IDLE_MINUTES).clamp(1, 24 * 60);
+        let batch = cfg.and_then(|c| c.dream_batch).unwrap_or(BATCH).clamp(1, 100);
+        Self { idle: Duration::from_mins(idle.into()), batch: batch as usize }
+    }
+
+    fn read(store: &Store, bot: &str) -> Self {
+        Self::of(store.bot(bot).ok().flatten().map(|b| b.config).as_ref())
+    }
+
+    /// Entries (the user's messages and final replies) one run looks at.
+    fn read_limit(self) -> i64 {
+        i64::try_from(self.batch * 3).unwrap_or(i64::MAX)
+    }
+}
 
 pub enum DreamEvent {
     /// A turn the user started has finished.
@@ -112,24 +136,28 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
     store.kv_get(&bookmark_key(bot)).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// Starts the bot's dreamer. It runs once the bot has been quiet for [`IDLE`] after the user's turns, or right
-/// away when [`BATCH`] of them are waiting, once a day for the time review, and when a MEMORY.md it sees is nearly
-/// full, until it has room again or a run moves nothing out. It also names an unnamed bot. It stops when the bot
-/// actor drops the sender; what it hasn't read waits for the next one.
+/// Starts the bot's dreamer. It runs once the bot has been quiet for its [`Pace`]'s idle time after the user's
+/// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
+/// sees is nearly full, until it has room again or a run moves nothing out. A run that failed for want of a sign-in
+/// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. It also
+/// names an unnamed bot. It stops when the bot actor drops the sender; what it hasn't read waits for the next one.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
     let (tx, mut rx) = mpsc::unbounded_channel::<DreamEvent>();
     tokio::spawn(async move {
-        let mut waiting = waiting(&hub.store, &bot_id);
-        let idle = tokio::time::sleep(IDLE);
+        let mut pace = Pace::read(&hub.store, &bot_id);
+        let mut waiting = waiting(&hub.store, &bot_id, pace);
+        let idle = tokio::time::sleep(pace.idle);
         tokio::pin!(idle);
         let mut failures = failure(&hub.store, &bot_id).map_or(0, |f| f.failures);
         let mut retry_at: Option<Instant> = None;
-        let quiet_until = |retry_at: Option<Instant>| {
-            let after = Instant::now() + IDLE;
+        // Failed for want of a sign-in or an installed agent: no run until a turn shows the agent works.
+        let mut parked = false;
+        let quiet_until = |pace: Pace, retry_at: Option<Instant>| {
+            let after = Instant::now() + pace.idle;
             retry_at.map_or(after, |at| at.max(after))
         };
         loop {
-            let due = waiting > 0 || review_due(&hub.store, &bot_id) || tidy_due(&hub.store, &bot_id);
+            let due = !parked && (waiting > 0 || review_due(&hub.store, &bot_id) || tidy_due(&hub.store, &bot_id));
             let run = tokio::select! {
                 event = rx.recv() => match event {
                     None => break,
@@ -142,18 +170,20 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                         if let Err(e) = naming::observe(&hub, &bot_id, turn).await {
                             tracing::warn!(bot = %bot_id, error = format!("{e:#}"), "naming the bot failed");
                         }
+                        parked = false;
+                        pace = Pace::read(&hub.store, &bot_id);
                         waiting += 1;
-                        idle.as_mut().reset(quiet_until(retry_at));
-                        waiting >= BATCH && retry_at.is_none()
+                        idle.as_mut().reset(quiet_until(pace, retry_at));
+                        waiting >= pace.batch && retry_at.is_none()
                     }
                     Some(DreamEvent::Recount) => {
-                        waiting = self::waiting(&hub.store, &bot_id);
-                        idle.as_mut().reset(quiet_until(retry_at));
+                        waiting = self::waiting(&hub.store, &bot_id, pace);
+                        idle.as_mut().reset(quiet_until(pace, retry_at));
                         false
                     }
                     Some(DreamEvent::Flush) => {
                         // Recount: what waits may not have come as a turn (a call's spoken lines, a stopped turn).
-                        waiting = self::waiting(&hub.store, &bot_id);
+                        waiting = self::waiting(&hub.store, &bot_id, pace);
                         idle.as_mut().reset(retry_at.unwrap_or_else(Instant::now));
                         false
                     }
@@ -164,29 +194,45 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
             if !run {
                 continue;
             }
-            let next = match self::run(&hub, &bot_id).await {
+            let started = Instant::now();
+            let mut report = serde_json::json!({});
+            let result = self::run(&hub, &bot_id, pace, &mut report).await;
+            reported(&hub, &bot_id, report, started, result.as_ref().err());
+            let next = match result {
                 Ok(Ran::Done { more }) => {
                     if failures > 0 {
                         recovered(&hub, &bot_id);
                     }
                     failures = 0;
                     retry_at = None;
-                    waiting = if more { waiting.max(1) } else { self::waiting(&hub.store, &bot_id) };
-                    if more { Instant::now() } else { quiet_until(None) }
+                    waiting = if more { waiting.max(1) } else { self::waiting(&hub.store, &bot_id, pace) };
+                    if more { Instant::now() } else { quiet_until(pace, None) }
                 }
-                Ok(Ran::Later) => quiet_until(retry_at),
+                Ok(Ran::Later) => quiet_until(pace, retry_at),
                 Err(e) => {
                     failures += 1;
-                    retry_at = Some(Instant::now() + IDLE * 2u32.pow(failures.min(5)));
-                    tracing::warn!(bot = %bot_id, failures, error = format!("{e:#}"), "dreaming failed; it retries later");
+                    parked = crate::agent::fallback::reason::needs_setup(&e);
+                    retry_at = (!parked).then(|| Instant::now() + pace.idle * 2u32.pow(failures.min(5)));
+                    tracing::warn!(bot = %bot_id, failures, parked, error = format!("{e:#}"), "dreaming failed");
                     failed(&hub, &bot_id, &e, failures);
-                    quiet_until(retry_at)
+                    quiet_until(pace, retry_at)
                 }
             };
             idle.as_mut().reset(next);
         }
     });
     tx
+}
+
+/// Analytics hears how a run ended (`dream_ran`): `report` as the run filled it, with its agent, time and failure.
+fn reported(hub: &Hub, bot: &str, mut report: serde_json::Value, started: Instant, error: Option<&anyhow::Error>) {
+    report["agent"] = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default().into();
+    report["ms"] = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX).into();
+    if let Some(error) = error {
+        report["outcome"] = "failed".into();
+        report["failure"] = crate::analytics::failure_category(error).into();
+    }
+    crate::analytics::dream_ran(hub, &report);
 }
 
 /// A run failed: the apps show it until one goes through, and analytics counts it (#772).
@@ -208,9 +254,9 @@ fn recovered(hub: &Hub, bot: &str) {
 }
 
 /// The user's messages since the bookmark, a call's spoken lines each counting as one.
-fn waiting(store: &Store, bot: &str) -> usize {
-    let entries =
-        groups(store, bot).and_then(|groups| store.conversation_since(bot, &groups, bookmark(store, bot), READ_LIMIT));
+fn waiting(store: &Store, bot: &str, pace: Pace) -> usize {
+    let entries = groups(store, bot)
+        .and_then(|groups| store.conversation_since(bot, &groups, bookmark(store, bot), pace.read_limit()));
     entries.map_or(0, |entries| {
         entries.iter().map(|e| if e.kind == EntryKind::User.as_str() { 1 } else { spoken(e).count() }).sum()
     })
@@ -273,8 +319,10 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
+/// One run. `report` gets what analytics hears of it (`dream_ran`): its outcome and counts, never what it read.
+async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::Value) -> Result<Ran> {
     let Some(cfg) = hub.store.bot(bot_id)?.filter(|b| !b.deleted).map(|b| b.config) else {
+        report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
     // Paused: dreaming spends, so it waits (as `Later`) until the bot is resumed.
@@ -285,29 +333,37 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     if crate::usage::background_waits(hub, &cfg) {
         let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
         crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
+        report["outcome"] = "waited".into();
         return Ok(Ran::Later);
     }
     let shared = super::shared(&cfg);
     let _turn = if shared { Some(SHARED.lock().await) } else { None };
     let after = bookmark(&hub.store, bot_id);
-    let entries = hub.store.conversation_since(bot_id, &groups(&hub.store, bot_id)?, after, READ_LIMIT)?;
-    let read = within_batch(&entries);
-    let more = read.len() < entries.len() || i64::try_from(entries.len()).is_ok_and(|n| n == READ_LIMIT);
+    let limit = pace.read_limit();
+    let entries = hub.store.conversation_since(bot_id, &groups(&hub.store, bot_id)?, after, limit)?;
+    let read = within_batch(&entries, pace.batch);
+    let more = read.len() < entries.len() || i64::try_from(entries.len()).is_ok_and(|n| n == limit);
     let last_seq = read.last().map_or(after, |e| e.seq);
     let messages: Vec<Message> = read.iter().flat_map(messages).collect();
     let today = today();
     let review = review_due(&hub.store, bot_id);
     let tidy = tidy_due(&hub.store, bot_id);
     let worth = messages.iter().any(|m| m.from_user && m.text.iter().any(|run| codync_mem::evidence::substantive(run)));
+    report["messages"] = messages.len().into();
     if !worth && !review && !tidy {
         set_bookmark(&hub.store, bot_id, last_seq)?;
+        report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more });
     }
 
     let (h, c) = (hub.clone(), cfg.clone());
     tokio::task::spawn_blocking(move || super::files::scan(&h, &c)).await?;
     let snapshot = hub.store.memory_read(|c| dream::snapshot(c, bot_id, shared, &today))?;
-    let (system, material) = dream::prompt(&snapshot, &messages);
+    let (system, mut material) = dream::prompt(&snapshot, &messages);
+    if let Some(line) = super::projects::line(&super::projects::slugs(&cfg.projects)) {
+        material = format!("{line}\n\n{material}");
+    }
+    report["inputChars"] = (system.chars().count() + material.chars().count()).into();
     // Pause can land while this bot waited on the shared lock or the file scan. Dreaming spends,
     // so look again before the prompt.
     if hub.paused(bot_id) {
@@ -328,9 +384,17 @@ async fn run(hub: &Arc<Hub>, bot_id: &str) -> Result<Ran> {
     if !rejected.is_empty() {
         tracing::info!(bot = %bot_id, dropped = rejected.len(), reasons = ?rejected, "dreaming dropped changes");
     }
+    report["dropped"] = rejected.len().into();
+    report["added"] = edits.added.len().into();
+    report["removed"] = edits.removed.len().into();
+    report["appended"] = kept.append.len().into();
+    report["movedOut"] = kept.move_out.len().into();
+    report["files"] = edits.files.len().into();
+    report["outcome"] = if edits.files.is_empty() { "nothing" } else { "wrote" }.into();
     if !edits.files.is_empty() {
         let (h, c) = (hub.clone(), cfg.clone());
         if !tokio::task::spawn_blocking(move || write(&h, &c, &edits)).await?? {
+            report["outcome"] = "conflict".into();
             return Ok(Ran::Later);
         }
     }
@@ -413,12 +477,12 @@ fn keep_rooms_add_only(kept: &mut dream::Plan, messages: &[Message], read: &[Ent
         .collect()
 }
 
-/// The entries up to the [`BATCH`]th user message and the replies after it.
-fn within_batch(entries: &[Entry]) -> &[Entry] {
+/// The entries up to the `batch`th user message and the replies after it.
+fn within_batch(entries: &[Entry], batch: usize) -> &[Entry] {
     let mut users = 0;
     for (i, e) in entries.iter().enumerate() {
         if e.kind == EntryKind::User.as_str() {
-            if users == BATCH {
+            if users == batch {
                 return &entries[..i];
             }
             users += 1;
@@ -471,7 +535,7 @@ fn typed(data: &serde_json::Value) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dated, messages};
+    use super::{Pace, dated, messages};
     use crate::hub::Hub;
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
@@ -589,6 +653,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_sets_its_own_pace_within_bounds() {
+        use super::Pace;
+        use std::time::Duration;
+        let default = Pace::of(None);
+        assert_eq!((default.idle, default.batch, default.read_limit()), (Duration::from_mins(20), 15, 45));
+        let mut cfg: BotConfig =
+            serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp"})).expect("bot");
+        cfg.dream_idle_minutes = Some(5);
+        cfg.dream_batch = Some(0);
+        assert_eq!(Pace::of(Some(&cfg)), Pace { idle: Duration::from_mins(5), batch: 1 });
+        let wire: BotConfig = serde_json::from_value(
+            json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp", "dreamIdleMinutes": 60, "dreamBatch": 30}),
+        )
+        .expect("bot");
+        assert_eq!((wire.dream_idle_minutes, wire.dream_batch), (Some(60), Some(30)));
+    }
+
+    #[test]
     fn only_dates_trigger_the_time_review() {
         assert!(dated("Going to Singapore in July 2026"));
         assert!(dated("下個月 3號 要搬家"));
@@ -625,7 +707,10 @@ mod tests {
 
         let hold = super::SHARED.lock().await;
         let hub_run = hub.clone();
-        let running = tokio::spawn(async move { super::run(&hub_run, "b").await });
+        let running = tokio::spawn(async move {
+            let mut report = json!({});
+            super::run(&hub_run, "b", Pace::of(None), &mut report).await
+        });
         for _ in 0..50 {
             tokio::task::yield_now().await;
         }

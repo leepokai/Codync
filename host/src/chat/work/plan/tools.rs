@@ -123,6 +123,7 @@ fn propose(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     };
     ensure!(parts.len() <= MOST_PARTS, "at most {MOST_PARTS} parts");
     ensure!(parts.len() != 1, "one part is the whole plan: leave parts out");
+    ensure!(!start::parts_loop(&parts), "parts' `after` go round in a loop: each would wait on the other forever");
     let note = args["note"].as_str().map(str::trim).filter(|n| !n.is_empty());
     start::post_card(hub, &bot, &task, &plan, note, &parts)?;
     Ok(json!({"proposed": true, "version": plan.version}))

@@ -1251,11 +1251,16 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
-The desktop shows the same ring after the pull request in the window's bar (`UsageRing`), on hover its window
-(`Weekly · 42% used`) and then the thread's context, and keeps its
-thread actions in the Threads row's menu (`threadMenuItems`, Rename included where `hello.renameThreads`) and the
-panel. Its ring stays a tooltip rather than the Usage sheet: the desktop's plan windows are on its Usage page and in
-the menu bar/tray, a click away at all times. The terminal adds `Weekly 42% used` (the window named as the apps name it,
+The desktop shows the same ring after the pull request at the end of the thread's status (`UsageRing`), on hover its
+window (`Weekly · 42% used`) and then the thread's context; a click opens **Usage** (`ThreadUsage`, a `Sheet`,
+`screen_viewed` `thread_usage`), the phones' sheet part for part: the same header, the plan's card with its windows'
+ticks in the ring's colors and when each resets, **Out of date** under it, the **Context** card, and the
+one-thread-at-a-time line. The
+status reads in two parts, as at the phones' top right: what the thread is (its mark, status, time, who started it,
+its group) leads, and what a click reaches (its pull request, the ring, a plan thread's `v8` button) ends it. In the
+window's bar both follow the title at the bar's right; as a tab of a bot's panel the status row spans the tab, its
+state on the left and those buttons on the right. It keeps its thread actions in the Threads row's menu
+(`threadMenuItems`, Rename included where `hello.renameThreads`) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
 `Session` for the 5-hour one; amber near the limit, coral used up, grey with `(out of date)` after a stale one) and then
 `Context 88% full` to the thread's heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
 bot's Details page too, its paged row taking the new name).

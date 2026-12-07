@@ -164,6 +164,10 @@ export interface PlanRing {
   outOfDate: boolean
 }
 
+/** The ring's level for a window this full (iOS `PlanRing.Level(percent:)`): amber past the host's fixed 75%
+ * (`HEADROOM_PERCENT`), coral used up. */
+export const planLevel = (percent: number): PlanRing['level'] => (percent >= 100 ? 'exhausted' : percent > 75 ? 'near' : 'low')
+
 /** `Weekly · 42% used`, the window named as the Usage page names it (`Session` for the 5-hour one). */
 export function planLine(plan: PlanRing, tr: Translate): string {
   return `${tr(windowTitle(plan))} · ${usedText(plan.percent, tr)}`

@@ -85,6 +85,12 @@ import Testing
     #expect(links(of: source).map(\.1) == ["https://a.dev"])
 }
 
+@MainActor @Test func aMarkerInEarlierCodeDoesNotChangeABareUrl() {
+    let source = "`*` https://a.dev/a*b/c and end*"
+    #expect(links(of: source).map(\.0) == ["https://a.dev/a*b/c"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev/a*b/c"])
+}
+
 @MainActor @Test func markdownLinkDestinationsKeepTheirMarkdownCharacters() {
     let links = links(of: "[label](https://a.dev/**x**/y)")
     #expect(links.map(\.0) == ["label"])

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
-import { DropdownMenu, IconButton, ValueRow } from '../../components/Controls'
+import { DropdownMenu, IconButton, RowLabel, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, Sheet } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
@@ -14,15 +14,18 @@ import { WORKTREE_MODES, sharedFolderName, withDefaultProject, withSharedFolder,
 export function HomeFolderRow({ bot }: { bot: Bot }) {
   const [copied, copy] = useCopied()
   return (
-    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here.">
-      <Text truncate tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
-      <IconButton
-        title={copied ? 'Path copied' : 'Copy path'}
-        icon={copied ? 'checkmark' : 'square.on.square'}
-        size={24}
-        onClick={() => copy(bot.cwd)}
-      />
-    </ValueRow>
+    <VStack gap={8} align="stretch">
+      <RowLabel label="Bot's folder" detail="Its chat, routines and files live here." />
+      <HStack as="span" gap={8} className="value-row-value">
+        <Text truncate grow tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
+        <IconButton
+          title={copied ? 'Path copied' : 'Copy path'}
+          icon={copied ? 'checkmark' : 'square.on.square'}
+          size={24}
+          onClick={() => copy(bot.cwd)}
+        />
+      </HStack>
+    </VStack>
   )
 }
 

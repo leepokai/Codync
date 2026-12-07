@@ -183,6 +183,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and `chat_answered`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
+  A plan thread's row adds `kind: "plan"`, `planVersion` (its latest saved plan) and `workStarted` (the tasks started
+  from it) ([plan threads](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)).
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `usersNotes`, `chatPassedOn`, whole result,
   `after`, `followedBy`, local times, while it works its [phase](#phases-and-whose-move-it-is) as `work_status` gives it, and a page of 30 of its thread's steps (user, agent, notice, tool and card lines,
@@ -712,7 +714,9 @@ on a card is never taken for lost by the hourly look: it needs the user.
 may get a worktree like the bot's own work. It is the user's, not the bot's queue: it takes no seat under
 `maxThreads` and doesn't wait for the bot's own turn (only near the usage limit, on a bot that slows down there, does it wait, one thread at a time),
 and the bot doesn't see it (its box summary, `work_status` and `recall_task` leave it out) or steer it (`steer_task`
-and `tell_thread` refuse it, `users`). Its thread opens with that message as the
+and `tell_thread` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
+the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
+(`Task::seen_by_bot`). Its thread opens with that message as the
 user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
 gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
 thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its

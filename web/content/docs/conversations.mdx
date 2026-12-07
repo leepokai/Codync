@@ -182,6 +182,8 @@ A plan thread is a thread for working out a plan before anything changes. It has
 
 A plan thread opened from the chat starts with the chat's last messages, folded at its top as **From the chat**, so it knows what you were talking about. It starts right away: it doesn't wait for a free place among the bot's threads. A bot can have up to 3 plan threads working at once; a fourth waits for one to finish.
 
+The bot whose chat it opened from can see it and talk to it, as with the threads it gives work to: ask the bot in its chat to pass something on to your plan thread ("tell my plan thread to check the E2B credit"), ask how far it is, or stop it. What the bot passes on shows in the plan thread as a quoted message from the chat; the plan thread keeps planning and still only reads. Only you start work from the plan. Other threads you start yourself stay yours: the bot doesn't see them.
+
 **It only reads.** The top of the thread says **Planning · read only**; tap or click it to see what holds the agent (the terminal UI spells it out on that line):
 
 - **Its read-only mode and Codync's check:** agents with a read-only mode of their own, such as Claude Code's plan mode or Codex's read-only sandbox, run in it, and Codync answers every request they make.

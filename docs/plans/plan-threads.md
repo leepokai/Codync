@@ -280,6 +280,26 @@ hold it where it works (on a copy, any); a turn on an agent that can't (a fallba
 - **Parts**: each part is a task whose brief is the whole plan plus "Your part"; a part may name the one it follows
   (`after`). A plan can start work again later, each start adding to `started`.
 
+### The bot's chat and its plan threads
+
+Added 2026-12-07, at the owner's word: 「plan thread 也是我的一個 thread 啊你為什麼沒有辦法溝通這也是在這個 chat 開啟的啊」.
+A plan thread opens from the bot's chat (`/plan`, or the bot's `open_plan`), so it is that chat's thread as well as
+the user's: `Task::seen_by_bot` lets the bot's work tools reach it, where every other thread the user started stays
+theirs (`users`).
+
+- `work_status` lists it, with `kind: "plan"`, `planVersion` and `workStarted` on its row; `recall_task` finds it.
+  The box summary in the bot's instructions keeps to seated work.
+- `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
+  (every client quotes it as what the thread was told). The plan thread hears them with its own line
+  (`prompts::relayed(text, plan)`): take them into account, go on planning, save again if the plan changes; never
+  "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
+  turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
+  (`Told::Reopened { asked: true }`), never only kept for a report that doesn't come. A text that starts with
+  `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
+- `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
+  reason. Only the user starts work from its plan.
+- Analytics: `work_told` and `work_steered` (`by: bot`) carry `kind` (`work`, `plan`).
+
 ### Commands and cards in the host
 
 - `/plan` in `messages::save` (a bot's own chat): `data.plan`, `sent`, and `hand_on` hands it to `plan::handle_command`.

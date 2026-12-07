@@ -474,6 +474,13 @@ impl FolderKind {
 }
 
 impl Task {
+    /// Whether the bot's chat sees and steers it (`work_status`, `recall_task`, `tell_thread`, `steer_task`): every
+    /// task but a thread the user started, which is theirs. A plan thread is the user's too (`Source::User`: no seat,
+    /// it notifies them), but it opens from the bot's chat (`/plan`, `open_plan`), so it is that chat's thread as well.
+    pub(super) fn seen_by_bot(&self) -> bool {
+        !self.source.is_user() || self.kind == Kind::Plan
+    }
+
     /// The folder its new thread works in (`cfg`: its bot): the one it names, else for the bot's own work and the
     /// user's the bot's default project, else the bot's own folder (a routine's run and another bot's request work
     /// where the bot lives).
@@ -765,9 +772,10 @@ fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask
     (activity, rt.background)
 }
 
-/// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs.
+/// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
+/// ([`Task::seen_by_bot`]).
 pub(super) fn seen_by_bot(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
-    shown(hub, cfg).into_iter().filter(|s| !s.task.source.is_user()).collect()
+    shown(hub, cfg).into_iter().filter(|s| s.task.seen_by_bot()).collect()
 }
 
 /// Where `task`'s thread works, of its row's folder `cwd`: not a worktree that went (removed, or its folder gone).

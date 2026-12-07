@@ -350,6 +350,21 @@ pub fn read(store: &Store, bot: &str, task: &str, version: Option<i64>) -> Resul
     )
 }
 
+/// What a plan's row in the bot's `work_status` adds (`row`): that it is a plan thread, its latest saved version and
+/// the work started from it, so the bot can tell it from work and talk to it.
+pub(super) fn status_fields(store: &Store, task: &Task, row: &mut Value) {
+    if task.kind != Kind::Plan {
+        return;
+    }
+    row["kind"] = "plan".into();
+    if let Some(plan) = task.thread.as_deref().and_then(|thread| store.plan(thread, None).ok().flatten()) {
+        row["planVersion"] = plan.version.into();
+    }
+    if !task.started.is_empty() {
+        row["workStarted"] = json!(task.started);
+    }
+}
+
 /// Whether ended plan `task` is still kept for work started from it that `exists` (in its bot's box or archive).
 pub(super) fn kept_for_work(task: &Task, exists: impl Fn(&str) -> bool) -> bool {
     task.kind == Kind::Plan && task.started.iter().any(|id| exists(id))

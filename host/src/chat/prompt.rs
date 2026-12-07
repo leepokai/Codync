@@ -36,8 +36,8 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
     // (`tell_thread`'s `reply`), which the thread's next message answers.
     let asked = match crate::chat::work::Passed::of(data) {
-        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked),
-        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked),
+        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked, bot.plan),
+        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked, bot.plan),
         None => asked,
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
@@ -82,9 +82,14 @@ mod tests {
         hub.store.save_bot(&bot).unwrap();
         let data = json!({"text": "Also the API page.", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 1, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page."));
+        assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page.", false));
         let data = json!({"text": "How far?", "from": "host", "relay": true, "ask": true});
         let asked = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 2, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?"));
+        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?", false));
+        // A plan thread is told it plans on, not that it reports.
+        let plan = BotConfig { plan: true, ..bot.clone() };
+        let told = of_entry(&hub, &plan, &relayed);
+        assert!(told.contains("go on planning") && !told.contains("report"), "{told}");
+        assert_eq!(of_entry(&hub, &plan, &asked), crate::chat::work::asked("How far?", true));
     }
 }

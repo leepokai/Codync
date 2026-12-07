@@ -236,8 +236,15 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             continue;
         }
         let word_edge = |j: usize| j == 0 || !chars[j - 1].is_alphanumeric();
+        // A `*` closes italic only with no space just before it, so `*.js and *.ts` stay as they are.
+        let star_closes = |j: usize| j > 0 && !chars[j - 1].is_whitespace();
+        let closes_later = if c == '*' {
+            (i + 1..chars.len()).any(|j| chars[j] == '*' && star_closes(j))
+        } else {
+            chars[i + 1..].contains(&c)
+        };
         if (c == '*' || (c == '_' && word_edge(i)) || (c == '_' && italic))
-            && (italic || chars[i + 1..].contains(&c))
+            && (if italic { c != '*' || star_closes(i) } else { closes_later })
             && chars.get(i + 1).is_some_and(|n| !n.is_whitespace() || italic)
         {
             flush(&mut run, &mut out, style(bold, italic));
@@ -375,6 +382,13 @@ mod tests {
         let s = inline("run `cargo` **now**", Style::default());
         let parts: Vec<&str> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(parts, ["run ", "cargo", " ", "now"]);
+    }
+
+    #[test]
+    fn a_star_after_a_space_is_no_italic() {
+        let parts = |text| inline(text, Style::default()).iter().map(|s| s.content.to_string()).collect::<Vec<_>>();
+        assert_eq!(parts("*.js and *.ts"), ["*.js and *.ts"]);
+        assert_eq!(parts("an *italic* word"), ["an ", "italic", " word"]);
     }
 
     #[test]

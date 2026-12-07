@@ -317,7 +317,9 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
     }
     for (task, left) in plan.settle {
         let bot = bot.to_owned();
-        worktree::settle_then(hub, &bot.clone(), &task, left, move |hub| dispatch(hub, &bot));
+        worktree::settle_then(hub, &bot.clone(), &task, left, Some(super::leftovers::When::TaskEnd), move |hub| {
+            dispatch(hub, &bot);
+        });
     }
     if plan.again {
         return run(hub, bot, over);

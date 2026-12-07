@@ -7,7 +7,7 @@ project ([Dev app isolation](dev-app.md)):
 
 | Level | What it is for | Cloud | Accounts | Apps | Machines |
 |---|---|---|---|---|---|
-| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat or InstaBox, named `codync-e2e-…`, deleted at the end of every run |
+| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox or E2B, named `codync-e2e-…`, deleted at the end of every run |
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
@@ -78,6 +78,15 @@ also opens a Cloudflare quick tunnel to the local cloud (`cloudflared`, run with
 URL: the Cloudflare Worker sees that host, which is the one the host signs. They boot `CODYNC_HOST_LINUX_BIN` through a second
 tunnel to the file server (x86_64, built on an InstaBox machine: its template has Rust), else the released host. This Mac's resolver may cache the new tunnel name as missing for a minute; the machines resolve
 it at once. The scripted run (`npm run e2e:cloud`) is Boat's only.
+
+### E2B
+
+`E2B_API_KEY_FILE=~/.codync-e2e/e2b-key npm run cloud:stack` adds E2B: its sandboxes reach the local cloud through the
+same quick tunnel as InstaBox's, and `cloud:stack` deletes only the test sandboxes it made (`codync-e2e-…` in their
+metadata), never the account's others. E2B sandboxes are x86_64: `cargo zigbuild --release --target
+x86_64-unknown-linux-gnu.2.31` (with `CODYNC_ENV=main`) on the Mac builds a `CODYNC_HOST_LINUX_BIN` for both. Adding a
+machine already in the account (*Existing on …* in New cloud computer) lists every InstaBox machine of the key's
+workspace, the dev cloud's `codync-dev-…` too: add only a machine of your own test.
 
 ### The keeper and the agents' user
 

@@ -13,13 +13,13 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "CloudMachine"
 public final class CloudMachineStore {
     /// One action at a time; a key's names its provider, a machine's its `cloudComputerId`.
     public enum Work: Hashable {
-        case savingKey(String), removingKey(String), creating, renaming(String), deletingSnapshots(String), deleting(String)
+        case savingKey(String), removingKey(String), creating, importing(String), renaming(String), deletingSnapshots(String), deleting(String)
 
         /// Where its failure shows.
         var place: Place {
             switch self {
             case let .savingKey(provider), let .removingKey(provider): .key(provider)
-            case .creating: .newComputer
+            case .creating, .importing: .newComputer
             case .renaming, .deletingSnapshots, .deleting: .card
             }
         }
@@ -28,7 +28,7 @@ public final class CloudMachineStore {
         var machine: String? {
             switch self {
             case let .renaming(id), let .deletingSnapshots(id), let .deleting(id): id
-            case .savingKey, .removingKey, .creating: nil
+            case .savingKey, .removingKey, .creating, .importing: nil
             }
         }
     }
@@ -45,6 +45,8 @@ public final class CloudMachineStore {
     public private(set) var limit = 3
     /// Every provider the cloud offers, each with the account's key for it, if any.
     public private(set) var providers: [CloudProvider] = []
+    /// The machines already in each provider account that aren't cloud computers yet (`loadImportable`).
+    public private(set) var importable: [String: [ImportableMachine]] = [:]
     public private(set) var working: Work?
     /// Why the last action failed (the server's message where it gave one), shown where it was (`error(at:)`).
     public private(set) var error: String?
@@ -188,6 +190,30 @@ public final class CloudMachineStore {
             }
             generation += 1
             show(machines + [made])
+        }
+    }
+
+    /// Lists the machines in the user's `provider` account Codync doesn't run yet; a failure lists none.
+    public func loadImportable(_ provider: String) async {
+        do {
+            let list = try await cloud.importableCloudMachines(provider: provider)
+            Motion.animate { importable[provider] = list }
+        } catch {
+            log.error("couldn't list \(provider, privacy: .public) machines: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Adds `machine`, already in the user's `provider` account, under its own name: Codync sets it up there, moving
+    /// the bots of a host it ran before. True once added.
+    @discardableResult
+    public func importMachine(_ machine: ImportableMachine, on provider: String) async -> Bool {
+        await run(.importing(machine.providerId)) {
+            let added = try await tracked(.cloudComputerImported(.imported, provider: provider), failed: { .cloudComputerImported(.init($0), provider: provider) }) {
+                try await cloud.importCloudMachine(provider: provider, providerId: machine.providerId, name: machine.name)
+            }
+            generation += 1
+            importable[provider]?.removeAll { $0.providerId == machine.providerId }
+            show(machines + [added])
         }
     }
 

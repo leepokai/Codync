@@ -763,6 +763,7 @@
   "No access": "Nessun accesso",
   "No agents match “{query}”.": "Nessun agente corrisponde a “{query}”.",
   "No agents yet.": "Non ci sono ancora agenti.",
+  "Answered for you": "Risposto per te",
   "No answer — the bot moved on": "Nessuna risposta: il bot è andato avanti",
   "No apps match “{query}”.": "Nessuna app corrisponde a “{query}”.",
   "No bots": "Nessun bot",
@@ -2925,5 +2926,11 @@
   "Same as the bot": "Come il bot",
   "Cheapest": "Il più economico",
   "Per agent": "Per agente",
-  "Dreaming's agent": "Agente del consolidamento"
+  "Dreaming's agent": "Agente del consolidamento",
+  "Create an API key named codync.": "Crea una chiave API chiamata codync.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "Il piano gratuito di E2B include 100 $ di utilizzo. Una sandbox va in sospensione dopo un'ora attiva (un giorno con Pro) e si riattiva quando scrivi.",
+  "Existing on {provider}": "Già su {provider}",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Lo aggiunge così com'è: un Codync già presente sposta i suoi bot. Se era nel tuo account, rimuovi poi il suo vecchio computer.",
+  "Add to Codync": "Aggiungi a Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Lo toglie da Codync. La macchina e il suo contenuto restano nel tuo account del provider."
 }

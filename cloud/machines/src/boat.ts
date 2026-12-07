@@ -2,7 +2,8 @@
 // they run. A stop snapshots the disk and frees the machine (kept 14 days); a resume restores it, on the
 // same warm machine when it is recent, otherwise on a fresh one. Memory isn't kept across a cold resume.
 
-import { type Driver, type Failure, type HttpRequest, type HttpResponse, type MachineSpec, type MachineState, type Outcome, OWNER_FAILURES } from "./types";
+import { setupCommand } from "./setup-command";
+import { type Driver, type Failure, type HttpRequest, type HttpResponse, type ListedMachine, type MachineSpec, type MachineState, type Outcome, exited, OWNER_FAILURES } from "./types";
 
 const SIZES = { small: "small", medium: "default" } as const;
 
@@ -95,6 +96,7 @@ export const boat: Driver = {
     restore: (spec, name, idempotencyKey) => sandboxRequest(spec, idempotencyKey, { from: name }),
   },
 
+  setsUpAtCreate: true,
   create: (spec, idempotencyKey) =>
     sandboxRequest(spec, idempotencyKey, { files: spec.files.map((f) => ({ path: f.path, content: f.content })), setupScript: spec.setupScript }),
   get: (id) => ({ method: "GET", path: sandbox(id) }),
@@ -103,6 +105,30 @@ export const boat: Driver = {
   destroy: (id) => ({ method: "DELETE", path: sandbox(id), headers: confirm(id) }),
   /** Never on a stopped sandbox: its newest snapshot is all there is to resume from. */
   deleteHistory: (id) => ({ method: "DELETE", path: `${sandbox(id)}/snapshots`, headers: confirm(id) }),
+  /** For a sandbox added from the account (a new one gets its setup at create): one command as the sandbox user, which
+   * needs a key with the `exec` action that reaches the sandbox's environment. */
+  setup: (m, setup) => ({
+    method: "POST",
+    path: `${sandbox(m.id)}/commands`,
+    body: { command: "bash -s", stdin: setupCommand(setup), timeoutSeconds: 60 },
+  }),
+  /** The sandboxes the key reaches (one page: more than Codync's limit of them is never needed). */
+  list: {
+    request: () => ({ method: "GET", path: "/sandboxes?limit=200" }),
+    read(res) {
+      if (!ok(res)) return failure(res);
+      const list = (res.body as { sandboxes?: unknown } | null)?.sandboxes;
+      if (!Array.isArray(list)) return failure({ status: 502, body: null });
+      const machines: ListedMachine[] = [];
+      for (const s of list as { id?: unknown; name?: unknown; state?: unknown }[]) {
+        const state = typeof s.state === "string" ? STATES[s.state] : undefined;
+        if (typeof s.id === "string" && state && state !== "deleted" && state !== "failed") {
+          machines.push({ id: s.id, name: typeof s.name === "string" && s.name ? s.name : s.id, state });
+        }
+      }
+      return { ok: true, value: machines };
+    },
+  },
   /** Reads one sandbox at most: answers 200 when a key works and may read sandboxes. */
   checkKey: () => ({ method: "GET", path: "/sandboxes?limit=1" }),
   /** Only a key that can run the whole account (an admin key, or one made before Boat had scopes) may read its
@@ -119,7 +145,15 @@ export const boat: Driver = {
     }
     return { ok: true, value: { provider: "boat", id: s.id, state } };
   },
-  done: (res) => (ok(res) ? { ok: true, value: null } : failure(res)),
+  /** A command counts only when it exited 0. */
+  done(res) {
+    if (!ok(res)) return failure(res);
+    const b = res.body as { type?: unknown; success?: unknown; exitCode?: unknown } | null;
+    if (b?.type === "command.finished" && b.success !== true) {
+      return exited(b.exitCode);
+    }
+    return { ok: true, value: null };
+  },
   deleted: (res) => (ok(res) || res.status === 404 ? { ok: true, value: null } : failure(res)),
   /** A scoped refusal (or no such route for the key) is `false`. */
   isAdmin(res) {

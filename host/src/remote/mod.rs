@@ -11,6 +11,7 @@ pub mod crypto;
 pub mod discovery;
 pub mod identity;
 pub mod managed;
+pub mod network_invites;
 pub mod owner;
 pub mod pairing_requests;
 pub mod push;

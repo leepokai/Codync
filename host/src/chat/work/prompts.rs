@@ -21,6 +21,9 @@ it needs); a thread whose task is done or failed goes on from them in the same s
 something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
 working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
 doing now, work_status shows without asking). A thread that asks you something (ask_chat) gets your answer_thread as a message; it doesn't wait in its call. \
+When a thread's choice card waits for the user (awaiting user) and the user's message gives you their answer or \
+asks you to answer it, answer_thread with forUser answers that card for them, and the thread goes on in its session: \
+don't stop the task and add a new one. Without their word you never choose for them. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. A plan thread the user opened from this chat (/plan, or your open_plan) is one of your threads too: \
 work_status lists it with kind plan. It only reads and plans with the user, takes no seat and never reports to you; \

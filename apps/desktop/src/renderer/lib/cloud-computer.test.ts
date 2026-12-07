@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  actionMachine, canCreate, canRemoveKey, cloudCreateOutcome, cloudDeleteOutcome, cloudKeyOutcome, errorPlace, isPreparing, isReady, justClaimed, machineActions,
+  actionMachine, canCreate, canRemoveKey, cloudCreateOutcome, cloudDeleteOutcome, cloudKeyOutcome, deleteMessage, errorPlace, isPreparing, isReady, justClaimed, machineActions,
   limitCloudName, limitNote, machineStatus, offlineCloudStatus, placementLine, providerDetail, suggestedName, type CloudMachine, type CloudProvider,
 } from './cloud-computer.ts'
 
@@ -104,6 +104,7 @@ test('a computer action is busy on its computer only; errors show where the acti
   assert.equal(errorPlace('delete:cm_1'), 'card')
   assert.equal(errorPlace('rename:cm_1'), 'card')
   assert.equal(errorPlace('create'), 'create')
+  assert.equal(errorPlace('import:bx_old'), 'create')
   assert.equal(errorPlace('saveKey:boat'), 'key:boat')
   assert.equal(errorPlace('removeKey:instabox'), 'key:instabox')
 })
@@ -165,4 +166,9 @@ test('a key stays while any cloud computer runs on its provider', () => {
   assert.equal(canRemoveKey([machine, onInstabox], 'instabox'), false)
   assert.equal(canRemoveKey([onInstabox], 'boat'), true)
   assert.equal(canRemoveKey([], 'boat'), true)
+})
+
+test('deleting a computer added from the provider account says the machine stays there', () => {
+  assert.match(deleteMessage({ ...machine, imported: true }), /stay in your provider account/)
+  assert.match(deleteMessage(machine), /Erases everything/)
 })

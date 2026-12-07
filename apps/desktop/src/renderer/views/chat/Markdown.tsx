@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from 'react'
-import { bareLinkPattern, bareUrlLength, isBareWebUrl, isWebLink } from '@shared/links'
+import { isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
-import { openLink } from '../../store/analytics'
+import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
+import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -10,73 +11,35 @@ import './markdown.css'
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
 
-/** Inline Markdown: `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on the web or in mail. */
+/** Inline Markdown (`markdown-inline.ts`): `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on
+ * the web or in mail. */
 export function inline(text: string, key = 'i'): ReactNode[] {
-  const out: ReactNode[] = []
-  // Code spans first: nothing inside them is styled.
-  text.split(/(`[^`\n]+`)/).forEach((part, i) => {
-    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
-      out.push(
-        <code key={`${key}${i}`} className="md-code-span">
-          {part.slice(1, -1)}
-        </code>,
-      )
-    } else if (part) out.push(...emphasis(part, `${key}${i}-`))
-  })
-  return out
+  const pieces = parseInline(text)
+  if (boldMarkerBesideCode(pieces)) reportMarkdownMarker()
+  return pieces.map((piece, i) => draw(piece, `${key}${i}`))
 }
 
-/** A link in a reply opens in the browser, counted as `markdown` whichever Markdown shape wrote it. */
-function linkNode(url: string, label: ReactNode, key: string): ReactNode {
-  return (
-    <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
-      {label}
-    </a>
-  )
-}
-
-const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*\n]+)\*|(?<![\w])_([^_\n]+)_(?![\w])/
-function emphasis(text: string, key: string, linkable = true): ReactNode[] {
-  const out: ReactNode[] = []
-  let rest = text
-  let n = 0
-  while (rest) {
-    const m = pattern.exec(rest)
-    const bare = linkable ? bareLinkPattern.exec(rest) : null
-    if (!m && !bare) {
-      out.push(rest)
-      break
-    }
-    // The earlier construct wins; a Markdown link's own `[` always starts before the bare URL inside it.
-    if (bare && (!m || bare.index < m.index)) {
-      if (bare.index > 0) out.push(rest.slice(0, bare.index))
-      const k = `${key}${n++}`
-      const scanned = bare[0]
-      const length = bareUrlLength(scanned)
-      const url = scanned.slice(0, length)
-      const valid = isBareWebUrl(url)
-      out.push(valid ? linkNode(url, url, k) : scanned)
-      rest = rest.slice(bare.index + (valid ? length : scanned.length))
-      continue
-    }
-    if (!m) {
-      out.push(rest)
-      break
-    }
-    if (m.index > 0) out.push(rest.slice(0, m.index))
-    const k = `${key}${n++}`
-    if (m[1] !== undefined) {
-      const url = m[2]!
-      // No nested links: a bare URL in a link's label stays text inside it.
-      const label = emphasis(m[1], `${k}-`, false)
+function draw(piece: Inline, key: string): ReactNode {
+  if (typeof piece === 'string') return piece
+  if (piece.kind === 'code') return <code key={key} className="md-code-span">{piece.text}</code>
+  const children = piece.children.map((child, i) => draw(child, `${key}-${i}`))
+  switch (piece.kind) {
+    case 'strong':
+      return <strong key={key} className="md-strong">{children}</strong>
+    case 'em':
+      return <em key={key}>{children}</em>
+    case 'strike':
+      return <s key={key}>{children}</s>
+    case 'link': {
+      const url = piece.url
       // A path or other address on the computer can't open from here: its label stays plain text.
-      out.push(isWebLink(url) ? linkNode(url, label, k) : <span key={k}>{label}</span>)
-    } else if (m[3] !== undefined || m[4] !== undefined) out.push(<strong key={k} className="md-strong">{emphasis(m[3] ?? m[4]!, `${k}-`)}</strong>)
-    else if (m[5] !== undefined) out.push(<s key={k}>{emphasis(m[5], `${k}-`)}</s>)
-    else out.push(<em key={k}>{emphasis(m[6] ?? m[7]!, `${k}-`)}</em>)
-    rest = rest.slice(m.index + m[0].length)
+      return isWebLink(url) ? (
+        <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
+          {children}
+        </a>
+      ) : <span key={key}>{children}</span>
+    }
   }
-  return out
 }
 
 const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {

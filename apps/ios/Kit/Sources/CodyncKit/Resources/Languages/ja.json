@@ -58,6 +58,7 @@
   "Connecting": "接続中",
   "Connecting…": "接続中…",
   "If Codync saves you trips to your desk, a star on GitHub helps other people find it.": "Codync で机に戻る手間を省けているなら、GitHub でスターを付けていただくと、他の人にも見つけてもらいやすくなります。",
+  "Answered for you": "あなたの代わりに回答",
   "No answer — the bot moved on": "回答なし — ボットは先に進みました",
   "Shared folders": "共有フォルダ",
   "Suggested": "おすすめ",
@@ -2925,5 +2926,11 @@
   "Same as the bot": "bot と同じ",
   "Cheapest": "最安",
   "Per agent": "エージェントごと",
-  "Dreaming's agent": "記憶の整理の agent"
+  "Dreaming's agent": "記憶の整理の agent",
+  "Create an API key named codync.": "codync という名前の API キーを作成します。",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "E2B の無料プランには $100 分の利用枠が含まれます。サンドボックスは起動から 1 時間（Pro は 1 日）でスリープし、メッセージを送ると起動します。",
+  "Existing on {provider}": "{provider} にあるもの",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
+  "Add to Codync": "Codync に追加",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。"
 }

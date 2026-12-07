@@ -59,10 +59,11 @@ import kotlinx.coroutines.delay
         if (recording) RecordingPill(dictation, height)
         else Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent), verticalAlignment = Alignment.CenterVertically) {
             val (source, pressed) = rememberPress()
+            val dictateLabel = tr("Dictate")
             Box(Modifier.size(height).pressScale(pressed).clickable(source, null, role = Role.Button) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
                 else permission.launch(Manifest.permission.RECORD_AUDIO)
-            }.semantics { contentDescription = "Dictate" }, contentAlignment = Alignment.Center) {
+            }.semantics { contentDescription = dictateLabel }, contentAlignment = Alignment.Center) {
                 Symbol("mic", size = 18.dp, tint = Palette.secondary)
             }
             DictationEngineMenu(store, height)

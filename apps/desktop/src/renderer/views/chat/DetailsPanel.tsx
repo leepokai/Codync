@@ -1,5 +1,5 @@
 import { hasLibrary } from '@shared/artifacts'
-import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type PanelView, type ThreadTab } from '@shared/panel-layout'
+import { closeView, hasTerminal, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { createContext, useState, type ReactNode } from 'react'
@@ -35,8 +35,8 @@ export type DetailsTab = PanelView | 'chat' | 'plan' | ThreadTab
 /** The bot's own chat, a view only beside one of its threads. */
 const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubble.right', key: 'h' }
 
-/** Every view, and the threads' tabs (the panel itself knows which are this bot's). */
-const anyTab = (tab: string) => isThreadTab(tab) || tab === SIDE_CHAT.id || tab === PLAN_VIEW.id || PANEL_VIEWS.some((v) => v.id === tab)
+/** Every view, and the threads' and plans' tabs (the panel itself knows which are this bot's). */
+const anyTab = (tab: string) => isThreadTab(tab) || isPlanTab(tab) || tab === SIDE_CHAT.id || tab === PLAN_VIEW.id || PANEL_VIEWS.some((v) => v.id === tab)
 
 /** Shows `view` of the panel, in the pane that has its tab or as a new tab of the first. */
 export const showPanelView = (view: DetailsTab) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
@@ -136,7 +136,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
       <BotSettingsPanel botId={botId} />
     )
   const tabTask = (tab: string | null) => (tab && isThreadTab(tab) ? threads.find((t) => threadTab(t.id) === tab) : undefined)
-  const tabPlan = (tab: string | null) => (tab ? plans.find((t) => planTab(t.id) === tab) : undefined)
+  const tabPlan = (tab: string | null) => (tab && isPlanTab(tab) ? plans.find((t) => planTab(t.id) === tab) : undefined)
   return (
     <div className="details-panel">
       <div className="details-page">

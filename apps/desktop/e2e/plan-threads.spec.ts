@@ -59,6 +59,10 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await details.getByRole('tab', { name: topic }).first().click()
     await details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.chat-plan-notice', { hasText: 'Plan saved · v1' }).click()
     await expect(details.locator('.plan-panel').filter({ visible: true })).toHaveAttribute('data-plan-version', '1')
+    // The plan's tab stays when the chat's notice shows the thread's tab again (it left the stored layout).
+    await notice.click()
+    await expect(details.locator('.plan-panel').filter({ visible: true })).toHaveCount(0)
+    await expect(details.getByRole('tab', { name: topic })).toHaveCount(2)
 
     // On the Threads page: the plan, under Needs you while its start card waits.
     await openPage(page, 'Threads')

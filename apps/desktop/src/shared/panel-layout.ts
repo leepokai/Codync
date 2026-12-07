@@ -53,7 +53,7 @@ export const isThreadTab = (tab: string) => tab.startsWith('thread:')
 /** The tab of a plan thread's plan, opened beside that thread's tab by its `v<n>` button or a `Plan saved` row. */
 export type PlanTab = `plan:${string}`
 export const planTab = (taskId: string): PlanTab => `plan:${taskId}`
-const isPlanTab = (tab: string) => tab.startsWith('plan:')
+export const isPlanTab = (tab: string) => tab.startsWith('plan:')
 
 /** A new panel: one pane on its chooser, where every view opens from. */
 export const DEFAULT_PANEL: PanelLayout = [{ tabs: [], shown: null }]

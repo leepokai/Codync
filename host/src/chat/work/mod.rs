@@ -24,6 +24,7 @@ pub mod context_use;
 mod dispatch;
 pub mod external;
 mod fill;
+mod leftovers;
 mod phase;
 pub mod plain;
 pub mod plan;
@@ -614,7 +615,7 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
         return then(hub);
     };
     let owner = bot.to_owned();
-    worktree::settle_then(hub, bot, &task.id.clone(), worktree, move |hub| {
+    worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
         let undispatched = task.undispatched;
         let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
         ended(hub, &owner, &Task { undispatched, ..task });
@@ -899,7 +900,7 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
     })?;
     for (task, kept) in recheck {
         let owner = bot.to_owned();
-        worktree::settle_then(hub, bot, &task, kept, move |hub| dispatch(hub, &owner));
+        worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));
     }
     for thread in resumed {
         if let Ok(Some(row)) = hub.store.bot(&thread) {

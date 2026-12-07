@@ -921,19 +921,29 @@ another stays in that one's folder, and the bot's own folder never gets one.
   the thread can't use is taken back at once, with its branch (`git worktree remove --force`, `git branch -D`):
   nothing has worked there.
 - **When the task is over** and nothing waits to follow it (a task the hourly look or a host restart ended
-  included): a worktree with nothing in `git status --porcelain --untracked-files=all` (untracked files count
-  whatever the user's `status.showUntrackedFiles` says), on
+  included): a worktree with nothing in `git status --porcelain --untracked-files=all` but tracked files deleted
+  (untracked files count whatever the user's `status.showUntrackedFiles` says; tracked files deleted and not staged are what a removal cut
+  short leaves, their content is in the commit; a staged deletion, `git rm`, is work), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
-  (`git merge-base --is-ancestor <tip> HEAD`), is removed (`git worktree remove`, then `git branch -d`, neither
-  forced; one git refuses to remove stays, and is counted, `worktree_remove_failed`), and the report says so; the dev servers that ran in it stop with it, as they do when its thread removed
-  it ([dev servers](dev-servers.md)). Anything else that is still there is kept, with its branch, and the task's report to the chat names
-  the branch and the folder, for the bot to tell the user and merge when asked. A task the user stopped is looked
-  over once its thread's turn has ended; it reports nothing.
+  (`git merge-base --is-ancestor <tip> HEAD`), and not locked (`git worktree lock`), is removed, and the report says
+  so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
+  the thread left running through its shell, a program that left the agent's tree included (a sandbox's host and
+  app: `leftovers.rs`, SIGTERM, then SIGKILL after 5 s; never an agent, what an agent runs itself, a shell or a
+  device every session shares). Then the folder is moved to `worktrees-trash` beside the worktrees (a rename, at
+  once) and deleted there in the background with no time limit (a worktree holds hundreds of thousands of build
+  files: `git worktree remove` under a time limit left half of one), then `git worktree prune` and `git branch -d`
+  (not forced). One that can't be removed stays, and is counted (`worktree_remove_failed` with its `reason`). A
+  worktree folder whose `.git` went (a removal cut short) goes the same way. Anything else that is still there is
+  kept, with its branch, and the task's report to the chat names the branch and the folder, for the bot to tell the
+  user and merge when asked; what its thread left running there through its shell stops when its task ends
+  (`orphan_dev_servers_stopped`): only what has an agent above it, or left its tree there; the dev servers the host
+  runs and what the user runs there (a terminal, an editor) stay. A task the user
+  stopped is looked over once its thread's turn has ended; it reports nothing.
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
   (`recheck`, from `pick_up`): one the user has merged since goes, with its branch. So does a worktree under
   `~/.codync/worktrees` that no task has as its own or works in any more (one inherited by a task that followed
   counts, though it is named after the earlier task; it goes once its last task left the box for the
-  [archive](#older-threads), or its bot was deleted: `known`, `tidy_orphans`), once its commits are merged; one that isn't merged stays, as the user's work.
+  [archive](#older-threads), or its bot was deleted: `known`, `tidy_orphans`), once its commits are merged; one that isn't merged stays, as the user's work. What the last process left in `worktrees-trash` is deleted.
 - **In the hourly look** at a box ([restart and cleanup](#restart-and-cleanup)) every kept worktree is looked over
   again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
@@ -982,7 +992,7 @@ not for a worktree a task already had):
   `stage: include | link`), never fatal.
 - When the task is over, the links Codync made don't count as work: git passes over them in the look at
   `git status`, and each path `info/exclude` lists that is a link to the same path in the main checkout is removed (the
-  link only) before `git worktree remove`, so an untouched worktree still goes. The copied files are ignored, which git's removal allows.
+  link only) before the worktree is moved to `worktrees-trash`, so an untouched worktree still goes. The copied files are ignored, which git's removal allows.
 
 ## Outside the chat
 

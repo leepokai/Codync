@@ -306,9 +306,13 @@ pub enum Event {
     ChatAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
-    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
-    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
+    /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
+    /// #743).
     WorktreeRemoveFailed,
+    /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
+    /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
+    OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -642,6 +646,7 @@ impl Event {
             Self::ChatAnswered => "chat_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",

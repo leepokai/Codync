@@ -260,7 +260,9 @@ would end the heredoc and run the rest) run once `plan::script::only_browses` pa
 global object, the file system), so the check fails closed: it lexes the script (`plan::script::lex`: no `\` outside
 strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U+2028 or U+2029, no HTML comment `<!--`
 / `-->`, no `/` right after `)`, `}` or a word that is a keyword in one place and a name in another, `of`, `let`,
-`yield`, `await`, which JavaScript may read either way) and refuses:
+`yield`, `await`, which JavaScript may read either way; numbers read the way JavaScript reads them, so the property in
+`0..constructor` or `0x1.constructor` is its own token, and no number with a leading zero, `01`, or with a name
+character straight after it, `1constructor`) and refuses:
 
 - names that reach Node, the global object or code from a string (`import`, `require`, `module`, `process`, `global`,
   `globalThis`, `this`, `arguments`, `caller`, `eval`, `Function`, `constructor`, `prototype`, `Reflect`, `Proxy`,

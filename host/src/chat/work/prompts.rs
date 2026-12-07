@@ -1,7 +1,7 @@
 //! What threads are told, and what a bot is told about its box.
 
 use super::Report;
-use super::tasks::{Source, Task};
+use super::tasks::{Kind, Source, Task};
 use std::fmt::Write as _;
 
 /// What a bot is told about its box, in its instructions (and each turn, for a session opened before it).
@@ -124,9 +124,13 @@ if it changes.";
 const ASKED_PLAN: &str = "the bot whose chat this plan was opened from asks you this. Answer it in one short message: \
 your answer goes back to that chat. Then go on planning if there is more to do.";
 
-/// The bot's question to its working task (`text`), as the thread hears it; `plan`: to a plan thread.
-pub fn asked(text: &str, plan: bool) -> String {
-    format!("{text}\n\n[Codync: {}]", if plan { ASKED_PLAN } else { ASKED })
+/// The bot's question to its task's thread (`text`) of `kind`, as the thread hears it.
+pub fn asked(text: &str, kind: Kind) -> String {
+    let said = match kind {
+        Kind::Work => ASKED,
+        Kind::Plan => ASKED_PLAN,
+    };
+    format!("{text}\n\n[Codync: {said}]")
 }
 
 /// The turn a thread's answer to the bot's question (`tell_thread`'s `reply`) starts in its chat.
@@ -151,9 +155,13 @@ pub(super) fn question(title: &str, task: &str, question: &str) -> String {
     )
 }
 
-/// What the bot's chat passed on to its working task (`text`), as the thread hears it; `plan`: to a plan thread.
-pub fn relayed(text: &str, plan: bool) -> String {
-    format!("{text}\n\n[Codync: {}]", if plan { RELAYED_TO_PLAN } else { RELAYED })
+/// What the bot's chat passed on to its task's thread (`text`) of `kind`, as the thread hears it.
+pub fn relayed(text: &str, kind: Kind) -> String {
+    let said = match kind {
+        Kind::Work => RELAYED,
+        Kind::Plan => RELAYED_TO_PLAN,
+    };
+    format!("{text}\n\n[Codync: {said}]")
 }
 
 /// What the user wrote to a thread (`text`), as the thread hears it: after the work itself (`picked_up`) where
@@ -281,7 +289,7 @@ mod tests {
 
     #[test]
     fn what_the_chat_passes_on_says_it_is_not_the_user_there() {
-        let text = relayed("Also run the API tests.", false);
+        let text = relayed("Also run the API tests.", Kind::Work);
         assert!(text.starts_with("Also run the API tests.\n\n[Codync: your chat passed this on"), "{text}");
         assert!(text.ends_with("the report the chat gets.]"));
     }

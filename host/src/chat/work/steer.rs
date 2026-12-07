@@ -2,8 +2,8 @@
 //! brief, stop it, drop it, try it again.
 
 use super::dispatch::{Capacity, Standing, Wait};
-use super::tasks::{self, Status, Task, find};
-use super::{dispatch, ended, sources};
+use super::tasks::{self, Kind, Status, Task, find};
+use super::{dispatch, ended, sources, task_over};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::store::{BotConfig, now_ms};
@@ -81,7 +81,7 @@ fn release(hub: &Hub, task: &mut Task, front: i64) -> Option<String> {
     let thread = task.thread.clone();
     if let Some(thread) = &thread {
         super::thread::carry(&hub.store, task, thread);
-        super::task_over(hub, thread);
+        task_over(hub, thread);
     }
     task.set_aside(front);
     thread
@@ -308,8 +308,22 @@ pub fn replace(hub: &Arc<Hub>, bot: &str, id: &str, brief: &str) -> Result<()> {
     Ok(())
 }
 
-/// Stops one of `bot`'s tasks, or every one that is working or waiting (`None`). What a thread already changed stays.
+/// Who stops a task ([`stop_by`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stopper {
+    User,
+    /// The bot's `steer_task`: a plan thread it stops is still news to the user.
+    Bot,
+}
+
+/// The user stops one of `bot`'s tasks, or every one that is working or waiting (`None`) ([`stop_by`]).
 pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
+    stop_by(hub, bot, id, Stopper::User)
+}
+
+/// Stops one of `bot`'s tasks, or every one that is working or waiting (`None`). What a thread already changed stays.
+/// A plan's open start card ends with it: nothing starts from a stopped plan.
+pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Result<()> {
     let stopped = tasks::change(hub, bot, |tasks| {
         // An open plan named by its id stops too: between its turns it reads done, but it is still open.
         let named = |i: &Task| id.is_some_and(|id| i.id == id);
@@ -324,10 +338,12 @@ pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
         Ok(live
             .map(|task| {
                 let thread = task.thread.clone().filter(|_| task.status == Status::Working);
+                // Its turn ended already, and `work_finished` said so then.
+                let was_open = super::plan::is_open(task);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
                 // The user stopped a thread of their own: they know, so it isn't news.
-                if task.source.is_user() {
+                if task.source.is_user() && by == Stopper::User {
                     task.read_at = Some(now);
                 }
                 // Under the box's lock, so it comes before any message the user writes to its thread from here,
@@ -335,19 +351,30 @@ pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
                 if let Some(thread) = thread {
                     let _ = hub.send_cmd(&thread, Cmd::Stop);
                 }
-                task.clone()
+                (task.clone(), was_open)
             })
             .collect::<Vec<_>>())
     })?;
-    for task in stopped {
+    for (task, was_open) in stopped {
+        if task.kind == Kind::Plan
+            && let Some(card) = &task.start_card
+        {
+            super::plan::start::stopped(hub, bot, &task.id, card);
+        }
         // A turn its thread waited to send again once a limit resets stays unsent.
         if let Some(thread) = &task.thread
             && let Err(error) = crate::agent::fallback::resend::let_go(hub, thread)
         {
             tracing::warn!(thread, error = format!("{error:#}"), "couldn't let go of a waiting resend");
         }
-        // A routine's run is cancelled; the bot that asked hears its request was stopped.
-        ended(hub, bot, &task);
+        if was_open {
+            if let Some(thread) = &task.thread {
+                task_over(hub, thread);
+            }
+        } else {
+            // A routine's run is cancelled; the bot that asked hears its request was stopped.
+            ended(hub, bot, &task);
+        }
     }
     settle(hub, bot, None);
     Ok(())

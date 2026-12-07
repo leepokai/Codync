@@ -397,25 +397,29 @@ fn users_words(hub: &Hub, bot: &str) -> Option<String> {
 }
 
 /// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to (a plan thread aside,
-/// `Task::seen_by_bot`).
-pub(super) fn the_bots(hub: &Hub, bot: &str, id: &str) -> Result<()> {
-    tasks::load(&hub.store, bot).iter().filter(|i| i.id == id).try_for_each(thread::bots_own)
-}
-
-/// The kind of `bot`'s task `id` (work or plan), while it is in its box.
-fn kind_of(hub: &Hub, bot: &str, id: &str) -> Option<Kind> {
-    tasks::load(&hub.store, bot).into_iter().find(|i| i.id == id).map(|i| i.kind)
+/// `Task::seen_by_bot`). Answers the task's kind, while it is in `bot`'s box.
+pub(super) fn the_bots(hub: &Hub, bot: &str, id: &str) -> Result<Option<Kind>> {
+    let task = tasks::load(&hub.store, bot).into_iter().find(|i| i.id == id);
+    task.as_ref().map(thread::bots_own).transpose()?;
+    Ok(task.map(|i| i.kind))
 }
 
 /// `steer_task` from a chat of `bot`'s, while it answers the user's `words` there.
 fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) -> Result<Value> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let id = text("task").ok_or_else(|| anyhow!("task is required: its id, from work_status"))?;
-    the_bots(hub, bot, id)?;
+    let kind = the_bots(hub, bot, id)?.unwrap_or_default();
     let refused = || anyhow!("how is first, now, replace or stop");
     let how = Steer::deserialize(&args["how"]).map_err(|_| refused())?;
-    let kind = kind_of(hub, bot, id);
-    if how != Steer::Stop && kind == Some(Kind::Plan) {
+    let steered = |refused: bool| {
+        let mut properties = json!({"how": how, "by": "bot", "kind": kind.as_str()});
+        if refused {
+            properties["refused"] = true.into();
+        }
+        analytics::capture(hub, Event::WorkSteered, properties.as_object().cloned().unwrap_or_default());
+    };
+    if how != Steer::Stop && kind == Kind::Plan {
+        steered(true);
         bail!(
             "that is a plan thread: it takes no seat and has no brief to replace, so it can only be stopped. \
              tell_thread passes words on to it; only the user starts work from its plan"
@@ -431,7 +435,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
             }
             steer::replace(hub, bot, id, brief)?;
         }
-        Steer::Stop => steer::stop(hub, bot, Some(id))?,
+        Steer::Stop => steer::stop_by(hub, bot, Some(id), steer::Stopper::Bot)?,
         Steer::Drop | Steer::Retry | Steer::Anyway => return Err(refused()),
     }
     // What the user said about it stays with it: a thread that starts it again reads it.
@@ -443,8 +447,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
             Ok(())
         })?;
     }
-    let properties = json!({"how": how, "by": "bot", "kind": kind.unwrap_or_default().as_str()});
-    analytics::capture(hub, Event::WorkSteered, properties.as_object().cloned().unwrap_or_default());
+    steered(false);
     let status = tasks::load(&hub.store, bot).iter().find(|i| i.id == id).map(|i| i.status);
     let mut answer = json!({"taskId": id, "status": status});
     if how == Steer::Now
@@ -457,7 +460,8 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
 
 fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let (now, reply) = (args["now"] == true, args["reply"] == true);
-    let told = told(hub, bot, args, now, if reply { Passed::Asked } else { Passed::Told });
+    let mut kind = None;
+    let told = told(hub, bot, args, now, if reply { Passed::Asked } else { Passed::Told }, &mut kind);
     let mut properties = match &told {
         Ok((_, to)) => json!({"outcome": "told", "to": to.to(), "now": now, "reply": reply}),
         Err(error) => {
@@ -465,8 +469,7 @@ fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
             json!({"outcome": "failed", "error": category, "now": now, "reply": reply})
         }
     };
-    // Whether the thread is a plan thread, which the bot reaches since plan threads became its own too.
-    if let Some(kind) = args["thread"].as_str().and_then(|id| kind_of(hub, bot, id.trim())) {
+    if let Some(kind) = kind {
         properties["kind"] = kind.as_str().into();
     }
     analytics::capture(hub, Event::WorkTold, properties.as_object().cloned().unwrap_or_default());
@@ -476,27 +479,35 @@ fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         Told::Working { queued: false } => "Its thread takes it now.",
         Told::Working { queued: true } if now => "It takes this at its next step.",
         Told::Working { queued: true } => "It takes this once its current turn ends, before it reports.",
-        Told::Reopened { plan: true } => {
+        Told::Reopened { kind: Kind::Plan } => {
             "Its plan thread takes this now, in the same session, and plans on with it: it never reports to you."
         }
-        Told::Reopened { plan: false } => {
+        Told::Reopened { kind: Kind::Work } => {
             "Its task works again: it goes on from this in the same session and reports to you again."
         }
     };
     let answer = match to {
         _ if !reply => "",
-        Told::Working { .. } | Told::Reopened { plan: true } => {
+        Told::Working { .. } | Told::Reopened { kind: Kind::Plan } => {
             " Its answer comes to you later as a message of its own: don't wait for it."
         }
-        Told::Waiting | Told::Reopened { plan: false } => {
+        Told::Waiting | Told::Reopened { kind: Kind::Work } => {
             " It has no turn running to answer from: its answer is in its report."
         }
     };
     Ok(json!({"taskId": id, "status": to.status(), "note": format!("{note}{answer}")}))
 }
 
-/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went.
-fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, passed: Passed) -> Result<(String, Told)> {
+/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `kind`: the
+/// task's, once it is found in the box.
+fn told(
+    hub: &Arc<Hub>,
+    bot: &str,
+    args: &Value,
+    now: bool,
+    passed: Passed,
+    kind: &mut Option<Kind>,
+) -> Result<(String, Told)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
     let id = tell::named(args)?;
@@ -504,7 +515,7 @@ fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, passed: Passed) -> R
     if words.len() > MAX_BRIEF {
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
-    the_bots(hub, bot, id)?;
+    *kind = the_bots(hub, bot, id)?;
     Ok((id.to_owned(), tell::tell(hub, bot, id, words, now, passed, Ended::Reopen)?))
 }
 
@@ -737,16 +748,21 @@ mod tests {
     }
 
     /// An open plan (its turn ended, no work started from it) reads open to the bot, its box summary names it apart
-    /// from the work, and `steer_task` stop ends it.
+    /// from the work, stopping everything leaves it open, and `steer_task` stop ends it with its start card.
     #[test]
     fn an_open_plan_reads_open_and_stops() {
         use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::decision::{self, Answers};
+        use crate::store::{EntryKind, Lane};
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let card = decision::card("Start working on this plan?", &["Start working".into()], None, Answers::OptionsOnly);
+        let card = hub.add_entry(&Lane::main("thread-p"), EntryKind::Notice, 1, &card).expect("the start card");
         let now = now_ms();
         let tasks = json!([
             {"id": "p1", "title": "Plan E2B", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
-                "startedAt": 1, "endedAt": now, "thread": "thread-p", "kind": "plan", "source": {"kind": "user"}},
+                "startedAt": 1, "endedAt": now, "thread": "thread-p", "kind": "plan", "source": {"kind": "user"},
+                "startCard": card.id},
         ]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
         let listed = call_now(&hub, "b1", "work_status", &json!({})).expect("listed");
@@ -754,9 +770,36 @@ mod tests {
         let cfg = hub.store.bot("b1").expect("read").expect("there").config;
         let lines = tasks::lines(&hub, &cfg, "Your").expect("an open plan");
         assert!(lines.starts_with("Plan threads open") && lines.contains("(p1)"), "{lines}");
+
+        // A call's stop-everything stops work, not an open plan.
+        steer::stop(&hub, "b1", None).expect("stopped all");
+        assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Done);
+
         call_now(&hub, "b1", "steer_task", &json!({"task": "p1", "how": "stop"})).expect("stopped");
-        assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Stopped);
+        let plan = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!((plan.status, plan.start_card, plan.read_at), (Status::Stopped, None, None), "news to the user");
+        assert_eq!(tasks::wire(&hub, &cfg)[0]["status"], "stopped", "it needs the user no more");
+        let card = hub.store.entry(&card.id).expect("still there");
+        assert_eq!(decision::Status::of(&card.data), Some(decision::Status::Expired), "nothing starts from it");
         assert!(tasks::lines(&hub, &cfg, "Your").is_none(), "a stopped plan is no longer open");
+    }
+
+    /// A plan thread that hasn't started has no turn to answer the bot's question from, and never reports: refused.
+    #[test]
+    fn a_waiting_plan_thread_refuses_a_question() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let tasks = json!([
+            {"id": "p1", "title": "Plan E2B", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0,
+                "kind": "plan", "source": {"kind": "user"}},
+        ]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let asked = json!({"thread": "p1", "text": "how far?", "reply": true});
+        let refused = call_now(&hub, "b1", TELL, &asked).expect_err("no turn to answer from");
+        assert!(refused.to_string().contains("hasn't started yet"), "{refused}");
+        let told = call_now(&hub, "b1", TELL, &json!({"thread": "p1", "text": "mind the E2B credit"})).expect("told");
+        assert_eq!(told["status"], "waiting");
     }
 
     /// #386, #617: work added from a report near the usage limit leaves the user one Continue notice a turn, as a

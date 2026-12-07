@@ -293,15 +293,18 @@ theirs (`users`).
   their own (`plan::summary_line`).
 - `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
   (every client quotes it as what the thread was told). The plan thread hears them with its own line
-  (`prompts::relayed(text, plan)`): take them into account, go on planning, save again if the plan changes; never
+  (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
   "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
   turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
-  (`Told::Reopened { plan: true }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come. A text that starts with
+  (`Told::Reopened { kind: Kind::Plan }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come; a question to one that hasn't started is refused (`not_started`). A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between
-  turns. Only the user starts work from its plan.
-- Analytics: `work_told` and `work_steered` (`by: bot`) carry `kind` (`work`, `plan`).
+  turns, and closes its open start card (`plan_work_answered` `stopped`), so nothing starts from it; one the bot
+  stops stays news to the user (unread). Stopping everything (a call's stop, `stopWork` with no task) leaves open
+  plans alone. Only the user starts work from its plan.
+- Analytics: `work_told` and `work_steered` (`by: bot`) carry `kind` (`work`, `plan`); a refused steer of a plan
+  thread is `work_steered` with `refused`. An open plan stopped later sends no second `work_finished`.
 
 ### Commands and cards in the host
 

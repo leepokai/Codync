@@ -24,7 +24,7 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { SideChat } from './ChatView'
-import { DetailsPanel, showPanelView } from './DetailsPanel'
+import { DetailsPanel, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -131,7 +131,13 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const plan = isPlan(task)
   // The plan's version the Plan tab shows: null for the latest.
   const [planVersion, setPlanVersion] = useState<number | null>(null)
+  // Shown as a tab of a bot's panel, the thread opens its plan as a tab of that panel, which has no Plan view of its own.
+  const openPanelPlan = useContext(OpenPanelPlan)
   const openPlan = (version: number | null) => {
+    if (openPanelPlan) {
+      openPanelPlan(task.id, version)
+      return
+    }
     setPlanVersion(version)
     setPanelOpen(true)
     if (bot.plain) setPane((p) => showView([p], PLAN_VIEW.id)[0] ?? p)

@@ -387,7 +387,9 @@ answered. On a bot's Details an open plan (working, or ended with no work starte
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
-opens it in the bot's details sheet and the terminal opens its thread sheet.
+opens it in the bot's details sheet and the terminal opens its thread sheet. On the desktop that thread's tab opens its
+plan (its `v<n>` button, a `Plan saved` row) as one more tab of the same panel, named by the thread with the plan's
+symbol: the bot's panel has no Plan view of its own.
 
 ## Notifications
 
@@ -411,6 +413,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
+| `plan_tab_opened` (desktop) | `outcome` (`shown`, `no_tab`: the panel had no tab for it) |
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
 `planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from

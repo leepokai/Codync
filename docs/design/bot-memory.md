@@ -288,7 +288,8 @@ Source policy for dreaming:
 
 **How it runs.**
 
-- It uses a fresh, tool-free context on the bot's cheapest model: `tools: []`, Haiku for Claude.
+- It uses a fresh, tool-free context on the agent and model above (by default the bot's agent on its cheapest
+  model): `tools: []`, Haiku for Claude.
 - It reads the transcript from a bookmark forward. Untrusted and system-provenance spans are stripped before the
   proposal prompt (OpenClaw does the same).
 - It reads each `MEMORY.md` with who wrote each line, and the notes' index, and doesn't add what is already there.

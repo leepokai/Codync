@@ -174,7 +174,8 @@ fn review_tools() -> Value {
     ])
 }
 
-/// Why a request got no reply, as the asking bot reads it from the task that worked it in the recipient's box.
+/// Why a request got no reply, as the asking bot reads it: from the task that worked it in the recipient's box, or
+/// from the lead's chat turn a hop-review notice takes (`BotRequest::hop_notice`).
 pub mod no_reply {
     use anyhow::{Error, anyhow};
 
@@ -195,8 +196,9 @@ pub mod no_reply {
     }
 }
 
-/// Sent to the recipient's actor, which puts it in its box as a task of its own (`chat::work::add_request`). It owns
-/// the exchange notices and the reply that goes back to the sender.
+/// Sent to the recipient's actor, which puts it in its box as a task of its own (`chat::work::add_request`), but for
+/// a lead's hop-review notice: that one stays a turn in the lead's own chat (`BotRequest::hop_notice`). It owns the
+/// exchange notices and the reply that goes back to the sender.
 pub struct BotRequest {
     pub prompt: String,
     /// What this computer's rules allow its sender: the ceiling its turn works under (`Ceilings::set`).

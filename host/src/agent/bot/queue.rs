@@ -424,16 +424,22 @@ impl Actor {
                     // A lead's hop-review notice: an ordinary turn in this chat, under the lead's own rules, so the
                     // hop-review tools and its chat are there for it. It holds the request's lifetime until the turn
                     // ends, so a turn that never starts rolls its review part back (`MessageLifetime` drop).
-                    let Some(Queued::BotRequest(mut request)) = self.queue.pop_front() else {
+                    let Some(Queued::BotRequest(request)) = self.queue.pop_front() else {
                         unreachable!("front is a hop-review notice")
                     };
                     self.hub.ceilings.set(&self.cfg.id, request.access());
-                    request.mark_started();
                     self.active_request = Some(request);
                     let prompt = self.active_request.as_ref().map(|r| r.prompt.clone()).unwrap_or_default();
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
-                    if let Err(e) = result {
-                        self.start_error(e, done_tx).await;
+                    match result {
+                        // The agent has the prompt: its notices say so, and `started` is what a rollback of the
+                        // review part is held back by (`MessageLifetime::drop`).
+                        Ok(()) => {
+                            if let Some(request) = self.active_request.as_mut() {
+                                request.mark_started();
+                            }
+                        }
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }

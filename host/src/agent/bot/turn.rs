@@ -531,13 +531,7 @@ impl Actor {
         } else {
             Ok(final_text.clone())
         });
-        let reply = if stopped {
-            Err(crate::chat::team::no_reply::stopped())
-        } else if stop_reason != "end_turn" {
-            Err(crate::chat::team::no_reply::did_not_finish(&stop_reason))
-        } else {
-            final_text.clone().filter(|s| !s.trim().is_empty()).ok_or_else(crate::chat::team::no_reply::no_text)
-        };
+        let reply = request_reply(stopped, delegated, &stop_reason, final_text.as_deref());
         self.complete_request(reply, stopped);
         let goes_on = self.end_task(|| {
             if stopped {
@@ -620,6 +614,7 @@ impl Actor {
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
         if !self.stop_requested
+            && !delegated
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
@@ -795,6 +790,23 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
     (stop_reason == "end_turn" && !quiet).then_some(AlertKind::Done)
 }
 
+/// What a turn's end sends back to the bot that asked, when it worked a request. A lead's hop-review notice
+/// (`delegated`) is answered by what the hop-review tools did, not by text: a turn that approved or denied and wrote
+/// nothing did its job, so its notice must not read as a failure. Any other request needs a reply: its text, or why
+/// there is none.
+fn request_reply(stopped: bool, delegated: bool, stop_reason: &str, text: Option<&str>) -> Result<String> {
+    if stopped {
+        return Err(crate::chat::team::no_reply::stopped());
+    }
+    if stop_reason != "end_turn" {
+        return Err(crate::chat::team::no_reply::did_not_finish(stop_reason));
+    }
+    if delegated {
+        return Ok(text.unwrap_or_default().to_owned());
+    }
+    text.filter(|text| !text.trim().is_empty()).map(str::to_owned).ok_or_else(crate::chat::team::no_reply::no_text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -806,6 +818,19 @@ mod tests {
         assert_eq!(turn_alert(false, "cancelled", false), None);
         assert_eq!(turn_alert(false, "max_turn_requests", false), Some(AlertKind::Failed));
         assert_eq!(turn_alert(true, "error", true), Some(AlertKind::Failed));
+    }
+
+    /// A lead's hop-review notice is answered by the hop-review tools, not by text: a turn that approved or denied
+    /// and wrote nothing is not a failure. Any other request still needs its reply.
+    #[test]
+    fn a_notice_needs_no_text_and_a_request_does() {
+        assert_eq!(request_reply(false, true, "end_turn", None).unwrap(), "", "the notice did its job in tools");
+        assert_eq!(request_reply(false, true, "end_turn", Some("done")).unwrap(), "done");
+        assert!(request_reply(false, false, "end_turn", None).is_err(), "a request's reply is its text");
+        assert!(request_reply(false, false, "end_turn", Some("  ")).is_err(), "whitespace is no reply");
+        assert_eq!(request_reply(false, false, "end_turn", Some("found it")).unwrap(), "found it");
+        assert!(request_reply(true, true, "cancelled", None).is_err(), "a stopped notice still says so");
+        assert!(request_reply(false, true, "max_tokens", None).is_err(), "a turn short of the end is a failure");
     }
 
     #[test]

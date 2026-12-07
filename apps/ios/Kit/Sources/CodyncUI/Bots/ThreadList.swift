@@ -174,15 +174,25 @@ public struct ThreadList: View {
             // Its plans first, apart above its other threads under a small Plans heading.
             let plans = group.plans
             if !plans.isEmpty {
-                Text(L10n.tr("Plans"))
-                    .font(.footnote)
+                let plansKey = "plans/\(group.key)"
+                let plansFolded = folded.contains(plansKey)
+                Button { toggle(plansKey) } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.tr("Plans")).font(.footnote)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(plansFolded ? -90 : 0))
+                    }
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 26)
-                    .padding(.top, 2)
-                    .padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
-                rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named)
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(plansFolded ? "Collapsed" : "Expanded")
+                .accessibilityIdentifier("plans-heading")
+                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named) }
                 // A small gap sets its other threads apart below.
                 if !group.threads.isEmpty { Color.clear.frame(height: 8) }
             }

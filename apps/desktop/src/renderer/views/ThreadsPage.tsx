@@ -114,11 +114,18 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
   const groupRows = (group: ThreadGroup<RosterItem>) => {
     const { threads, plans } = groupParts(group.rows)
+    const plansKey = `plans/${group.key}`
+    const plansFolded = folded.includes(plansKey)
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
       {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
-        <Text size="caption" tone="tertiary" className="thread-plans-label">{tr('Plans')}</Text>
-        {plans.map(line)}
+        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+          <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
+          <span className={`computer-roster-chevron ${plansFolded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={8} /></span>
+        </button>
+        <div className={`computer-roster-content ${plansFolded ? 'collapsed' : ''}`} inert={plansFolded} aria-hidden={plansFolded}>
+          <div className="thread-group-rows">{plans.map(line)}</div>
+        </div>
       </div> : null}
       {threads.map(line)}
     </>

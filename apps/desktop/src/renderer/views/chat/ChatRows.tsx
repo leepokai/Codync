@@ -2,6 +2,7 @@ import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
 import { memo, useRef, useState } from 'react'
 import { groupBotReactions, isGroup, isReplyable, isSideAskQuote, quoteOf, voiceNoteOf, type Bot, type Entry, type ReplyQuote, type SharedFile } from '@shared/models'
+import { sideQuoteOf } from '@shared/side-ask'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -58,9 +59,11 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 }) {
   const store = useStore()
   const selected = useSelectedPart()
-  const quote = () => quoteOf(entry, canReplyToPart(store.hostVersion?.version) ? selected.part() : '')
+  const selectedPart = () => (canReplyToPart(store.hostVersion?.version) ? selected.part() : '')
+  const quote = () => quoteOf(entry, selectedPart())
+  const sideQuote = () => sideQuoteOf(entry, selectedPart())
   const reply = onReply && isReplyable(entry) ? () => onReply(quote()) : undefined
-  const sideQuestion = onSideQuestion && isReplyable(entry) ? () => onSideQuestion(quote()) : undefined
+  const sideQuestion = onSideQuestion && isReplyable(entry) ? () => onSideQuestion(sideQuote()) : undefined
   switch (entry.kind) {
     case 'user':
       return (

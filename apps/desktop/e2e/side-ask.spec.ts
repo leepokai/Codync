@@ -268,44 +268,11 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     // No second bring-back control in the footer; the top-left button carries that action.
     await expect(panel.getByRole('button', { name: 'Bring conclusion to chat' })).toHaveCount(0)
 
-    await panel.locator('.side-ask-input').fill('draft kept')
-    const turns = await panel.locator('.side-ask-turn').count()
+    await panel.locator('.side-ask-input').fill('draft cleared on close')
     await back.click()
     await expect(panel).toHaveCount(0)
     await expect(page.locator('.composer-reply-quote')).toContainText(`Side question: “${conclusion}”`)
     await expect(draft).toHaveAttribute('data-value', '')
-    expect(await mainMessages.count()).toBe(beforeMessages)
-    await page.locator('.composer-reply').getByRole('button', { name: 'Cancel reply' }).click()
-    await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
-
-    await draft.fill('/side')
-    await draft.press('Enter')
-    await expect(panel).toBeVisible()
-    await expect(panel.locator('.side-ask-input')).toHaveValue('draft kept')
-    await expect(panel.locator('.side-ask-turn')).toHaveCount(turns)
-    // The top-right × closes without bringing anything back, even with a conclusion available.
-    await panel.getByRole('button', { name: 'Close side question' }).click()
-    await expect(panel).toHaveCount(0)
-    await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
-
-    await draft.fill('/side')
-    await draft.press('Enter')
-    await expect(panel).toBeVisible()
-    // A composing IME keeps its own Escape; a normal Escape closes without a quote.
-    await page.evaluate(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, keyCode: 229, bubbles: true }))
-    })
-    await expect(panel).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(panel).toHaveCount(0)
-    await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
-
-    await draft.fill('/side')
-    await draft.press('Enter')
-    await expect(panel).toBeVisible()
-    await back.click()
-    await expect(panel).toHaveCount(0)
-    await expect(page.locator('.composer-reply-quote')).toContainText(`Side question: “${conclusion}”`)
     // Empty body with only the quote bar: Send button is enabled and carries the conclusion to the host.
     const sendButton = page.locator('.composer .composer-send')
     await expect(sendButton).toHaveAttribute('aria-label', 'Send')
@@ -320,10 +287,46 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     expect(stored?.sideAsk).toBe(true)
     expect(stored?.text).toContain('Question: TRY_ECHO second?')
 
-    // No answer yet: the top-left button only closes, with no quote, draft injection or transcript change.
+    // Reopening via `/side` after close/bring-back starts with a cleared session.
     await draft.fill('/side')
     await draft.press('Enter')
     await expect(panel).toBeVisible()
+    await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
+    await expect(panel.locator('.side-ask-input')).toHaveValue('')
+
+    // Ask, close with ×, and verify history is cleared on next open.
+    await panel.locator('.side-ask-input').fill('TRY_ECHO close-x?')
+    await panel.locator('.side-ask-send').click()
+    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question: TRY_ECHO close-x?')
+    await panel.getByRole('button', { name: 'Close side question' }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
+
+    await draft.fill('/side')
+    await draft.press('Enter')
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
+
+    // Ask, verify IME Escape stays open, normal Escape closes, and history clears on next open.
+    await panel.locator('.side-ask-input').fill('TRY_ECHO escape-close?')
+    await panel.locator('.side-ask-send').click()
+    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question: TRY_ECHO escape-close?')
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, keyCode: 229, bubbles: true }))
+    })
+    await expect(panel).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
+
+    // Reopen, test Clear and top-left Back with no answer (closes cleanly with no quote or transcript change).
+    await draft.fill('/side')
+    await draft.press('Enter')
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
+    await panel.locator('.side-ask-input').fill('TRY_ECHO clear-me?')
+    await panel.locator('.side-ask-send').click()
+    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question: TRY_ECHO clear-me?')
     await panel.getByRole('button', { name: 'Clear', exact: true }).click()
     await expect(panel.locator('.side-ask-bubble')).toHaveCount(0)
     await back.click()
@@ -331,6 +334,48 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
     await expect(draft).toHaveAttribute('data-value', '')
     expect(await mainMessages.count()).toBe(beforeMessages + 1)
+
+    // Switching quoted messages clears previous side turns and keeps full >500-char quote text in the primary anchor.
+    const msgAText = 'TOPIC_ALPHA build question'
+    const msgBText = `Xingchi: loop detected\n${'detail '.repeat(90)}TAIL_MARKER`
+    await api(page, 'send', { botId, text: msgAText })
+    await expect(page.locator('.message.agent', { hasText: `reply: ${msgAText}` })).toBeVisible({ timeout: 20_000 })
+    await api(page, 'send', { botId, text: msgBText })
+    await expect(page.locator('.message.agent', { hasText: 'TAIL_MARKER' })).toBeVisible({ timeout: 20_000 })
+
+    const msgABubble = page.locator('.message.agent .bubble', { hasText: `reply: ${msgAText}` }).last()
+    await msgABubble.scrollIntoViewIfNeeded()
+    await msgABubble.click({ button: 'right', position: { x: 16, y: 12 } })
+    await page.getByRole('menuitem', { name: 'Side question' }).click()
+    await expect(panel).toBeVisible()
+    // Keep the floating window docked toward the right edge so message bubbles on the left remain clickable behind it.
+    const openBox = await boxOf(panel)
+    if (openBox.x < 640) {
+      const wHandle = center(await boxOf(panel.locator('[data-resize="w"]')))
+      await drag(page, wHandle, { x: Math.min(openBox.x + openBox.width - 340, 680), y: wHandle.y })
+    }
+    await expect(panel.locator('.side-ask-quote')).toContainText('TOPIC_ALPHA build question')
+    await panel.locator('.side-ask-input').fill('TRY_ECHO about A?')
+    await panel.locator('.side-ask-send').click()
+    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('PRIMARY FOCUS — QUOTED MESSAGE')
+    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question (about the quoted message above): TRY_ECHO about A?')
+
+    const msgBBubble = page.locator('.message.agent .bubble', { hasText: 'TAIL_MARKER' }).last()
+    await msgBBubble.scrollIntoViewIfNeeded()
+    await msgBBubble.click({ button: 'right', position: { x: 16, y: 12 } })
+    await page.getByRole('menuitem', { name: 'Side question' }).click()
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
+    await expect(panel.locator('.side-ask-quote')).toContainText('Xingchi: loop detected')
+    await panel.locator('.side-ask-input').fill('TRY_ECHO about B?')
+    await panel.locator('.side-ask-send').click()
+    const switchedAnswer = panel.locator('.side-ask-bubble.answer').first()
+    await expect(switchedAnswer).toContainText('PRIMARY FOCUS — QUOTED MESSAGE')
+    await expect(switchedAnswer).toContainText('TAIL_MARKER')
+    await expect(switchedAnswer).toContainText('Question (about the quoted message above): TRY_ECHO about B?')
+    await expect(switchedAnswer).not.toContainText('TRY_ECHO about A?')
+    await panel.getByRole('button', { name: 'Close side question' }).click()
+    await expect(panel).toHaveCount(0)
 
     // Both appearances use the same tokens; the narrow title folds to the arrow only.
     await draft.fill('/side')

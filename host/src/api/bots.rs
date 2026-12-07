@@ -516,7 +516,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     })
                 })
                 .collect();
-            let answer = crate::chat::side::ask_read_only(hub, bot, question, &context, &history).await?;
+            let quote = b["quote"].as_object().and_then(|obj| {
+                let text = obj.get("text")?.as_str()?.trim();
+                (!text.is_empty()).then(|| crate::chat::side::SideQuote {
+                    id: obj.get("id").and_then(Value::as_str).map(str::to_owned),
+                    author: obj.get("author").and_then(Value::as_str).map(str::to_owned),
+                    text: text.to_owned(),
+                    part: obj.get("part").and_then(Value::as_bool).unwrap_or(false),
+                })
+            });
+            let answer =
+                crate::chat::side::ask_read_only(hub, bot, question, &context, &history, quote.as_ref()).await?;
             json!({"answer": answer})
         }
         // A voice call is on (its audio flows): the lead speaks first.
@@ -749,6 +759,7 @@ mod tests {
                 "question": "TRY_ECHO why?",
                 "context": [{"who": "User", "text": "ship it"}],
                 "history": [{"question": "first?", "answer": "yes"}],
+                "quote": {"id": "e1", "author": "Tester", "text": "Xingchi: loop detected\nline two", "part": false},
             }),
         )
         .await
@@ -758,9 +769,11 @@ mod tests {
             ControlFlow::Continue(_) => panic!("sideAsk handled"),
         };
         let answer = answered["answer"].as_str().unwrap();
+        assert!(answer.starts_with("PRIMARY FOCUS — QUOTED MESSAGE"), "{answer}");
+        assert!(answer.contains("Xingchi: loop detected\nline two"), "{answer}");
         assert!(answer.contains("User: ship it"), "{answer}");
         assert!(answer.contains("Q: first?\nA: yes"), "{answer}");
-        assert!(answer.contains("Question: TRY_ECHO why?"), "{answer}");
+        assert!(answer.contains("Question (about the quoted message above): TRY_ECHO why?"), "{answer}");
         assert!(hub.store.history("b1", i64::MAX, 100).unwrap().is_empty(), "sideAsk writes no entries");
         let _ = std::fs::remove_dir_all(&dir);
     }

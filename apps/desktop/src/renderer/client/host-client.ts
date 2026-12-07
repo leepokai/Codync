@@ -15,7 +15,7 @@ import {
   type Usage,
 } from '@shared/models'
 import { parseAlert, type HostAlert } from '@shared/alerts'
-import type { SideContextLine, SideHistoryTurn } from '@shared/side-ask'
+import type { SideContextLine, SideHistoryTurn, SideQuote } from '@shared/side-ask'
 import type { AgentModels } from '@shared/agent-models'
 import type { Artifact, ArtifactChunk, LibraryItem } from '@shared/artifacts'
 import { parseCallCue, type CallCue } from '@shared/calls'
@@ -333,8 +333,8 @@ export class HostClient {
 
   /** One question beside the chat, asked from a snapshot of the main conversation and this side conversation's
    * answered turns; the host writes no entry. */
-  sideAsk(botId: string, question: string, context: SideContextLine[], history: SideHistoryTurn[]) {
-    return this.call<{ answer: string }>('sideAsk', { botId, question, context, history }, 240_000)
+  sideAsk(botId: string, question: string, context: SideContextLine[], history: SideHistoryTurn[], quote?: SideQuote | null) {
+    return this.call<{ answer: string }>('sideAsk', { botId, question, context, history, ...(quote ? { quote } : {}) }, 240_000)
   }
 
   /** Bytes per `upload` call: base64 of it stays well under the channel's 1 MiB message. */

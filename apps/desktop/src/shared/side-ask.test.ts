@@ -7,9 +7,12 @@ import {
   sideAskBody,
   sideAskReducer,
   sideContext,
+  sideErrorDetail,
   sideErrorKind,
   sideHistory,
   sideQuoteLine,
+  sideQuoteOf,
+  sideQuoteParam,
   type SideAskState,
 } from './side-ask.ts'
 import type { Entry } from './models.ts'
@@ -83,6 +86,25 @@ test('a failed side question says whether the host or the agent is the reason', 
   assert.equal(sideErrorKind({ status: 404 }), 'unsupported-host')
   assert.equal(sideErrorKind(new Error("this agent can't run without tools")), 'unsupported-agent')
   assert.equal(sideErrorKind(new Error('offline')), 'failed')
+  assert.deepEqual(sideErrorDetail(new Error('Side fallback timed out after 30s')), { failure: 'timeout' })
+  assert.deepEqual(sideErrorDetail(new Error('Side fallback returned HTTP 499')), { failure: 'timeout' })
+  assert.deepEqual(sideErrorDetail(new Error('Side fallback endpoint unreachable')), { failure: 'unreachable' })
+  assert.deepEqual(sideErrorDetail(new Error('Side fallback returned HTTP 429 (rate_limit_exceeded)')), {
+    failure: 'http-error',
+    detail: 'HTTP 429 (rate_limit_exceeded)',
+  })
+  assert.deepEqual(sideErrorDetail(new Error('Side fallback returned HTTP 400')), {
+    failure: 'http-error',
+    detail: 'HTTP 400',
+  })
+  const errState = run(
+    EMPTY_SIDE_ASK,
+    { type: 'ask', id: 'e', question: 'why?' },
+    { type: 'error', id: 'e', failure: 'http-error', detail: 'HTTP 429 (rate_limit_exceeded)' },
+  )
+  assert.deepEqual(errState.turns[0], {
+    id: 'e', question: 'why?', status: 'error', answer: null, error: 'http-error', detail: 'HTTP 429 (rate_limit_exceeded)',
+  })
 })
 
 test('three follow-ups keep all answers and the newest conclusion, as a multi-turn conversation does', () => {
@@ -107,7 +129,18 @@ test('a quoted message joins the question as its own context line', () => {
   assert.deepEqual(sideQuoteLine({ author: 'user', text: '  why is\nthis slow?  ' }), { who: 'User', text: 'why is this slow?' })
   assert.deepEqual(sideQuoteLine({ author: 'Chief', text: 'the build failed' }), { who: 'Chief', text: 'the build failed' })
   assert.deepEqual(sideQuoteLine({ author: '', text: 'anon' }), { who: 'User', text: 'anon' })
-  assert.equal(sideQuoteLine({ author: 'Chief', text: 'x'.repeat(2_000) }).text.length, 1_200)
+  assert.equal(sideQuoteLine({ author: 'Chief', text: 'x'.repeat(3_000) }).text.length, 2_400)
+})
+
+test('sideQuoteOf and sideQuoteParam keep long multi-line error quotes intact for sideAskBody', () => {
+  const longError = `Xingchi: loop detected\n${'trace '.repeat(120)}\nEND_OF_TRACE`
+  const quoted = sideQuoteOf(entry('9', 'agent', longError, { author: 'b1', final: true }))
+  assert.ok(quoted.text.length > 500 && quoted.text.includes('END_OF_TRACE'))
+  const param = sideQuoteParam(quoted, 'Xingchi')
+  assert.deepEqual(param, { id: '9', author: 'Xingchi', text: longError.trim() })
+  assert.deepEqual(sideQuoteParam({ id: 'u1', author: 'user', text: '  ' }), null)
+  const body = sideAskBody('b1', 'what failed?', [], [], param)
+  assert.deepEqual(body.quote, { id: '9', author: 'Xingchi', text: longError.trim() })
 })
 
 test('the side conversation acts only once it has answered something', () => {

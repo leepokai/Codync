@@ -293,7 +293,7 @@ async fn a_read_only_side_question_uses_the_app_snapshot_and_history_without_wri
     let before = hub.store.history("a", i64::MAX, 100).unwrap();
     let context = [ContextLine { who: "User".into(), text: "first request".into() }];
     let history = [HistoryTurn { question: "what changed?".into(), answer: "the build is green".into() }];
-    let answer = ask_read_only(&hub, "a", "TRY_ECHO why?", &context, &history).await.unwrap();
+    let answer = ask_read_only(&hub, "a", "TRY_ECHO why?", &context, &history, None).await.unwrap();
     assert!(answer.contains("User: first request"), "{answer}");
     assert!(answer.contains("Q: what changed?\nA: the build is green"), "{answer}");
     assert!(answer.contains("Question: TRY_ECHO why?"), "{answer}");
@@ -332,7 +332,7 @@ async fn a_group_side_question_answers_from_the_app_snapshot_without_writing_ent
     let fb = fallback::SideFallbackConfig::from_vars(Some(&format!("http://{addr}")), Some("group/fast"), None)
         .unwrap()
         .unwrap();
-    let answer = ask_read_only_with(&hub, "g", "when?", &context, &[], Some(fb)).await.unwrap();
+    let answer = ask_read_only_with(&hub, "g", "when?", &context, &[], None, Some(fb)).await.unwrap();
     assert_eq!(answer, "The group agreed on Friday.");
     assert_eq!(hub.store.history("g", i64::MAX, 100).unwrap().len(), before, "no entry written");
     server.abort();
@@ -362,7 +362,7 @@ async fn a_remote_bot_side_question_answers_from_the_app_snapshot() {
     let fb = fallback::SideFallbackConfig::from_vars(Some(&format!("http://{addr}")), Some("group/fast"), None)
         .unwrap()
         .unwrap();
-    let answer = ask_read_only_with(&hub, "chief@oracle", "where?", &context, &[], Some(fb)).await.unwrap();
+    let answer = ask_read_only_with(&hub, "chief@oracle", "where?", &context, &[], None, Some(fb)).await.unwrap();
     assert_eq!(answer, "It runs on Oracle.");
     server.abort();
     hub.shutdown().await;
@@ -379,9 +379,75 @@ async fn a_read_only_side_question_without_claude_or_fallback_says_unsupported()
     }))
     .unwrap();
     let hub = hub(&dir, &cfg);
-    let err = ask_read_only_with(&hub, "c1", "why?", &[], &[], None).await.unwrap_err().to_string();
+    let err = ask_read_only_with(&hub, "c1", "why?", &[], &[], None, None).await.unwrap_err().to_string();
     assert!(err.contains("Claude Code"), "{err}");
     assert!(err.contains(fallback::ENV_URL), "{err}");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn structured_quote_leads_prompt_expands_from_store_and_preserves_multiline_errors() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cfg = bot(&cwd, "a");
+    let hub = hub(&dir, &cfg);
+    let full_error = format!("Xingchi: loop detected\n{}\nstack tail", "detail ".repeat(90));
+    let saved =
+        hub.add_entry(&Lane::main("a"), EntryKind::Agent, 1, &json!({"text": full_error, "final": true})).unwrap();
+    let context = [ContextLine { who: "User".into(), text: "unrelated earlier topic".into() }];
+    let truncated_quote = SideQuote {
+        id: Some(saved.id.clone()),
+        author: Some("Tester".into()),
+        text: full_error.chars().take(500).collect(),
+        part: false,
+    };
+    let answer =
+        ask_read_only(&hub, "a", "TRY_ECHO explain this?", &context, &[], Some(&truncated_quote)).await.unwrap();
+    assert!(
+        answer.starts_with(
+            "PRIMARY FOCUS — QUOTED MESSAGE (the user is specifically asking about this message from Tester):"
+        ),
+        "{answer}"
+    );
+    assert!(answer.contains("stack tail"), "full stored text >500 chars preserved: {answer}");
+    assert!(answer.contains("Question (about the quoted message above): TRY_ECHO explain this?"), "{answer}");
+
+    let excerpt_quote =
+        SideQuote { id: Some(saved.id), author: Some("Tester".into()), text: "loop detected".into(), part: true };
+    let excerpt_answer =
+        ask_read_only(&hub, "a", "TRY_ECHO why excerpt?", &context, &[], Some(&excerpt_quote)).await.unwrap();
+    assert!(excerpt_answer.contains("selected excerpt from Tester"), "{excerpt_answer}");
+    assert!(!excerpt_answer.contains("stack tail"), "part quote is not overwritten by full message");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn failure_category_and_http_status_classify_fallback_and_agent_errors() {
+    let timeout_err = anyhow::Error::new(fallback::SideFallbackError::Timeout);
+    assert_eq!(failure_category(&timeout_err), "timeout");
+    assert_eq!(http_status_of(&timeout_err), None);
+
+    let unreachable_err = anyhow::Error::new(fallback::SideFallbackError::Unreachable);
+    assert_eq!(failure_category(&unreachable_err), "unreachable");
+    assert_eq!(http_status_of(&unreachable_err), None);
+
+    let rate_limit_err = anyhow::Error::new(fallback::SideFallbackError::HttpStatus {
+        status: 429,
+        detail: Some("rate_limit_exceeded".into()),
+    });
+    assert_eq!(failure_category(&rate_limit_err), "http_status");
+    assert_eq!(http_status_of(&rate_limit_err), Some(429));
+
+    let bad_req_err = anyhow::Error::new(fallback::SideFallbackError::HttpStatus { status: 400, detail: None });
+    assert_eq!(failure_category(&bad_req_err), "http_status");
+    assert_eq!(http_status_of(&bad_req_err), Some(400));
+
+    let unsupported = anyhow::anyhow!(
+        "Side questions without tools need a Claude Code bot, or CODYNC_SIDE_FALLBACK_URL configured to an OpenAI-compatible tool-free endpoint."
+    );
+    assert_eq!(failure_category(&unsupported), "unsupported_agent");
+    assert_eq!(http_status_of(&unsupported), None);
 }

@@ -45,6 +45,11 @@ test('historical side conclusions are labelled locally and cannot jump to a miss
   assert.match(rows, /<QuoteRow quote=\{entry\.data\.replyTo\} jumps=\{!isSideAskQuote\(entry\.data\.replyTo\)\} \/>/)
 })
 
+test('closing side ask and switching quotes clear stale side conversation history', () => {
+  assert.match(chat, /const closeSideAsk = useCallback\(\(\) => \{\s*sideAsk\.clear\(\)/)
+  assert.match(chat, /if \(!floatingSideAsk \|\| !sameSideQuote\(sideQuote, quote\)\) sideAsk\.clear\(\)/)
+})
+
 const LANGUAGES = ['de', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant']
 
 test('all ten language catalogs stay aligned, without the removed quote-prefix key', () => {
@@ -54,6 +59,9 @@ test('all ten language catalogs stay aligned, without the removed quote-prefix k
     assert.ok(!('Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.' in catalog), `${language} still mentions Magpie`)
     assert.ok(catalog['Side question']?.trim(), `${language} is missing the side question label`)
     assert.ok(catalog['Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.']?.trim(), `${language} is missing the fallback hint`)
+    assert.ok(catalog['The side question timed out. Try again.']?.trim(), `${language} is missing the timeout error label`)
+    assert.ok(catalog['Could not reach the side question endpoint. Check that it is running and try again.']?.trim(), `${language} is missing the unreachable error label`)
+    assert.ok(catalog['The side question endpoint returned an error ({detail}).']?.trim(), `${language} is missing the HTTP error label`)
     assert.equal(Object.keys(catalog).length, new Set(Object.keys(catalog)).size, `${language} has duplicate keys`)
     assert.ok(Object.values(catalog).every((value) => typeof value === 'string' && value.trim()), `${language} has empty values`)
     return Object.keys(catalog).sort().join('\n')

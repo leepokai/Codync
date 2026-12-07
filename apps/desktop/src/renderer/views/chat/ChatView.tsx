@@ -54,6 +54,10 @@ import './chat.css'
 import './composer.css'
 import './chat-controls.css'
 
+function sameSideQuote(a: ReplyQuote | null, b: ReplyQuote | null): boolean {
+  return (a?.id ?? '') === (b?.id ?? '') && (a?.text ?? '') === (b?.text ?? '') && !!a?.part === !!b?.part
+}
+
 function conclusionQuote(conclusion: string): ReplyQuote {
   return {
     id: `side-ask:${crypto.randomUUID()}`,
@@ -133,22 +137,25 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const sideContextLines = useMemo(() => sideContext(chatEntries, bot?.name ?? ''), [botId, bot?.name, chatEntries])
   const sideAsk = useSideAsk(botId, sideContextLines)
   const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string): boolean => {
+    if (question && sideAsk.asking) return false
+    if (!floatingSideAsk || !sameSideQuote(sideQuote, quote)) sideAsk.clear()
     setSideQuote(quote)
     setFloatingSideAsk(true)
     setSideFocus((focus) => focus + 1)
     if (question && !sideAsk.ask(question, quote)) return false
     return true
-  }, [sideAsk])
+  }, [floatingSideAsk, sideAsk, sideQuote])
   const startSideQuestion = useCallback((quote: ReplyQuote) => { showSideAsk(quote) }, [showSideAsk])
   const openSideAsk = useCallback((question?: string, quote?: ReplyQuote | null) => showSideAsk(quote ?? null, question), [showSideAsk])
   const closeSideAsk = useCallback(() => {
+    sideAsk.clear()
     setFloatingSideAsk(false)
     setSideQuote(null)
-  }, [])
+  }, [sideAsk])
   const toggleSideAsk = useCallback(() => {
     if (floatingSideAsk) closeSideAsk()
-    else setFloatingSideAsk(true)
-  }, [floatingSideAsk, closeSideAsk])
+    else showSideAsk(null)
+  }, [floatingSideAsk, closeSideAsk, showSideAsk])
   const bringSideAskBack = useSideAskBack(closeSideAsk, sideAsk, setReplyTo, setComposerFocus)
   // Read only while the conversation shows.
   useReading(store, botId, !covered)
@@ -382,18 +389,21 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact:
   const sideContextLines = useMemo(() => sideContext(chatEntries, bot?.name ?? ''), [botId, bot?.name, chatEntries])
   const sideAsk = useSideAsk(botId, sideContextLines)
   const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string): boolean => {
+    if (question && sideAsk.asking) return false
+    if (!floatingSideAsk || !sameSideQuote(sideQuote, quote)) sideAsk.clear()
     setSideQuote(quote)
     setFloatingSideAsk(true)
     setSideFocus((focus) => focus + 1)
     if (question && !sideAsk.ask(question, quote)) return false
     return true
-  }, [sideAsk])
+  }, [floatingSideAsk, sideAsk, sideQuote])
   const startSideQuestion = useCallback((quote: ReplyQuote) => { showSideAsk(quote) }, [showSideAsk])
   const openSideAsk = useCallback((question?: string, quote?: ReplyQuote | null) => showSideAsk(quote ?? null, question), [showSideAsk])
   const closeSideAsk = useCallback(() => {
+    sideAsk.clear()
     setFloatingSideAsk(false)
     setSideQuote(null)
-  }, [])
+  }, [sideAsk])
   const bringSideAskBack = useSideAskBack(closeSideAsk, sideAsk, setReplyTo, null)
   return (
     <div className="chat-view side-chat">

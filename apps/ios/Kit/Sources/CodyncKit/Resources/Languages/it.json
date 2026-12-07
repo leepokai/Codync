@@ -2959,5 +2959,8 @@
   "Referenced {count} messages · {name}": "Citati {count} messaggi · {name}",
   "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "La domanda a parte richiede Claude Code o CODYNC_SIDE_FALLBACK_URL.",
   "The side question failed. Try again.": "La domanda laterale non è riuscita. Riprova.",
+  "Could not reach the side question endpoint. Check that it is running and try again.": "Impossibile raggiungere l'endpoint della domanda laterale. Verifica che sia avviato e riprova.",
+  "The side question endpoint returned an error ({detail}).": "L'endpoint della domanda laterale ha restituito un errore ({detail}).",
+  "The side question timed out. Try again.": "La domanda laterale è scaduta. Riprova.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "Questo computer non supporta ancora le domande laterali. Aggiorna Codync e riprova."
 }

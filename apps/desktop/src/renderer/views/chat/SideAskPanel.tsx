@@ -77,7 +77,7 @@ export function SideAskPanel({ name, contextCount, session, onClose, onClear, qu
               </div>
             ) : (
               <div className="side-ask-bubble answer error">
-                <p className="side-ask-text">{failureText(turn.error, tr)}</p>
+                <p className="side-ask-text">{failureText(turn.error, turn.detail, tr)}</p>
               </div>
             )}
           </div>
@@ -117,7 +117,7 @@ export function SideAskPanel({ name, contextCount, session, onClose, onClear, qu
   )
 }
 
-function failureText(failure: SideAskFailure, tr: (text: string) => string): string {
+function failureText(failure: SideAskFailure, detail: string | undefined, tr: (text: string) => string): string {
   switch (failure) {
     case 'group':
       return tr('The side question failed. Try again.')
@@ -125,6 +125,12 @@ function failureText(failure: SideAskFailure, tr: (text: string) => string): str
       return tr("This computer doesn't support side questions yet. Update Codync and try again.")
     case 'unsupported-agent':
       return tr('Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.')
+    case 'timeout':
+      return tr('The side question timed out. Try again.')
+    case 'unreachable':
+      return tr('Could not reach the side question endpoint. Check that it is running and try again.')
+    case 'http-error':
+      return detail ? fill(tr('The side question endpoint returned an error ({detail}).'), { detail }) : tr('The side question failed. Try again.')
     case 'failed':
       return tr('The side question failed. Try again.')
   }

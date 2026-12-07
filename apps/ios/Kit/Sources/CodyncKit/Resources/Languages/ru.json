@@ -2959,5 +2959,8 @@
   "Referenced {count} messages · {name}": "Использовано сообщений: {count} · {name}",
   "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "Для побочного вопроса нужен Claude Code или CODYNC_SIDE_FALLBACK_URL.",
   "The side question failed. Try again.": "Боковой вопрос не удался. Повторите попытку.",
+  "Could not reach the side question endpoint. Check that it is running and try again.": "Не удалось подключиться к точке доступа побочного вопроса. Убедитесь, что сервис запущен, и повторите попытку.",
+  "The side question endpoint returned an error ({detail}).": "Точка доступа побочного вопроса вернула ошибку ({detail}).",
+  "The side question timed out. Try again.": "Время ожидания бокового вопроса истекло. Повторите попытку.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "Этот компьютер пока не поддерживает боковые вопросы. Обновите Codync и повторите попытку."
 }

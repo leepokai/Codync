@@ -2959,5 +2959,8 @@
   "Referenced {count} messages · {name}": "已引用 {count} 条消息 · {name}",
   "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "旁问需要 Claude Code 或设置 CODYNC_SIDE_FALLBACK_URL。",
   "The side question failed. Try again.": "旁问失败了，请再试一次。",
+  "Could not reach the side question endpoint. Check that it is running and try again.": "无法连接到旁问端点，请确认服务已启动后重试。",
+  "The side question endpoint returned an error ({detail}).": "旁问端点返回错误（{detail}）。",
+  "The side question timed out. Try again.": "旁问请求超时，请再试一次。",
   "This computer doesn't support side questions yet. Update Codync and try again.": "这台电脑暂不支持旁问，请更新 Codync 后重试。"
 }

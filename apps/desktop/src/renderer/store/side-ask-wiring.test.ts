@@ -68,6 +68,26 @@ test('a normal part reply still sends replyPart, without a sideConclusion', asyn
   }])
 })
 
+test('HostClient.sideAsk sends structured quote when given and omits it when absent', async () => {
+  const sent: unknown[] = []
+  const transport: HostTransport = {
+    call: (method, body) => { sent.push([method, body]); return Promise.resolve({ answer: 'ok' }) },
+    stream: () => () => {},
+  }
+  const client = new HostClient(transport)
+  await client.sideAsk('b1', 'what?', [{ who: 'User', text: 'hi' }], [], { id: 'm1', author: 'Xingchi', text: 'loop\nline2' })
+  await client.sideAsk('b1', 'follow up?', [{ who: 'User', text: 'hi' }], [{ question: 'what?', answer: 'ok' }], null)
+  assert.deepEqual(sent, [
+    ['sideAsk', {
+      botId: 'b1', question: 'what?', context: [{ who: 'User', text: 'hi' }], history: [],
+      quote: { id: 'm1', author: 'Xingchi', text: 'loop\nline2' },
+    }],
+    ['sideAsk', {
+      botId: 'b1', question: 'follow up?', context: [{ who: 'User', text: 'hi' }], history: [{ question: 'what?', answer: 'ok' }],
+    }],
+  ])
+})
+
 test('BotStore sends and retries an empty message that carries a reply quote', async () => {
   const store = new BotStore({ id: 'c', name: 'c', signKey: '', urls: [] }, true, () => ({}) as never, '2.57.2')
   const calls: Array<{ method: string; args: Record<string, unknown> }> = []

@@ -2959,5 +2959,8 @@
   "Referenced {count} messages · {name}": "Bezieht sich auf {count} Nachrichten · {name}",
   "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "Die Nebenfrage benötigt Claude Code oder CODYNC_SIDE_FALLBACK_URL.",
   "The side question failed. Try again.": "Die Seitenfrage ist fehlgeschlagen. Versuche es erneut.",
+  "Could not reach the side question endpoint. Check that it is running and try again.": "Der Endpunkt für die Seitenfrage ist nicht erreichbar. Prüfe, ob er läuft, und versuche es erneut.",
+  "The side question endpoint returned an error ({detail}).": "Der Endpunkt für die Seitenfrage hat einen Fehler zurückgegeben ({detail}).",
+  "The side question timed out. Try again.": "Zeitüberschreitung bei der Seitenfrage. Versuche es erneut.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "Dieser Computer unterstützt noch keine Seitenfragen. Aktualisiere Codync und versuche es erneut."
 }

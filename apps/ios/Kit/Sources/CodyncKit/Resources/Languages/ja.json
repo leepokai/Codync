@@ -2959,5 +2959,8 @@
   "Referenced {count} messages · {name}": "{count} 件のメッセージを参照 · {name}",
   "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "サイド質問には Claude Code または CODYNC_SIDE_FALLBACK_URL が必要です。",
   "The side question failed. Try again.": "サイド質問に失敗しました。もう一度お試しください。",
+  "Could not reach the side question endpoint. Check that it is running and try again.": "サイド質問のエンドポイントに接続できませんでした。起動していることを確認して再試行してください。",
+  "The side question endpoint returned an error ({detail}).": "サイド質問のエンドポイントがエラーを返しました（{detail}）。",
+  "The side question timed out. Try again.": "サイド質問がタイムアウトしました。もう一度お試しください。",
   "This computer doesn't support side questions yet. Update Codync and try again.": "このコンピュータはまだサイド質問に対応していません。Codync を更新して再試行してください。"
 }

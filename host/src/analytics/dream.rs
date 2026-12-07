@@ -1,5 +1,6 @@
 //! Memory's events, never a memory's or an error's text: `dream_failed`, a dreaming run that failed
-//! (`chat::memory::dream`, #772); `dream_ran`, every run that ended; `memory_tool`, a bot's call of a memory tool.
+//! (`chat::memory::dream`, #772); `dream_ran`, every run that ended; `memory_tool`, a bot's call of a memory tool;
+//! `memory_edited` and `memory_imported`, the user's own changes on an app's memory screen.
 
 use super::{Event, capture};
 use crate::hub::Hub;
@@ -31,8 +32,18 @@ pub fn memory_tool(hub: &Hub, properties: &mut Value, result: Result<(), &anyhow
     capture(hub, Event::MemoryTool, properties.as_object().cloned().unwrap_or_default());
 }
 
+/// The user changed memory on an app's memory screen: `properties` says what and how it went (`chat::memory::edit_api`).
+pub fn memory_edited(hub: &Hub, properties: &Value) {
+    capture(hub, Event::MemoryEdited, properties.as_object().cloned().unwrap_or_default());
+}
+
+/// The user imported Claude Code's own memory: `properties` counts what came in and why the rest didn't.
+pub fn memory_imported(hub: &Hub, properties: &Value) {
+    capture(hub, Event::MemoryImported, properties.as_object().cloned().unwrap_or_default());
+}
+
 /// A memory tool's refusal as a category: a check's own code, else the shape of the host's message.
-fn refusal(error: &anyhow::Error) -> &'static str {
+pub fn refusal(error: &anyhow::Error) -> &'static str {
     // A check's refusal comes as is, or wrapped in the store's error (`Store::memory_read`), whose source it isn't.
     let code = error.chain().find_map(|c| match c.downcast_ref::<codync_mem::store::Error>() {
         Some(codync_mem::store::Error::Refused(refusal)) => Some(refusal.code()),

@@ -1,6 +1,6 @@
 Every bot keeps a long-term memory that lasts across sessions, the way Claude Code's own memory does: how you want work done (what you corrected, or confirmed), decisions and their reasons, problems it hit and how they were solved, where things are, and who you are (your name, time zone, the people you mention, your lasting preferences). It keeps the most important things in the fewest words, and leaves out what the code or the project's `CLAUDE.md` or `AGENTS.md` already say; it writes to those files only when you ask.
 
-Memory is plain Markdown files on your computer. The bot keeps them up to date itself; you change them by telling the bot.
+Memory is plain Markdown files on your computer. The bot keeps them up to date itself; you change them by telling the bot or by editing them on its **Memory** tab.
 
 ## Two layers
 
@@ -22,7 +22,7 @@ The files are in `~/.codync/shared-memory/` (About you) and `~/.codync/bots/<bot
 
 The bot edits its memory files itself as it works, with Codync's built-in memory tools, which work the same with every agent. When you correct how it works, or confirm an approach, it saves the rule in a feedback note; when a decision is made or a problem is solved, it adds it to the project's note. A [thread](/docs/conversations#work) on a task sees the list of its bot's notes, its project's first, and adds what it learned (a problem's cause and fix) to that topic's folder. Claude Code and Codex can also use their own file tools on those folders. Changes go in right away, whatever the bot's approval setting, and nothing about memory shows in the chat.
 
-To change what a bot remembers, tell it in its chat: "Remember that I'm vegetarian", "Forget my old address."
+To change what a bot remembers, edit it on the **Memory** tab ([below](#editing-memory-in-the-app)), or tell it in its chat: "Remember that I'm vegetarian", "Forget my old address."
 
 What a bot may change depends on where it's working:
 
@@ -35,7 +35,7 @@ A bot can also search its memory and its chat history. History search covers onl
 
 ### Forgetting
 
-When a bot removes a fact because you asked it to in its own chat, Codync remembers that you had it forgotten. No bot outside your own chat, and no dreaming, writes it back or learns it again from the same message. If you tell a bot again in its own chat, it can come back.
+When you take a line or a note out on the **Memory** tab, or a bot removes a fact because you asked it to in its own chat, Codync remembers that you had it forgotten. No bot outside your own chat, and no dreaming, writes it back or learns it again from the same message. If you add it again on the **Memory** tab, or tell a bot again in its own chat, it can come back.
 
 Earlier versions of the files are kept for 30 days. After that, what you had forgotten is gone from the history too.
 
@@ -45,7 +45,7 @@ You can also edit the files on the computer with any editor. Codync records the 
 
 ## What the apps show
 
-Memory is on the bot's **Memory** tab, read-only. To change something, tell the bot.
+Memory is on the bot's **Memory** tab, where you can also change it.
 
 - **iPhone:** tap the bot's name at the top of the chat, then the **Memory** tab.
 - **Desktop:** click the bot's name at the top of the chat, then the **Memory** tab.
@@ -56,6 +56,34 @@ The tab has these sections:
 - **About you** and **This bot**: each fact with who wrote it ("You wrote it", "Scout remembered it", "Dreaming") and when, then the layer's **Notes** with their description, size and date. Open a note to read it.
 - **Dreams**: what dreaming did, run by run.
 - **Claude Code**: Claude Code's own notes, read-only, when you keep its own memory on (see below).
+
+## Editing memory in the app
+
+Every line of MEMORY.md ends in a **⋯** button:
+
+- **Edit** changes the line.
+- **Forget** takes it out, after you confirm. Like a fact you ask a bot to forget, no bot outside your own chat, no routine and no dreaming writes it back.
+- **Source message** shows the message the bot learned it from, while the chat still has it.
+- **Move to a note** moves the line word for word to the end of a note (a new one if you type a new name).
+
+The **⋯** next to **About you** or **This bot** adds a line or a note, or opens the whole MEMORY.md to edit at once. Each note has its own **⋯**: **Edit** (its description and text, with its size against 2,000 tokens), **Rename**, **Delete** and **History**, where you can bring back an earlier version.
+
+In the terminal UI, select a line or note in the Memory sheet; the keys for each action are listed at the bottom of the sheet.
+
+What you add is checked like a bot's change: hidden characters, links that carry instructions, planted instructions, passwords, keys and ID or card numbers are refused, with the reason. Going over a limit only warns: the change is saved, and dreaming moves detail out of a full MEMORY.md later.
+
+A line you edit in the app counts as yours ("You wrote it"), but unlike one you edit on the computer, dreaming may change it later, only when something you say after your edit calls for it.
+
+If the bot or dreaming changed the file while you were editing, the app shows the file as it is now and keeps what you typed, so you can save yours over it or take theirs.
+
+### Import from Claude Code
+
+If you used Claude Code in the bot's folder or one of its projects, the **⋯** next to **This bot** offers **Import from Claude Code**. It lists the notes Claude Code keeps for those folders (`~/.claude/projects/…/memory/`), grouped by type: Feedback, Project, Reference and About you. Pick the ones to bring in and tap **Import**:
+
+- Each becomes a note in the bot's memory, in the project's folder: feedback in `<project>/feedback/`, references in `<project>/reference/`, the rest in `<project>/`. What is about you goes to **About you** when the bot uses it.
+- Every note passes the same checks; one that holds a key or a planted instruction is skipped, and the app says why.
+- Notes you imported before aren't checked, and with **Remember things about you** off, neither are the ones about you.
+- Claude Code's own index (its MEMORY.md) isn't brought in: the bot's index lists the new notes.
 
 ## Dreaming
 

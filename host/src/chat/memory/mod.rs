@@ -1,11 +1,13 @@
 //! Bot memory ([design](../../../../docs/design/bot-memory.md)): it records what makes the bot better next time (how
 //! the user wants work done, decisions, fixes, the person), in Markdown files the bot keeps itself. The rules (checks, who wrote what, the opening, dreaming) live in the `codync_mem`
 //! crate; this module runs them in the host: the files on disk, the session opening, the bot's memory tools, the
-//! apps' read-only view, dreaming, and the one-time moves from the memory Codync kept before.
+//! apps' view and the user's own edits there, dreaming, and the one-time moves from the memory Codync kept before.
 
 mod api;
+mod claude_import;
 mod dates;
 mod dream;
+mod edit_api;
 mod file_api;
 mod file_tools;
 pub mod files;

@@ -230,7 +230,7 @@ fn found(hub: &Hub, layer: Option<&str>, name: &str, after: Option<&OnDisk>) -> 
         size,
     };
     let Some((cfg, turn)) = super::turns::turn_of(hub, layer, name, after.map(|a| a.mtime))? else {
-        record(hub, &change)?;
+        record(hub, &change, None, false)?;
         return Ok(());
     };
     let asked = turn.message.is_some();
@@ -335,7 +335,7 @@ pub fn write(
     if now.as_deref().map(mf::hash).as_deref() != expected {
         // The other change is recorded, so it isn't lost.
         scan_layer(hub, layer)?;
-        bail!("{name} changed meanwhile. Read it again and redo the change on top of it.");
+        return Err(Conflict { name: name.to_owned() }.into());
     }
     let asked = writer.message.is_some();
     if writer.author == Author::Bot {
@@ -368,13 +368,34 @@ pub fn write(
         Some(cfg) if writer.author == Author::Bot => {
             record_bot_change(hub, cfg, writer.session, now.as_deref(), &change, asked)
         }
-        _ => record(hub, &change),
+        // The user's own edit in an app: what it takes out is forgotten, what it puts back no longer is.
+        _ => record(hub, &change, now.as_deref(), writer.author == Author::App),
     }
 }
 
-/// Records a change no rule on a bot's changes applies to, and tells the apps and sessions.
-fn record(hub: &Hub, change: &Change<'_>) -> Result<Version> {
-    let version = hub.store.memory_write(|c, now, rev| mf::record(c, change, now, rev))?;
+/// A host write found the file changed since its caller read it: nothing was written.
+#[derive(Debug)]
+pub struct Conflict {
+    pub name: String,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} changed meanwhile. Read it again and redo the change on top of it.", self.name)
+    }
+}
+
+impl std::error::Error for Conflict {}
+
+/// Records a change no rule on a bot's changes applies to, and tells the apps and sessions. `users`: a change the
+/// user made themselves over `before`, whose taken-out facts are forgotten (`mf::settle`).
+fn record(hub: &Hub, change: &Change<'_>, before: Option<&str>, users: bool) -> Result<Version> {
+    let version = hub.store.memory_write(|c, now, rev| {
+        if users {
+            mf::settle(c, change.bot, change.name, before, change.content, true)?;
+        }
+        mf::record(c, change, now, rev)
+    })?;
     super::changed(hub, change.bot);
     Ok(version)
 }

@@ -38,3 +38,38 @@ test('an approval card reads in the app language, its answers and outcome in the
     await browser.close()
   }
 })
+
+
+test('the persistent reaches of one command read apart in the app language', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    await page.evaluate(() => localStorage.setItem('appLanguage', JSON.stringify('it')))
+    await page.reload()
+    const name = `Approval scopes e2e ${Date.now()}`
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'devin', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, mode: 'ask',
+    })
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await typeMessage(page, 'go [scoped-ask]')
+
+    const card = page.locator('.permission-card')
+    const labels = card.locator('.approval-answer .decision-option-label')
+    await expect(labels).toHaveText([
+      'Consenti una volta',
+      'Consenti per questa sessione',
+      'Consenti sempre in questo progetto',
+      'Consenti sempre in tutti i progetti',
+      'Nega',
+    ])
+
+    await card.getByRole('button', { name: 'Consenti sempre in questo progetto' }).click()
+    await expect(page.locator('.request-line').last()).toContainText('Consentito sempre in questo progetto')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})

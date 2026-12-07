@@ -6,12 +6,17 @@ pending={}
 nid=[100]
 sid="s1"
 def upd(u): send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":sid,"update":u}})
-def turn(rid):
+def turn(rid, said=""):
     upd({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Checking…"}})
     upd({"sessionUpdate":"tool_call","toolCallId":"t1","title":"Edit a.txt","kind":"edit","status":"pending","content":[{"type":"diff","path":"a.txt","oldText":"x\n","newText":"y\n"}]})
     nid[0]+=1; pid=nid[0]
     ev=threading.Event(); pending[pid]=ev
-    send({"jsonrpc":"2.0","id":pid,"method":"session/request_permission","params":{"sessionId":sid,"toolCall":{"toolCallId":"t1","title":"Edit a.txt","kind":"edit","rawInput":{"command":"sed -i s/x/y/ a.txt"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"no","name":"Reject","kind":"reject_once"}]}})
+    if "[scoped-ask]" in said:
+        # Devin's three persistent shell-command reaches with blank names: their ids alone must tell them apart.
+        options=[{"optionId":"allow_once","name":"","kind":"allow_once"},{"optionId":"allow_session","name":"","kind":"allow_always"},{"optionId":"allow_always","name":"","kind":"allow_always"},{"optionId":"allow_always_global","name":"","kind":"allow_always"},{"optionId":"reject_once","name":"","kind":"reject_once"}]
+    else:
+        options=[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"no","name":"Reject","kind":"reject_once"}]
+    send({"jsonrpc":"2.0","id":pid,"method":"session/request_permission","params":{"sessionId":sid,"toolCall":{"toolCallId":"t1","title":"Edit a.txt","kind":"edit","rawInput":{"command":"sed -i s/x/y/ a.txt"}},"options":options}})
     ev.wait()
     ans=ev.answer
     if ans.get("outcome",{}).get("outcome")=="cancelled":
@@ -36,6 +41,8 @@ for line in sys.stdin:
     meth=m["method"]
     if meth=="initialize": send({"jsonrpc":"2.0","id":m["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":False}}})
     elif meth=="session/new": send({"jsonrpc":"2.0","id":m["id"],"result":{"sessionId":sid}})
-    elif meth=="session/prompt": threading.Thread(target=turn,args=(m["id"],)).start()
+    elif meth=="session/prompt":
+        said=" ".join(b.get("text","") for b in m.get("params",{}).get("prompt",[]))
+        threading.Thread(target=turn,args=(m["id"],said)).start()
     elif meth=="session/cancel":
         for k,ev in list(pending.items()): ev.answer={"outcome":{"outcome":"cancelled"}}; ev.set()

@@ -466,6 +466,29 @@ impl Requests {
         }
     }
 
+    /// Puts `turn`'s permit back when an approved letter's notice could not be saved and nothing was handed to the
+    /// network. The review stays approved, so the same letter can be claimed again. The queue place is not touched:
+    /// the send's guard gives that back. A permit already present, or a review that is not this refusal still
+    /// approved for this turn, or a review the user has since denied, is left alone. Calling this after a letter may have gone would allow a second hop-1
+    /// send. Only the save failure before `node.send` does.
+    pub(super) fn restore_unsent_permit(&self, turn: &str, refusal: u64) -> bool {
+        let mut state = self.0.locked();
+        if state.permits.contains_key(turn) {
+            return false;
+        }
+        let (destination, body) = match state.reviews.get(&refusal) {
+            // A denial after the permit was spent leaves `approved` set. Putting the permit back
+            // would let the same letter go out after the user had refused it.
+            Some(review) if review.actor == turn && review.approved && !review.denied => {
+                (review.destination.clone(), review.body)
+            }
+            _ => return false,
+        };
+        let generation = state.generations.get(turn).copied().unwrap_or(0);
+        state.permits.insert(turn.to_owned(), Permit { refusal, generation, destination, body });
+        true
+    }
+
     /// Rolls back a hop-review wake that never reached its bot: an approval wake gives back its permit and opens its
     /// review; a clarification wake lets the lead ask again. One refusal only. An approval whose permit was already
     /// spent has nothing to give back and its review stays as it is: reopening it would let the lead approve a second
@@ -896,6 +919,50 @@ mod tests {
         assert_eq!(requests.claim_approved_send("c", "c", None, "to", "three").unwrap(), Claimed::Ready(sent));
         requests.roll_back_unstarted(sent, false);
         assert!(requests.explain("c", sent, "why").is_err(), "a letter that already went is not approved again");
+    }
+
+    /// A notice that could not be saved spends nothing the network can see. The same letter can be claimed again.
+    /// The queue count stays: the send guard gives that place back. A later review, or a refusal that is not this
+    /// one, is not given a permit.
+    #[test]
+    fn a_save_that_never_sent_gives_the_same_letter_back() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        assert_eq!(requests.0.locked().messages, 1);
+        assert!(requests.restore_unsent_permit("a", refusal));
+        assert_eq!(requests.0.locked().messages, 1, "the queue place is the send guard's to give back");
+        assert!(requests.explain("a", refusal, "why").is_err(), "the review stays approved");
+        assert!(!requests.restore_unsent_permit("a", refusal), "the permit is already back");
+        assert_eq!(
+            requests.claim_approved_send("a", "a", None, "to", "other").unwrap(),
+            Claimed::OtherLetter,
+            "a different letter still does not take it"
+        );
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+
+        assert!(!requests.restore_unsent_permit("a", refusal + 1), "another refusal is not this permit");
+        requests.user_message_started("a");
+        assert!(!requests.restore_unsent_permit("a", refusal), "a review the user closed stays closed");
+    }
+
+    /// The permit is already spent when the notice fails. A denial in that window must stick:
+    /// `deny` sets `denied` and does not clear `approved`, so giving the permit back would send
+    /// the letter the user just refused.
+    #[test]
+    fn a_denial_before_the_save_failure_is_not_given_back() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        requests.deny(refusal).unwrap();
+        assert!(!requests.restore_unsent_permit("a", refusal), "a denial after the permit was spent is not undone");
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
     }
 
     /// Turning review off drops every approval and opens the reviews they closed, in one step. A review whose letter

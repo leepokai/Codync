@@ -217,8 +217,11 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
-        // The letter's hop stamp is for the other computer's guard. The sender resumes the count stored with the request.
-        let hops = waiter.hops;
+        // The stored count is the sender's chain. An approved letter is stamped 1, so its reply
+        // comes back near 1 and must not reset that chain. An ordinary reply can be ahead of the
+        // stored count: a session answer leaves the count unset and the network stamps the
+        // request's count plus one. Keep whichever is higher.
+        let hops = waiter.hops.max(m.hops);
         replied(hub, id, waiter, &m.body, status, hops, m.access);
         return Ok(());
     }
@@ -392,7 +395,7 @@ pub(super) async fn message(
             super::requests::Claimed::OtherLetter => {
                 bail!("this approval is for one refused letter, and this is not that letter")
             }
-            super::requests::Claimed::Ready(_) => {
+            super::requests::Claimed::Ready(refusal) => {
                 let _held = HeldSend::new(hub, &source.id);
                 let properties =
                     serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
@@ -400,7 +403,8 @@ pub(super) async fn message(
                 // The letter is stamped 1 so the other computer's guard accepts this one send.
                 // The waiter keeps `chain`: the reply must not start the sender again at hop 1.
                 let letter = Letter::new(from, to.address.clone(), message).hops(1);
-                return send(hub, &node, source, to, letter, hops_to_restore(true, chain, 1)).await;
+                return send(hub, &node, source, to, letter, hops_to_restore(true, chain, 1), Some((turn, refusal)))
+                    .await;
             }
             super::requests::Claimed::None => {}
         }
@@ -418,7 +422,7 @@ pub(super) async fn message(
     let _held = HeldSend::new(hub, &source.id);
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
     let letter = Letter::new(from, to.address.clone(), message).hops(hops);
-    send(hub, &node, source, to, letter, hops_to_restore(false, chain, hops)).await
+    send(hub, &node, source, to, letter, hops_to_restore(false, chain, hops), None).await
 }
 
 /// Hop count a reply must put the sender back on.
@@ -453,12 +457,24 @@ async fn send(
     to: &Target,
     letter: Letter,
     chain_hops: u8,
+    // Set only for an approved letter: `(turn, refusal)`. The permit is already spent. If the
+    // notice cannot be saved, nothing has been handed to the network, so the permit goes back.
+    // A later send error does not: the letter may already have gone.
+    unsent: Option<(&str, u64)>,
 ) -> Result<Value> {
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let (entry, heading) =
-        open_request(hub, source, &id, &address, &peer, &letter.body, OpenWait { session: None, chain_hops })?;
+        match open_request(hub, source, &id, &address, &peer, &letter.body, OpenWait { session: None, chain_hops }) {
+            Ok(opened) => opened,
+            Err(error) => {
+                if let Some((turn, refusal)) = unsent {
+                    hub.team.restore_unsent_permit(turn, refusal);
+                }
+                return Err(error);
+            }
+        };
     hub.waiting.wait_until(&id, wait_until(hub, to));
     let said = match node.send(letter).await {
         Ok(Sent::Delivered) => {
@@ -946,6 +962,55 @@ mod reply_restore_tests {
             _ => panic!("the reply should come back as a bot reply"),
         };
         assert_eq!(hops, 8, "a hops(1) stamp on the reply must not reset the sender's chain");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A session answer leaves its hop count unset. The network then stamps the request's count plus one.
+    /// That handoff has to reach the sender. Keeping only the stored count would let another send after the
+    /// reply had already arrived at 8.
+    #[tokio::test]
+    async fn an_ordinary_reply_keeps_a_higher_incoming_count() {
+        let dir = std::env::temp_dir().join(format!("codync-hop-reply-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Arc::new(Hub::new(
+            store,
+            "hop-reply".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).unwrap(),
+            "test".into(),
+            0,
+        ));
+        let source: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": &dir})).unwrap();
+        hub.store.save_bot(&source).unwrap();
+        let mut rx = hub.attach_bot_for_test("a");
+        open_request(
+            &hub,
+            &source,
+            "letter-7",
+            "other@desk",
+            "Other on desk",
+            "the next letter",
+            OpenWait { session: None, chain_hops: 7 },
+        )
+        .unwrap();
+        let message = Message {
+            id: "reply-7".into(),
+            from: Address { agent: "other".into(), computer: "desk".into() },
+            to: "a".into(),
+            body: "done".into(),
+            wake: true,
+            reply_to: Some("letter-7".into()),
+            hops: 8,
+            meta: Some(json!({"codync": "completed"})),
+            access: Access::Allow,
+        };
+        take(&hub, "net", &message).unwrap();
+        let hops = match rx.try_recv().expect("the reply reaches the sender") {
+            Cmd::BotReply(reply) => reply.hops(),
+            _ => panic!("the reply should come back as a bot reply"),
+        };
+        assert_eq!(hops, 8, "a reply stamped one past the request counts that handoff");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

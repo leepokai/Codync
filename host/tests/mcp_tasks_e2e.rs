@@ -54,7 +54,7 @@ impl Server {
 
     /// The next message the server writes.
     async fn read(&mut self) -> Value {
-        let line = tokio::time::timeout(Duration::from_secs(60), self.stdout.next_line())
+        let line = tokio::time::timeout(Duration::from_mins(1), self.stdout.next_line())
             .await
             .expect("the server answers in time")
             .expect("its stdout")

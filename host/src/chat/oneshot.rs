@@ -202,6 +202,12 @@ async fn job(
         reply(answer, out)
     }
     .await;
+    // A pause that began after this job was admitted leaves the job running (see the comment on its prompt write), but
+    // its answer is not the paused bot's: the generation moved, so nothing uses it. Callers already read `Paused` as
+    // "waits for the resume", and this makes that hold even when the resume finished before the answer did - a resume
+    // does not move the generation back.
+    let generation = hub.pause.generation(cfg.owner());
+    let result = if generation.blocked || generation.epoch != epoch { Err(anyhow::Error::new(Paused)) } else { result };
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
         forget(&acp, &cfg.id, &sid).await;
     }

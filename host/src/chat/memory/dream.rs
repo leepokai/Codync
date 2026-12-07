@@ -396,6 +396,9 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     if hub.paused(bot_id) {
         return Ok(Ran::Later);
     }
+    // The generation this plan is made under: the prompt write is admitted against it (`one_shot_on` reads its own
+    // when it starts, and this is what the plan's post-processing is admitted against too).
+    let epoch = hub.pause.epoch(bot_id);
     let raw = match oneshot::one_shot_on(hub, &job, &system, &material, model).await {
         Ok(raw) => raw,
         // A pause landed while the agent or its session was set up: nothing was spent, and the run waits for a
@@ -405,10 +408,11 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     };
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
     // The plan was made for a bot that has since been paused: it is not applied now, and the bookmark stays where it
-    // was so the same messages are read again after a resume. The ticket is taken against the generation now, so a
-    // pause that begins from here waits for the write it admits instead of racing it, and one already in flight
-    // refuses it.
-    let Some(_admitted) = hub.pause.admit_prompt(bot_id, hub.pause.epoch(bot_id)) else {
+    // was so the same messages are read again after a resume. The ticket is taken against the generation the plan was
+    // made under, not the one now: a pause and its resume that both finished while the job ran leave the generation
+    // moved, and the plan is the paused period's. A pause that begins from here waits for the write it admits instead
+    // of racing it, and one already in flight refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(bot_id, epoch) else {
         return Ok(Ran::Later);
     };
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);

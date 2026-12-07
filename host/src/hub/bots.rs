@@ -684,6 +684,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A dry run refuses what the save refuses: `check_config` runs `validate`, which turns down a group's pause, so a
+    /// manager's `validateOnly` does not report a save the save itself would turn down.
+    #[tokio::test]
+    async fn a_dry_run_refuses_a_groups_pause_as_the_save_does() {
+        let member = uuid::Uuid::new_v4().to_string();
+        let (hub, dir) = started(&[&member]);
+        let group: BotConfig = serde_json::from_value(json!({
+            "id": "g1", "name": "Crew", "kind": "group", "members": [member],
+        }))
+        .expect("group config");
+        hub.store.save_bot(&group).expect("save");
+        let error = hub.preview_update(&json!({"id": "g1", "paused": true})).expect_err("refused");
+        assert!(format!("{error}").contains("a group can't be paused"), "{error}");
+        // The same group previews a change that names no pause.
+        hub.preview_update(&json!({"id": "g1", "name": "Crew Two"})).expect("a name alone is fine");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A start waits for a pause transaction without holding `actors`. `update_bot` holds that transition and reaches
     /// `actors` through a member taken out of a group (`chats::forget` → `delete_bot`), so an actor started under
     /// `actors` waits for it in the opposite order and the two freeze every later bot update and routine delivery

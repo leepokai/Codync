@@ -896,6 +896,16 @@ mod tests {
         assert_eq!(requests.take_permit("a"), None, "and no permit was left behind");
     }
 
+    #[test]
+    fn a_paused_clarification_wake_clears_its_ask() {
+        let requests = Requests::default();
+        let refusal = requests.open_review("lead", 8, "text", "to").unwrap();
+        requests.ask(refusal).unwrap();
+        assert!(requests.ask(refusal).is_err(), "an outstanding clarification occupies the question slot");
+        requests.roll_back_unstarted(refusal, true);
+        requests.ask(refusal).expect("rollback must release the same question slot");
+    }
+
     /// Fix A, by refusal: one refusal's rollback must not open a later review of the same bot.
     #[test]
     fn a_rollback_by_refusal_leaves_another_review_of_the_same_bot_closed() {

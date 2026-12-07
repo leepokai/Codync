@@ -311,13 +311,16 @@ pub fn replace(hub: &Arc<Hub>, bot: &str, id: &str, brief: &str) -> Result<()> {
 /// Stops one of `bot`'s tasks, or every one that is working or waiting (`None`). What a thread already changed stays.
 pub fn stop(hub: &Arc<Hub>, bot: &str, id: Option<&str>) -> Result<()> {
     let stopped = tasks::change(hub, bot, |tasks| {
+        // An open plan named by its id stops too: between its turns it reads done, but it is still open.
+        let named = |i: &Task| id.is_some_and(|id| i.id == id);
+        let stoppable = |i: &Task| !i.status.ended() || (named(i) && super::plan::is_open(i));
         if let Some(id) = id
-            && find(tasks, id)?.status.ended()
+            && !stoppable(find(tasks, id)?)
         {
             bail!("that work has already ended");
         }
         let now = now_ms();
-        let live = tasks.iter_mut().filter(|i| !i.status.ended() && id.is_none_or(|id| i.id == id));
+        let live = tasks.iter_mut().filter(|i| stoppable(i) && (id.is_none() || named(i)));
         Ok(live
             .map(|task| {
                 let thread = task.thread.clone().filter(|_| task.status == Status::Working);

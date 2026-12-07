@@ -357,12 +357,33 @@ pub(super) fn status_fields(store: &Store, task: &Task, row: &mut Value) {
         return;
     }
     row["kind"] = "plan".into();
+    // Its turn ended but it waits on the user, who hasn't started work from it: open, not done.
+    if is_open(task) {
+        row["status"] = "open".into();
+    }
     if let Some(plan) = task.thread.as_deref().and_then(|thread| store.plan(thread, None).ok().flatten()) {
         row["planVersion"] = plan.version.into();
     }
     if !task.started.is_empty() {
         row["workStarted"] = json!(task.started);
     }
+}
+
+/// The bot's open plan threads among `shown` (working, waiting on the user, or open between turns), for its box
+/// summary: they take no seat, so they are named apart from its work.
+pub(super) fn summary_line(shown: &[tasks::Shown]) -> Option<String> {
+    let open: Vec<String> = shown
+        .iter()
+        .filter(|s| s.task.kind == Kind::Plan && (!s.status.ended() || is_open(&s.task)))
+        .map(|s| format!("\"{}\" ({})", s.task.title, s.task.id))
+        .collect();
+    (!open.is_empty()).then(|| {
+        format!(
+            "Plan threads open from the chat (no seat, they never report): {}. tell_thread reaches them; only the \
+             user starts work from a plan.",
+            open.join(", ")
+        )
+    })
 }
 
 /// Whether ended plan `task` is still kept for work started from it that `exists` (in its bot's box or archive).

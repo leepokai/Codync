@@ -183,7 +183,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and `chat_answered`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
-  A plan thread's row adds `kind: "plan"`, `planVersion` (its latest saved plan) and `workStarted` (the tasks started
+  A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
   from it) ([plan threads](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)).
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `usersNotes`, `chatPassedOn`, whole result,

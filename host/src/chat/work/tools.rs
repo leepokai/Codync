@@ -736,6 +736,29 @@ mod tests {
         assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Stopped);
     }
 
+    /// An open plan (its turn ended, no work started from it) reads open to the bot, its box summary names it apart
+    /// from the work, and `steer_task` stop ends it.
+    #[test]
+    fn an_open_plan_reads_open_and_stops() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let now = now_ms();
+        let tasks = json!([
+            {"id": "p1", "title": "Plan E2B", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+                "startedAt": 1, "endedAt": now, "thread": "thread-p", "kind": "plan", "source": {"kind": "user"}},
+        ]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let listed = call_now(&hub, "b1", "work_status", &json!({})).expect("listed");
+        assert_eq!(listed["tasks"][0]["status"], "open");
+        let cfg = hub.store.bot("b1").expect("read").expect("there").config;
+        let lines = tasks::lines(&hub, &cfg, "Your").expect("an open plan");
+        assert!(lines.starts_with("Plan threads open") && lines.contains("(p1)"), "{lines}");
+        call_now(&hub, "b1", "steer_task", &json!({"task": "p1", "how": "stop"})).expect("stopped");
+        assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Stopped);
+        assert!(tasks::lines(&hub, &cfg, "Your").is_none(), "a stopped plan is no longer open");
+    }
+
     /// #386, #617: work added from a report near the usage limit leaves the user one Continue notice a turn, as a
     /// paused `message_bot` does; far from it, a chain adds work however long it runs.
     #[tokio::test]

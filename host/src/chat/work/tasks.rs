@@ -969,14 +969,22 @@ pub(super) fn row(
 /// The box in a few lines: counts and the ceiling, then the live and waiting titles with their ids. None when
 /// nothing is live or waiting. `whose`: `Your` for the bot's own turns, `Its` for who asks about the bot (a call).
 pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
-    let live: Vec<Shown> = seen_by_bot(hub, cfg).into_iter().filter(|s| !s.status.ended()).collect();
+    let (plans, work): (Vec<Shown>, Vec<Shown>) =
+        seen_by_bot(hub, cfg).into_iter().partition(|s| s.task.kind == Kind::Plan);
+    let live: Vec<&Shown> = work.iter().filter(|s| !s.status.ended()).collect();
     let near_limit = live.iter().filter(|s| s.wait == Some(Wait::Usage)).count();
     let live: Vec<_> = live.iter().map(|s| (s.status, s.task.title.as_str(), s.task.id.as_str())).collect();
-    let mut text = summary(&live, cfg.max_threads, cfg.slow_near_limit, whose)?;
-    if near_limit > 0 {
+    let mut text = summary(&live, cfg.max_threads, cfg.slow_near_limit, whose);
+    if near_limit > 0
+        && let Some(text) = text.as_mut()
+    {
         let _ = write!(text, "\n{}", near_limit_line(near_limit, &guarded_name(hub, cfg), cfg));
     }
-    Some(text)
+    let plans = super::plan::summary_line(&plans);
+    match (text, plans) {
+        (Some(text), Some(plans)) => Some(format!("{text}\n{plans}")),
+        (text, plans) => text.or(plans),
+    }
 }
 
 /// The name of the agent whose usage limit holds `cfg`'s work back.

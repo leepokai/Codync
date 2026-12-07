@@ -287,8 +287,10 @@ A plan thread opens from the bot's chat (`/plan`, or the bot's `open_plan`), so 
 the user's: `Task::seen_by_bot` lets the bot's work tools reach it, where every other thread the user started stays
 theirs (`users`).
 
-- `work_status` lists it, with `kind: "plan"`, `planVersion` and `workStarted` on its row; `recall_task` finds it.
-  The box summary in the bot's instructions keeps to seated work.
+- `work_status` lists it, with `kind: "plan"`, `planVersion` and `workStarted` on its row; an open plan
+  (`plan::is_open`: its turn ended, no work started from it) reads `status: "open"`, not done. `recall_task` finds
+  it. The box summary in the bot's instructions counts only seated work and names the open plan threads on a line of
+  their own (`plan::summary_line`).
 - `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
   (every client quotes it as what the thread was told). The plan thread hears them with its own line
   (`prompts::relayed(text, plan)`): take them into account, go on planning, save again if the plan changes; never
@@ -297,7 +299,8 @@ theirs (`users`).
   (`Told::Reopened { plan: true }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come. A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
-  reason. Only the user starts work from its plan.
+  reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between
+  turns. Only the user starts work from its plan.
 - Analytics: `work_told` and `work_steered` (`by: bot`) carry `kind` (`work`, `plan`).
 
 ### Commands and cards in the host

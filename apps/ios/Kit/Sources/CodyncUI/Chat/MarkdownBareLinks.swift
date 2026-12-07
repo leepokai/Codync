@@ -25,10 +25,22 @@ enum MarkdownBareLinks {
         let boundaryValid: Bool
     }
 
+    /// Delimiter positions shared by every recursive scan. They are computed once, so a reply full
+    /// of unmatched brackets does not make every `[` walk the rest of the message again.
+    private struct ScanIndex {
+        let codeSpans: [Range<Int>]
+        let nextCloseBracket: [Int]
+        let nextCloseParen: [Int]
+        let nextOpenParen: [Int]
+        let nextWhitespace: [Int]
+        let nextQuote: [Int]
+        let nextApostrophe: [Int]
+    }
+
     /// The ranges of the bare web URLs inline Markdown source carries, in its own character indices.
     static func sourceLinks(in text: String) -> [Range<String.Index>] {
         let chars = Array(text)
-        return inlineBareSpans(in: chars, start: 0, end: chars.count, codeSpans: codeSpans(in: chars, end: chars.count))
+        return inlineBareSpans(in: chars, start: 0, end: chars.count, scanIndex: scanIndex(in: chars, end: chars.count))
             .filter { $0.usable }
             .map { text.index(text.startIndex, offsetBy: $0.range.lowerBound) ..< text.index(text.startIndex, offsetBy: $0.range.upperBound) }
     }
@@ -61,7 +73,7 @@ enum MarkdownBareLinks {
         let chars = Array(text)
         let base = protectionBase(in: chars)
         var protected = chars
-        for span in inlineBareSpans(in: chars, start: 0, end: chars.count, codeSpans: codeSpans(in: chars, end: chars.count))
+        for span in inlineBareSpans(in: chars, start: 0, end: chars.count, scanIndex: scanIndex(in: chars, end: chars.count))
         where span.protect && !isLinkDestination(chars, at: span.range.lowerBound) {
             // A glued ASCII candidate must not auto-link, but it is prose, not a URL: hiding only
             // its scheme leaves any Markdown later in that word available to the parser.
@@ -100,15 +112,15 @@ enum MarkdownBareLinks {
     /// Markdown construct that starts first wins; inside its content the scan recurses. This is
     /// what keeps closing emphasis outside the URL without guessing emphasis state character by
     /// character, while a URL outside emphasis keeps every marker it contains.
-    private static func inlineBareSpans(in chars: [Character], start: Int, end: Int, codeSpans: [Range<Int>]) -> [BareSpan] {
+    private static func inlineBareSpans(in chars: [Character], start: Int, end: Int, scanIndex: ScanIndex) -> [BareSpan] {
         var spans: [BareSpan] = []
         var index = start
         while index < end {
-            if let code = codeSpan(in: codeSpans, at: index) {
+            if let code = codeSpan(in: scanIndex.codeSpans, at: index) {
                 index = max(code.upperBound, index + 1)
                 continue
             }
-            if let close = markdownLinkEnd(in: chars, at: index, end: end, codeSpans: codeSpans) {
+            if let close = markdownLinkEnd(in: chars, at: index, end: end, scanIndex: scanIndex) {
                 index = close
                 continue
             }
@@ -116,8 +128,8 @@ enum MarkdownBareLinks {
                 index = close
                 continue
             }
-            if let emphasis = emphasisEnd(in: chars, at: index, end: end, codeSpans: codeSpans) {
-                spans.append(contentsOf: inlineBareSpans(in: chars, start: emphasis.contentStart, end: emphasis.closeStart, codeSpans: codeSpans))
+            if let emphasis = emphasisEnd(in: chars, at: index, end: end, codeSpans: scanIndex.codeSpans) {
+                spans.append(contentsOf: inlineBareSpans(in: chars, start: emphasis.contentStart, end: emphasis.closeStart, scanIndex: scanIndex))
                 index = emphasis.end
                 continue
             }
@@ -140,6 +152,64 @@ enum MarkdownBareLinks {
             index += 1
         }
         return spans
+    }
+
+    /// Builds the shared delimiter index in one forward and one backward pass. Positions inside
+    /// code spans or after an odd number of backslashes are not Markdown delimiters.
+    private static func scanIndex(in chars: [Character], end: Int) -> ScanIndex {
+        let codeSpans = codeSpans(in: chars, end: end)
+        var escaped = [Bool](repeating: false, count: end + 1)
+        var backslashes = 0
+        for index in 0 ..< end {
+            escaped[index] = backslashes % 2 == 1
+            if chars[index] == "\\" { backslashes += 1 } else { backslashes = 0 }
+        }
+        var nextCloseBracket = [Int](repeating: end, count: end + 1)
+        var nextCloseParen = [Int](repeating: end, count: end + 1)
+        var nextOpenParen = [Int](repeating: end, count: end + 1)
+        var nextWhitespace = [Int](repeating: end, count: end + 1)
+        var nextQuote = [Int](repeating: end, count: end + 1)
+        var nextApostrophe = [Int](repeating: end, count: end + 1)
+        var closeBracket = end
+        var closeParen = end
+        var openParen = end
+        var whitespace = end
+        var quote = end
+        var apostrophe = end
+        if end > 0 {
+            for index in stride(from: end - 1, through: 0, by: -1) {
+                nextCloseBracket[index] = closeBracket
+                nextCloseParen[index] = closeParen
+                nextOpenParen[index] = openParen
+                nextWhitespace[index] = whitespace
+                nextQuote[index] = quote
+                nextApostrophe[index] = apostrophe
+                guard codeSpan(in: codeSpans, at: index) == nil else { continue }
+                if chars[index].isWhitespace { whitespace = index }
+                guard !escaped[index] else { continue }
+                switch chars[index] {
+                case "]": closeBracket = index
+                case ")": closeParen = index
+                case "(": openParen = index
+                case "\"": quote = index
+                case "'": apostrophe = index
+                default: break
+                }
+            }
+        }
+        return ScanIndex(
+            codeSpans: codeSpans,
+            nextCloseBracket: nextCloseBracket,
+            nextCloseParen: nextCloseParen,
+            nextOpenParen: nextOpenParen,
+            nextWhitespace: nextWhitespace,
+            nextQuote: nextQuote,
+            nextApostrophe: nextApostrophe
+        )
+    }
+
+    private static func next(_ positions: [Int], at index: Int) -> Int {
+        index < positions.count ? positions[index] : (positions.last ?? 0)
     }
 
     /// Every closed backtick span in the source. Code is tokenized before emphasis, as on the
@@ -194,33 +264,79 @@ enum MarkdownBareLinks {
         return nil
     }
 
-    /// The end of the desktop parser's inline-link shape, `[label](destination)` with a nonspace
-    /// destination. The whole construct is opaque to bare-link scanning, label included.
-    private static func markdownLinkEnd(in chars: [Character], at index: Int, end: Int, codeSpans: [Range<Int>]) -> Int? {
+    /// The end of an inline link, including Markdown's optional title forms. The whole
+    /// construct is opaque to bare-link scanning, label and destination included, so protecting
+    /// a bare-looking URL can never hide the `](` boundary that makes the link itself parse.
+    private static func markdownLinkEnd(in chars: [Character], at index: Int, end: Int, scanIndex: ScanIndex) -> Int? {
         guard index < end, chars[index] == "[", !escaped(in: chars, at: index) else { return nil }
-        var close = index + 1
-        while close < end {
-            if let code = codeSpan(in: codeSpans, at: close) {
-                close = code.upperBound
-                continue
-            }
-            if chars[close] == "]", !escaped(in: chars, at: close) { break }
-            close += 1
+        let close = next(scanIndex.nextCloseBracket, at: index + 1)
+        guard close < end, close > index + 1, close + 1 < end, chars[close + 1] == "(" else { return nil }
+        var cursor = close + 2
+        while cursor < end, chars[cursor].isWhitespace { cursor += 1 }
+
+        // An empty destination is legal (`[label]()`), and a whitespace-separated title may follow it.
+        if cursor < end, chars[cursor] == ")" {
+            return cursor + 1
         }
-        guard close > index + 1, close + 1 < end, chars[close + 1] == "(" else { return nil }
-        let destinationStart = close + 2
-        var destinationEnd = destinationStart
-        while destinationEnd < end {
-            if let code = codeSpan(in: codeSpans, at: destinationEnd) {
-                destinationEnd = code.upperBound
-                continue
+        if cursor < end, chars[cursor] == "<" {
+            var after = cursor + 1
+            while after < end {
+                if chars[after] == ">", !escaped(in: chars, at: after) { break }
+                if chars[after].isWhitespace { return nil }
+                after += 1
             }
-            if chars[destinationEnd] == ")", !escaped(in: chars, at: destinationEnd) { break }
-            destinationEnd += 1
+            guard after < end, after > cursor + 1 else { return nil }
+            cursor = after + 1
+        } else {
+            // The common destination has neither whitespace nor parentheses: jump straight to its end.
+            let whitespace = next(scanIndex.nextWhitespace, at: cursor)
+            let closeParen = next(scanIndex.nextCloseParen, at: cursor)
+            let openParen = next(scanIndex.nextOpenParen, at: cursor)
+            let simpleEnd = min(whitespace, closeParen, end)
+            if openParen >= simpleEnd {
+                cursor = simpleEnd
+            } else {
+                var depth = 0
+                while cursor < end {
+                    if let code = codeSpan(in: scanIndex.codeSpans, at: cursor) {
+                        cursor = code.upperBound
+                        continue
+                    }
+                    let character = chars[cursor]
+                    if character.isWhitespace { break }
+                    if character == ")", !escaped(in: chars, at: cursor) {
+                        if depth == 0 { break }
+                        depth -= 1
+                    } else if character == "(", !escaped(in: chars, at: cursor) {
+                        depth += 1
+                    }
+                    cursor += 1
+                }
+                guard depth == 0 else { return nil }
+            }
         }
-        guard destinationEnd < end, destinationEnd > destinationStart else { return nil }
-        guard !chars[destinationStart ..< destinationEnd].contains(where: { $0.isWhitespace }) else { return nil }
-        return destinationEnd + 1
+
+        let whitespaceStart = cursor
+        while cursor < end, chars[cursor].isWhitespace { cursor += 1 }
+        if cursor < end, chars[cursor] == ")", !escaped(in: chars, at: cursor) { return cursor + 1 }
+        guard cursor > whitespaceStart, cursor < end else { return nil }
+
+        if chars[cursor] == "\"" || chars[cursor] == "'" {
+            let marker = chars[cursor]
+            let closing = next(marker == "\"" ? scanIndex.nextQuote : scanIndex.nextApostrophe, at: cursor + 1)
+            guard closing < end, closing > cursor + 1 else { return nil }
+            cursor = closing + 1
+        } else if chars[cursor] == "(" {
+            let closing = next(scanIndex.nextCloseParen, at: cursor + 1)
+            let nested = next(scanIndex.nextOpenParen, at: cursor + 1)
+            guard closing < end, closing > cursor + 1, nested >= closing else { return nil }
+            cursor = closing + 1
+        } else {
+            return nil
+        }
+        while cursor < end, chars[cursor].isWhitespace { cursor += 1 }
+        guard cursor < end, chars[cursor] == ")", !escaped(in: chars, at: cursor) else { return nil }
+        return cursor + 1
     }
 
     /// The end of an autolink such as `<https://a.dev>`, whose destination Markdown handles itself.

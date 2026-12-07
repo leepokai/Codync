@@ -456,6 +456,18 @@ fn reason_of(message: &str) -> &'static str {
         ("quota", &["quota", "usage limit", "credit balance", "billing", "insufficient", "402"]),
         ("overloaded", &["overloaded", "529", "503", "unavailable", "capacity"]),
         ("context", &["context length", "context window", "maximum context", "too long", "token limit"]),
+        // Gemini rejects an MCP array schema with no `items` ("triggers.items: missing field" from `agy acp`);
+        // the host now fills it before the list leaves, so a count here shows the upstream rejection returning.
+        (
+            "mcp_array_items",
+            &[
+                "items: missing field",
+                r#"items": missing field"#,
+                "missing items",
+                "missing `items`",
+                "array without items",
+            ],
+        ),
         // Before `network`: an agent whose own connection went to the user's proxy ("connecting through a SOCKS
         // proxy requires python-socks").
         ("proxy", &["proxy"]),
@@ -602,6 +614,11 @@ mod tests {
         assert_eq!(reason_of("Internal error (connecting through a SOCKS proxy requires python-socks)"), "proxy");
         assert_eq!(reason_of("prompt is too long: 210000 tokens"), "context");
         assert_eq!(reason_of("prompt is too long: 205290 tokens > 200000 maximum"), "context", "529 inside a count");
+        assert_eq!(reason_of("triggers.items: missing field"), "mcp_array_items");
+        assert_eq!(reason_of(r#"400 Invalid arguments: "triggers.items: missing field""#), "mcp_array_items");
+        assert_eq!(reason_of("schema error: array without items"), "mcp_array_items");
+        assert_eq!(reason_of("missing field `name`"), "unknown");
+        assert_eq!(reason_of("Invalid argument: model: missing field"), "model");
         assert_eq!(reason_of("Error 503 Service Unavailable"), "overloaded");
         assert_eq!(reason_of("Model not found: openai/gpt-x"), "model");
         assert_eq!(reason_of("fetch failed (ECONNRESET)"), "network");

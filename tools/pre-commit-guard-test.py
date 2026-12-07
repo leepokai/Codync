@@ -660,6 +660,38 @@ def surviving_check_keeps_the_snapshot_lock(base):
                 pass
 
 
+def failed_check_keeps_its_stderr(base):
+    """A host check that fails after the snapshot copy still prints its error, and still blocks the commit."""
+    repo = hook_fixture(base / "stderr")
+    source = repo / "host" / "src" / "a.rs"
+    source.parent.mkdir(parents=True)
+    source.write_text("fn a() {}\n")
+    git(repo, "add", "host/src/a.rs")
+    bindir = base / "stderr-bin"
+    bindir.mkdir()
+    (bindir / "cargo").write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        'if [ "${1:-}" = "nextest" ] && [ "${2:-}" = "--version" ]; then\n'
+        '    echo "cargo-nextest 0.0.0-test"\n'
+        "    exit 0\n"
+        "fi\n"
+        'echo "host check failed: snapshot stderr" >&2\n'
+        "exit 1\n"
+    )
+    (bindir / "cargo").chmod(0o755)
+    env = without_git_env()
+    env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    env["LINT_LOG"] = str(base / "stderr-lint")
+    env["LINT_EXIT"] = "0"
+    env["PRECOMMIT_LOCK_STATUS"] = str(base / "stderr-status")
+    proc = subprocess.run(
+        ["sh", str(repo / ".githooks" / "pre-commit")], cwd=repo, env=env,
+        text=True, capture_output=True, timeout=30)
+    assert proc.returncode != 0, proc.stdout
+    assert "host check failed: snapshot stderr" in proc.stderr, proc.stderr
+
+
 def lock_helper_must_start(base):
     repo = init_repo(base / "helper")
     # An empty directory, not /bin. On Linux /bin is often /usr/bin, which still contains perl.
@@ -694,6 +726,7 @@ def main():
         cloud_tools_file_busts_the_host_cache(base)
         check_does_not_keep_the_queue_lock(base)
         surviving_check_keeps_the_snapshot_lock(base)
+        failed_check_keeps_its_stderr(base)
         queue_cases(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)

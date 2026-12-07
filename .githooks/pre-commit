@@ -178,7 +178,9 @@ snapshot_run() {
         set -e
         snapshot_status=1
     fi
-    exec 7>&- 2>/dev/null || true
+    # Close the fifo only. exec with no command applies every redirection to this shell,
+    # so sending stderr to /dev/null here would hide the host and Android check errors.
+    exec 7>&- || true
     rm -rf "$snapshot_tmp"
     return "$snapshot_status"
 }

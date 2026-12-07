@@ -48,6 +48,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Thread 的選擇卡片在等你時，可以直接在聊天裡告訴 bot 你的答案（例如「照建議」「1 照建議，2 改成…」）或請它代答：bot 會替你回答那張卡片，thread 在原本的 session 繼續做，卡片顯示你的選擇並標示「已代你回答」。只有你的訊息這樣說時它才會代答，核准和登入卡片仍要你自己按。
 - Codync Cloud 新增 E2B 供應商。每個供應商的「新雲端電腦」的命名步驟會列出你帳號裡已有的機器，按 + 就照原樣加進 Codync；上面已有的 Codync 會把 bot 搬過來。這樣加入的電腦刪除時只會移出 Codync，機器留在你的供應商帳號。
 - Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
+
 ### en-US
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
 - Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.

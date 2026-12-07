@@ -670,7 +670,7 @@ export class BotStore extends BotSync {
   }
 
   /** A memory setting of the bot's: Codync's own memory, remembering the person, or how dreaming runs. */
-  setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamModel' | 'dreamIdleMinutes' | 'dreamBatch'>) {
+  setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamAgent' | 'dreamModelRule' | 'dreamModels' | 'dreamIdleMinutes' | 'dreamBatch'>) {
     this.patchBot(bot, patch)
   }
 

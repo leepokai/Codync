@@ -92,10 +92,12 @@ internal object SlashCommands {
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
      * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's, and
      * [planThreads] whether it opens plan threads (`hello.planThreads`). Mid-text ([place]), only the skills (the agent's too,
-     * under its heading), and none on a host that reads a skill only at a message's start.
+     * under its heading), and none on a host that reads a skill only at a message's start. [inThread]: a task's thread, where
+     * Codync's own commands (`/side`, `/new`, `/plan`, the bot's own chat's) don't run, so only the skills and the agent's commands
+     * are there (the desktop's `chatCommands`).
      */
     fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null,
-        place: SlashPlace = SlashPlace.WholeDraft, planThreads: Boolean = false): List<SlashCommand> {
+        place: SlashPlace = SlashPlace.WholeDraft, planThreads: Boolean = false, inThread: Boolean = false): List<SlashCommand> {
         val group = bot.kind == "group"
         val owners = if (group) members else listOf(bot)
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, it.id) }
@@ -108,7 +110,7 @@ internal object SlashCommands {
         if (place == SlashPlace.MidText) {
             return if (readsMidText(hostVersion)) own.filter(matches) + agent.filter { it.isSkill } else emptyList()
         }
-        return (builtIn(bot, hostVersion, planThreads) + own).filter(matches) + agent
+        return ((if (inThread) emptyList() else builtIn(bot, hostVersion, planThreads)) + own).filter(matches) + agent
     }
 
     /** The list in runs by where each command comes from: Codync (a null agent), or the agent that lists it (iOS `groups`). */
@@ -132,9 +134,11 @@ internal object SlashCommands {
     /** Whether the computer's host reads a skill later in a message (an unknown version is taken as current). */
     fun readsMidText(hostVersion: String?): Boolean = hostVersion == null || !AppVersion.isBelow(hostVersion, MID_TEXT_SKILL_HOST)
 
-    /** Every command that can start a message to [bot] (its `/` list, unfiltered): what a capsule may stand for (iOS `all`). */
-    fun all(bot: Bot, state: AppState): List<SlashCommand> =
-        list(bot, "", state.plugins?.skills.orEmpty(), bot.memberBots(state.bots), state.hello?.text("version"), planThreads = state.planThreads)
+    /** Every command that can start a message to [bot] (its `/` list, unfiltered; [inThread], its threads'): what a capsule may stand
+     *  for (iOS `all`). */
+    fun all(bot: Bot, state: AppState, inThread: Boolean = false): List<SlashCommand> =
+        list(bot, "", state.plugins?.skills.orEmpty(), bot.memberBots(state.bots), state.hello?.text("version"), planThreads = state.planThreads,
+            inThread = inThread)
 
     /**
      * The `/<name>` words of [text] drawn as capsules (the desktop's `draftPieces`, the host's `asked_ids`; iOS `capsuleWords`): each

@@ -38,6 +38,11 @@ sessions, say), "This bot" has a second switch, "Codync's memory" (`codyncMemory
 - **Switching restarts the agent** before its next turn (it resumes its session where it can) and tells the open
   sessions what changed.
 - **Nothing is deleted.** Codync's memory files stay; turning it back on brings them back.
+- **Both on asks first.** Turning on whichever leaves both memories on asks in a dialog on every client (remembered
+  twice, they can disagree, both take context, Codync's edits don't reach the harness's); while both are on a line
+  under "Codync's memory" says so.
+- **"Remember things about you" holds for either.** With Codync's memory off the instructions still carry its
+  work-only line (`chat::memory::work_only`), so the harness's own memory is told the same.
 
 Not done from the first draft: keeping `search_history` alone (the whole server goes), a fresh conversation on the
 switch, and moving dreaming's bookmark past the time without it.

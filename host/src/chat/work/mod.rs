@@ -55,10 +55,10 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, FromGroup, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
-    working_threads,
+    Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
+    wire, working_threads,
 };
-pub use tasks::{thread_of_task, thread_works};
+pub use tasks::{task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
@@ -782,6 +782,11 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         "source": task.source.kind(), "worktree": task.worktree.is_some(),
         "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(), "fromGroup": task.chat.group().is_some(),
     });
+    // A plan whose turn ended with no work started from it stays open (`planOpen`); a plan ended done without it is
+    // the bug of a plan thread moving to Done before the user started it.
+    if plan::is_open(task) {
+        properties["planOpen"] = true.into();
+    }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
     }
@@ -872,7 +877,8 @@ pub fn forget(hub: &Hub, bot: &str) {
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
-        let old = |i: &Task| i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        // An open plan stays until the user starts work from it or ends it.
+        let old = |i: &Task| !plan::is_open(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
         if !tasks.iter().any(old) {
             return Ok(());
         }

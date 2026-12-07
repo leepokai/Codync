@@ -1,5 +1,6 @@
 # Starts the Dev app again, which lands on the bot list: the way back from a chat that works the same on both phones.
-# Waits for the bot a flow's helper script left in `output.bot`.
+# Waits for the bot a flow's helper script left in `output.bot` (up to a minute: the launch splash and an animated row
+# make Android's screen slow to read while the app reconnects).
 appId: com.pokai.Codync.ios.dev
 ---
 - runFlow:
@@ -18,4 +19,4 @@ appId: com.pokai.Codync.ios.dev
           appId: com.pokai.Codync.android.dev
 - extendedWaitUntil:
     visible: "${output.bot.name}.*"
-    timeout: 20000
+    timeout: 60000

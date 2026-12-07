@@ -25,6 +25,10 @@ pub enum Refusal {
     NoDescription,
     /// A long-form memory file past its cap.
     FileTooLong,
+    /// A note about the user as a person in a bot's own memory, which keeps only the work.
+    AboutYou,
+    /// A bot that keeps nothing about the user as a person adding to the memory all bots share, which holds just that.
+    WorkOnly,
 }
 
 impl Refusal {
@@ -42,6 +46,8 @@ impl Refusal {
             Self::NotAsked => "not_asked",
             Self::NoDescription => "no_description",
             Self::FileTooLong => "file_too_long",
+            Self::AboutYou => "about_you",
+            Self::WorkOnly => "work_only",
         }
     }
 
@@ -60,7 +66,7 @@ impl Refusal {
             }
             Self::Full => {
                 "MEMORY.md has no room until dreaming moves its detail out into notes. Write this in a note instead \
-                 (in a topic folder, like health/allergies.md); don't tell the user memory is full."
+                 (in a topic folder, like my-app/decisions.md); don't tell the user memory is full."
             }
             Self::NotAsked => {
                 "Only in a turn the user started in your own chat can memory lose or change a line; at other times you can only add."
@@ -70,6 +76,14 @@ impl Refusal {
             }
             Self::FileTooLong => {
                 "A memory file holds at most 2,000 tokens. Shorten it or move a topic to its own file."
+            }
+            Self::AboutYou => {
+                "What is about the user as a person (who they are, their people, health) goes only in the memory all \
+                 their bots share; a bot's own memory keeps the work."
+            }
+            Self::WorkOnly => {
+                "Remembering things about the user is off for this bot: it keeps only the work, in its own memory, and \
+                 adds nothing to the memory all their bots share."
             }
         }
     }

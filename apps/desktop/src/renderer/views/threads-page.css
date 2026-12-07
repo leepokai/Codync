@@ -32,9 +32,9 @@
 .thread-group-rows .thread-row {
   padding-left: 30px;
 }
-/* A group's plan threads, apart below its other threads under a small Plans label (ThreadsPage's groupRows). */
+/* A group's plan threads, first and apart above its other threads under a small Plans label (ThreadsPage's groupRows). */
 .thread-plans {
-  margin-top: 6px;
+  margin-bottom: 6px;
 }
 .thread-plans-label {
   display: block;

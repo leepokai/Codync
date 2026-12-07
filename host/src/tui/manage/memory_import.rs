@@ -103,7 +103,7 @@ impl App {
     }
 
     pub(in crate::tui) fn import_sources(&mut self, bot: &str, v: &Value) {
-        let remembers = self.bots.get(bot).is_none_or(|b| b.remember_person);
+        let remembers = self.bots.get(bot).is_none_or(|b| b.remembering_person);
         for o in &mut self.overlays {
             if let Overlay::Memory(m) = o
                 && m.bot == bot

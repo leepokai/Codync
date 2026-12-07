@@ -230,6 +230,10 @@ pub enum Reported {
         ask: Option<u8>,
         opened: bool,
     },
+    /// `confirmed`: the user went on to keep both memories on; false, they kept one.
+    MemoryBothOnAnswered {
+        confirmed: bool,
+    },
     WhatsNewShown,
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
@@ -295,6 +299,11 @@ pub enum Reported {
     SkillChipRemoved {
         place: ChipPlace,
     },
+    /// A sent message that starts with a `/command` found no bot to read its commands from: its bubble drew them as
+    /// plain text. Where the bubble was (`chat` | `thread`); never the text.
+    CommandBubbleUnresolved {
+        r#where: BubblePlace,
+    },
     DesktopNotificationOpened {
         kind: AlertKind,
     },
@@ -329,6 +338,16 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a message's bubble was drawn (`Reported::CommandBubbleUnresolved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BubblePlace {
+    Chat,
+    Thread,
     #[serde(other)]
     Other,
 }
@@ -1030,6 +1049,10 @@ mod tests {
                 json!({"event": "kofi_invite_answered", "app": "desktop", "ask": 1, "opened": false}),
                 Event::KofiInviteAnswered,
             ),
+            (
+                json!({"event": "memory_both_on_answered", "app": "tui", "confirmed": false}),
+                Event::MemoryBothOnAnswered,
+            ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
@@ -1061,6 +1084,10 @@ mod tests {
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
+                Event::CommandBubbleUnresolved,
+            ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

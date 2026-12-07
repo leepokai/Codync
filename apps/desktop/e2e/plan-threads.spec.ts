@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, openDetails, openPage, withPrefs, workBot } from './sandbox.ts'
 
 // Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
 // the chat (the Threads page has it too),
@@ -10,7 +10,7 @@ import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
 // `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans on a throwaway copy (`hold: copy`).
 
-interface Row { id: string; title: string; kind?: string; status: string; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
+interface Row { id: string; title: string; kind?: string; status: string; planOpen?: boolean; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
 const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'
 
 test('a plan opened with /plan shows its plan beside it, reads only, and its start card starts linked work', async () => {
@@ -38,6 +38,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await page.locator('.work-capsule .work-capsule-open').click()
     const details = page.locator('.details-panel')
     const threads = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Threads$/ }) })
+    // Its start card is open, so it reads needsYou and lists once (never also as an open plan).
+    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic })).toHaveCount(1)
     await expect(threads.locator('.work-row[data-work-status]', { hasText: topic }).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
 
     // The notice opens the plan thread in the panel beside the chat, as its tab: the window stays on Bots.
@@ -91,15 +93,29 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     try {
       const section = page.locator('aside.sidebar').getByRole('group', { name, exact: true })
       await expect.poll(async () => (await work()).find((t) => t.title === 'Second PLAN:save')?.kind).toBe('plan')
-      // Grouped by bot, both plans are under their bot, apart below its other threads under Plans, unmarked there.
+      // Its turn ends with no work started from it: it stays open (Planning), never done.
+      await expect.poll(async () => (await work()).find((t) => t.title === 'Second PLAN:save')?.planOpen).toBe(true)
+      // Grouped by bot, both plans are under their bot, apart above its other threads under Plans, unmarked there.
       const plans = section.getByRole('group', { name: 'Plans', exact: true })
-      await expect(plans.locator('.thread-row', { hasText: 'Second PLAN:save' })).toBeVisible()
+      const second = plans.locator('.thread-row', { hasText: 'Second PLAN:save' })
+      await expect(second).toBeVisible()
       await expect(plans.locator('.thread-row', { hasText: topic })).toBeVisible()
       await expect(plans.locator('[title="Plan"]')).toHaveCount(0)
-      await expect(section.locator('.thread-group-rows > .thread-item .thread-row', { hasText: 'Fix the login' })).toBeVisible()
+      const fix = section.locator('.thread-group-rows > .thread-item .thread-row', { hasText: 'Fix the login' })
+      await expect(fix).toBeVisible()
+      const above = await plans.evaluate((p, row) => (p.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, await fix.elementHandle())
+      expect(above, 'the Plans section comes before the bot\'s other threads').toBe(true)
+      await expect(page.locator('section[aria-label="Recent"] .thread-row', { hasText: 'Second PLAN:save' })).toHaveCount(0)
     } finally {
       await restore()
     }
+    // The bot's Details keep the open plan once in Threads' dashed card, reading Planning.
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+    const panel = await openDetails(page, 'Details')
+    const open = panel.locator('.details-section .outlined-card.dashed .work-row[data-work-status]', { hasText: 'Second PLAN:save' })
+    await expect(open).toHaveCount(1)
+    await expect(open).toContainText('Planning')
   } finally {
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})

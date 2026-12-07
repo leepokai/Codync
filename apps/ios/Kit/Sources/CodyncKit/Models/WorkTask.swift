@@ -322,6 +322,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var hold: PlanHold?
     /// A plan's start card is open (its status then reads `needsYou`).
     public var startCard: Bool
+    /// A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`).
+    public var planOpen: Bool
 
     /// Its thread on a fallback, for its message box's ↪, dot and status row, and its row's ↪; nil on the head.
     public var fallbackRun: FallbackRun? {
@@ -349,7 +351,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
                 planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                startCard: Bool = false) {
+                startCard: Bool = false, planOpen: Bool = false) {
         self.id = id
         self.title = title
         self.status = status
@@ -389,6 +391,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.fromPlan = fromPlan
         self.hold = hold
         self.startCard = startCard
+        self.planOpen = planOpen
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -440,6 +443,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
         hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
         startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
+        planOpen = (try? c.decodeIfPresent(Bool.self, forKey: .planOpen)).flatMap { $0 } ?? false
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
@@ -538,7 +542,8 @@ public extension WorkTask {
 
     /// How an ended task ended: what it reported, else the status in words.
     func endLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        status == .done || result.isEmpty ? tr(status.word) : result
+        if planOpen { return tr(Self.planOpenLine) }
+        return status == .done || result.isEmpty ? tr(status.word) : result
     }
 
     /// A task's second line: why it waits, what its thread does, or how it ended.
@@ -600,13 +605,16 @@ public struct WorkSections: Equatable, Sendable {
     public var working: [WorkTask]
     public var waiting: [WorkTask]
     public var recent: [WorkTask]
+    /// Plans not started yet: they stay in Threads' second card, after `live`'s rows, never in Recent.
+    public var openPlans: [WorkTask]
 
     /// Each group keeps the order the host sent.
     public init(_ tasks: [WorkTask]) {
         needsYou = tasks.filter { $0.status == .needsYou }
         working = tasks.filter { $0.status == .working }
         waiting = tasks.filter { $0.status == .waiting }
-        recent = tasks.filter(\.status.hasEnded)
+        recent = tasks.filter { $0.status.hasEnded && !$0.planOpen }
+        openPlans = tasks.filter(\.planOpen)
     }
 
     /// The tasks a thread has now: each has one of the bot's threads.
@@ -614,8 +622,8 @@ public struct WorkSections: Equatable, Sendable {
     /// The live tasks in the bot's seats, in `live`'s order: Threads' first card, with its free seats.
     public var seated: [WorkTask] { live.filter(\.takesSeat) }
     /// The live tasks that take no seat, as the host says (one the user or an outside app started), in `live`'s
-    /// order: Threads' second card, rows outside the limit, with the bot's group chats.
-    public var outside: [WorkTask] { live.filter { !$0.takesSeat } }
+    /// order, then `openPlans`: Threads' second card, rows outside the limit, with the bot's group chats.
+    public var outside: [WorkTask] { live.filter { !$0.takesSeat } + openPlans }
     /// Nothing live or waiting: no capsule.
     public var isIdle: Bool { live.isEmpty && waiting.isEmpty }
     /// The one working task with nothing else going on: the capsule says what it does, and since when.
@@ -827,11 +835,12 @@ public struct TaskRef: Codable, Hashable, Sendable {
 }
 
 public extension Entry {
-    /// What a card asks: an approval's title, a choice's question, the agent a sign-in waits on.
+    /// What a card asks: an approval's tool sentence or title, a choice's question, the agent a sign-in waits on.
     var ask: String? {
         if let request = data.connectionRequest {
             return L10n.fill(L10n.tr("Needs {agent} sign-in"), ["agent": request.title])
         }
+        if let tool = data.tool, !tool.title.isEmpty { return L10n.tr(tool.title) }
         return data.title ?? data.question
     }
 

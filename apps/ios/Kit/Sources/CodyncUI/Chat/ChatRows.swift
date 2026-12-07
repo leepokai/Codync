@@ -215,7 +215,7 @@ struct UserBubble: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
-                    let commands = SlashCommands.all(for: entry.botId, in: model)
+                    let commands = SlashCommands.sent(entry, in: thread, model: model)
                     let marks = SlashCommands.capsuleWords(text, commands: commands,
                                                            later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
                     if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
@@ -233,7 +233,19 @@ struct UserBubble: View {
                 .padding(.vertical, 10)
                 .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
+                .task(id: entry.id) { reportUnresolved() }
     }
+
+    /// A command with no bot to read it from shows as text: what this bubble once did in a thread. Counted once per
+    /// message, so a later version shows whether it still happens.
+    private func reportUnresolved() {
+        guard entry.data.text?.hasPrefix("/") == true, model.bots[SlashCommands.botId(of: entry, in: thread)] == nil,
+              Self.unresolvedReported.insert(entry.id).inserted else { return }
+        Analytics.shared.capture(.commandBubbleUnresolved(thread == nil ? .chat : .thread))
+    }
+
+    /// The messages `commandBubbleUnresolved` went for this run: a lazy row's task runs again as it scrolls back into view.
+    @MainActor private static var unresolvedReported: Set<String> = []
 
     /// The text, a skill it names later on (`marks`, character offsets) set off on the capsule's fill.
     private func words(_ text: String, marks: [Range<Int>] = []) -> some View {

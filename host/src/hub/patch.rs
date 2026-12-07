@@ -52,11 +52,6 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
-    // Dreaming's Auto comes as no model or an empty one (the phones send `""`): kept as none. A model picked for
-    // one agent or login goes back to Auto on another, which may not have it.
-    let moved = (cfg.backend != stored.backend || cfg.login_profile != stored.login_profile)
-        && patch.get("dreamModel").is_none();
-    cfg.dream_model = cfg.dream_model.take().filter(|m| !moved && !m.trim().is_empty());
     // An older app sends the bool it knows: on keeps Always, off is Off.
     if patch.get("worktreeMode").is_none()
         && let Some(on) = patch.get("threadWorktrees").and_then(Value::as_bool)
@@ -88,20 +83,25 @@ mod tests {
     }
 
     #[test]
-    fn a_null_dream_model_is_auto_again() {
-        let stored: BotConfig = serde_json::from_value(
-            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "dreamModel": "sonnet"}),
-        )
+    fn dreamings_settings_stay_when_the_bot_changes_agent() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"},
+            "dreamModelRule": "perAgent", "dreamModels": {"claude": "sonnet", "codex": "gpt-6-luna"}}))
         .expect("a bot config");
-        let model = |patch| patched(&stored, &patch).expect("a valid patch").dream_model;
-        assert_eq!(model(json!({"dreamBatch": 5})).as_deref(), Some("sonnet"), "left out: kept");
-        assert_eq!(model(json!({"dreamModel": null})), None, "the desktop's Auto");
-        assert_eq!(model(json!({"dreamModel": ""})), None, "the phones' Auto");
-        assert_eq!(model(json!({"backend": "codex"})), None, "another agent goes back to Auto");
-        assert_eq!(model(json!({"loginProfile": "work"})), None, "another login too");
-        let default: BotConfig =
-            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp"})).expect("a bot");
-        assert!(default.dream_model.is_none());
+        let moved = patched(&stored, &json!({"backend": "gemini", "loginProfile": "work"})).expect("a valid patch");
+        assert_eq!(moved.dream_agent, stored.dream_agent);
+        assert_eq!(moved.dream_model_rule, crate::store::DreamModelRule::PerAgent);
+        assert_eq!(moved.dream_models, stored.dream_models);
+        let follows = patched(&stored, &json!({"dreamAgent": null})).expect("a valid patch");
+        assert!(follows.dream_agent.is_none(), "null: the bot's own agent again");
+        let one = patched(&stored, &json!({"dreamModels": {"codex": "gpt-6-sol"}})).expect("a valid patch");
+        assert_eq!(one.dream_models.len(), 1, "the map sent is the whole map");
+        let default: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "dreamModelRule": null, "dreamModel": "sonnet"}),
+        )
+        .expect("a bot with an unknown key and a null rule");
+        assert_eq!(default.dream_model_rule, crate::store::DreamModelRule::Cheapest);
+        assert!(default.dream_agent.is_none() && default.dream_models.is_empty());
     }
 
     #[test]

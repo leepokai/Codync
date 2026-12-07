@@ -139,7 +139,11 @@ struct BotSettingsForm: View {
                               withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
                           }))
                 if draft.threadAgent != nil {
-                    ThreadsAgentRow(draft: $draft, bot: bot)
+                    // Nothing is set once Thread settings is off.
+                    AgentStepRow(title: "Threads' agent",
+                                 agent: Binding(get: { draft.threadAgent ?? BotFallback(backend: "") },
+                                                set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
+                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) })
                     FallbackList(draft: $draft, bot: bot, threads: true)
                 }
             }

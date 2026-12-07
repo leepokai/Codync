@@ -75,5 +75,6 @@ fun memoryImportGroups(notes: List<MemoryImportNote>): List<Pair<String, List<Me
 fun memoryImportSkipText(reason: String): String = when (reason) {
     "secret", "instruction", "hidden", "prompt_link" -> "Refused by the safety check"
     "exists" -> "A note with that name exists"
+    "about_you" -> "This bot doesn't use what your bots share"
     else -> "Couldn't import"
 }

@@ -15,6 +15,11 @@ enum Request {
         return (words.prefix(1).uppercased() + words.dropFirst(), server, false)
     }
 
+    /// How a request reads: the host's sentence for an MCP tool, else its own title as `name` reads it.
+    static func words(_ d: EntryData) -> (name: String, source: String?, literal: Bool) {
+        ToolLabels.title(d).map { ($0, nil, false) } ?? name(d.title ?? "")
+    }
+
     /// The symbol of a request, so one tells from the next: by the tool's kind, and for a tool of no kind (an MCP
     /// server's) by the verb its name starts with; the terminal symbol for anything else, as on the desktop.
     static func icon(kind: String?, title: String?) -> String {
@@ -106,6 +111,8 @@ enum Request {
 /// A settled request (or a run of them) as one quiet line: its symbol, name and source, how it ended.
 struct RequestLine: View {
     let icon: String
+    /// The request it stands for, when one: its label's mark replaces `icon`.
+    var data: EntryData?
     let name: String
     var source: String?
     var literal = false
@@ -117,7 +124,10 @@ struct RequestLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.caption).foregroundStyle(Palette.secondary).frame(width: 16)
+                Group {
+                    if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
+                }
+                .font(.caption).frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Spacer(minLength: 8)
@@ -147,9 +157,9 @@ struct RequestRun<Row: View>: View {
 
     var body: some View {
         var sources: [String] = []
-        for e in entries { if let s = Request.name(e.data.title ?? "").source, !sources.contains(s) { sources.append(s) } }
+        for e in entries { if let s = Request.words(e.data).source, !sources.contains(s) { sources.append(s) } }
         return VStack(alignment: .leading, spacing: 0) {
-            RequestLine(icon: Request.icon(of: entries),
+            RequestLine(icon: Request.icon(of: entries), data: ToolLabels.runMark(entries),
                         name: L10n.fill(L10n.tr("{count} tool requests"), ["count": "\(entries.count)"]),
                         source: sources.isEmpty ? nil : sources.joined(separator: ", "),
                         ending: entries.first.map { Request.outcome($0.data) }, expanded: open) {

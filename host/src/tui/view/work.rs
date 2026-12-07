@@ -91,6 +91,9 @@ fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
     if let Some(agent) = card.data["connectionRequest"]["title"].as_str() {
         return Some(fill(&tr("Needs {agent} sign-in"), &[("agent", agent)]));
     }
+    if let Some(tool) = card.data["tool"]["title"].as_str() {
+        return Some(tr(tool).into_owned());
+    }
     card.data["title"].as_str().or_else(|| card.data["question"].as_str()).map(str::to_owned)
 }
 

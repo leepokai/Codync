@@ -21,8 +21,10 @@ project's folder, or any other kind of work: job-applications/, trip-kyoto/), ho
 (decisions with their reasons, problems met and how they were solved, where the work stands), feedback/ (how the \
 user wants that work done, one note per point: the rule, then a Why: line and a How to apply: line) and reference/ \
 (where things are: links, dashboards, documents); at the top, feedback/ and reference/ for what holds across \
-topics; and folders about the user (people/family.md, health/allergies.md). A note goes in the topic it belongs \
-to: an existing topic folder when one fits, else a new one";
+topics. A note goes in the topic it belongs to: an existing topic folder when one fits, else a new one. A bot's own \
+memory keeps only the work; what is about the user as a person (who they are, their people, health, preferences \
+outside the work) goes only in the memory all their bots share, in folders about them (people/family.md, \
+health/allergies.md)";
 
 /// The notes an opening lists: the live ones of each layer the bot sees. `MEMORY.md` is in the opening itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

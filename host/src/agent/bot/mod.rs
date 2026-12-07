@@ -41,6 +41,8 @@ mod session;
 mod sign_in;
 mod steer;
 mod tool_entry;
+mod tool_input;
+pub(crate) mod tool_label;
 mod turn;
 mod updates;
 

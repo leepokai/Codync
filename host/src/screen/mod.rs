@@ -50,7 +50,7 @@ mod quality;
 mod signaling;
 mod viewer;
 
-pub use computer::{computer, computer_tools};
+pub use computer::{computer, computer_tools, read_only as computer_tool_reads};
 pub use helper::serve_helpers;
 #[cfg(target_os = "linux")]
 pub use helper::supervise_linux_helper;

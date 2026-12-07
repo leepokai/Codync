@@ -55,7 +55,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use slash::SlashAction;
-pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub(super) use steps::{nested, running_turn, subagent_line, tool_call_count, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,

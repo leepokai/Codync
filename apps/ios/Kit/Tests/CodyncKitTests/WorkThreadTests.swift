@@ -6,8 +6,8 @@ private func bot(_ fields: String) throws -> Bot {
     try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b1","name":"Bot","rev":1\#(fields)}"#.utf8))
 }
 
-private func entry(_ id: String, seq: Int64, kind: String = "agent", data: String = "{}", at: Int64 = 1, botId: String = "thread-1") throws -> Entry {
-    let json = #"{"id":"\#(id)","seq":\#(seq),"botId":"\#(botId)","rev":1,"kind":"\#(kind)","turn":1,"data":\#(data),"createdAt":\#(at),"updatedAt":1}"#
+private func entry(_ id: String, seq: Int64, kind: String = "agent", data: String = "{}", at: Int64 = 1, botId: String = "thread-1", turn: Int64 = 1) throws -> Entry {
+    let json = #"{"id":"\#(id)","seq":\#(seq),"botId":"\#(botId)","rev":1,"kind":"\#(kind)","turn":\#(turn),"data":\#(data),"createdAt":\#(at),"updatedAt":1}"#
     return try JSONDecoder().decode(Entry.self, from: Data(json.utf8))
 }
 
@@ -73,6 +73,28 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
         #expect(try bot(#","gitInstalled":"no""#).gitState == .none)
         #expect([Bot.GitState.repo, .none, .missing].map(\.line)
             == ["Git repository", "Not a git repository", "Git isn't installed on this computer"])
+    }
+
+
+    @Test func theWorkingLineCountsOnlyTheRunningTurnsVisibleToolCalls() throws {
+        let entries = [
+            try entry("old", seq: 1, kind: "tool", data: #"{"bookkeeping":false}"#, turn: 1),
+            try entry("u2", seq: 2, kind: "user", data: #"{"text":"go"}"#, turn: 2),
+            try entry("one", seq: 3, kind: "tool", data: #"{"bookkeeping":false}"#, turn: 2),
+            try entry("memory", seq: 4, kind: "tool", data: #"{"bookkeeping":true}"#, turn: 2),
+            try entry("unflagged", seq: 5, kind: "tool", turn: 2),
+            try entry("thought", seq: 6, kind: "thought", data: #"{"text":"checking"}"#, turn: 2),
+            try entry("q", seq: 7, kind: "user", data: #"{"text":"next","status":"queued"}"#, turn: 3),
+        ]
+        #expect(Entry.toolCallCount(Entry.workingSteps(entries)) == 1)
+        #expect(Entry.toolCallCount(Entry.workingSteps(entries.filter { $0.id != "one" })) == 0)
+        let many = [
+            try entry("u1", seq: 1, kind: "user", data: #"{"text":"go"}"#),
+            try entry("a", seq: 2, kind: "tool", data: #"{"bookkeeping":false}"#),
+            try entry("b", seq: 3, kind: "tool", data: #"{"bookkeeping":false}"#),
+            try entry("nested", seq: 4, kind: "tool", data: #"{"bookkeeping":false,"parent":"a"}"#),
+        ]
+        #expect(Entry.toolCallCount(Entry.workingSteps(many)) == 3)
     }
 
     @Test func aThreadIsWhatItWasToldThenTheRest() throws {

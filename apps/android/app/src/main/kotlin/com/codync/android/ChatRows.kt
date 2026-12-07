@@ -594,6 +594,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 /** The bot's current activity and elapsed time; with thinking `details` on (Settings), a tap unfolds the turn's steps. */
 @Composable internal fun WorkingIndicator(bot: Bot, steps: List<Entry>, details: Boolean) {
     val needs = bot.status == "needsYou"
+    val toolCalls = toolCallCount(steps)
     // Each turn starts folded.
     var expanded by remember(bot.startedAt) { mutableStateOf(false) }
     val open = details && expanded
@@ -610,6 +611,10 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
                 ThinkingOrb(if (needs) ThinkingOrbState.Listening else ThinkingOrbState.Working, 16.dp, if (needs) Palette.warning else Palette.secondary)
                 Text(tr(bot.activity.ifEmpty { "Working…" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
                     color = if (needs) Palette.warning else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (toolCalls > 0) {
+                    Text(tr(if (toolCalls == 1) "{count} tool call" else "{count} tool calls").replace("{count}", toolCalls.toString()),
+                        style = Type.footnote.monospacedDigit, color = Palette.tertiary, maxLines = 1)
+                }
                 bot.startedAt?.let { Elapsed(it) }
                 if (details) Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.tertiary)
             }

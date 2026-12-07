@@ -2480,6 +2480,8 @@
   "in background": "im Hintergrund",
   "{count} s": "{count} s",
   "{count} min": "{count} Min.",
+  "{count} tool call": "{count} Tool-Aufruf",
+  "{count} tool calls": "{count} Tool-Aufrufe",
   "Context handoff pending": "Kontextübergabe ausstehend",
   "Context handed off": "Kontext übergeben",
   "Same session": "Gleiche Sitzung",

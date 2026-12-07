@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::l10n::{fill, tr};
-use super::{App, Bot, Entry};
+use super::{App, Bot, Entry, Kind};
 use serde_json::Value;
 
 /// The turn running now; a queued message already holds the next turn.
@@ -16,6 +16,11 @@ pub(in crate::tui) fn running_turn(entries: &[&Entry]) -> Option<i64> {
 pub(in crate::tui) fn working_steps<'a>(entries: &[&'a Entry]) -> Vec<&'a Entry> {
     let turn = running_turn(entries);
     entries.iter().copied().filter(|e| Some(e.turn) == turn && e.is_working_step()).collect()
+}
+
+/// How many tool calls are among the working `steps` (already the running turn's): what its line counts.
+pub(in crate::tui) fn tool_call_count(steps: &[&Entry]) -> usize {
+    steps.iter().filter(|e| e.kind == Kind::Tool).count()
 }
 
 /// Steps with each subagent's steps right under the call that launched it (`parent`, in the same turn), `depth`
@@ -137,6 +142,31 @@ mod tests {
         ];
         let ids: Vec<_> = working_steps(&entries.iter().collect::<Vec<_>>()).iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["thinking", "says", "terminal", "plan"]);
+    }
+
+    #[test]
+    fn the_working_line_counts_only_the_running_turns_visible_tool_calls() {
+        let entries = [
+            entry("old", 1, Kind::Tool, json!({"bookkeeping": false})),
+            entry("u2", 2, Kind::User, json!({"text": "go"})),
+            entry("one", 2, Kind::Tool, json!({"bookkeeping": false})),
+            entry("memory", 2, Kind::Tool, json!({"bookkeeping": true})),
+            entry("unflagged", 2, Kind::Tool, json!({})),
+            entry("thought", 2, Kind::Thought, json!({"text": "checking"})),
+            entry("q", 3, Kind::User, json!({"status": "queued"})),
+        ];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        assert_eq!(tool_call_count(&working_steps(&refs)), 1);
+        let without: Vec<&Entry> = entries.iter().filter(|e| e.id != "one").collect();
+        assert_eq!(tool_call_count(&working_steps(&without)), 0);
+        let many = [
+            entry("u1", 1, Kind::User, json!({"text": "go"})),
+            entry("a", 1, Kind::Tool, json!({"bookkeeping": false})),
+            entry("b", 1, Kind::Tool, json!({"bookkeeping": false})),
+            entry("nested", 1, Kind::Tool, json!({"bookkeeping": false, "parent": "a"})),
+        ];
+        let refs: Vec<&Entry> = many.iter().collect();
+        assert_eq!(tool_call_count(&working_steps(&refs)), 3);
     }
 
     #[test]

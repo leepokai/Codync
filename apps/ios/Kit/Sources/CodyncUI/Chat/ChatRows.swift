@@ -455,6 +455,7 @@ struct WorkingIndicator: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { details && expanded }
+    private var toolCalls: Int { Entry.toolCallCount(steps) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -495,6 +496,12 @@ struct WorkingIndicator: View {
                 .foregroundStyle(bot.needsYou ? Palette.warning : Palette.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
+            if toolCalls > 0 {
+                Text(L10n.fill(L10n.tr(toolCalls == 1 ? "{count} tool call" : "{count} tool calls"), ["count": "\(toolCalls)"]))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Palette.tertiary)
+                    .lineLimit(1)
+            }
             if let started = bot.startedAt {
                 Text(Date(milliseconds: started), style: .timer)
                     .font(.footnote.monospacedDigit())

@@ -2480,6 +2480,8 @@
   "in background": "在背景執行",
   "{count} s": "{count} 秒",
   "{count} min": "{count} 分鐘",
+  "{count} tool call": "{count} 次工具調用",
+  "{count} tool calls": "{count} 次工具調用",
   "Context handoff pending": "脈絡交接待進行",
   "Context handed off": "脈絡已交接",
   "Same session": "同一個會話",

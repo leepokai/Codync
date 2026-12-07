@@ -2480,6 +2480,8 @@
   "in background": "백그라운드에서 실행",
   "{count} s": "{count}초",
   "{count} min": "{count}분",
+  "{count} tool call": "도구 호출 {count}회",
+  "{count} tool calls": "도구 호출 {count}회",
   "Context handoff pending": "컨텍스트 인계 대기 중",
   "Context handed off": "컨텍스트 인계됨",
   "Same session": "같은 세션",

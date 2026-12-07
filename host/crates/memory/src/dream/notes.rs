@@ -249,7 +249,21 @@ pub(super) fn edits(conn: &Connection, snapshot: &Snapshot, plan: &Plan, message
         let note = notes.entry(key).or_insert_with(|| (append.description.trim().to_owned(), Vec::new()));
         note.1.push(text.to_owned());
     }
+    // A move stands on MEMORY.md as the run saw it: changed since (a line the user took out, say), MEMORY.md
+    // wouldn't lose the line, so its note doesn't take it either. Indexed by `shared`.
+    let mut changed = [false; 2];
+    for shared in [false, true] {
+        let seen = snapshot.layer(shared).and_then(|l| l.content.as_deref());
+        changed[usize::from(shared)] =
+            files::current(conn, snapshot.layer_bot(shared), files::MAIN)?.as_deref() != seen;
+    }
+    let mut taken: Vec<&MoveOut> = Vec::new();
     for moved in &plan.move_out {
+        if changed[usize::from(moved.shared)] {
+            out.rejected.push(format!("move \"{}\": {} changed meanwhile", moved.line, files::MAIN));
+            continue;
+        }
+        taken.push(moved);
         let key = (snapshot.layer_bot(moved.shared).map(str::to_owned), moved.file.clone());
         let note = notes.entry(key).or_insert_with(|| (moved.description.trim().to_owned(), Vec::new()));
         note.1.push(unmarked(&moved.line).to_owned());
@@ -267,8 +281,8 @@ pub(super) fn edits(conn: &Connection, snapshot: &Snapshot, plan: &Plan, message
         }
         match files::check_change(bot.as_deref(), &name, before.as_deref(), &after, false, true) {
             Ok(()) => {
-                let into = |m: &&MoveOut| snapshot.layer_bot(m.shared) == bot.as_deref() && m.file == name;
-                out.moved.extend(plan.move_out.iter().filter(into).cloned());
+                let into = |m: &MoveOut| snapshot.layer_bot(m.shared) == bot.as_deref() && m.file == name;
+                out.moved.extend(taken.iter().filter(|m| into(m)).map(|&m| m.clone()));
                 out.files.push(Edit { bot, name, before, after });
             }
             Err(refusal) => out.rejected.push(format!("note {name}: {refusal}")),

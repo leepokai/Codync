@@ -372,6 +372,9 @@ async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten
     assert!(host.refused("restoreMemoryFile", crossed).await.contains("no such version"));
 }
 
+// Unix only: the test points the host at its own home through `HOME`, which Windows' home lookup (the profile
+// folder) doesn't read.
+#[cfg(unix)]
 #[tokio::test]
 async fn claude_codes_own_memory_comes_in_as_notes_in_codyncs_layout() {
     let home = std::env::temp_dir().join(format!("codync-claude-home-{}", uuid::Uuid::new_v4()));

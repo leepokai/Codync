@@ -721,9 +721,10 @@ thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host t
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
-a place in its group of the threads list after the group's other threads, under a small Plans label,
+a place in its group of the threads list before the group's other threads, under a small Plans label,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
-([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`
+([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
+open, in Threads, never done)
 ([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.
 
 **Its files** (`attachments`: upload ids, `hello.threadFiles`): the app uploads them to the bot first (`upload` without
@@ -1241,7 +1242,8 @@ absent on an older host, where the feature doesn't show.
 host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
 `seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
 rule of its own (the desktop and phones draw a second card with a **dashed** outline, what runs there not being
-counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
+counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, then the open plans
+(`planOpen`, a plan whose turn ended with no work started from it, its line **Planning**, never under Recent), as the
 seated rows (same actions, the row opens its thread or its card), then the bot's `groupChats`, each the group's
 name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
 chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the

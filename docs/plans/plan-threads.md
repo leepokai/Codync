@@ -148,7 +148,12 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   the user started.
 - At most **3 plan threads working at once per bot** (`PLAN_LIMIT`): a further one the user opens waits
   (`plan::held` in `dispatch::standings`), and `open_plan` past it is refused.
-- Its status is the task's as today, with `needsYou` while its start card is open. It never reports to the bot's chat
+- Its status is the task's as today, with `needsYou` while its start card is open. **It stays open until work starts
+  from it**: a turn that ends with no working thread started from it (`started` empty) ends as `done` in the box but
+  the plan is open (`plan::is_open`): it lists with the live tasks (`tasks::shown`), never leaves the box by age
+  (`age`), and its row carries `planOpen: true`, so every client keeps it in the upper Threads block with a
+  `Planning` line, never under Recent or Done. Once work started from it, or it failed or was stopped, it ends like
+  any thread. It never reports to the bot's chat
   (`work::mark` is none for it).
 - It never gets a worktree (`place: here`, forced): the working thread gets the bot's worktree choice.
 - Kept like threads (`threadKeepDays`); the archive's cleanup skips a plan while a task it started still exists, and
@@ -289,7 +294,8 @@ Additive; `hello.planThreads: true` on a host that has it.
 
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
   until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "mode" | "gate" | "copy"`,
-  `folder` (the user's, on a copy) and `startCard: true` (while its card is open) on a plan.
+  `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
+  and no work started from it yet, with no start card open: a row reads `needsYou` or `planOpen`, never both) on a plan.
 - `readPlan {botId, taskId, version?}` → `{version, title, text, savedAt, versions: [{version, title, savedAt}]}`.
 - Entries: `Plan saved` (`notice`, `data.planDoc: {version, title}`), the start card (`data.planStart: {version,
   parts}`), `Working · … started` (`data.planWork: [task id]`), the chat's notices (`data.planThread: {id, title}`),
@@ -302,17 +308,17 @@ Every client gets the same pieces; layout follows each platform.
 | | iPhone | Android | Desktop | Terminal |
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
-| Where plans list | in their group of the thread list, under a small **Plans** label below its other threads | same | same, in the sidebar thread list | no Threads list: live plans with their bot's threads on the `E` page |
+| Where plans list | in their group of the thread list, under a small **Plans** label above its other threads | same | same, in the sidebar thread list | no Threads list: live plans with their bot's threads on the `E` page |
 | The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
 | Links, read-only line | under the title, tap opens / explains | same | same | in the heading |
 
 A plan lists where the list's grouping puts it, with no section of its own: grouped by bot under its bot, by folder
 under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
-its plans come after the group's other threads, under a small **Plans** label (none in a group without plans); in a
+its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans); in a
 flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
 (`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
-answered. On a bot's Details a working plan
+answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
@@ -341,7 +347,9 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
 
-`work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`.
+`work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
+`planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from
+versions before the fix is the bug of a plan thread moving to Done before it was started.
 
 ## Compatibility
 

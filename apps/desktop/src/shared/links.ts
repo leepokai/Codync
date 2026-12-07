@@ -21,21 +21,27 @@ const trailingPunctuation = new Set([...'?!.,:;*_~\''])
  * the terminal's `bare_url_len`.
  */
 export function bareUrlLength(scanned: string): number {
+  const counts = countBrackets(scanned)
+  const count = (char: string) => counts.get(char) ?? 0
   let end = scanned.length
   for (;;) {
     const before = end
     while (end > 0 && trailingPunctuation.has(scanned[end - 1])) end--
     while (end > 0 && scanned[end - 1] === '>') end--
     for (const [open, close] of ['()', '[]', '{}']) {
-      while (
-        end > 0 && scanned[end - 1] === close
-        && count(scanned.slice(0, end), close) > count(scanned.slice(0, end), open)
-      ) end--
+      while (end > 0 && scanned[end - 1] === close && count(close) > count(open)) {
+        counts.set(close, count(close) - 1)
+        end--
+      }
     }
     if (end === before) return end
   }
 }
 
-function count(text: string, char: string): number {
-  return [...text].filter((c) => c === char).length
+function countBrackets(text: string): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const char of text) {
+    if ('()[]{}'.includes(char)) counts.set(char, (counts.get(char) ?? 0) + 1)
+  }
+  return counts
 }

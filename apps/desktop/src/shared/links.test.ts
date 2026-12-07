@@ -58,6 +58,10 @@ test('closing brackets stay out unless the URL opens them', () => {
   assert.equal(bareUrlLength('https://a.dev/x).'), 'https://a.dev/x'.length, 'punctuation after the closer goes too')
 })
 
+test('a long suffix of closing brackets trims without recounting it', () => {
+  assert.equal(bareUrlLength(`https://a.dev/${')'.repeat(5000)}`), 'https://a.dev/'.length)
+})
+
 test('a scanned URL needs a host a browser can open', () => {
   for (const url of ['https://codync.dev', 'http://localhost', 'https://[::1]/', 'https://b.example.com']) assert.equal(isBareWebUrl(url), true, url)
   for (const url of ['https://', 'https://?', 'https://.', 'https:///path']) assert.equal(isBareWebUrl(url), false, url)

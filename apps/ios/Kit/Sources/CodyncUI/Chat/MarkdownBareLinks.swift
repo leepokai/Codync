@@ -65,13 +65,15 @@ enum MarkdownBareLinks {
     /// neither bracket nor stop, `https://en.wikipedia.org/wiki/A_(b)` keeps its balanced `)`.
     private static func urlLength(_ scanned: ArraySlice<Character>) -> Int {
         let chars = Array(scanned)
+        var counts = bracketCounts(in: chars)
         var end = chars.count
         while true {
             let before = end
             while end > 0, trailingPunctuation.contains(chars[end - 1]) { end -= 1 }
             while end > 0, chars[end - 1] == ">" { end -= 1 }
             for (open, close) in [("(", ")"), ("[", "]"), ("{", "}")] as [(Character, Character)] {
-                while end > 0, chars[end - 1] == close, count(of: close, in: chars, upTo: end) > count(of: open, in: chars, upTo: end) {
+                while end > 0, chars[end - 1] == close, (counts[close] ?? 0) > (counts[open] ?? 0) {
+                    counts[close, default: 0] -= 1
                     end -= 1
                 }
             }
@@ -79,7 +81,11 @@ enum MarkdownBareLinks {
         }
     }
 
-    private static func count(of c: Character, in chars: [Character], upTo end: Int) -> Int {
-        chars[..<end].reduce(0) { $0 + ($1 == c ? 1 : 0) }
+    private static func bracketCounts(in chars: [Character]) -> [Character: Int] {
+        var counts: [Character: Int] = ["(": 0, ")": 0, "[": 0, "]": 0, "{": 0, "}": 0]
+        for char in chars where counts[char] != nil {
+            counts[char, default: 0] += 1
+        }
+        return counts
     }
 }

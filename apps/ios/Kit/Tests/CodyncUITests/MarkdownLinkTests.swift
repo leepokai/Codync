@@ -76,3 +76,18 @@ private func links(of source: String) -> [(String, String)] {
     #expect(mixed.map(\.0) == ["docs", "https://a.dev"])
     #expect(mixed.map(\.1) == ["https://b.dev", "https://a.dev"])
 }
+
+@MainActor @Test func aUrlLabelInsideALocalMarkdownLinkStaysPlain() {
+    let source = "[https://a.dev](/tmp/report.md)"
+    let text = MarkdownText.inline(source)
+    #expect(links(of: source).isEmpty)
+    #expect(String(text.characters) == "https://a.dev")
+}
+
+@Test func aLongSuffixOfClosingBracketsTrimsWithoutRecountingIt() throws {
+    let source = "https://a.dev/" + String(repeating: ")", count: 5000)
+    let ranges = MarkdownBareLinks.links(in: source)
+    let range = try #require(ranges.first)
+    #expect(ranges.count == 1)
+    #expect(String(source[range]) == "https://a.dev/")
+}

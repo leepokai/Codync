@@ -293,7 +293,7 @@ struct Gates {
 impl Gates {
     fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("codync-kept-gates-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir).expect("a folder for the gates");
         Self { dir }
     }
 
@@ -304,13 +304,13 @@ impl Gates {
     }
 
     fn arm(&self, name: &str) {
-        std::fs::write(self.dir.join(format!("{name}.hold")), "").unwrap();
+        std::fs::write(self.dir.join(format!("{name}.hold")), "").expect("a gate to arm");
     }
 
     fn release(&self, name: &str) {
         let path = self.dir.join(format!("{name}.hold"));
         if path.exists() {
-            std::fs::remove_file(path).unwrap();
+            std::fs::remove_file(path).expect("the gate to release");
         }
     }
 

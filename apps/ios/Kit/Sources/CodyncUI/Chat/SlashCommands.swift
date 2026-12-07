@@ -192,6 +192,15 @@ enum SlashCommands {
                     hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: inThread)
     }
 
+    /// The bot whose commands a sent message's capsules stand for: a thread's entry carries the thread's id, so in a
+    /// task's `thread` its bot's.
+    static func botId(of entry: Entry, in thread: WorkThread?) -> String { thread?.botId ?? entry.botId }
+
+    /// What a sent message's capsules may stand for: its bot's chat's commands, or in a task's `thread` as its box offers them.
+    @MainActor static func sent(_ entry: Entry, in thread: WorkThread?, model: BotStore) -> [SlashCommand] {
+        all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
+    }
+
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
     static let sideHost = "2.55.0"
 

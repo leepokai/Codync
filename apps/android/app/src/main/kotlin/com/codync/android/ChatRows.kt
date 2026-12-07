@@ -216,7 +216,9 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         val owner = state.bots.firstOrNull { it.id == entry.botId }
         val (leading, marks) = sentCommands(entry, owner, state, inThread = false)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
-        LaunchedEffect(entry.id) { if (entry.text.startsWith("/") && owner == null) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved(inThread = false)) }
+        LaunchedEffect(entry.id) {
+            if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
+        }
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
@@ -284,6 +286,15 @@ internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Bo
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
     val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
     return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later)
+}
+
+/** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
+private val unresolvedReported = mutableSetOf<String>()
+
+/** Loads the computer's skills, which a skill's capsule names (a box's and a sent bubble's), once it is reachable (iOS `readsInstalledSkills`). */
+@Composable internal fun ReadsInstalledSkills(state: AppState, store: AppStore) {
+    val online = state.actualConnection is LinkState.Ready
+    LaunchedEffect(online) { if (online && state.plugins == null) store.refreshPlugins() }
 }
 
 /** A thread's own message: the user's as the chat's bubble, its commands drawn as [bot]'s threads offer them ([sentCommands]). */

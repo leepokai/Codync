@@ -80,6 +80,20 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.leading("/ego-browser 看我的 e2b", commands: thread)?.command.name == "ego-browser")
 }
 
+@MainActor @Test func aThreadsBubbleReadsItsBotsCommandsNotTheThreadsId() throws {
+    // The entry carries the thread's id, which names no bot: the capsule comes from the thread's bot.
+    let suite = "SlashCommandsTests.\(UUID().uuidString)"
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let store = BotStore(computer: Computer(id: UUID().uuidString, name: "Mac", signKey: ""),
+                         storage: SharedStore.Context(accountID: UUID().uuidString, suite: suite)) { _ in FakeRemote(.ready(.direct)) }
+    defer { store.retire() }
+    store.bots["b"] = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"ego-browser","skill":true}]}"#)
+    let entry = try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e1","botId":"t1","seq":1,"rev":1,"kind":"user","turn":1,"data":{"text":"/ego-browser 看我的 e2b"},"createdAt":1,"updatedAt":1}"#.utf8))
+    let thread = WorkThread(botId: "b", taskId: "task", threadId: "t1")
+    #expect(SlashCommands.leading("/ego-browser 看我的 e2b", commands: SlashCommands.sent(entry, in: thread, model: store))?.command.name == "ego-browser")
+    #expect(SlashCommands.sent(entry, in: nil, model: store).isEmpty, "the thread's id names no bot")
+}
+
 @Test func midTextListsTheAgentsOwnSkillsButNotItsCommands() throws {
     let commands = #"[{"name":"tidy","description":"Tidy up the text","skill":true},{"name":"review"},{"name":"compact"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)

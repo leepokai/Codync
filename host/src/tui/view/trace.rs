@@ -146,15 +146,17 @@ fn build_trace(app: &App, b: &Bot, turn: i64, width: usize, full: bool) -> Vec<L
 
 /// A step's lines, a subagent's indented under the call that launched it.
 pub(super) fn push_nested(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, depth: usize, width: usize, full: bool) {
-    let pad = 2 * depth;
     let mut lines = vec![];
-    push_step(&mut lines, app, e, width.saturating_sub(pad), full);
-    out.extend(lines.into_iter().map(|mut line| {
-        if pad > 0 {
-            line.spans.insert(0, Span::raw(" ".repeat(pad)));
-        }
-        line
-    }));
+    push_step(&mut lines, app, e, width.saturating_sub(2 * depth), full);
+    out.extend(lines.into_iter().map(|line| nested_line(line, depth)));
+}
+
+/// `line` indented as a step `depth` calls deep.
+fn nested_line(mut line: Line<'static>, depth: usize) -> Line<'static> {
+    if depth > 0 {
+        line.spans.insert(0, Span::raw(" ".repeat(2 * depth)));
+    }
+    line
 }
 
 /// One entry's lines: a glyph, its kind and text. `full` shows a tool's whole diff and output,
@@ -162,11 +164,7 @@ pub(super) fn push_nested(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, de
 pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, full: bool) {
     let t = theme();
     match e.kind {
-        Kind::User => out.push(Line::from(vec![
-            Span::styled(" › ", t.dim),
-            label("you"),
-            Span::styled(truncate(&user_line(e), text_rest(width)), t.text),
-        ])),
+        Kind::User => out.push(user_step(e, width, |text| vec![Span::styled(text, t.text)])),
         Kind::Thought | Kind::Agent => push_text(out, e, width, full),
         Kind::Tool => push_tool(out, app, e, width, full),
         Kind::Plan => push_plan(out, e, width),
@@ -205,15 +203,24 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
     }
 }
 
-/// A message of the user's in one of `bot`'s threads: a step's line, the commands it named standing out as the apps'
-/// capsules do in a thread's bubble.
-pub(super) fn thread_user_step(app: &App, bot: &Bot, e: &Entry, width: usize) -> Line<'static> {
-    let t = theme();
+/// A message of the user's: a step's line, its text (cut to `width`) in the spans `spans_of` makes of it.
+fn user_step(e: &Entry, width: usize, spans_of: impl FnOnce(String) -> Vec<Span<'static>>) -> Line<'static> {
     let text = truncate(&user_line(e), text_rest(width));
-    let pieces = app.thread_capsule_pieces(bot, &text, crate::market::Words::of(&e.data));
-    let words =
-        pieces.into_iter().map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }));
-    Line::from([Span::styled(" › ", t.dim), label("you")].into_iter().chain(words).collect::<Vec<_>>())
+    Line::from([Span::styled(" › ", theme().dim), label("you")].into_iter().chain(spans_of(text)).collect::<Vec<_>>())
+}
+
+/// A message of the user's in one of `bot`'s threads, `depth` calls deep: a step's line, the commands it named standing
+/// out as the apps' capsules do in a thread's bubble.
+pub(super) fn thread_user_step(app: &App, bot: &Bot, e: &Entry, depth: usize, width: usize) -> Line<'static> {
+    let t = theme();
+    let line = user_step(e, width.saturating_sub(2 * depth), |text| {
+        let pieces = app.thread_capsule_pieces(bot, &text, crate::market::Words::of(&e.data));
+        pieces
+            .into_iter()
+            .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
+            .collect()
+    });
+    nested_line(line, depth)
 }
 
 /// A step's kind, padded to the text column.

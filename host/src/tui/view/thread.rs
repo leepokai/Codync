@@ -419,7 +419,7 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
             && let Some(b) = app.bots.get(&s.bot)
         {
             from_chat(&mut out, e, width, s.full);
-            out.push(thread_user_step(app, b, e, width));
+            out.push(thread_user_step(app, b, e, depth, width));
         } else {
             from_chat(&mut out, e, width, s.full);
             push_nested(&mut out, app, e, depth, width, s.full);

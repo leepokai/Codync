@@ -3,7 +3,11 @@ package com.codync.android
 import com.codync.android.core.AgentCommand
 import com.codync.android.core.AgentStep
 import com.codync.android.core.Bot
+import com.codync.android.core.Computer
+import com.codync.android.core.Entry
 import com.codync.android.core.InstalledSkill
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,6 +52,13 @@ class SlashCommandsTest {
         val thread = SlashCommands.list(claude, "", skills, planThreads = true, inThread = true)
         assertEquals("/side, /new and /plan are the bot's own chat's", listOf("pdf", "ego-browser", "review"), thread.map { it.name })
         assertEquals("ego-browser", SlashCommands.leading("/ego-browser 看我的 e2b", thread)?.command?.name)
+    }
+
+    @Test fun `a thread's bubble reads its bot's commands, not the thread's id the entry carries`() {
+        val claude = Bot("b", "Bot", backend = "claude", agentCommands = listOf(AgentCommand("ego-browser", skill = true)))
+        val entry = Entry("e1", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "/ego-browser 看我的 e2b") })
+        val (leading, _) = sentCommands(entry, claude, AppState(Computer("fixture", "Studio", "fixture")), inThread = true)
+        assertEquals("ego-browser", leading?.command?.name)
     }
 
     /** The trigger in [marked], whose `|` is the caret. */

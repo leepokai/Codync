@@ -10,6 +10,9 @@ import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-com
 /** Whether the messages below are a thread's, where only skills and the agent's commands act (`chatCommands`). */
 export const InThread = createContext(false)
 
+/** The messages `command_bubble_unresolved` went for this run: a bubble mounts again each time its chat opens. */
+const unresolvedReported = new Set<string>()
+
 /**
  * A user message's text as its bubble shows it, in the bot's chat and in a thread alike: its commands drawn as capsules
  * (`CommandText`), else the plain text. `botId`: the bot whose commands count (a thread's entry may carry another id).
@@ -22,7 +25,9 @@ export function SentText({ entry, botId = entry.botId }: { entry: Entry; botId?:
   // thread's id). Counted once per message, so a later version shows whether it still happens.
   const unresolved = text.startsWith('/') && !store.bots.has(botId)
   useEffect(() => {
-    if (unresolved) analytics.track({ event: 'command_bubble_unresolved', where: inThread ? 'thread' : 'chat' })
+    if (!unresolved || unresolvedReported.has(entry.id)) return
+    unresolvedReported.add(entry.id)
+    analytics.track({ event: 'command_bubble_unresolved', where: inThread ? 'thread' : 'chat' })
   }, [entry.id, unresolved, inThread])
   if (!text.includes('/')) return <span data-find-text>{text}</span>
   return <CommandText botId={botId} text={text} written={entry.data.from === 'host' || !!entry.data.mcp} />

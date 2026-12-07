@@ -113,6 +113,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val threadId = task.thread
     val live = task.status.live
     val online = state.actualConnection is LinkState.Ready
+    ReadsInstalledSkills(state, store)
     var loaded by remember(threadId) { mutableStateOf(threadId == null) }
     var error by remember(threadId) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }

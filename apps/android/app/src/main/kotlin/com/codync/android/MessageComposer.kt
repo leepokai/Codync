@@ -29,6 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +98,6 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
     val capsuleCommands = SlashCommands.all(bot, state)
     val later = SlashCommands.readsMidText(hostVersion)
-    val capsulesNow by rememberUpdatedState(capsuleCommands to later)
     /** The draft: what the box holds. */
     fun current(): String = text.text.toString()
     /** Puts [value] in the box. */
@@ -107,20 +107,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val importing = "attachments" in state.busy
     // What this box sent to the store, so a draft set elsewhere (a routine request) can be told from our own echo.
     val echoes = remember(draftKey) { ArrayDeque<String>() }
-    LaunchedEffect(text, draftKey) {
-        var before = text.text.toString()
-        snapshotFlow { text.text.toString() }.collect { value ->
-            val old = before.also { before = value }
-            // Backspace at a capsule's end takes the whole command, as the desktop's capsule goes.
-            val (commands, later) = capsulesNow
-            SlashCommands.wholeCommandDeleted(old, value, commands, later)?.let { (rest, caret) ->
-                text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
-                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
-                return@collect
-            }
-            echoes.addLast(value); while (echoes.size > 32) echoes.removeFirst()
-            store.editDraft(draftKey, value)
-        }
+    CommandEdits(text, draftKey, capsuleCommands, later) { value ->
+        echoes.addLast(value); while (echoes.size > 32) echoes.removeFirst()
+        store.editDraft(draftKey, value)
     }
     // Choosing a message to reply to goes straight to typing.
     val focus = remember { FocusRequester() }
@@ -161,9 +150,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // A plan thread opens from a bot's own chat, on a host that has them.
     val planThreads = state.planThreads && bot.kind != "group"
     val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, hostVersion, it.place, planThreads) }.orEmpty()
-    // Starting a command: list the computer's skills again, once each time a `/` opens the list.
-    val startingCommand = slash?.query?.isEmpty() == true
-    LaunchedEffect(startingCommand) { if (startingCommand && online) store.refreshPlugins() }
+    RefreshSkillsOnSlash(slash, state, store)
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
         members.filter { query.isEmpty() || it.name.contains(query, true) }
@@ -174,10 +161,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() }
     } else null
     fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
-    /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
-    fun fill(name: String) = text.slashTrigger()?.let { text.fill(it, name) } ?: show("/$name ")
     fun run(command: SlashCommand) {
-        if (command.newSession) { store.newSession(bot, NewSessionVia.Command); clear() } else fill(command.name)
+        if (command.newSession) { store.newSession(bot, NewSessionVia.Command); clear() } else text.fillCommand(command.name)
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.
@@ -193,10 +178,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp))
-    AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, ::run, Modifier.padding(horizontal = 16.dp))
-    }
+    CommandListSlot(commands, state, ::run)
     AnimatedVisibility(mentions.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = 16.dp))
@@ -247,39 +229,18 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val hostVersion = state.hello?.text("version")
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
     val later = SlashCommands.readsMidText(hostVersion)
-    val capsulesNow by rememberUpdatedState(capsuleCommands to later)
-    LaunchedEffect(text, draftKey) {
-        var before = text.text.toString()
-        snapshotFlow { text.text.toString() }.collect { value ->
-            val old = before.also { before = value }
-            // Backspace at a capsule's end takes the whole command, as in the chat's box.
-            val (commands, later) = capsulesNow
-            SlashCommands.wholeCommandDeleted(old, value, commands, later)?.let { (rest, caret) ->
-                text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
-                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
-                return@collect
-            }
-            store.editDraft(draftKey, value)
-        }
-    }
+    CommandEdits(text, draftKey, capsuleCommands, later) { store.editDraft(draftKey, it) }
     val slash = if (bot != null) text.slashTrigger() else null
     val commands = if (bot != null && slash != null) {
         SlashCommands.list(bot, slash.query, state.plugins?.skills.orEmpty(), hostVersion = hostVersion, place = slash.place, inThread = true)
     } else emptyList()
-    // Starting a command: list the computer's skills again, once each time a `/` opens the list.
-    val startingCommand = slash?.query?.isEmpty() == true
-    LaunchedEffect(startingCommand) { if (startingCommand && state.actualConnection is LinkState.Ready) store.refreshPlugins() }
-    /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
-    fun pick(command: SlashCommand) = text.slashTrigger()?.let { text.fill(it, command.name) } ?: text.setTextAndPlaceCursorAtEnd("/${command.name} ")
+    RefreshSkillsOnSlash(slash, state, store)
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove)
-        AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-            exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, ::pick, Modifier.padding(horizontal = 16.dp))
-        }
+        CommandListSlot(commands, state) { text.fillCommand(it.name) }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
             .animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
@@ -350,6 +311,45 @@ private fun TextFieldState.fill(trigger: SlashTrigger, name: String) {
     val (filled, caret) = trigger.fill(name, text.toString())
     edit { replace(0, length, filled); placeCursorBeforeCharAt(caret) }
 }
+
+/** `/<name> ` in place of the `/partial` at the caret (the whole box, when the caret moved off it). */
+private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fill(it, name) } ?: setTextAndPlaceCursorAtEnd("/$name ")
+
+/**
+ * A box's edits as its `/<name>` capsules take them ([commands], [later]: what a capsule may stand for, as `capsuleWords` reads
+ * them): Backspace at a capsule's end takes the whole command, as the desktop's capsule goes; every other edit goes to [edit]
+ * (the draft under [draftKey]).
+ */
+@Composable private fun CommandEdits(text: TextFieldState, draftKey: String, commands: List<SlashCommand>, later: Boolean, edit: (String) -> Unit) {
+    val capsulesNow by rememberUpdatedState(commands to later)
+    val editNow by rememberUpdatedState(edit)
+    LaunchedEffect(text, draftKey) {
+        var before = text.text.toString()
+        snapshotFlow { text.text.toString() }.collect { value ->
+            val old = before.also { before = value }
+            val (commands, later) = capsulesNow
+            SlashCommands.wholeCommandDeleted(old, value, commands, later)?.let { (rest, caret) ->
+                text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
+                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
+                return@collect
+            }
+            editNow(value)
+        }
+    }
+}
+
+/** Lists the computer's skills again, once each time a `/` opens a box's command list ([slash]: the `/partial` at its caret). */
+@Composable private fun RefreshSkillsOnSlash(slash: SlashTrigger?, state: AppState, store: AppStore) {
+    val starting = slash?.query?.isEmpty() == true
+    LaunchedEffect(starting) { if (starting && state.actualConnection is LinkState.Ready) store.refreshPlugins() }
+}
+
+/** A box's `/` list above it, [commands] matching what is typed; [pick] takes the one tapped. */
+@Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
+    AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
+        CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = 16.dp))
+    }
 
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot

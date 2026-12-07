@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.58.3
 ### zh-Hant
+- Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
 - Bot 回覆中指向電腦上檔案（或網頁、email 以外位址）的連結，現在顯示為一般文字，不再是點了沒反應的底線連結。
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
@@ -43,6 +44,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 記憶頁新增「從 Claude Code 匯入」：列出 Claude Code 為這個 bot 的資料夾和專案記下的筆記，依類型分組勾選，匯入成 Codync 的筆記（關於你的、feedback、reference、專案各放到對的資料夾），一樣經過安全檢查；已匯入過的會標示出來。
 
 ### en-US
+- Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
 - Links in bot replies that point to a file on the computer (or any address other than a web page or email) now show as plain text instead of an underlined link that did nothing when tapped.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.

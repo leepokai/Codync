@@ -585,6 +585,10 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
         failed_call("networkRemove", &json!({"computer": "desk"})),
         Some((Event::NetworkFailed, json!({"action": "remove", "client": "local", "stage": "action"})))
     );
+    assert_eq!(
+        failed_call("networkInviteCloud", &json!({"computer": "c", "boxKey": "k"})),
+        Some((Event::NetworkFailed, json!({"action": "invite_cloud", "client": "local", "stage": "action"})))
+    );
     assert_eq!(failed_call("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})), None);
     assert_eq!(failed_call("setCloudUrl", &json!({"url": "https://relay.example.com"})), None);
 }

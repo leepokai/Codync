@@ -28,6 +28,7 @@ public struct CloudComputerSection: View {
         var message: String {
             switch self {
             case .snapshots: "Erases your cloud computer's earlier saved states and its backup. The computer and what's on it now stay."
+            case let .computer(machine) where machine.imported: "Takes it out of Codync. The machine and what's on it stay in your provider account."
             case .computer: "Erases everything on it: bots, chats, files and sign-ins. This can't be undone."
             }
         }

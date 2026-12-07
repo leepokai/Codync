@@ -2925,5 +2925,11 @@
   "Same as the bot": "与 bot 相同",
   "Cheapest": "最便宜",
   "Per agent": "按 agent 指定",
-  "Dreaming's agent": "梦境的 agent"
+  "Dreaming's agent": "梦境的 agent",
+  "Create an API key named codync.": "创建一个名为 codync 的 API 密钥。",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "E2B 的免费方案包含 $100 的用量。沙盒运行一小时后会进入睡眠（Pro 方案为一天），发消息时会再唤醒。",
+  "Existing on {provider}": "{provider} 上现有的",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "按原样加入：上面已有的 Codync 会把它的 bot 迁移过来。如果那个 Codync 原本在你的账号里，之后再把它的旧电脑移除。",
+  "Add to Codync": "加入 Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。"
 }

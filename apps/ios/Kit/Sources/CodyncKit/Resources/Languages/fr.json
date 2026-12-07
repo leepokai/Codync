@@ -2925,5 +2925,11 @@
   "Same as the bot": "Comme le bot",
   "Cheapest": "Le moins cher",
   "Per agent": "Par agent",
-  "Dreaming's agent": "Agent de la consolidation"
+  "Dreaming's agent": "Agent de la consolidation",
+  "Create an API key named codync.": "Créez une clé API nommée codync.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "L'offre gratuite d'E2B inclut 100 $ d'utilisation. Une sandbox se met en veille après une heure d'activité (un jour avec Pro) et se réveille quand vous écrivez.",
+  "Existing on {provider}": "Déjà sur {provider}",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "L'ajoute tel quel : un Codync déjà présent y transfère ses bots. S'il était dans votre compte, supprimez ensuite son ancien ordinateur.",
+  "Add to Codync": "Ajouter à Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur."
 }

@@ -427,6 +427,12 @@ pub enum Event {
     CloudKeyRemoved,
     /// The user deleted a Codync Cloud computer's snapshots (desktop; phones send their own).
     CloudSnapshotsDeleted,
+    /// The user added a machine already in their provider account as a Codync Cloud computer (desktop; phones send
+    /// their own).
+    CloudComputerImported,
+    /// An added cloud computer's setup moved the bots of the host it ran before to Codync's (`codync-host import
+    /// --moved`).
+    CloudBotsMoved,
     /// A Ko-fi invitation (desktop and terminal UI only; at 3, 30 and 90 active days) was shown; on the desktop, then
     /// opened or dismissed.
     KofiInviteShown,
@@ -710,6 +716,8 @@ impl Event {
             Self::CloudComputerDeleted => "cloud_computer_deleted",
             Self::CloudKeyRemoved => "cloud_key_removed",
             Self::CloudSnapshotsDeleted => "cloud_snapshots_deleted",
+            Self::CloudComputerImported => "cloud_computer_imported",
+            Self::CloudBotsMoved => "cloud_bots_moved",
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::MemoryBothOnAnswered => "memory_both_on_answered",

@@ -81,6 +81,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class CloudComputerCreated(val outcome: CloudCreateOutcome, val provider: String) : AnalyticsEvent("cloud_computer_created") {
         override val properties get() = mapOf("outcome" to outcome.json, "provider" to JsonPrimitive(provider))
     }
+    /** The user added a machine already in their [provider] account as a Codync Cloud computer (iOS `cloudComputerImported`). */
+    data class CloudComputerImported(val outcome: CloudImportOutcome, val provider: String) : AnalyticsEvent("cloud_computer_imported") {
+        override val properties get() = mapOf("outcome" to outcome.json, "provider" to JsonPrimitive(provider))
+    }
     /** The user renamed one of their Codync Cloud computers; never the name (iOS `cloudComputerRenamed`). */
     data class CloudComputerRenamed(val outcome: CloudRenameOutcome) : AnalyticsEvent("cloud_computer_renamed") {
         override val properties get() = mapOf("outcome" to outcome.json)
@@ -393,6 +397,15 @@ internal enum class CloudCreateOutcome(override val wire: String) : CatalogValue
     companion object {
         fun of(error: Throwable): CloudCreateOutcome =
             if (error is CloudError && (error.status == 409 || error.code == "keyRefused")) Refused else Failed
+    }
+}
+
+/** `imported`; `refused`: the cloud said what to fix (the limit, the key); `failed`: anything else. */
+internal enum class CloudImportOutcome(override val wire: String) : CatalogValue {
+    Imported("imported"), Refused("refused"), Failed("failed");
+
+    companion object {
+        fun of(error: Throwable): CloudImportOutcome = if (CloudCreateOutcome.of(error) == CloudCreateOutcome.Refused) Refused else Failed
     }
 }
 

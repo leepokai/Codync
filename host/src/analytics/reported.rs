@@ -210,6 +210,13 @@ pub enum Reported {
         outcome: CloudKeyRemoveOutcome,
         provider: CloudProvider,
     },
+    CloudComputerImported {
+        outcome: CloudImportOutcome,
+        provider: CloudProvider,
+    },
+    CloudBotsMoved {
+        outcome: CloudMoveOutcome,
+    },
     CloudSnapshotsDeleted {
         outcome: CloudDeleteOutcome,
         provider: CloudProvider,
@@ -719,6 +726,30 @@ pub enum CloudCreateOutcome {
     Other,
 }
 
+/// How adding a machine from the provider account ended: added, turned down by the cloud with what to fix (the
+/// account's limit, the key), or failed otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudImportOutcome {
+    Imported,
+    Refused,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How moving the bots of the host an added machine ran before went: moved, or which side failed (the old host's
+/// export, which leaves its data where it was, or the import into Codync's host).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudMoveOutcome {
+    Moved,
+    ExportFailed,
+    ImportFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// How renaming a Codync Cloud computer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -759,6 +790,7 @@ pub enum CloudKeyRemoveOutcome {
 pub enum CloudProvider {
     Boat,
     Instabox,
+    E2b,
     #[default]
     #[serde(other)]
     Other,
@@ -1125,6 +1157,11 @@ mod tests {
                 json!({"event": "cloud_snapshots_deleted", "app": "desktop", "outcome": "refused", "provider": "boat"}),
                 Event::CloudSnapshotsDeleted,
             ),
+            (
+                json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
+                Event::CloudComputerImported,
+            ),
+            (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "own_relay"}),
                 Event::ReachAccountAnswered,

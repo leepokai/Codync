@@ -1,6 +1,6 @@
 //! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task or an open plan, in the
-//! roster's order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows and their
-//! keys are the Details page's (`work.rs`).
+//! roster's order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows
+//! and their keys are the Details page's (`work.rs`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 

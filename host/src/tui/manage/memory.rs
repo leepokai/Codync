@@ -316,17 +316,8 @@ impl App {
         let agent = codync_agent::backends::agent_id(&bot.backend).to_owned();
         let patch = match key {
             KeyCode::Char('g') => {
-                let mut agents: Vec<Option<String>> = vec![None];
-                agents.extend(self.step_agents().into_iter().map(Some));
-                let now = bot.dream_agent.as_ref().map(|f| f.backend.clone());
-                let at = agents.iter().position(|a| *a == now).unwrap_or(0);
-                let fixed = agents[(at + 1) % agents.len()].clone().map(|backend| {
-                    // The bot's own agent keeps its login; each on its cheapest model.
-                    let login_profile = (backend == bot.backend).then(|| bot.login_profile.clone()).flatten();
-                    let model = codync_agent::models_chain::cheapest_model(codync_agent::backends::agent_id(&backend));
-                    Fallback { backend, login_profile, model: model.map(str::to_owned), ..Fallback::default() }
-                });
-                json!({"id": m.bot, "dreamAgent": fixed})
+                let own = (bot.backend.as_str(), bot.login_profile.as_deref());
+                json!({"id": m.bot, "dreamAgent": next_dream_agent(bot.dream_agent.as_ref(), own, self.step_agents())})
             }
             KeyCode::Char('d') if bot.dream_agent.is_some() => {
                 let mut step = bot.dream_agent.clone().unwrap_or_default();
@@ -426,9 +417,37 @@ fn next(choices: &[u64], now: u64) -> u64 {
     choices.iter().copied().find(|c| *c > now).unwrap_or(choices[0])
 }
 
+/// Dreaming's agent after `now` (none: the bot's) in the bot's, then each of `agents`, back to the bot's: on its
+/// cheapest model, the bot's own agent (`own`: it and its login) keeping its login.
+fn next_dream_agent(now: Option<&Fallback>, own: (&str, Option<&str>), agents: Vec<String>) -> Option<Fallback> {
+    let mut cycle: Vec<Option<String>> = vec![None];
+    cycle.extend(agents.into_iter().map(Some));
+    let at = cycle.iter().position(|a| a.as_deref() == now.map(|f| f.backend.as_str())).unwrap_or(0);
+    cycle.swap_remove((at + 1) % cycle.len()).map(|backend| {
+        let login_profile = (backend == own.0).then(|| own.1.map(str::to_owned)).flatten();
+        let model = codync_agent::models_chain::cheapest_model(codync_agent::backends::agent_id(&backend));
+        Fallback { backend, login_profile, model: model.map(str::to_owned), ..Fallback::default() }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn g_steps_dreamings_agent_through_the_agents_and_back_to_the_bots() {
+        let agents = || vec!["claude".to_owned(), "codex".to_owned()];
+        let own = ("claude", Some("work"));
+        let first = next_dream_agent(None, own, agents()).expect("the first agent");
+        assert_eq!(
+            (first.backend.as_str(), first.login_profile.as_deref(), first.model.as_deref()),
+            ("claude", Some("work"), Some("haiku")),
+            "the bot's own agent keeps its login, on its cheapest model"
+        );
+        let second = next_dream_agent(Some(&first), own, agents()).expect("the next agent");
+        assert_eq!((second.backend.as_str(), second.login_profile.as_deref()), ("codex", None));
+        assert_eq!(next_dream_agent(Some(&second), own, agents()), None, "back to the bot's");
+    }
 
     #[test]
     fn dream_settings_step_round_from_the_hosts_defaults() {

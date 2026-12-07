@@ -106,8 +106,8 @@ test("dreaming follows the bot's agent on its model rule, or the agent the user 
     const details = await openDetails(page, 'Memory')
     await details.getByRole('tab', { name: 'Dreams', exact: true }).click()
     await expect(details.getByTitle('Same as this bot', { exact: true })).toBeVisible()
-    // Claude's cheapest, the default rule.
-    await details.getByTitle('Cheapest · haiku', { exact: true }).click()
+    // Claude's cheapest, the default rule: haiku, by its name when Claude's model list has it ("Haiku 5.5").
+    await details.getByTitle(/^Cheapest · haiku$|^Cheapest · Haiku\b/).click()
     await page.getByRole('menuitemradio', { name: 'Per agent', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).dreamModelRule).toBe('perAgent')
     await api(page, 'updateBot', { id: botId, dreamModels: { claude: 'sonnet', codex: 'gpt-e2e' } })

@@ -231,9 +231,11 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     out
 }
 
-/// `cfg`'s chain, and with Thread settings on its threads' too.
+/// `cfg`'s chain, with Thread settings on its threads' too, and with dreaming's own agent that one.
 fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
-    std::iter::once(Cow::Borrowed(cfg)).chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
+    std::iter::once(Cow::Borrowed(cfg))
+        .chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
+        .chain(cfg.dream_agent.is_some().then(|| Cow::Owned(dreaming(cfg).0)))
 }
 
 /// Whether a login `is` picks out is a step of one of `cfg`'s chains.
@@ -447,6 +449,15 @@ mod tests {
         cfg.thread_agent = None;
         tidy(&mut cfg);
         assert!(cfg.thread_fallbacks.is_empty(), "off: no threads' chain is kept");
+    }
+
+    #[test]
+    fn dreamings_own_agent_counts_as_one_the_bot_uses() {
+        let mut cfg = bot(&[]);
+        let on = |cfg: &BotConfig| uses(cfg, |l| l == "codex");
+        assert!(!on(&cfg));
+        cfg.dream_agent = Some(Fallback { backend: "codex".into(), ..Fallback::default() });
+        assert!(on(&cfg), "its rest shows under Dreaming's agent and reaches the bot");
     }
 
     #[test]

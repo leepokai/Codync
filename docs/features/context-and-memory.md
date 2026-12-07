@@ -262,8 +262,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   - Runs after quiet time (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25
     or 40).
 
-  Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules. The usage brake
-  and the sign-in pause go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
+  Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules (an agent gone
+  from the computer drops out of it on the bot's next save). The usage brake, the sign-in pause and the rest shown
+  under Dreaming's agent (`resting`) go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
   each agent), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
   agent), `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you", and `c` toggles Codync's
   memory in "This bot". While Codync's memory

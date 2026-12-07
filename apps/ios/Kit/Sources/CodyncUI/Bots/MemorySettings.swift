@@ -96,7 +96,8 @@ struct DreamSettings: View {
                 fix(pick ? start.map(picked) : nil)
             }), options: [(false, L10n.tr("Same as this bot")), (true, L10n.tr("Pick one"))]))
             if let fixed = bot.dreamAgent {
-                AgentStepRow(title: "Dreaming's agent", agent: Binding(get: { fixed }, set: { fix($0) }), bot: bot,
+                // The store's step, not the view's copy: the model picker writes twice in a row (model, then options).
+                AgentStepRow(title: "Dreaming's agent", agent: Binding(get: { host.bots[bot.id]?.dreamAgent ?? fixed }, set: { fix($0) }), bot: bot,
                              onAgentChange: { login in
                                  var step = fixed.backend == login.backend ? fixed : picked(login)
                                  step.loginProfile = login.loginProfile

@@ -229,9 +229,9 @@ fn dreams(store: &Store, bot: &str) -> bool {
 
 /// Analytics hears how a run ended (`dream_ran`): `report` as the run filled it, with its agent (the one it ran on), time and failure.
 fn reported(hub: &Hub, bot: &str, mut report: serde_json::Value, started: Instant, error: Option<&anyhow::Error>) {
-    // The agent the run picked (`run`), else, for a run that stopped before, the bot's.
+    // The agent the run picked (`run`), else, for a run that stopped before, the one it would have.
     if report.get("agent").is_none() {
-        report["agent"] = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default().into();
+        report["agent"] = dreams_on(hub, bot).into();
     }
     report["ms"] = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX).into();
     if let Some(error) = error {
@@ -247,8 +247,13 @@ fn failed(hub: &Hub, bot: &str, error: &anyhow::Error, failures: u32) {
         tracing::warn!(bot, error = format!("{e:#}"), "couldn't record a dreaming failure");
     }
     super::screen_changed(hub, bot);
-    let agent = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default();
-    crate::analytics::dream_failed(hub, &agent, error, failures);
+    crate::analytics::dream_failed(hub, &dreams_on(hub, bot), error, failures);
+}
+
+/// The agent `bot` dreams on (`fallback::dreaming`), for analytics.
+fn dreams_on(hub: &Hub, bot: &str) -> String {
+    let backend = hub.store.bot(bot).ok().flatten().map(|b| crate::agent::fallback::dreaming(&b.config).0.backend);
+    codync_agent::backends::agent_id(&backend.unwrap_or_default()).into()
 }
 
 /// A run went through after failing: the apps stop showing the failure.

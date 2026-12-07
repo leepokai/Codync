@@ -220,6 +220,7 @@ test('Italian resolves regional tags and keeps its native menu name', () => {
 })
 
 test('Italian workflow copy is localized', () => {
+  assert.equal(translate('Agent', 'it'), 'Agente')
   assert.equal(translate('Workflows', 'it'), 'Workflow')
   assert.equal(translate('New workflow', 'it'), 'Nuovo workflow')
   assert.equal(translate('Never run', 'it'), 'Mai eseguito')

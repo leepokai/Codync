@@ -15,6 +15,7 @@ import {
   outlineOf,
   ports,
   readingOrder,
+  stepTitleLabel,
   validate,
   type Graph,
   type Node,
@@ -42,6 +43,14 @@ test('ports match the host: triggers and prompts only emit, output only accepts,
   assert.deepEqual(ports('output'), [['text'], []])
   assert.deepEqual(ports('note'), [[], []])
   assert.deepEqual(ports('future'), [[], []])
+})
+
+test('a raw workflow step kind becomes its label, while a custom title stays as written', () => {
+  assert.equal(stepTitleLabel('agent', 'agent'), 'Agent')
+  assert.equal(stepTitleLabel('output', 'output'), 'Output')
+  assert.equal(stepTitleLabel('', 'agent'), 'Agent')
+  assert.equal(stepTitleLabel('Summarize the diff', 'agent'), 'Summarize the diff')
+  assert.equal(stepTitleLabel('Agent', 'agent'), 'Agent')
 })
 
 test('a straight line round-trips through the outline', () => {

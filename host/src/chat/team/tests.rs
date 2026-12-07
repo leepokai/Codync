@@ -8,23 +8,17 @@ use std::time::Duration;
 pub(super) struct Fixture {
     pub(super) hub: Arc<Hub>,
     dir: PathBuf,
-    /// b answers requests from its box, one thread at a time, as a bot does by default.
-    boxed: bool,
 }
 
 impl Fixture {
     pub(super) fn new() -> Self {
-        Self::create(false)
-    }
-
-    fn create(boxed: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("codync-team-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        Self::open(dir, boxed)
+        Self::open(dir)
     }
 
     /// The host over `dir`'s store and bots, started as a host process starts.
-    fn open(dir: PathBuf, boxed: bool) -> Self {
+    fn open(dir: PathBuf) -> Self {
         let store = Store::open(&dir.join("test.db")).unwrap();
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         for id in ["a", "b", "c"] {
@@ -33,9 +27,8 @@ impl Fixture {
             let cfg: BotConfig = serde_json::from_value(json!({
                 "id": id, "name": id, "backend": "fixture", "cwd": cwd,
                 "command": codync_agent::shell::python(&agent),
-                "notify": false,
-                // They answer requests in their chat, whose queue these tests are about (the box: `work_e2e`).
-                "manageTeam": !(boxed && id == "b"), "maxThreads": 1,
+                // Each answers requests from its box, one thread at a time.
+                "notify": false, "maxThreads": 1,
             }))
             .unwrap();
             store.save_bot(&cfg).unwrap();
@@ -48,7 +41,7 @@ impl Fixture {
             19222,
         );
         hub.start().unwrap();
-        let f = Self { hub, dir, boxed };
+        let f = Self { hub, dir };
         f.sending("a");
         f
     }
@@ -101,11 +94,40 @@ impl Fixture {
             }
         })
         .await
-        .expect("fixture condition timed out");
+        .unwrap_or_else(|_| {
+            let state = |bot: &str| (self.status(bot), self.prompts_of(bot), self.finals(bot));
+            panic!("fixture condition timed out: a {:?}, b {:?}, c {:?}", state("a"), state("b"), state("c"))
+        });
     }
 
+    /// `bot`'s chat and its box are at rest: no turn runs, no task works or waits.
     fn idle(&self, bot: &str) -> bool {
-        self.hub.runtime(bot).status == BotStatus::Idle
+        self.status(bot) == BotStatus::Idle
+    }
+
+    /// How `bot` stands, its box's threads included.
+    fn status(&self, bot: &str) -> BotStatus {
+        let Some(row) = self.hub.store.bot(bot).unwrap() else { return BotStatus::Idle };
+        crate::chat::work::outside(&self.hub, &row.config, &self.hub.runtime(bot)).0
+    }
+
+    /// The thread of `bot`'s that worked its box last.
+    fn thread(&self, bot: &str) -> String {
+        let threads = self.hub.store.thread_bots().unwrap().into_iter().map(|row| row.config);
+        let mut of_bot: Vec<BotConfig> = threads.filter(|t| t.thread_of.as_deref() == Some(bot)).collect();
+        of_bot.sort_by(|x, y| x.id.cmp(&y.id));
+        of_bot.pop().expect("a thread of the bot").id
+    }
+
+    /// How many tasks wait in `bot`'s box: a request is there once `bot`'s actor has taken it.
+    fn waiting(&self, bot: &str) -> usize {
+        let tasks: Vec<Value> = self.hub.store.kv_get_json(&format!("work.{bot}")).unwrap_or_default();
+        tasks.iter().filter(|t| t["status"] == "waiting").count()
+    }
+
+    /// The user stops everything in `bot`'s box.
+    pub(super) fn stop_box(&self, bot: &str) {
+        crate::chat::work::stop(&self.hub, bot, None).unwrap();
     }
 
     /// `bot` has taken `n` turns of replies (or requests) and finished the last: a turn's prompt is
@@ -140,7 +162,7 @@ impl Fixture {
     /// The host stops and a new process starts over the same store, as an update does.
     async fn restart(self) -> Self {
         self.hub.shutdown().await;
-        Self::open(self.dir, self.boxed)
+        Self::open(self.dir)
     }
 
     pub(super) async fn shutdown(self) {
@@ -215,9 +237,10 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
 async fn permission_cards_still_require_the_recipients_approval_and_a_request_messages_no_one() {
     let f = Fixture::new();
     let receipt = f.message("PERMISSION inspect the project").unwrap();
-    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsYou).await;
-    // Its reply goes back to a: a message from this turn would be answered in b's own chat instead.
-    let back = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "c", "message": "pass it on"}));
+    f.until(|| f.status("b") == BotStatus::NeedsYou).await;
+    // Its reply goes back to a: a message from this turn would be answered elsewhere instead.
+    let thread = f.thread("b");
+    let back = call(&f.hub, &thread, &thread, "message_bot", &json!({"botId": "c", "message": "pass it on"}));
     assert!(back.unwrap_err().to_string().contains("answering another bot's request"));
     // Running, the request no longer holds a's place.
     assert_eq!(f.hub.team.0.locked().messages, 0);
@@ -242,8 +265,7 @@ async fn permission_cards_still_require_the_recipients_approval_and_a_request_me
 async fn message_returns_before_approval_and_survives_sender_stop() {
     let f = Fixture::new();
     let receipt = f.message("PERMISSION BLOCK independent work").unwrap();
-    f.until(|| f.hub.runtime("b").status == BotStatus::NeedsYou).await;
-    assert!(f.hub.store.kv_get("turn.inflight.b").is_none_or(|v| v.is_empty()));
+    f.until(|| f.status("b") == BotStatus::NeedsYou).await;
     let notices = f.notices(&receipt);
     assert_eq!(notices.len(), 2);
     for entry in &notices {
@@ -288,11 +310,16 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
 #[tokio::test]
 async fn failures_reach_the_sender_and_release_capacity() {
     let f = Fixture::new();
-    for (n, message) in ["FAIL agent error", "REFUSE requested refusal", "EMPTY no report"].into_iter().enumerate() {
+    // A thread that ends without a word is asked for its report (`chat::work`), which goes back as the reply.
+    for (n, (message, status)) in
+        [("FAIL agent error", "failed"), ("REFUSE requested refusal", "failed"), ("EMPTY no report", "completed")]
+            .into_iter()
+            .enumerate()
+    {
         let receipt = f.message(message).unwrap();
         f.until(|| f.took("a", n + 1)).await;
         assert_eq!(f.hub.team.0.locked().messages, 0);
-        assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "failed"));
+        assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == status), "{message}");
         f.sending("a");
     }
     f.hub.update_bot(&json!({"id": "b", "command": "/codync-nonexistent-test-agent"})).unwrap();
@@ -306,7 +333,10 @@ async fn failures_reach_the_sender_and_release_capacity() {
     );
     let woke = f.prompts_of("a");
     assert_eq!(woke.len(), 4);
-    assert!(woke.iter().all(|p| p.contains("[Codync: b couldn't finish your message_bot request")));
+    for n in [0, 1, 3] {
+        assert!(woke[n].contains("[Codync: b couldn't finish your message_bot request"), "{woke:?}");
+    }
+    assert!(woke[2].contains("[Codync: b replied to your message_bot request"), "{woke:?}");
     assert!(woke[3].contains("couldn't start recipient"));
     f.shutdown().await;
 }
@@ -314,11 +344,13 @@ async fn failures_reach_the_sender_and_release_capacity() {
 #[tokio::test]
 async fn recipient_stop_cancels_queued_messages_before_execution() {
     let f = Fixture::new();
-    f.send_user("BLOCK user work").await;
+    // One thread at a time: the requests after this one wait in the box.
+    f.message("BLOCK running work").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let first = f.message("must never run").unwrap();
     let second = f.message("also must never run").unwrap();
-    f.hub.send_cmd("b", Cmd::Stop).unwrap();
+    f.until(|| f.waiting("b") == 2).await;
+    f.stop_box("b");
     f.until(|| f.hub.team.0.locked().messages == 0 && f.idle("b")).await;
     for receipt in [&first, &second] {
         let notices = f.notices(receipt);
@@ -351,7 +383,7 @@ async fn recipient_stop_cancels_running_message_and_releases_capacity() {
     let f = Fixture::new();
     let receipt = f.message("BLOCK running work").unwrap();
     f.until(|| f.prompts().len() == 1).await;
-    f.hub.send_cmd("b", Cmd::Stop).unwrap();
+    f.stop_box("b");
     f.until(|| f.ended(&receipt, "cancelled")).await;
     assert_eq!(f.hub.team.0.locked().messages, 0);
     assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "cancelled"
@@ -396,6 +428,8 @@ async fn stopping_the_sender_drops_the_replies_queued_for_it() {
     f.shutdown().await;
 }
 
+/// Requests wait in b's box in the order they came, whoever sent them, and never cross the user's messages, which wait
+/// in b's chat and go together as its next turn.
 #[tokio::test]
 async fn requests_from_several_senders_keep_fifo_and_user_batch_boundaries() {
     let f = Fixture::new();
@@ -409,18 +443,20 @@ async fn requests_from_several_senders_keep_fifo_and_user_batch_boundaries() {
     let second = f.message("second message").unwrap();
     f.send_user("third user").await;
     f.send_user("fourth user").await;
+    // Like the user's messages, the requests wait for b's own turn to end (`dispatch::capacity`).
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     let both = || {
         let a = f.finals("a").join(" | ");
         a.contains("reply: first message") && a.contains("reply: second message")
     };
-    f.until(|| f.took("b", 6) && f.took("c", 1) && both() && f.idle("a")).await;
+    f.until(|| f.took("b", 5) && f.took("c", 1) && both() && f.idle("a")).await;
+    // The chat's turn and the box's threads run side by side: each keeps its own order.
     let prompts = f.prompts();
-    assert_eq!(prompts[1], "first user\n\nsecond user");
-    assert!(prompts[2].ends_with("\n\nfirst message"));
-    assert!(prompts[3].ends_with("\n\nmessage from c"));
-    assert!(prompts[4].ends_with("\n\nsecond message"));
-    assert_eq!(prompts[5], "third user\n\nfourth user");
+    let requests: Vec<&String> = prompts.iter().filter(|p| p.contains("bot request")).collect();
+    assert!(requests[0].ends_with("\n\nfirst message"), "{prompts:?}");
+    assert!(requests[1].ends_with("\n\nmessage from c"), "{prompts:?}");
+    assert!(requests[2].ends_with("\n\nsecond message"), "{prompts:?}");
+    assert!(prompts.contains(&"first user\n\nsecond user\n\nthird user\n\nfourth user".to_owned()), "{prompts:?}");
     for receipt in [&first, &from_c.unwrap(), &second] {
         assert!(f.notices(receipt).iter().all(|e| e.data["status"] == "completed"));
     }
@@ -652,6 +688,10 @@ async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
         let result = f.message(&message);
         assert!(result.is_err());
     }
+    // A thread is no bot to message: it would only drop the request.
+    let thread = BotConfig { id: "b-thread".into(), thread_of: Some("b".into()), ..visible_bot(&f.hub, "b").unwrap() };
+    f.hub.store.save_bot(&thread).unwrap();
+    assert!(call(&f.hub, "a", "a", "message_bot", &json!({"botId": "b-thread", "message": "work"})).is_err());
     f.hub.team.end_turn("a");
     let result = f.message("late request");
     assert!(result.unwrap_err().to_string().contains("works only while your turn runs"));
@@ -680,10 +720,11 @@ async fn sender_deletion_preserves_messages_and_recipient_deletion_closes_them()
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
+    f.until(|| f.waiting("b") == 1).await;
     f.hub.delete_bot("a").unwrap();
     // Only the one still waiting to start holds a's place.
     assert_eq!(f.hub.team.0.locked().messages, 1);
-    assert_eq!(f.hub.runtime("b").status, BotStatus::Working);
+    assert_eq!(f.status("b"), BotStatus::Working);
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.ended(&running, "completed") && f.ended(&queued, "completed")).await;
     assert_eq!(f.hub.team.0.locked().messages, 0);
@@ -693,6 +734,7 @@ async fn sender_deletion_preserves_messages_and_recipient_deletion_closes_them()
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
+    f.until(|| f.waiting("b") == 1).await;
     f.hub.delete_bot("b").unwrap();
     f.until(|| f.ended(&running, "cancelled") && f.ended(&queued, "cancelled")).await;
     assert_eq!(f.hub.team.0.locked().messages, 0);
@@ -746,7 +788,7 @@ async fn a_restart_sends_waiting_requests_again_and_wakes_the_sender_for_the_run
 /// dropped the waiting task and failed its notices, and the sender never heard.
 #[tokio::test]
 async fn a_restart_sends_a_request_waiting_in_the_box_again() {
-    let f = Fixture::create(true);
+    let f = Fixture::new();
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     // One thread at a time: this one waits in the box behind the running one.
@@ -913,7 +955,9 @@ async fn a_background_result_after_a_request_turn_ends_is_refused_plainly() {
     }
     // The background subagent finishes: no turn of b's runs, as with OpenCode's completion turn. The reply already
     // went back, so the late result is refused, and the refusal says why and what to do instead.
-    let late = call(&f.hub, "b", "b", "message_bot", &json!({"botId": "a", "message": "review done: 2 findings"}));
+    let thread = f.thread("b");
+    let late =
+        call(&f.hub, &thread, &thread, "message_bot", &json!({"botId": "a", "message": "review done: 2 findings"}));
     let refusal = late.unwrap_err().to_string();
     assert!(refusal.contains("already gone back as the reply"), "{refusal}");
     assert!(refusal.contains("wait in the foreground for background work"), "{refusal}");
@@ -1081,7 +1125,7 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
 }
 
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages
-/// above it stay. A group member's reply thread rolling over gets no line.
+/// above it stay. A group member's group chat rolling over gets no line.
 #[tokio::test]
 async fn new_session_draws_its_divider_under_the_old_messages() {
     let f = Fixture::new();

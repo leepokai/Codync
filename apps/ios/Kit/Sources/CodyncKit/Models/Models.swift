@@ -428,7 +428,7 @@ public struct Hello: Codable, Sendable {
     /// A message every agent was out of usage for goes out again on its own once a limit resets (`setAutoResend`, on
     /// by default). Missing on older hosts, which have no switch.
     public var autoResend: Bool?
-    /// Plan threads (`/plan`, `startThread` with `plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
+    /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
 }

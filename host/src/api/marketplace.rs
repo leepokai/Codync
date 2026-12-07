@@ -233,8 +233,8 @@ fn refresh_tools_for_bots_using(hub: &Hub, id: &str) {
             return;
         }
     };
-    // A bot's group reply threads have its connectors too; one without an actor takes them at its next room turn.
-    let rooms = crate::chat::group::thread::all(&hub.store);
+    // A bot's group chats have its connectors too; one without an actor takes them at its next room turn.
+    let rooms = crate::chat::group::chats::all(&hub.store);
     let rooms = rooms
         .into_iter()
         .filter(|room| bots.iter().any(|row| Some(row.config.id.as_str()) == room.thread_of.as_deref()));

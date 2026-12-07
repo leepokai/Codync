@@ -174,8 +174,7 @@ fn review_tools() -> Value {
     ])
 }
 
-/// Why a request got no reply, as the asking bot reads it: the same from a turn in the recipient's chat and from an
-/// task in its box.
+/// Why a request got no reply, as the asking bot reads it from the task that worked it in the recipient's box.
 pub mod no_reply {
     use anyhow::{Error, anyhow};
 
@@ -196,10 +195,9 @@ pub mod no_reply {
     }
 }
 
-/// Sent through the recipient's normal actor queue, but never merged with user messages or
-/// another request. It owns the exchange notices and the reply that goes back to the sender.
+/// Sent to the recipient's actor, which puts it in its box as a task of its own (`chat::work::add_request`). It owns
+/// the exchange notices and the reply that goes back to the sender.
 pub struct BotRequest {
-    pub entry_id: String,
     pub prompt: String,
     /// What this computer's rules allow its sender: the ceiling its turn works under (`Ceilings::set`).
     access: Access,
@@ -407,13 +405,11 @@ impl MessageLifetime {
         }
     }
 
-    /// Hands the request to `target`'s actor, which owns this lifetime from then on. The last
-    /// notice is the recipient's.
+    /// Hands the request to `target`'s actor, which puts it in its box and owns this lifetime from then on.
     fn deliver(mut self, target: &str, access: Access, prompt: String) -> Result<()> {
         let hub = self.hub.clone();
-        let entry_id = self.entries.last().cloned().unwrap_or_default();
         let was = std::mem::replace(&mut self.admitted, true);
-        hub.offer_cmd(target, Cmd::BotRequest(BotRequest { entry_id, prompt, access, lifetime: self })).map_err(|cmd| {
+        hub.offer_cmd(target, Cmd::BotRequest(BotRequest { prompt, access, lifetime: self })).map_err(|cmd| {
             if let Cmd::BotRequest(mut request) = *cmd {
                 request.lifetime.admitted = was;
             }
@@ -421,8 +417,8 @@ impl MessageLifetime {
         })
     }
 
-    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's own queue (one
-    /// turn at a time, or its `maxThreads`) bounds the work, as on another computer.
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient's `maxThreads`
+    /// bounds the work, as on another computer.
     fn start(&mut self) {
         if !std::mem::replace(&mut self.started, true)
             && let Back::Local { sender } = &self.back
@@ -435,7 +431,7 @@ impl MessageLifetime {
         for id in &self.entries {
             if let Some(mut e) = self.hub.store.entry(id) {
                 let heading = e.data["heading"].as_str().unwrap_or("Bot request");
-                e.data["text"] = format!("{heading}\nRunning in {}'s chat…", self.target_name).into();
+                e.data["text"] = format!("{heading}\n{} is working on it…", self.target_name).into();
                 e.data["status"] = json!(RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
             }
@@ -618,6 +614,15 @@ fn visible(row: &BotRow) -> bool {
 
 fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
     hub.store.bot(id)?.filter(visible).map(|r| r.config).ok_or_else(|| anyhow!("unknown or hidden bot"))
+}
+
+/// A bot a request may go to: a visible one, and not a thread, which has no box to take it.
+fn recipient_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
+    let bot = visible_bot(hub, id)?;
+    if bot.is_thread() {
+        bail!("unknown or hidden bot");
+    }
+    Ok(bot)
 }
 
 /// This computer's bots others may see and message.
@@ -1006,7 +1011,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     if source.id == to {
         bail!("a bot cannot message itself");
     }
-    let target = visible_bot(hub, to)?;
+    let target = recipient_bot(hub, to)?;
     let hops = reserve(hub, source, turn, Some(&target))?;
     let id = uuid::Uuid::new_v4().to_string();
     // From here on the lifetime gives the reservation back, also when a notice can't be saved.

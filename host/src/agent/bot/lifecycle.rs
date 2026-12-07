@@ -1,5 +1,5 @@
-//! Idle agents give their resources back. A session unused for the agent's [`IdleStop`] is closed (a routine run's
-//! as soon as the run ends); once every session is idle, or a routine run ends with none other open
+//! Idle agents give their resources back. A session unused for the agent's [`IdleStop`] is closed (a thread's
+//! as soon as its turn ends); once every session is idle, or a thread's turn ends with none other open
 //! or with its session left open (an agent that can't close one), the agent stops with everything it started.
 //! The next message starts the agent again and reopens the session, so the conversation carries on.
 //! Agents that can't reopen a session keep everything: stopping them would lose the conversation.
@@ -167,10 +167,11 @@ impl Actor {
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
-    /// reset, the network) or a sign-in. Asking it for its report then would only fail again, or report work that
-    /// never ran.
+    /// reset, the network), a sign-in or an answer (its card's, its chat's). Asking it for its report then would only
+    /// fail again, or report work that never ran.
     pub(super) fn held(&self) -> bool {
         crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
+            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
             || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
     }
 
@@ -216,20 +217,17 @@ impl Actor {
             && self.queue.is_empty()
             && self.perms.is_empty()
             && self.asked.is_empty()
-            && self.active_request.is_none()
             && self.active_group.is_none()
-            && self.active_routine.is_none()
+            && self.active_request.is_none()
             && self.active_workflow.is_none()
-            && self.routine_completion.is_none()
             && self.cancel_deadline.is_none()
             && !self.runs_in_background()
     }
 
-    /// A routine run's session is spent once the run is. When it was the only session open and nothing waits, the
-    /// agent ran just for the run and stops with it, with everything it started; otherwise the session alone closes,
-    /// so a bot on a short schedule doesn't hold a set of MCP servers per run until its idle stop. One the agent couldn't
-    /// close (Cursor can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]): the main
-    /// chat reopens its own session on its next turn.
+    /// A thread's session is spent once its turn is. When it was the only session open and nothing waits, the agent
+    /// ran just for that turn and stops with it, with everything it started; otherwise the session alone closes, so a
+    /// thread doesn't hold a set of MCP servers per session until its idle stop. One the agent couldn't close (Cursor
+    /// can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]).
     pub(super) async fn release_spent(&mut self, sid: &str) {
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {

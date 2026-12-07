@@ -49,10 +49,8 @@ async fn a_reopened_session_keeps_the_commands_the_agent_lists_while_it_loads() 
     host.reply(&bot, "/outline the release").await;
     assert_eq!(host.requests(&bot, "session/load").len(), 1, "the session was reopened");
     assert_eq!(host.prompts(&bot).last().unwrap(), "/outline the release", "the new command goes as typed");
-    assert_eq!(
-        common::bot(&host.snapshot().await, &bot)["agentCommands"],
-        json!([{"name": "outline", "description": "Outline the work", "source": "command"}])
-    );
+    let shown = json!([{"name": "outline", "description": "Outline the work", "source": "command"}]);
+    assert_eq!(common::bot(&host.snapshot().await, &bot)["agentCommands"], shown);
 }
 
 #[tokio::test]

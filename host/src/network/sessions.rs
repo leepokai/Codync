@@ -419,7 +419,6 @@ impl Sessions {
     }
 
     /// Every letter in the mailbox at `key`, read or not, without reading it.
-    #[cfg(test)]
     pub fn letters(&self, store: &Store, key: &str) -> Vec<Mail> {
         let _one = self.lock.locked();
         load_mail(store).remove(key).unwrap_or_default()

@@ -15,7 +15,6 @@ export function fileRows(files: MemoryFiles, shared: boolean, open: (target: Fil
   return [
     <p key="notes" className="memory-notes-header">{tr('Notes')}</p>,
     ...(live.length === 0 ? [<p key="notes-empty" className="memory-muted">{tr('Longer notes, one topic each. The bot reads one when its topic comes up.')}</p>] : []),
-    ...(live.length > files.folderCap ? [<p key="notes-cap" className="memory-attention">{tr('{count} notes, over the {cap}-note cap. Ask the bot to merge some.').replaceAll('{count}', () => String(live.length)).replaceAll('{cap}', () => String(files.folderCap))}</p>] : []),
     ...live.map((file) => <FileRow key={file.name} file={file} cap={files.cap} tr={tr} open={() => open({ name: file.name, shared })} />),
   ]
 }

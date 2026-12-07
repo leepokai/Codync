@@ -18,25 +18,7 @@ use std::sync::Arc;
 const TOLD_KEPT: usize = 20;
 
 /// A message a thread didn't take, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// Whether `task` takes words at all: the bot's own work does; a routine's run and another bot's request have an
 /// owner for their result already.

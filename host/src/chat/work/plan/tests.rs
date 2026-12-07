@@ -19,3 +19,17 @@ fn each_agent_is_held_by_its_layer() {
     assert_eq!(readonly::hold("gemini"), Hold::Copy);
     assert!(Hold::Mode.in_place() && Hold::Gate.in_place() && !Hold::Copy.in_place());
 }
+
+#[test]
+fn parts_that_wait_on_each_other_in_a_loop_are_refused() {
+    let part = |title: &str, after: Option<&str>| start::Part {
+        title: title.into(),
+        brief: String::new(),
+        after: after.map(Into::into),
+    };
+    let chain = [part("a", None), part("b", Some("a")), part("c", Some("b"))];
+    assert!(!start::parts_loop(&chain));
+    assert!(!start::parts_loop(&[part("a", Some("a")), part("b", None)]), "a part after itself follows none");
+    assert!(start::parts_loop(&[part("a", Some("b")), part("b", Some("a"))]));
+    assert!(start::parts_loop(&[part("x", None), part("a", Some("c")), part("b", Some("a")), part("c", Some("b"))]));
+}

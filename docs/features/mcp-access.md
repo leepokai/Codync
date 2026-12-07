@@ -88,6 +88,51 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - **Reading**: `thread_read` `view: "steps"` gives each step's text, and a tool step's `status` and `output` (its result,
   a failed command's error say), each held to `maxCharsPerItem`.
 
+## Tasks
+
+Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Tasks extension
+(`io.modelcontextprotocol/tasks`, spec `ext-tasks` 2026-07-28) to clients that declare it. They declare it in
+`server/discover` and `initialize`. Code: `control/tasks.rs` (+ `tasks/state.rs`, `tasks/listen.rs`), `host/src/mcp/tasks.rs`
+(stdio), `cloud/src/routes/assistant-tasks.ts` (cloud).
+
+- **Only on a request that declares it** (`_meta["io.modelcontextprotocol/clientCapabilities"].extensions`). Such a
+  `thread_launch`, `thread_send` (on a thread that will run), `routine_run`, `workflow_run`, or a cloud `message_bot`
+  that was queued, answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
+  that doesn't declare it, answers exactly as before (`thread_wait` and `check_inbox` stay the way to follow work). The
+  task methods and a listen without the declaration get `-32021`.
+- **The task is the Codync thread, run or request.** Its record (`mcp.task.<id>` in kv: what it follows, the caller,
+  when) is written before the answer. The id is a salted hash of caller, tool and work, so a retry (or a
+  `clientRequestId` replay) gets the same task and nobody can guess another's. It's kept 7 days (`ttlMs`). Only the
+  caller that made it (same app, session or cloud assistant) finds it; anyone else gets `-32602` like an unknown id.
+  The cloud's id is `<computerId>.<hostId>`.
+- **`tasks/get`** answers at once from the state `thread_wait` reads (`pollIntervalMs` 10 000). A thread maps `done` →
+  `completed`, `failed` → `completed` with `isError`, `stopped` → `cancelled`. A routine run and a workflow run map the
+  same way. A message's task completes with the reply letter, which also stays in `check_inbox`. `failed` is never
+  used: none of these end with a JSON-RPC error.
+- **Input**: an open choice card in the thread is an `inputRequests` entry (`elicitation/create`, form mode, an `option`
+  enum of its choices, keyed by the card id), and the task reads `input_required`. `tasks/update` with
+  `action: "accept"` answers it under `thread_pending`'s rules (the thread's level, marked with the app's name).
+  Decline or cancel leaves the card for the user. **Approvals are never answered over MCP**: the task stays `working`
+  and its `statusMessage` says what waits for the user in Codync.
+- **`tasks/cancel`** stops the caller's own thread, like `thread_steer stop`. The owner's work (a routine's run,
+  another bot's request), routine runs, workflow runs and messages are refused.
+- **Push**: `subscriptions/listen` with `notifications.taskIds` acknowledges the caller's tasks among them
+  (`notifications/subscriptions/acknowledged`), sends each one's state and then every change as `notifications/tasks`,
+  and ends with its result once they've all ended. Polling `tasks/get` stays the fallback. Locally the server follows
+  them with `tasks_watch` (long waits on the host's events). On the cloud the listen is an SSE response. The Worker
+  holds it open with a WebSocket to the account's relay Durable Object, which the host pushes `assistant.task` frames
+  to as tasks change ([relay §7.9](../reference/remote-relay.md#79-cloud-assistantmcp-connector)), so nothing polls and
+  the DO stays hibernatable.
+- **Checks**: the task methods go through the same access checks and levels as the tools; answering or cancelling a
+  thread's task needs the threads scope, as reading it does. Polls (`tasks_get`, `tasks_watch`, `tasks_listen`) count
+  in a bucket of their own (60 a minute), so following a task never uses up the calls that do something; a poll
+  that answered leaves no audit line and no `mcp_call` / `assistant_tool` event (refused ones do). A local listen
+  over that bucket waits and asks again instead of ending.
+- **Clients**: Claude Code (2.1.332+, interactive sessions; `-p` runs turn Tasks off) declares it on tool calls,
+  polls `tasks/get` at our interval, and shows a choice card as its own input form. Verified end to end. It doesn't
+  listen yet. The client matrix also lists Claude (web), Glean, MCPJam and agentgateway. ChatGPT, Cursor and VS Code
+  don't support it and get plain results.
+
 ## What the user sees
 
 - Threads say **Started by <app> (MCP)** under their title (desktop, iPhone, Android) and in the terminal UI's
@@ -107,6 +152,11 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - `host/tests/mcp_access_e2e.rs`: through `agentCall` with a token on a real host and scripted agents, an Ask app
   starts, replays, waits for, reads and writes to a thread that runs in a mode that asks; an Allow app waits on and
   stops one; a revoked token is refused.
+- `control/tasks/tests.rs`: status mapping, who finds a task, choice cards as input requests, approvals only in the
+  status message, cancel, watch cursors. `host/tests/mcp_tasks_e2e.rs`: through `codync-host mcp network` on a real
+  host, a declaring client gets a task, listens, answers a choice with `tasks/update`, hears it end, follows a message
+  and cancels a thread; a client that declares nothing gets plain results. `cloud/test/assistant.test.ts`: the cloud's
+  task ids, methods, `-32021`, and a listen stream fed by an `assistant.task` frame.
 - `apps/desktop/e2e/mcp-access.spec.ts` (Playwright): Computers → MCP access creates an app, changes levels and the
   routines switch, and revokes it.
 - `apps/maestro/mcp-access.yaml` (tag `mcp-access`, run alone with `--include-tags mcp-access`; how to run it is at

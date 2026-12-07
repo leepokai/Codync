@@ -67,8 +67,9 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
       </div>
       <div className="composer-dock">
         {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
-        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`); an artifact
-            published without one (in a group chat or for another bot) has nothing to reply to. */}
+        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
+            even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
+            to reply to. */}
         {artifact?.entryId ? <Composer botId={botId} about={artifact} /> : null}
       </div>
     </div>

@@ -345,11 +345,10 @@ public extension HostClient {
     /// A thread the user starts, opened by `text`: with `botId` on the bot's own settings (in its default project, else
     /// its own folder), or with none on what `setup` names. The bot it went to (a thread without one: the computer's box
     /// of them) and its task's id.
-    /// `plan`: a plan thread (Plan first), which reads and plans with the user before any work starts.
-    func startThread(botId: String?, text: String, setup: ThreadSetup?, plan: Bool = false) async throws -> (botId: String, taskId: String) {
-        struct Req: Encodable { var botId: String?; var text: String; var setup: ThreadSetup?; var plan: Bool? }
+    func startThread(botId: String?, text: String, setup: ThreadSetup?) async throws -> (botId: String, taskId: String) {
+        struct Req: Encodable { var botId: String?; var text: String; var setup: ThreadSetup? }
         struct Res: Decodable { var botId: String; var taskId: String }
-        let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup, plan: plan ? true : nil))
+        let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup))
         return (res.botId, res.taskId)
     }
 

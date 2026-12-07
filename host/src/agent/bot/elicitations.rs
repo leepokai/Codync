@@ -4,7 +4,6 @@
 
 use super::Actor;
 use crate::agent::elicitation::{self, Declined, Form};
-use crate::chat::decision::Asker;
 use codync_agent::acp::Request;
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -22,7 +21,7 @@ impl Actor {
                 Err(why) => return self.decline_elicitation(request, why).await,
             };
         let (reply, answered) = oneshot::channel();
-        self.post_decision(form.card(), None, Asker::Agent, reply);
+        self.ask_agents_question(form.card(), reply);
         let hub = self.hub.clone();
         // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting.
         tokio::spawn(async move {

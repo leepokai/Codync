@@ -4,7 +4,7 @@ import Foundation
 /// Plan threads (docs/plans/plan-threads.md): whether this computer has them, a plan's text, and the tasks a plan's
 /// links and notices open.
 public extension BotStore {
-    /// Whether this computer opens plan threads (`/plan`, + → Plan, Plan first); false before hello or on older hosts.
+    /// Whether this computer opens plan threads (`/plan`, + → Plan); false before hello or on older hosts.
     var startsPlans: Bool { hello?.planThreads == true }
 
     /// Plan task `taskId`'s plan: the latest, or `version`. Throws "no plan saved yet" before its first save

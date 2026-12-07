@@ -11,7 +11,7 @@ use anyhow::Result;
 pub fn rename(hub: &Hub, bot: &str, id: &str, title: &str) -> Result<()> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() {
-        return Err(Refused::error("empty", "a thread's name can't be empty".into()));
+        return Err(Refused::error("empty", "a thread's name can't be empty"));
     }
     if title.chars().count() > MAX_TITLE {
         return Err(Refused::error("too_long", format!("a thread's name is at most {MAX_TITLE} characters")));

@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
-import { canCutIn, heldForUsage, replyLine, showsThreads, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type ReplyThread, type WorkTask } from '@shared/work'
+import { canCutIn, heldForUsage, groupChatLine, showsThreads, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type GroupChat, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -27,8 +27,8 @@ import './work.css'
  * too (the thread shows its card); one that needs the user without a thread calls `openCard`.
  *
  * On the bot's Details they are titled cards: **Threads** (`2 / 3`, the seats taken: the threads in its seats with a
- * faint row per seat not in use, then a small gap apart those that take no seat, as the host says, and its group reply
- * threads, a row each opening its group, each with an info button that says so) and **Event box** (how many wait). `plain` is the view of all bots: one
+ * faint row per seat not in use, then a small gap apart those that take no seat, as the host says, and its group chats,
+ * a row each opening its group, each with an info button that says so) and **Event box** (how many wait). `plain` is the view of all bots: one
  * card of the task rows, no titles, no free rows.
  */
 export function LiveWork({ bot, openCard, openThread, openSettings, plain = false }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; plain?: boolean }) {
@@ -103,8 +103,8 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
           <WorkSection
             title="Threads"
             count={`${inUse} / ${atOnce ?? '∞'}`}
-            shown={showsThreads(sections, bot.replyThreads.length > 0)}
-            apart={outsideRows.length + bot.replyThreads.length > 0 ? <>{outsideRows}{bot.replyThreads.map((reply) => <ReplyRow key={reply.group} reply={reply} />)}</> : null}
+            shown={showsThreads(sections, bot.groupChats.length > 0)}
+            apart={outsideRows.length + bot.groupChats.length > 0 ? <>{outsideRows}{bot.groupChats.map((chat) => <GroupChatRow key={chat.group} chat={chat} />)}</> : null}
           >
             {threadRows.length + free > 0 ? <>{threadRows}{Array.from({ length: free }, (_, at) => <FreeRow key={`free-${at}`} />)}</> : null}
           </WorkSection>
@@ -163,31 +163,31 @@ function OutsideInfo() {
   )
 }
 
-/** A group reply thread at work: the group's name and what it does, its time; it opens the group's chat, where its
+/** A group chat at work: the group's name and what it does, its time; it opens the group's chat, where its
  * words and cards are. */
-function ReplyRow({ reply }: { reply: ReplyThread }) {
+function GroupChatRow({ chat }: { chat: GroupChat }) {
   const tr = useTr()
   const store = useStore()
   const openBot = useContext(OpenBot)
-  const group = store.bots.get(reply.group)
+  const group = store.bots.get(chat.group)
   const open = () => {
     analytics.track({ event: 'outside_thread_opened', kind: 'reply' })
-    openBot?.({ computerId: store.computer.id, botId: reply.group })
+    openBot?.({ computerId: store.computer.id, botId: chat.group })
   }
   return (
-    <HStack gap={4} className="work-row" data-work-status={reply.status}>
+    <HStack gap={4} className="work-row" data-work-status={chat.status}>
       <button className="work-row-open" onClick={open}>
-        <WorkDot mark={reply.status === 'needsYou' ? 'attention' : 'live'} />
+        <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
         <HStack as="span" gap={8} grow shrink className="work-row-title">
           <HStack as="span" gap={5} className="work-row-name">
             <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr('Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
-          <Text size="caption" tone={reply.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
-            {replyLine(reply, tr)}
+          <Text size="caption" tone={chat.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
+            {groupChatLine(chat, tr)}
           </Text>
         </HStack>
-        {reply.startedAt !== null ? <Timer since={reply.startedAt} /> : null}
+        {chat.startedAt !== null ? <Timer since={chat.startedAt} /> : null}
       </button>
       <OutsideInfo />
     </HStack>

@@ -62,11 +62,10 @@ extension BotStore {
     /// Whether a thread may start here without a bot; false before hello or on older hosts.
     public var startsThreadsWithoutBot: Bool { startsThreads && hello?.threadsWithoutBot == true }
 
-    /// A thread the user starts, opened by `text`: with `botId` on its settings, or with none on `setup`; with `plan` a
-    /// plan thread (`startsPlans`). The bot it went to and its task's id. Not replayed: a retry could start two.
-    public func startThread(botId: String?, text: String, setup: ThreadSetup? = nil, plan: Bool = false) async throws -> (botId: String, taskId: String) {
+    /// A thread the user starts, opened by `text`: with `botId` on its settings, or with none on `setup`. The bot it went to and its task's id. Not replayed: a retry could start two.
+    public func startThread(botId: String?, text: String, setup: ThreadSetup? = nil) async throws -> (botId: String, taskId: String) {
         try await withLink {
-            try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup, plan: plan)
+            try await $0.startThread(botId: botId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), setup: setup)
         }
     }
 

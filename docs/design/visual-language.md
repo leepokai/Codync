@@ -31,9 +31,9 @@ module; this page says how to use them. Placement rules (which control, which me
 | The one thing that must be done next | `accent-fill` (black / white), at most one per screen, never inside a card |
 | Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line |
 | Error, destructive | `danger` (red): error text and the destructive confirm button only |
-| Identity | the bot's own color, on its avatar only |
+| Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
-No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients, no status dots beside every row, no
+No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
 tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
 
 The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
@@ -143,6 +143,18 @@ terminal has no symbols: its capsule is the word in the chip style, and its `/` 
 (Codync, plugin, MCP, the agent's name for its commands and skills). The phones keep their box the platform's own text
 field, so there a capsule is the `field` fill behind the `/<name>` text with no symbol, as is a skill later in a sent
 bubble; only a bubble's leading capsule shows the symbol ([command capsule](../features/marketplace.md#commands)).
+
+## Agent logos
+
+An agent's logo is always drawn in that agent's official colors, wherever it appears (the model chip and panel, the
+roster's badge, threads, fallbacks, agent sheets, `/` commands, usage's "Original icon", widgets, the tray): never in
+`secondary` or a caller's color. The marks are the ACP registry's one-color SVGs (`apps/desktop/src/renderer/assets/agents/`,
+copied into CodyncKit `ProviderIcons.xcassets`, and converted for Android by `apps/android/tools/agent_icons.py`), painted with the brand's color or
+gradient from one table per platform: desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift`,
+Android `AgentIcon.kt` (values from each brand's own palette, as lobe-icons records them; `tools/repo-lint.mjs` fails when the three disagree). The colors stay the same
+in both themes; an agent whose official mark is black (Codex/OpenAI, Cursor, Copilot, OpenCode, Grok, Cline, Goose …)
+is drawn in ink, which is that mark's official white version in dark mode. An agent without a logo gets the `terminal`
+symbol in ink. The terminal UI draws no logos.
 
 ## Review
 

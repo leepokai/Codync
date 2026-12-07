@@ -20,7 +20,7 @@ id: tell_thread passes words on to it without starting its task over (what the u
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
 something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
 working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
-doing now, work_status shows without asking). A thread that asks you something (ask_chat) waits for answer_thread. \
+doing now, work_status shows without asking). A thread that asks you something (ask_chat) gets your answer_thread as a message; it doesn't wait in its call. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
 
@@ -130,7 +130,7 @@ pub(super) fn answer(title: &str, task: &str, question: &str, answer: &str) -> S
 /// The turn a thread's question to its bot (`ask_chat`) starts in the bot's chat.
 pub(super) fn question(title: &str, task: &str, question: &str) -> String {
     format!(
-        "[Codync: the thread of your task \"{title}\" ({task}) asks you this while it works, and waits for your \
+        "[Codync: the thread of your task \"{title}\" ({task}) asks you this, and its task waits for your \
          answer:]\n{question}\n\n[Codync: this is your thread asking, not the user. Answer it with {}(thread, \
          answer) from what you know: this chat, your memory, the files. What only the user can decide, such as a \
          permission or their own preference, say so in your answer: the thread asks them itself. Once answered, reply with only (pass) \

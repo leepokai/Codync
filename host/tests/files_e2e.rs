@@ -179,7 +179,7 @@ async fn rejected(path: &std::path::Path) {
                         && result["content"][0]["text"]
                             .as_str()
                             .expect("text is a string")
-                            .contains("only available in the bot's own chat")),
+                            .contains("isn't available in a routine's run or another bot's request")),
                     "{results}"
                 );
                 break;
@@ -191,19 +191,49 @@ async fn rejected(path: &std::path::Path) {
     waited.expect("eventually returned only once it was found");
 }
 
+/// A bot's chat in a group shares files as in its own chat: they land in the room, signed by the bot, quoting the
+/// message they answer, and the apps read them from there.
 #[tokio::test]
-async fn groups_routines_and_delegated_turns_cannot_publish_files() {
+async fn a_group_chat_shares_files_in_the_room() {
+    use base64::Engine as _;
+    let host = Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
+    let created = host.call("createBot", json!({"name":"Member", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let bot = created["bot"]["id"].as_str().unwrap();
+    let cwd = common::folder(&host.home, "Member");
+    for name in ["binary.dat", ".hidden", "empty", "report.pdf"] {
+        std::fs::write(cwd.join(name), name).unwrap();
+    }
+    let group = host.call("createBot", json!({"name":"Group", "kind":"group", "members":[bot]})).await;
+    let group = group["bot"]["id"].as_str().unwrap();
+    host.call("send", json!({"botId":group,"text":"share-files in a reply"})).await;
+    let entries = ready(&host, group, 4).await;
+    let asked = entries.iter().find(|e| e["kind"] == "user").expect("the user's message");
+    let shared: Vec<&Value> = entries.iter().filter(|e| e["data"]["files"].is_array()).collect();
+    for entry in &shared {
+        assert_eq!(entry["data"]["author"], bot, "signed by the bot: {entry}");
+        assert_eq!(entry["data"]["replyTo"]["id"], asked["id"], "quotes the message it answers: {entry}");
+    }
+    let report = shared.iter().find(|e| e["data"]["files"][0]["name"] == "report.pdf").expect("report.pdf");
+    let read = host
+        .call("readFile", json!({"entryId":report["id"],"fileId":report["data"]["files"][0]["id"],"offset":0}))
+        .await;
+    let data = base64::engine::general_purpose::STANDARD.decode(read["data"].as_str().unwrap()).unwrap();
+    assert_eq!(read["size"], data.len(), "the apps read a room's file");
+    let own = host.call("history", json!({"botId":bot})).await;
+    assert!(
+        own["entries"].as_array().unwrap().iter().all(|entry| entry["data"]["files"].is_null()),
+        "not in its own chat"
+    );
+}
+
+#[tokio::test]
+async fn routines_and_delegated_turns_cannot_publish_files() {
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
     let created = host.call("createBot", json!({"name":"Recipient", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
     let bot = created["bot"]["id"].as_str().unwrap();
     let results_path = common::folder(&host.home, "Recipient").join("file-results.json");
-    let group = host.call("createBot", json!({"name":"Group", "kind":"group", "members":[bot]})).await;
-    host.call("send", json!({"botId":group["bot"]["id"],"text":"share-files"})).await;
-    rejected(&results_path).await;
-    host.call("stop", json!({"botId":group["bot"]["id"]})).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let _ = std::fs::remove_file(&results_path);
     let routine = host
         .call(
             "saveRoutine",

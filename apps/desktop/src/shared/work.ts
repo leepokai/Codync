@@ -350,18 +350,18 @@ function groupOf(raw: unknown): Pick<WorkTask, 'group'> {
   return typeof id === 'string' && id && typeof name === 'string' ? { group: { id, name } } : {}
 }
 
-/** A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, takes no seat and has no task. */
-export interface ReplyThread {
+/** A bot's group chat at work (`bot.groupChats`): it answers in `group`, takes no seat and has no task. */
+export interface GroupChat {
   group: string
   status: 'working' | 'needsYou'
   activity: string
   startedAt: number | null
 }
 
-/** A bot's `replyThreads` as the host sends them; a row this app can't read (a newer status) is left out. */
-export function normalizeReplyThreads(raw: unknown): ReplyThread[] {
+/** A bot's `groupChats` as the host sends them; a row this app can't read (a newer status) is left out. */
+export function normalizeGroupChats(raw: unknown): GroupChat[] {
   if (!Array.isArray(raw)) return []
-  return (raw as (Partial<ReplyThread> | null)[]).flatMap((r) =>
+  return (raw as (Partial<GroupChat> | null)[]).flatMap((r) =>
     r && typeof r.group === 'string' && (r.status === 'working' || r.status === 'needsYou')
       ? [{ group: r.group, status: r.status, activity: r.activity ?? '', startedAt: typeof r.startedAt === 'number' ? r.startedAt : null }]
       : [],
@@ -569,7 +569,7 @@ export interface WorkSections {
   /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
   threads: WorkTask[]
   /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
-   * started), in the same order: listed under Threads after those, with the bot's group reply threads. */
+   * started), in the same order: listed under Threads after those, with the bot's group chats. */
   outside: WorkTask[]
   /** The seats taken (the heading's `2` of `2 / 3`), as the host says: a thread the user started takes none. */
   inUse: number
@@ -600,10 +600,10 @@ export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSect
   }
 }
 
-/** Whether the Details show Threads: while the bot has work or a group reply thread (`replying`), and only with a row
+/** Whether the Details show Threads: while the bot has work or a group chat (`inGroup`), and only with a row
  * to show; threads that take no seat alone leave an unlimited bot no free row. */
-export function showsThreads({ threads, outside, box, free }: WorkSections, replying: boolean): boolean {
-  const running = threads.length + outside.length > 0 || replying
+export function showsThreads({ threads, outside, box, free }: WorkSections, inGroup: boolean): boolean {
+  const running = threads.length + outside.length > 0 || inGroup
   return (running || box.length > 0) && (running || free > 0)
 }
 
@@ -720,10 +720,10 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
 }
 
 /** How a task stands, beside its title: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
-/** What a group reply thread's row says beside its group: it needs the user, else what it does. */
-export function replyLine(reply: ReplyThread, tr: Translate): string {
-  if (reply.status === 'needsYou') return tr('Needs you')
-  return reply.activity ? tr(reply.activity) : tr('Replying in the group')
+/** What a group chat's row says beside its group: it needs the user, else what it does. */
+export function groupChatLine(chat: GroupChat, tr: Translate): string {
+  if (chat.status === 'needsYou') return tr('Needs you')
+  return chat.activity ? tr(chat.activity) : tr('Replying in the group')
 }
 
 export function taskLine(task: WorkTask, tr: Translate): string {

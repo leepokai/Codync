@@ -23,8 +23,7 @@ pub(super) struct Capacity {
     pub running: usize,
     /// The bot's agent is near its usage limit and the bot slows down there (`slowNearLimit`): one thread at a time.
     pub near_limit: bool,
-    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task;
-    /// a routine's run or a room's turn shares the bot's actor and ends first too.
+    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task.
     pub chat_free: bool,
 }
 
@@ -191,8 +190,9 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
+    // A card left open past the chat's turn runs nothing.
     let chat_free = over == Some(cfg.id.as_str())
-        || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
+        || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
     let near_limit =
         cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
@@ -558,12 +558,12 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         shared_folders: std::collections::BTreeMap::new(),
         ..task.setup.over(&fallback::threads(cfg))
     };
-    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+    as_side(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
 }
 
 /// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
-/// here, a group reply thread in `chat::group::thread`).
-pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+/// here, a group chat in `chat::group::chats`).
+pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),

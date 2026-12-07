@@ -227,9 +227,6 @@ enum Sub {
     /// service there).
     #[command(hide = true)]
     Keeper,
-    /// One workflow script, outside the host process. The host spawns this itself.
-    #[command(hide = true)]
-    WorkflowScript,
     /// Hold one agent's stdio so it outlives a host restart (`agent::shim`). The host spawns this itself.
     #[command(hide = true, name = "agent-shim")]
     AgentShim { socket: std::path::PathBuf },
@@ -412,8 +409,16 @@ fn write_token_file(token: &str) -> Result<()> {
     Ok(())
 }
 
+fn main() -> Result<()> {
+    // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
+        return workflows::script_worker();
+    }
+    host_main()
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn host_main() -> Result<()> {
     // Every TLS connection (the relay, HTTPS) uses aws-lc-rs, also in builds that have ring too.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     agent::init_runtime();
@@ -552,7 +557,6 @@ async fn main() -> Result<()> {
             println!("Token rotated. Restart the host so local helpers pick it up.");
             Ok(())
         }
-        Sub::WorkflowScript => workflows::script_worker(),
         Sub::Mcp { server: McpServer::Connectors { bot, port } } => {
             mcp::serve(bot, port, mcp::Server::Connectors).await
         }

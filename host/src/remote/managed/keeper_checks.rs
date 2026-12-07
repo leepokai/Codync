@@ -128,14 +128,14 @@ fn restart_agents(hub: &Hub) {
 }
 
 /// The actors whose agent may hold the keeper's grants: every bot, the threads at work (a thread's agent holds
-/// them as its bot's does) and the group reply threads, whose agent waits for the room's next turn.
+/// them as its bot's does) and the group chats, whose agent waits for the room's next turn.
 fn agents(store: &crate::store::Store) -> Vec<String> {
     let bots = store.bots().unwrap_or_else(|e| {
         tracing::warn!(error = format!("{e:#}"), "couldn't list the bots to restart their agents");
         Vec::new()
     });
     let bots = bots.into_iter().filter(|row| !row.deleted).map(|row| row.config);
-    let rooms = crate::chat::group::thread::all(store);
+    let rooms = crate::chat::group::chats::all(store);
     bots.chain(crate::chat::work::working_threads(store)).chain(rooms).map(|cfg| cfg.id).collect()
 }
 

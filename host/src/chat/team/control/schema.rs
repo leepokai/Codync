@@ -44,7 +44,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_launch",
-            "description": "Start a thread: a coding agent working on your message, on one of the user's bots (botId) or without a bot on any agent here (agent). It returns at once; follow it with thread_wait and thread_read. approval is how its requests are handled: ask (default: every request is an approval card on the user's devices), auto (the agent's own auto mode; what it asks for is a card), allow (requests approved by themselves; with mode, in that agent mode, which decides what still asks). You can't ask for more than worker_capabilities says you may. Approvals are never answered through these tools: the user answers them in Codync. Give clientRequestId so a retry never starts a second thread.",
+            "description": "Start a thread: a coding agent working on your message, on one of the user's bots (botId) or without a bot on any agent here (agent). It returns at once; follow it with thread_wait and thread_read. If your MCP client handles tasks (the Tasks extension), it gets a task that ends with the thread instead: you needn't call thread_wait. approval is how its requests are handled: ask (default: every request is an approval card on the user's devices), auto (the agent's own auto mode; what it asks for is a card), allow (requests approved by themselves; with mode, in that agent mode, which decides what still asks). You can't ask for more than worker_capabilities says you may. Approvals are never answered through these tools: the user answers them in Codync. Give clientRequestId so a retry never starts a second thread.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "message": {"type": "string", "description": "The task, relevant context, file paths and the expected result. The thread is named from it."},
                 "botId": {"type": "string", "description": "A bot from worker_capabilities. Leave out to run an agent without a bot."},
@@ -62,7 +62,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_send",
-            "description": "Write to a thread you may act on, as a message in it. A running turn makes it wait (mode queue, the default); steer hands it to that turn now. A thread that ended starts again with it.",
+            "description": "Write to a thread you may act on, as a message in it. A running turn makes it wait (mode queue, the default); steer hands it to that turn now. A thread that ended starts again with it. If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
             "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
                 "message": {"type": "string"},
                 "mode": {"type": "string", "enum": ["queue", "steer"]},
@@ -72,7 +72,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_wait",
-            "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again without a cursor to keep waiting for its end.",
+            "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again without a cursor to keep waiting for its end. Not needed for a thread your MCP client follows as a task.",
             "inputSchema": {"type": "object", "properties": with(thread_ref(), json!({
                 "timeoutSecs": {"type": "integer", "minimum": 0, "maximum": 50, "description": "At most this long (over the cloud at most 8)."},
                 "cursor": {"type": "string", "description": "cursor from the previous thread_wait."},
@@ -122,7 +122,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "routine_run",
-            "description": "Run one of a bot's routines now (level allow only): it runs with the bot's own setup and approvals.",
+            "description": "Run one of a bot's routines now (level allow only): it runs with the bot's own setup and approvals. If your MCP client handles tasks, it gets a task that ends with the run.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "botId": {"type": "string"},
                 "routineId": {"type": "string"},
@@ -138,7 +138,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "workflow_run",
-            "description": "Start a workflow (level allow only): its steps message the bots in it, with their own tools and approvals.",
+            "description": "Start a workflow (level allow only): its steps message the bots in it, with their own tools and approvals. If your MCP client handles tasks, it gets a task that ends with the run.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "workflowId": {"type": "string"},
                 "input": {"type": "string"},

@@ -60,7 +60,7 @@ import Testing
                "bot": {"files": [{"bot": "b", "name": "people.md", "hash": "ab", "size": 40, "mtime": 1,
                   "description": "The user's family", "tokens": 12, "deleted": false, "version": 3, "updatedAt": 2, "rev": 4}],
                   "folder": "/d/bots/b/bot-memory"},
-               "cap": 2000, "folderCap": 20}}
+               "cap": 2000}}
     """
     let view = try JSONDecoder().decode(MemoryView.self, from: Data(json.utf8))
     #expect(view.files?.bot.files.first?.description == "The user's family")

@@ -83,7 +83,7 @@ impl Actor {
         });
         logged(&bot, "park the agent's session", saved);
         self.kill_agent().await;
-        // A routine run's session belongs to the agent it ran on.
+        // A workflow step's session belongs to the agent it ran on.
         for slot in self.run_slots() {
             self.set_session(Some(&slot), None);
         }

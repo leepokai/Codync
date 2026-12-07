@@ -147,4 +147,24 @@ import Testing
     let range = try #require(ranges.first)
     #expect(ranges.count == 1)
     #expect(String(source[range]) == "https://a.dev/")
+@MainActor @Test func titledMarkdownLinksKeepTheirBoundary() {
+    for source in [
+        "[https://a.dev](https://b.dev \"title\")",
+        "[https://a.dev](https://b.dev 'title')",
+        "[https://a.dev](https://b.dev (title))",
+    ] {
+        let links = links(of: source)
+        #expect(links.map(\.0) == ["https://a.dev"], source)
+        #expect(links.map(\.1) == ["https://b.dev"], source)
+    }
+}
+
+@Test func unmatchedSquareBracketsScanInLinearTime() {
+    let source = String(repeating: "[", count: 20_000)
+    let started = Date()
+    let ranges = MarkdownBareLinks.sourceLinks(in: source)
+    #expect(ranges.isEmpty)
+    #expect(Date().timeIntervalSince(started) < 1)
+}
+
 }

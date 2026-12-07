@@ -154,7 +154,8 @@ internal fun taskLine(task: WorkTask, tr: (String) -> String): String = when (ta
     WorkStatus.Waiting -> waitText(task, tr)
     WorkStatus.Working -> tr(phaseWords(task) ?: task.activity.ifEmpty { task.status.title })
     WorkStatus.Failed, WorkStatus.Stopped -> task.result.ifEmpty { tr(task.status.title) }
-    WorkStatus.NeedsYou, WorkStatus.Done -> tr(task.status.title)
+    WorkStatus.Done -> tr(if (task.planOpen) "Planning" else task.status.title)
+    WorkStatus.NeedsYou -> tr(task.status.title)
 }
 
 /** A group chat's line beside its group (desktop `groupChatLine`): it needs the user, else what it does. */

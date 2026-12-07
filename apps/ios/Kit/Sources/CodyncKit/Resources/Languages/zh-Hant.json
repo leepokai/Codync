@@ -2712,6 +2712,7 @@
   "Working · {title}": "工作中 · {title}",
   "From plan · {title} · v{version}": "來自計劃 · {title} · v{version}",
   "Planning · read only": "規劃中 · 唯讀",
+  "Planning": "規劃中",
   "The agent's read-only mode and Codync's check keep it from changing anything.": "agent 的唯讀模式和 Codync 的檢查讓它無法更改任何東西。",
   "Codync answers every request it makes: only reading and read-only commands go through.": "Codync 會回應它的每個請求：只有讀取和唯讀指令會通過。",
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "這個 agent 無法保持唯讀，所以它在資料夾的暫時副本上工作；它的任何更改都不會影響你的檔案。",

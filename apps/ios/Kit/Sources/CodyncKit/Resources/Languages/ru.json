@@ -2712,6 +2712,7 @@
   "Working · {title}": "В работе · {title}",
   "From plan · {title} · v{version}": "Из плана · {title} · v{version}",
   "Planning · read only": "Планирование · только чтение",
+  "Planning": "Планирование",
   "The agent's read-only mode and Codync's check keep it from changing anything.": "Режим только чтения агента и проверка Codync не дают ему ничего изменить.",
   "Codync answers every request it makes: only reading and read-only commands go through.": "Codync отвечает на каждый его запрос: проходят только чтение и команды только для чтения.",
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "Этого агента нельзя удержать в режиме только чтения, поэтому он работает с одноразовой копией папки; его изменения не попадают в ваши файлы.",

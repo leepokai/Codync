@@ -304,6 +304,9 @@ pub(super) fn row_fields(store: &Store, task: &Task) -> Map<String, Value> {
     }
     if task.start_card.is_some() {
         row.insert("startCard".into(), true.into());
+    } else if is_open(task) {
+        // With its start card open the row already reads needsYou (`needs_you`): `planOpen` only marks a done one.
+        row.insert("planOpen".into(), true.into());
     }
     row
 }
@@ -370,6 +373,12 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     let bot = cfg.thread_of.as_deref()?;
     tasks::load(store, bot).into_iter().find(|t| t.kind == Kind::Plan && t.thread.as_deref() == Some(&cfg.id))
+}
+
+/// Whether plan `task` is still open: its agent's turn ended but the user hasn't started work from it, stopped it or
+/// seen it fail. It stays in the box and lists with the threads that run (`planOpen` on the wire), never as done.
+pub(super) fn is_open(task: &Task) -> bool {
+    task.kind == Kind::Plan && task.status == Status::Done && task.started.is_empty()
 }
 
 /// Whether `status` asks the user for something: a plan whose start card is open needs them.

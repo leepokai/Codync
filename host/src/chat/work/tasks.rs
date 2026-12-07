@@ -717,7 +717,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
         }));
     }
     let now = now_ms();
-    let (mut live, mut ended): (Vec<Task>, Vec<Task>) = tasks.into_iter().partition(|i| !i.status.ended());
+    let (mut live, mut ended): (Vec<Task>, Vec<Task>) =
+        tasks.into_iter().partition(|i| !i.status.ended() || super::plan::is_open(i));
     live.sort_by_key(|i| {
         (i.status == Status::Waiting, if i.status == Status::Waiting { i.order } else { 0 }, i.started_at)
     });

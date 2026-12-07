@@ -87,7 +87,7 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     #expect(PlanLinks.workingLine(one) == "Working · Server")
 }
 
-@Test func aPlanListsWhereItsGroupPutsItAfterTheGroupsOtherThreads() throws {
+@Test func aPlanListsWhereItsGroupPutsItBeforeTheGroupsOtherThreads() throws {
     let b = try bot([
         WorkTask(id: "w", title: "Work", status: .done, createdAt: 1, origin: .user),
         WorkTask(id: "p1", title: "Old plan", status: .done, createdAt: 2, origin: .user, kind: .plan),
@@ -104,8 +104,22 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
         let group = try #require(ThreadSections([b], grouping: grouping, key: \.id, computer: { _ in "Mac" }, bot: { $0 }).groups.first)
         #expect(group.threads.map(\.task.id) == ["w"])
         #expect(group.plans.map(\.task.id) == ["p2", "p1"], "apart, newest first")
-        #expect(group.rows.map(\.task.id) == ["w", "p2", "p1"], "threads, then plans (\(grouping))")
+        #expect(group.rows.map(\.task.id) == ["p2", "p1", "w"], "plans, then threads (\(grouping))")
     }
     let flat = ThreadSections([b], grouping: .none, key: \.id, computer: { _ in "Mac" }, bot: { $0 })
     #expect(flat.recent.map(\.task.id) == ["p2", "p1", "w"], "ungrouped: in their normal place")
+}
+
+@Test func aPlanNotStartedYetStaysOpenInThreadsNeverInRecentOrDone() throws {
+    let open = try row(#"{"id":"o","title":"Open","status":"done","kind":"plan","origin":"user","seat":false,"planOpen":true}"#)
+    let record = try row(#"{"id":"r","title":"Record","status":"done","kind":"plan","origin":"user","seat":false,"started":["w"]}"#)
+    #expect(open.planOpen && !record.planOpen)
+    let sections = WorkSections([open, record])
+    #expect(sections.outside.map(\.id) == ["o"], "in Threads, after the live ones")
+    #expect(sections.recent.map(\.id) == ["r"], "a plan work started from is a record")
+    #expect(sections.inUse == 0, "it takes no seat")
+    #expect(open.line { $0 } == "Planning")
+    #expect(record.line { $0 } == "Done")
+    let byStatus = ThreadSections([try bot([open, record])], grouping: .status, key: \.id, computer: { _ in "Mac" }, bot: { $0 }).byStatus
+    #expect(byStatus.map(\.group) == [.waiting, .rest], "by status: an open plan is never done")
 }

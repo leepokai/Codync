@@ -229,8 +229,10 @@ impl Actor {
             gate::Verdict::Deny(reason) => (gate::reject(permission), "denied", Some(reason)),
         };
         tracing::info!(bot = %self.id(), verdict = verdict_name, kind = permission.tool.kind.as_deref(), "plan thread request");
+        let browser = permission.command.as_deref().is_some_and(gate::is_browser);
         let properties = json!({
             "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
+            "browser": browser,
         });
         crate::analytics::capture(
             &self.hub,

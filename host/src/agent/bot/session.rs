@@ -142,10 +142,10 @@ impl Actor {
         // bot; an asked bot runs its own routine, and its `message_bot` is refused with why). The bot's chat in a group
         // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
         let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
-        // A plan thread reads and plans: no routines, team, team management or computer.
+        // A plan thread reads and plans: no routines, team or team management, and the computer only to look at it.
         let plan = self.cfg.plan;
         let gets = |name: &str| match name {
-            "team" | "routines" | "manage" | "computer" | "workflows" | "connectors" | "composio" if plan => false,
+            "team" | "routines" | "manage" | "workflows" | "connectors" | "composio" if plan => false,
             "team" | "routines" => bots_own,
             "manage" => self.cfg.manage_team,
             "computer" => self.cfg.computer,

@@ -39,18 +39,35 @@ impl Screen {
     }
 }
 
-/// The `computer` MCP tools on this computer.
-pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
+/// The `computer` MCP tools on this computer, for `bot`: a plan thread gets only those that look.
+pub async fn computer_tools(hub: &Arc<Hub>, bot: &str) -> Value {
     let screen = &hub.screen;
     let mut tools = match backend() {
         Backend::Driver => cua::tools(screen).await,
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::tools(),
     };
-    if cfg!(not(windows)) {
+    if looks_only(hub, bot) {
+        tools.retain(|tool| tool["name"].as_str().is_some_and(read_only));
+    } else if cfg!(not(windows)) {
         tools.push(type_login_tool());
     }
     json!({"tools": tools})
+}
+
+/// Whether `bot` may only look at the computer: a plan thread, which reads and plans.
+fn looks_only(hub: &Hub, bot: &str) -> bool {
+    hub.store.bot(bot).ok().flatten().is_some_and(|row| row.config.plan)
+}
+
+/// Whether computer tool `name` only looks (lists apps and windows, reads a window, zooms in), changing nothing.
+pub fn read_only(name: &str) -> bool {
+    match backend() {
+        _ if name == TYPE_LOGIN => false,
+        Backend::Driver => cua::offered(name) && cua::read_only(name),
+        #[cfg(target_os = "linux")]
+        Backend::Helper => helper_tools::read_only(name),
+    }
 }
 
 /// `bot`'s config, when it may use the computer now.
@@ -91,6 +108,9 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::read_only(name),
     };
+    if cfg.plan && !read_only {
+        bail!("A plan thread may only look at the computer: `{name}` would change something.");
+    }
     let _call = recheck(hub, bot, super::lock::take(hub, &cfg, read_only).await?)?;
     if name == TYPE_LOGIN {
         return type_login(hub, bot, backend, args).await;

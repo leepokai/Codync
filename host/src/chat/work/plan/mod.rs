@@ -9,10 +9,12 @@
 //! each agent is held read only is the agent crate's (`codync_agent::readonly`): one nothing checked holds works on a
 //! throwaway [`copy`] of its folder.
 
+mod browser;
 mod classify;
 pub mod copy;
 pub mod gate;
 mod prompts;
+mod script;
 pub mod start;
 pub mod tools;
 

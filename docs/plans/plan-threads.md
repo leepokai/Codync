@@ -39,6 +39,9 @@ Sources of truth this builds on (read them first; this page only says what chang
 9. Plan threads take no seat, list in a section of their own, and can be gone back to at any time. They are kept like
    threads (30 days after they last ended), and kept while a working thread started from them still exists.
 10. A command outside the read-only list is denied with no card. Web fetches are allowed. Memory is read only.
+11. Browsing works (2026-12-07, 「plan thread 好像開啟不了 ego browser 這些 browser use tools」): ego-browser's guide and
+    its browser scripts run once [the script check](#browser-scripts) passes them, and the `computer` server is given
+    (when the bot's `computer` is on) with only the tools that look.
 
 ## What the research found
 
@@ -168,8 +171,10 @@ refuses the rest, so anything added later is refused until listed.
 | everything else of `chat` | Refused: "isn't available in a plan thread: it reads and plans" | as today |
 | `open_plan {title, brief, folder?}` → `{asked}` | Not listed | The lead bot's own chat only (`--lead`); refused under a ceiling and past `PLAN_LIMIT` |
 
-`memory`: reads only; `edit_memory` is refused in a plan thread. `routines`, `team`, `manage`, `computer`, workflows,
-connectors and project MCP servers aren't given to a plan thread's session.
+`memory`: reads only; `edit_memory` is refused in a plan thread. `computer` (when the bot's `computer` is on) lists only
+the tools that look (`list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`; on a Linux helper
+`screenshot`, `ui_tree`): `computerTools` filters them for a plan bot and `screen::computer` refuses it the rest.
+`routines`, `team`, `manage`, workflows, connectors and project MCP servers aren't given to a plan thread's session.
 
 The plan thread is told (`plan::instructions`, in place of a thread's user line): it plans and doesn't do; the folder
 is read only and commands that change anything are refused; the plan lives only in `save_plan` (never a file); save
@@ -202,6 +207,7 @@ permission request, which the gate denies.
 | kind `execute` with a command the classifier passes | allow once |
 | kind `execute` with any other command, or no command text | deny |
 | Codync's own `chat`/`memory` tools a plan thread may use | allow once (the server itself refuses the rest) |
+| a `computer` tool that only looks | allow once (the host refuses a plan thread the rest too) |
 | kind `edit`, `delete`, `move`, `switch_mode`, `other`, none, an MCP tool of the user's own | deny |
 | outside a turn (a background subagent) | deny |
 
@@ -238,6 +244,28 @@ refused flags:
 The `git` row refuses only flags written out: a textconv driver, external diff or filter from the user's own git
 config still runs on a plain `git show`, `diff`, `log -p` or `blame` (the host doesn't add `--no-textconv` /
 `--no-ext-diff`).
+
+#### Browser scripts
+
+`plan::browser` takes `ego-browser` before the list above: `ego-browser`, `skill`, `help [topic]`, `--help`,
+`--version` run; `nodejs -e '<script>'` (no `$`, backtick or operator outside single quotes) and
+`nodejs <<'TAG'` … `TAG` (a quoted tag, nothing after it) run once `plan::script::only_browses` passes the script;
+`upgrade`, `import`, `nodejs < file` and the rest are refused. The script runs in a full Node.js (`require`, `this` the
+global object, the file system), so the check fails closed: it lexes the script (no `\` outside strings, no `\x`/`\u`/octal
+escapes in strings, no `/` right after `)` or `}`, which JavaScript may read either way) and refuses:
+
+- names that reach Node, the global object or code from a string (`import`, `require`, `module`, `process`, `global`,
+  `globalThis`, `this`, `arguments`, `caller`, `eval`, `Function`, `constructor`, `prototype`, `Reflect`, `Proxy`,
+  `with`, `class`, every name starting `__`, the runtime's `ego`…), or that build an object's keys at run time
+  (`parse`, `fromEntries`, `assign`, `entries`, `values`, `json`, `Response`, `defineProperty`…), as a name or a string;
+- a property read by a computed name (`x[k]`; only a number, `rows[0]`) and a computed key (`{[k]: v}`);
+- the browser API's file writes and raw protocol: `path`, `saveAs`, `setFiles`, `setInputFiles`, `waitForFileChooser`,
+  `cdp`; `screenshot` and `fetch` options only as an object written in the call, never spread (so a screenshot goes to the
+  temporary folder);
+- an address in `goto`/`newPage` that isn't a plain string, and any string naming `file:` or `.codync`.
+
+Known limit: a lexical check, not a sandbox. It is meant to keep a planning agent (and a page it reads) from writing
+through the browser runtime; it was checked against the ways listed in `script.rs`'s tests, not proven complete.
 
 Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package managers, build and test tools, `curl`,
 `wget`, `gh`, `make`. A plan that needs a test run says so; the working thread runs it.
@@ -332,7 +360,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
 | `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
-| `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `background`) |
+| `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |

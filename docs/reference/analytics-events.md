@@ -151,7 +151,7 @@ host answers and sends it once the host is up.
 | `plan_opened` | host | A plan thread opened ([plan threads](../plans/plan-threads.md)) | `via` (`command`: `/plan`, `bot`: the user's yes to the lead's `open_plan`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines of the chat it carries) |
 | `plan_open_refused` | host | A plan thread or the lead's `open_plan` was refused | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
 | `plan_saved` | host | A plan thread's `save_plan` | `version`, `size` (`small`, `medium`, `large`; never the text) |
-| `plan_request_gated` | host | The host answered a plan thread's permission request | `kind` (the request's), `verdict` (`allowed`, `denied`), `reason` when denied (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `background`) |
+| `plan_request_gated` | host | The host answered a plan thread's permission request | `kind` (the request's), `verdict` (`allowed`, `denied`), `reason` when denied (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | host | A plan thread's agent left its read-only mode mid-session (a bug signal) | `agent` |
 | `plan_work_proposed` | host | A plan thread's `propose_start_work` posted its start card | `version`, `parts` |
 | `plan_work_answered` | host | A start card ended | `outcome` (`started`, `not_yet`, `changes`: the user wrote instead, `superseded`: a new save) |

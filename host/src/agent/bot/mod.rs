@@ -681,8 +681,14 @@ impl Actor {
     /// (`queue::card_epoch`). A turn that begins with admission open belongs to the generation now, as a prompt's turn
     /// records at its start. Both a turn the agent begins by itself and one taken over from the last host's shim use
     /// this: either can begin in the window between a pause's save and its notice reaching the actor.
+    ///
+    /// One read, both halves (`Pause::generation`): the flag and the epoch read separately, a pause landing between them
+    /// stamped the turn with the generation the pause had just taken, and the pause's own notice then read as stale
+    /// and left the turn spending. The saved flag needs no read of its own — `update_bot` blocks before it saves, so a
+    /// paused row always shows closed admission here.
     fn begun_epoch(&self) -> Option<u64> {
-        (!self.paused()).then(|| self.hub.pause.epoch(self.cfg.owner()))
+        let generation = self.hub.pause.generation(self.cfg.owner());
+        (!generation.blocked).then_some(generation.epoch)
     }
 
     /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as

@@ -330,7 +330,16 @@ impl Hub {
     /// Starts live bot `id`'s actor from its saved row, under `actors`, or hands a running one that row's config
     /// (another change started it meanwhile, maybe from an older save). Whether it started one: never for a deleted
     /// bot, nor once the host stops.
+    ///
+    /// The pause transition is taken **before** `actors`, never the other way round. `update_bot` holds that
+    /// transition for its whole save and reaches `actors` through a member taken out of a group
+    /// (`chat::group::chats::forget` → `delete_bot`); an actor started here used to hold `actors` and then wait for the
+    /// transition, so the two waited on each other and froze every later bot update and routine delivery until the
+    /// host restarted. Held together with `actors`, the startup pair and the registration have no pause in between.
+    /// No caller holds the transition when it reaches this: `create_bot` drops it first, and `update_bot` drops it
+    /// before `reconfigure`.
     fn start_actor(self: &Arc<Self>, id: &str) -> Result<bool> {
+        let _transition = self.pause.transition();
         let _actors = self.actors.locked();
         if self.is_stopping() {
             return Ok(false);
@@ -340,7 +349,9 @@ impl Hub {
             self.send_cmd(id, Cmd::Reconfigure(Box::new(row.config)))?;
             return Ok(false);
         }
-        self.spawn_bot(row.config);
+        // What `spawn_bot` reads under this same transition, taken here so `actors` is not held while waiting for it.
+        let startup = crate::agent::bot::startup_pair(self, &row.config);
+        self.spawn_bot_with(row.config, startup);
         Ok(true)
     }
 
@@ -668,6 +679,50 @@ mod tests {
         // What an update that saved just before the delete does next.
         assert!(!hub.start_actor(&id).expect("nothing to start"));
         assert!(!hub.has_actor(&id), "a deleted bot gets no actor again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A start waits for a pause transaction without holding `actors`. `update_bot` holds that transition and reaches
+    /// `actors` through a member taken out of a group (`chats::forget` → `delete_bot`), so an actor started under
+    /// `actors` waits for it in the opposite order and the two freeze every later bot update and routine delivery
+    /// until the host restarts. Take `actors` first in `start_actor` and this test fails after two seconds: the
+    /// waiting start keeps `actors` held.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_actor_start_waits_for_a_pause_without_holding_the_actors_lock() {
+        let (hub, dir) = started(&[]);
+        // A live row with no actor, as a save that found none finds it.
+        hub.store.save_bot(&fixture("later", &dir)).expect("save a row with no actor");
+        // A pause transaction runs on another thread, as `update_bot` holds it for its whole save.
+        let (held_tx, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let pausing = {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                let _transition = hub.pause.transition();
+                held_tx.send(()).expect("the test waits for it");
+                let _ = released.recv();
+            })
+        };
+        held.recv_timeout(Duration::from_secs(5)).expect("the transition is held");
+        let starting = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || hub.start_actor("later"))
+        };
+        // Long enough for the start to be inside `start_actor`, waiting for the transition.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if hub.actors.try_lock().is_ok() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "an actor start held `actors` while it waited for the pause transition");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        release.send(()).expect("the pause ends");
+        starting.await.expect("the start task ran").expect("the actor started");
+        pausing.join().expect("the pause thread ended");
+        assert!(hub.has_actor("later"), "the actor is registered");
+        hub.stop_actor("later");
         let _ = std::fs::remove_dir_all(dir);
     }
 

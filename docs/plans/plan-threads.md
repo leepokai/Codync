@@ -272,8 +272,9 @@ strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U
   a number, `rows[0]`) and a computed key (`{[k]: v}`);
 - the browser API's file writes and raw protocol: `path`, `saveAs`, `setFiles`, `setInputFiles`, `waitForFileChooser`,
   `cdp`; `screenshot`, `fetch`, `goto` and `newPage` only called right where they are named (no `?.(`, alias or
-  `(page.goto)(…)`), `screenshot` and `fetch` options only as an object written in the call, never spread (so a
-  screenshot goes to the temporary folder);
+  `(page.goto)(…)`), `screenshot` and `fetch` options only as one object written in the call and nothing else (its
+  first `{` closes on the argument's last token, so `{} && …`, `{} || opts` and `{}.constructor(opts)` are refused),
+  never spread (so a screenshot goes to the temporary folder);
 - an address in `goto`/`newPage` that isn't a plain `http:`/`https:` string, and any string naming `file:` or `.codync`
   once its control characters (which an address parser drops) are out.
 

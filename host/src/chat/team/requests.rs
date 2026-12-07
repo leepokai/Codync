@@ -60,6 +60,9 @@ struct Review {
     answered: bool,
     denied: bool,
     approved: bool,
+    /// The review epoch this approval was made in. Turning review off starts a new epoch, so an approval made
+    /// before that is void even if the switch is on again by the time its unsent letter is restored.
+    approved_epoch: u64,
 }
 
 impl Review {
@@ -129,6 +132,9 @@ pub(super) struct RequestState {
     /// Whether hop review is on (`Hub::set_hop_review`). Kept here, under the same lock as the permits, so a send
     /// samples the switch and takes its permit as one step: a toggle can't land between the two.
     review: bool,
+    /// Starts a new epoch each time review is turned off. An approval stamped with an older epoch is void: the
+    /// user switched review off after making it, and turning review back on must not revive it.
+    review_epoch: u64,
 }
 
 impl Requests {
@@ -294,6 +300,7 @@ impl Requests {
                 answered: false,
                 denied: false,
                 approved: false,
+                approved_epoch: 0,
             },
         );
         state.review_by_actor.insert(actor.to_owned(), refusal);
@@ -358,10 +365,12 @@ impl Requests {
     /// turn is untouched.
     pub fn approve(&self, refusal: u64) -> Result<u8> {
         let mut state = self.0.locked();
+        let epoch = state.review_epoch;
         let (actor, hops, destination, body) = {
             let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
             review.live(refusal)?;
             review.approved = true;
+            review.approved_epoch = epoch;
             (review.actor.clone(), review.hops, review.destination.clone(), review.body)
         };
         let generation = state.generations.get(&actor).copied().unwrap_or(0);
@@ -380,6 +389,7 @@ impl Requests {
         let mut state = self.0.locked();
         state.review = on;
         if !on {
+            state.review_epoch += 1;
             state.clear_permits();
         }
     }
@@ -476,15 +486,24 @@ impl Requests {
         if state.permits.contains_key(turn) {
             return false;
         }
-        let (destination, body) = match state.reviews.get(&refusal) {
+        let (destination, body, approved_epoch) = match state.reviews.get(&refusal) {
             // A denial after the permit was spent leaves `approved` set. Putting the permit back
             // would let the same letter go out after the user had refused it.
             Some(review) if review.actor == turn && review.approved && !review.denied => {
-                (review.destination.clone(), review.body)
+                (review.destination.clone(), review.body, review.approved_epoch)
             }
             _ => return false,
         };
         let generation = state.generations.get(turn).copied().unwrap_or(0);
+        if !state.review || approved_epoch != state.review_epoch {
+            // Review was turned off while the notice was being saved (and may be on again by now). Its permit
+            // was already spent, so `clear_permits` could not see it; giving it back would revive an approval
+            // the user switched off. Reopen the review instead, so a fresh decision is needed.
+            if let Some(review) = state.reviews.get_mut(&refusal) {
+                review.approved = false;
+            }
+            return false;
+        }
         state.permits.insert(turn.to_owned(), Permit { refusal, generation, destination, body });
         true
     }
@@ -963,6 +982,56 @@ mod tests {
         requests.deny(refusal).unwrap();
         assert!(!requests.restore_unsent_permit("a", refusal), "a denial after the permit was spent is not undone");
         assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
+    }
+
+    /// Review turned off while the approved notice was being saved: its permit was already spent, so dropping
+    /// pending permits could not see it. The approval must not come back when review is turned on again; the review
+    /// is reopened so the lead decides afresh.
+    #[test]
+    fn a_review_turned_off_before_the_save_failure_is_not_given_back() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        requests.set_review_on(false);
+        assert!(!requests.restore_unsent_permit("a", refusal), "the switched-off approval is not restored");
+        requests.set_review_on(true);
+        assert!(
+            !requests.restore_unsent_permit("a", refusal),
+            "the review is not still approved: with review back on, this would hand the old letter a permit"
+        );
+        assert_eq!(
+            requests.claim_approved_send("a", "a", None, "to", "text").unwrap(),
+            Claimed::None,
+            "no old approval can send after review comes back on"
+        );
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the review is open for a fresh decision");
+    }
+
+    /// Review turned off and back on before the failed save reaches the restore: the switch is on again, but the
+    /// approval was made before the user turned review off, so it must not come back.
+    #[test]
+    fn a_review_turned_off_and_on_before_the_save_failure_is_not_given_back() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        requests.set_review_on(false);
+        requests.set_review_on(true);
+        assert!(
+            !requests.restore_unsent_permit("a", refusal),
+            "an approval made before review was turned off is not given back"
+        );
+        assert_eq!(
+            requests.claim_approved_send("a", "a", None, "to", "text").unwrap(),
+            Claimed::None,
+            "the old approval cannot send after review comes back on"
+        );
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the review is open for a fresh decision");
     }
 
     /// Turning review off drops every approval and opens the reviews they closed, in one step. A review whose letter

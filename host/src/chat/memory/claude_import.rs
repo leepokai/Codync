@@ -25,9 +25,13 @@ pub fn memory_folder(folder: &str) -> Option<PathBuf> {
 }
 
 /// Claude Code's home. `dirs::home_dir` is the real profile on Windows and ignores `HOME`, so a test that builds a
-/// disposable Claude directory sets `CODYNC_CLAUDE_HOME`. Unset, this is the profile.
+/// disposable Claude directory sets `CODYNC_CLAUDE_HOME`. Unset or empty, this falls back to `dirs::home_dir`, which
+/// is `HOME` on Unix and the profile on Windows.
 fn claude_home() -> Option<PathBuf> {
-    std::env::var_os("CODYNC_CLAUDE_HOME").map(PathBuf::from).or_else(dirs::home_dir)
+    std::env::var_os("CODYNC_CLAUDE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
+        .or_else(dirs::home_dir)
 }
 
 /// `memoryImportSources`: the bot's folder and each of its projects that Claude Code keeps notes for, each note with

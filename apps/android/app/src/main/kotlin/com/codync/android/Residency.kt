@@ -123,7 +123,7 @@ internal class KeptRow(
  * transcript budget: the queue strip reads only these resident entries, and paging cannot bring a message back once
  * the 480,000-character cap is spent. A pending agent sign-in card is kept the same way, as itself rather than a stub:
  * its Sign in is the only one a bot's chat offers, and a thread's card lives in that chat, so paging cannot reach it
- * either. Its characters are charged to [signInReserve], its own slice, never to the approval reserve. A pending choice
+ * either, as a bounded record of its own small fields ([SIGN_IN_FIELDS]) rather than the row the host grew. A pending choice
  * card, a notice whose data says it is a decision, joins from the
  * same reserve as a pending approval and is marked past the window, so the next read can replace that stub. Nothing
  * else past the edge is kept, and
@@ -132,8 +132,7 @@ internal class KeptRow(
  */
 internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: Long,
                         approvalReserve: Long = APPROVAL_RESERVE_CHARS,
-                        unprovenReserve: Long = approvalReserve / 2,
-                        signInReserve: Long = SIGN_IN_RESERVE_CHARS): List<KeptRow> {
+                        unprovenReserve: Long = approvalReserve / 2): List<KeptRow> {
     val decoded = mutableListOf<KeptRow>()
     var shown = 0
     var bytes = 0L
@@ -141,8 +140,6 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
     var reserve = approvalReserve
     // Characters of the unproven candidates' own slice: half of the reserve, kept apart so they cannot spend it all.
     var unproven = unprovenReserve
-    // Its own slice, so a sign-in card can never spend the room a pending approval needs, nor the reverse.
-    var signIn = signInReserve
     var pastEdge = false
     val rows = newestFirst.iterator()
     /**
@@ -171,33 +168,25 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
      * A pending agent sign-in card that does not fit the transcript window. The card is the only place a bot's chat
      * offers Sign in, and a thread's card lives in its bot's chat ([ConnectionRequestCard]), so paging cannot bring it
      * back once the budget is spent. Kept as the card, not as a generic stub: [ConnectionRequestCard] decodes
-     * `connectionRequest` to offer Sign in, and [boundedEntry] would drop it. Only the characters it actually costs are
-     * charged, to [signInReserve] alone: it takes nothing from the approval reserve, and it is not marked
-     * [Entry.isBeyondWindow], which would widen the mirror's whole-row read by [BEYOND_EDGE_READ_CHARS].
+     * `connectionRequest` to offer Sign in, and [boundedEntry] would drop it. It takes nothing from the approval
+     * reserve, and it is not marked [Entry.isBeyondWindow], which would widen the mirror's whole-row read by
+     * [BEYOND_EDGE_READ_CHARS].
      *
-     * The host grows the card's `connectionRequest.entryIds` as messages wait on it (`market/agent_sign_in.rs`), so a
-     * card that has waited can be large. When the row does not arrive whole, the kept record is rebuilt from
-     * [SIGN_IN_FIELDS]: the request's own small members, read from wherever the row holds them, and `entryIds` reduced
-     * to the ids that fit. The list is only the host's record of what to resend; Sign in does not read it. A card whose
-     * small fields alone exceed [signInReserve] is the one case left out, and no chat can hold it within the bound.
+     * Every card is kept, however many a chat has waiting: what is bounded is the record, not how many. One bot's chat
+     * can hold a card per waiting thread, and dropping the older ones is exactly the loss this fixes. So each record is
+     * [SIGN_IN_FIELDS], one sentence and at most [SIGN_IN_IDS_CHARS] of ids, and the walk admits all of them. What the
+     * chat may add is therefore bounded by [SIGN_IN_RESERVE_CHARS] per card, and the scan past the edge is already
+     * bounded by the caller's query.
      */
     fun keepSignIn(row: StoredRow): Boolean {
         val request = row.signInRequest() ?: return false
-        // A card whose whole row fits the slice is kept as it is; one that does not is rebuilt from its small fields and
-        // the ids that fit, so what the slice pays for is the same record Sign in reads in either case.
-        val entry = if (row.tail == null && row.chars <= signIn) {
-            try {
-                WireJson.decodeFromString<Entry>(row.text)
-            } catch (_: Exception) {
-                null
-            }
-        } else {
-            row.boundedSignIn(request)
-        } ?: return false
-        val cost = retainedStubChars(entry)
-        if (cost > signIn) return false
-        signIn -= cost
-        decoded += KeptRow(entry.outsideSignInWindow(), cost, entry.routingThreadId(), row.routingAmbiguous)
+        // Always the rebuilt record, never the row as it stands: a card can carry a list of held ids the host grew, and
+        // a chat must be able to keep every card it has waiting. So each card costs the same small record.
+        val entry = row.boundedSignIn(request) ?: return false
+        // The card belongs to the chat its stored route names, which is read from the row rather than rebuilt, and it
+        // carries the marker that keeps it out of the paging floor.
+        val placed = entry.withCheckedThread(row.storedThreadId()).outsideSignInWindow()
+        decoded += KeptRow(placed, retainedStubChars(placed), placed.routingThreadId(), row.routingAmbiguous)
         return true
     }
     /**
@@ -329,10 +318,9 @@ internal const val UNPROVEN_RESERVE_CHARS = APPROVAL_RESERVE_CHARS / 2
 internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RESERVE_CHARS
 
 /**
- * Characters the pending agent sign-in cards kept past a chat's budget edge may add. Its own slice, so a card the
- * screen must offer Sign in for cannot be starved by pending approvals past the edge, nor starve them. A card whose
- * row fits the slice is kept as it is; one the host grew past it is kept as the small fields Sign in reads
- * ([signInRequest]), which fits here however long the row's `entryIds` list became.
+ * The most a single pending agent sign-in card's kept record may weigh: its small fields, one sentence, and a bounded
+ * list of the ids the host still holds. Every card is kept, so this bounds one card; how many a chat has is bounded by
+ * the caller's already-bounded query, not by a shared slice, because dropping the older cards is the loss this fixes.
  */
 internal const val SIGN_IN_RESERVE_CHARS = 16_384L
 
@@ -443,11 +431,23 @@ private fun StoredRow.boundedSignIn(request: Map<String, String>): Entry? {
                 for (key in SIGN_IN_FIELDS) request[key]?.let { put(key, it) }
                 put("entryIds", JsonArray(ids.map(::JsonPrimitive)))
             })
-            routingThread?.let { put("thread", buildJsonObject { put("id", it) }) }
+            storedThreadId()?.let { put("thread", buildJsonObject { put("id", it) }) }
         },
         createdAt = times["createdAt"] ?: 0L,
         updatedAt = times["updatedAt"] ?: 0L,
     )
+}
+
+/**
+ * The route this row was stored with: the column beside it, or, for a row a unit test handed over whole with no
+ * projection, the `thread.id` its own `data` holds. The same source [Entry.routingThreadId] reads.
+ */
+private fun StoredRow.storedThreadId(): String? {
+    if (routingThread != null) return routingThread
+    val whole = tail == null && chars <= PER_MESSAGE_CHARS
+    val fields = completeDataFields(if (whole) text else closedPayloadSlice(text))
+    val id = (fields["thread"] as? JsonObject)?.get("id") as? JsonPrimitive ?: return null
+    return id.content.takeIf { id.isString && it.isNotBlank() && it.length <= MAX_ROUTING_ID_CHARS }
 }
 
 /** The card's own sentence: the `text` member of its `data`, which the host writes before the request. */

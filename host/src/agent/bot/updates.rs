@@ -217,7 +217,7 @@ impl Actor {
             "detail": detail["output"],
             "diffs": detail["diffs"],
             "cwd": self.cfg.cwd,
-            "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
+            "options": super::permission_scope::serialized(&self.cfg.backend, &permission.options),
             "status": "pending",
             "selected": Value::Null,
         });

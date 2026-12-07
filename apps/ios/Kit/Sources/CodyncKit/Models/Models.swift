@@ -106,6 +106,8 @@ public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     /// allow_once | allow_always | reject_once | reject_always
     public var kind: String
+    /// The persistent reach the host verified: session | project | global.
+    public var scope: String? = nil
     public var id: String { optionId }
 }
 

@@ -12,43 +12,62 @@ use super::time::clock;
 use super::transcript::Built;
 use crate::chat::decision::{Answers, Status};
 
-/// An answer's label: the agent's own name for it, since only its words say the real scope ("Always allow
-/// `create_issue`"); Codync's standard label for its kind, in the app's language, only when the name is blank.
-fn option_label(name: &str, kind: &str) -> String {
-    native_or(name, || match kind {
-        "allow_once" => Some("Allow once"),
-        "allow_always" => Some("Always allow"),
-        "reject_once" => Some("Deny"),
-        "reject_always" => Some("Never"),
-        _ => None,
+/// An answer's label: the agent's own name for it, since only its words say the real reach ("Always allow
+/// `create_issue`"); Codync's recognized-scope words when the name is blank, then its standard kind label.
+fn option_label(name: &str, kind: &str, scope: &str) -> String {
+    native_or(name, || {
+        scoped_or(scope, false).or_else(|| match kind {
+            "allow_once" => Some(tr("Allow once").into_owned()),
+            "allow_always" => Some(tr("Always allow").into_owned()),
+            "reject_once" => Some(tr("Deny").into_owned()),
+            "reject_always" => Some(tr("Never").into_owned()),
+            _ => None,
+        })
     })
 }
 
-/// What a decided card says was answered: the chosen option's own name, or Codync's outcome words when it has none.
-fn outcome_label(name: &str, kind: &str) -> String {
-    native_or(name, || match kind {
-        "allow_once" => Some("Allowed once"),
-        "allow_always" => Some("Always allowed"),
-        "reject_once" => Some("Denied"),
-        "reject_always" => Some("Never allowed"),
-        _ => Some("Answered"),
+/// What a decided card says was answered: the chosen option's own name, its recognized scope when the name is blank,
+/// or Codync's outcome words for its kind.
+fn outcome_label(name: &str, kind: &str, scope: &str) -> String {
+    native_or(name, || {
+        Some(scoped_or(scope, true).unwrap_or_else(|| match kind {
+            "allow_once" => tr("Allowed once").into_owned(),
+            "allow_always" => tr("Always allowed").into_owned(),
+            "reject_once" => tr("Denied").into_owned(),
+            "reject_always" => tr("Never allowed").into_owned(),
+            _ => tr("Answered").into_owned(),
+        }))
     })
 }
 
-fn native_or(name: &str, standard: impl FnOnce() -> Option<&'static str>) -> String {
+/// Codync's words for a scope the host recognized; none when the option does not declare one.
+fn scoped_or(scope: &str, outcome: bool) -> Option<String> {
+    let label = match (scope, outcome) {
+        ("session", false) => "Allow for this session",
+        ("session", true) => "Allowed for this session",
+        ("project", false) => "Always allow in this project",
+        ("project", true) => "Always allowed in this project",
+        ("global", false) => "Always allow in all projects",
+        ("global", true) => "Always allowed in all projects",
+        _ => return None,
+    };
+    Some(tr(label).into_owned())
+}
+
+fn native_or(name: &str, standard: impl FnOnce() -> Option<String>) -> String {
     let name = name.trim();
     if !name.is_empty() {
         return name.to_owned();
     }
-    standard().map(|label| tr(label).into_owned()).unwrap_or_default()
+    standard().unwrap_or_default()
 }
 
 /// Keys printed on approval buttons: y / a / n for the usual kinds, digits otherwise.
-fn option_keys(opts: &[(String, String, String)]) -> Vec<String> {
+fn option_keys(opts: &[(String, String, String, String)]) -> Vec<String> {
     let mut used = vec![];
     opts.iter()
         .enumerate()
-        .map(|(i, (_, _, kind))| {
+        .map(|(i, (_, _, kind, _))| {
             let k = match kind.as_str() {
                 "allow_once" => "y",
                 "allow_always" => "a",
@@ -247,12 +266,12 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     // The answers as the choice card's rows, one tone, each with its key.
     let opts = e.options();
     let keys = option_keys(&opts);
-    for (i, (id, name, kind)) in opts.iter().enumerate() {
+    for (i, (id, name, kind, scope)) in opts.iter().enumerate() {
         let key = format!(" {} ", if answering == Some(id) { spin(app) } else { keys[i].as_str() });
         let style = if answering.is_some_and(|a| a != id) { t.dim.patch(t.btn) } else { t.text.patch(t.btn) };
         let content = [
             Span::styled(key, style.add_modifier(Modifier::BOLD)),
-            Span::styled(format!("{} ", option_label(name, kind)), style),
+            Span::styled(format!("{} ", option_label(name, kind, scope)), style),
         ];
         for line in md::wrap(&content, inner, &[], &[]) {
             let li = out.lines.len();
@@ -270,10 +289,10 @@ pub(super) fn decided_line(out: &mut Built, e: &Entry) {
     let sel = e.data["selected"].as_str();
     let chosen = sel.and_then(|s| e.options().into_iter().find(|o| o.0 == s));
     let (g, gs, what) = match (e.data["status"].as_str(), chosen) {
-        (Some("answered"), Some((_, name, kind))) if kind.starts_with("allow") => {
-            ("✓", t.green, outcome_label(&name, &kind))
+        (Some("answered"), Some((_, name, kind, scope))) if kind.starts_with("allow") => {
+            ("✓", t.green, outcome_label(&name, &kind, &scope))
         }
-        (Some("answered"), Some((_, name, kind))) => ("×", t.red, outcome_label(&name, &kind)),
+        (Some("answered"), Some((_, name, kind, scope))) => ("×", t.red, outcome_label(&name, &kind, &scope)),
         (Some("expired"), _) => ("·", t.dim, tr("Expired — the agent moved on").into_owned()),
         _ => ("·", t.dim, tr("Cancelled").into_owned()),
     };
@@ -291,7 +310,7 @@ mod tests {
 
     #[test]
     fn option_keys_use_letters_then_digits() {
-        let o = |k: &str| (String::new(), String::new(), k.to_owned());
+        let o = |k: &str| (String::new(), String::new(), k.to_owned(), String::new());
         let keys = option_keys(&[o("allow_once"), o("allow_always"), o("reject_once"), o("reject_always")]);
         assert_eq!(keys, ["y", "a", "n", "4"]);
     }
@@ -364,13 +383,13 @@ mod tests {
 
     #[test]
     fn labels_are_the_agents_own_option_names() {
-        assert_eq!(option_label("Custom", "other"), "Custom");
-        assert_eq!(outcome_label("Custom", "other"), "Custom");
-        assert_eq!(option_label(" No ", "reject_once"), "No");
-        assert_eq!(outcome_label("No", "reject_once"), "No");
-        assert_eq!(option_label("   ", "allow_always"), tr("Always allow"));
-        assert_eq!(outcome_label("", "reject_always"), tr("Never allowed"));
-        assert_eq!(outcome_label("", "other"), tr("Answered"));
+        assert_eq!(option_label("Custom", "other", ""), "Custom");
+        assert_eq!(outcome_label("Custom", "other", ""), "Custom");
+        assert_eq!(option_label(" No ", "reject_once", ""), "No");
+        assert_eq!(outcome_label("No", "reject_once", ""), "No");
+        assert_eq!(option_label("   ", "allow_always", ""), tr("Always allow"));
+        assert_eq!(outcome_label("", "reject_always", ""), tr("Never allowed"));
+        assert_eq!(outcome_label("", "other", ""), tr("Answered"));
     }
 
     #[tokio::test]
@@ -402,5 +421,39 @@ mod tests {
         decided_line(&mut decided, &decided_entry);
         let decided_text = decided.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
         assert!(decided_text.contains("Always allow `create_issue`"), "{decided_text}");
+    }
+    #[tokio::test]
+    async fn cards_and_decided_lines_show_recognized_scopes_in_codync_words() {
+        use serde_json::json;
+        let app = crate::tui::app::test_app();
+        let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
+        let options = json!([
+            {"optionId": "session", "name": "", "kind": "allow_always", "scope": "session"},
+            {"optionId": "project", "name": "", "kind": "allow_always", "scope": "project"},
+            {"optionId": "global", "name": "", "kind": "allow_always", "scope": "global"}
+        ]);
+        let pending = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
+            "data": {"status": "pending", "title": "Run tests", "options": options}});
+        let (_, e) = Entry::parse(&pending).expect("an entry parses");
+        let mut out = Built::default();
+        permission_card(&mut out, &app, &e, &bot, 80);
+        let text = out.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join(
+            "
+",
+        );
+        for label in ["Allow for this session", "Always allow in this project", "Always allow in all projects"] {
+            assert!(text.contains(&*tr(label)), "{label} in {text}");
+        }
+
+        let answered = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission",
+            "data": {"status": "answered", "selected": "project", "title": "Run tests", "options": options}});
+        let (_, decided_entry) = Entry::parse(&answered).expect("an entry parses");
+        let mut decided = Built::default();
+        decided_line(&mut decided, &decided_entry);
+        let decided_text = decided.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join(
+            "
+",
+        );
+        assert!(decided_text.contains(&*tr("Always allowed in this project")), "{decided_text}");
     }
 }

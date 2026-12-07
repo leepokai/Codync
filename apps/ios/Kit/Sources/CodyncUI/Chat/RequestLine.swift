@@ -41,12 +41,14 @@ enum Request {
     private static let fallbackIcon = "terminal"
 
     /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry. The
-    /// chosen option's name is part of it, so a folded run's one line is true of every request in it.
+    /// chosen option's identity is part of it, including its inferred reach, so a folded run's one line is true of
+    /// every request in it.
     static func ending(_ e: Entry) -> String? {
         guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
-        let chosen = e.data.options?.first { $0.optionId == e.data.selected }
+        guard let chosen = e.data.options?.first(where: { $0.optionId == e.data.selected }) else { return "\(status):" }
         let name = nativeName(chosen)
-        return "\(status):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
+        let scope = ["session", "project", "global"].contains(chosen.scope ?? "") ? chosen.scope ?? "" : ""
+        return "\(status):\(chosen.kind):\(chosen.optionId):\(name):\(scope)"
     }
 
     /// The agent's own name for an option, trimmed; empty when it sent none.
@@ -54,11 +56,21 @@ enum Request {
         o?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    /// An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`");
-    /// Codync's standard label for its kind only when the name is blank.
+    /// Codync's words for a scope the host recognized; nil when the option does not declare one.
+    private static func scopeLabel(_ scope: String?, outcome: Bool) -> String? {
+        switch scope {
+        case "session": L10n.tr(outcome ? "Allowed for this session" : "Allow for this session")
+        case "project": L10n.tr(outcome ? "Always allowed in this project" : "Always allow in this project")
+        case "global": L10n.tr(outcome ? "Always allowed in all projects" : "Always allow in all projects")
+        default: nil
+        }
+    }
+
+    /// An option as the agent named it; Codync's words for its recognized scope when that name is blank, then its kind.
     static func optionLabel(_ o: PermissionOption) -> String {
         let name = nativeName(o)
         if !name.isEmpty { return name }
+        if let scoped = scopeLabel(o.scope, outcome: false) { return scoped }
         return switch o.kind {
         case "allow_once": L10n.tr("Allow once")
         case "allow_always": L10n.tr("Always allow")
@@ -68,13 +80,14 @@ enum Request {
         }
     }
 
-    /// What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none.
+    /// What a settled card ended in: the chosen option's own name, its recognized scope when blank, or its kind's words.
     static func outcome(_ d: EntryData) -> String {
         switch d.status {
         case "answered":
             let chosen = d.options?.first { $0.optionId == d.selected }
             let name = nativeName(chosen)
             if !name.isEmpty { return name }
+            if let scoped = scopeLabel(chosen?.scope, outcome: true) { return scoped }
             return switch chosen?.kind {
             case "allow_once": L10n.tr("Allowed once")
             case "allow_always": L10n.tr("Always allowed")

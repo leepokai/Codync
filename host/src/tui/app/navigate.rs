@@ -152,7 +152,7 @@ impl App {
             _ => &["reject_once", "reject_always"],
         };
         let opts = e.options();
-        let Some((option, _, _)) = want.iter().find_map(|k| opts.iter().find(|(_, _, kind)| kind == k)) else {
+        let Some((option, _, _, _)) = want.iter().find_map(|k| opts.iter().find(|(_, _, kind, _)| kind == k)) else {
             self.flash("That choice isn't offered; use 1–9");
             return false;
         };

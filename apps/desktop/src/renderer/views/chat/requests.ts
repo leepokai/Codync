@@ -2,13 +2,29 @@ import type { Entry, PermissionOption } from '@shared/models'
 
 const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
+/** Codync's words for a scope the host recognized; empty when the option does not declare one. */
+function permissionScopeLabel(scope: string | undefined, outcome: boolean, tr: (s: string) => string): string {
+  switch (scope) {
+    case 'session':
+      return tr(outcome ? 'Allowed for this session' : 'Allow for this session')
+    case 'project':
+      return tr(outcome ? 'Always allowed in this project' : 'Always allow in this project')
+    case 'global':
+      return tr(outcome ? 'Always allowed in all projects' : 'Always allow in all projects')
+    default:
+      return ''
+  }
+}
+
 /**
- * Label for a permission option: the agent's own words for it, since only they say its real scope ("Always allow
- * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.
+ * Label for a permission option: the agent's own words for it, since only they say its real reach ("Always allow
+ * `create_issue`"); Codync's words for a scope the host recognized when they are blank, then its standard label.
  */
 export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => string): string {
   const name = nativeName(o.name)
   if (name) return name
+  const scoped = permissionScopeLabel(o.scope, false, tr)
+  if (scoped) return scoped
   switch (o.kind) {
     case 'allow_once':
       return tr('Allow once')
@@ -23,7 +39,7 @@ export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => st
   }
 }
 
-/** Label for a settled permission card: the chosen option's own name, or Codync's words for its kind when it has none. */
+/** Label for a settled permission card: the chosen option's own name, its recognized scope when blank, or Codync's kind words. */
 export function permissionOutcomeLabel(
   status: string | undefined,
   selected: string | undefined,
@@ -35,6 +51,8 @@ export function permissionOutcomeLabel(
       const chosen = options?.find((o) => o.optionId === selected)
       const name = nativeName(chosen?.name)
       if (name) return name
+      const scoped = permissionScopeLabel(chosen?.scope, true, tr)
+      if (scoped) return scoped
       switch (chosen?.kind) {
         case 'allow_once':
           return tr('Allowed once')
@@ -68,13 +86,16 @@ export function requestName(title: string): { name: string; source: string | nul
 
 /**
  * What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. The chosen
- * option's name is part of it, so a folded run's one line ("Always allow `create_issue`") is true of every row in it.
+ * option's identity is part of it, including its inferred reach: the same `allow_always` id can mean project scope in
+ * one card and nothing in another, so a folded run's one line is true of every row in it.
  */
 export function settledAs(e: Entry): string | null {
   if (e.kind !== 'permission' || !e.data.status || e.data.status === 'pending') return null
   const chosen = e.data.options?.find((o) => o.optionId === e.data.selected)
-  const name = nativeName(chosen?.name)
-  return `${e.data.status}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
+  if (!chosen) return `${e.data.status}:`
+  const name = nativeName(chosen.name)
+  const scope = ['session', 'project', 'global'].includes(chosen.scope ?? '') ? chosen.scope : ''
+  return `${e.data.status}:${chosen.kind}:${chosen.optionId}:${name}:${scope ?? ''}`
 }
 
 /**

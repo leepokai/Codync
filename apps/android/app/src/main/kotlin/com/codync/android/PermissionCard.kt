@@ -160,15 +160,24 @@ internal val Entry.takesOwnWords: Boolean
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
 
+/** Codync's words for a scope the host recognized; empty when the option does not declare one. */
+private fun permissionScopeLabel(scope: String?, outcome: Boolean, translate: (String) -> String): String = when (scope) {
+    "session" -> translate(if (outcome) "Allowed for this session" else "Allow for this session")
+    "project" -> translate(if (outcome) "Always allowed in this project" else "Always allow in this project")
+    "global" -> translate(if (outcome) "Always allowed in all projects" else "Always allow in all projects")
+    else -> ""
+}
+
 /**
- * An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`"); Codync's
- * standard label for its kind only when the name is blank.
+ * An option as the agent named it; Codync's words for its recognized scope when that name is blank, then its kind.
  */
 internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> String): String =
     nativeName(option).ifEmpty {
-        when (option.text("kind")) {
-            "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
-            else -> ""
+        permissionScopeLabel(option.text("scope"), false, translate).ifEmpty {
+            when (option.text("kind")) {
+                "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
+                else -> ""
+            }
         }
     }
 
@@ -177,9 +186,11 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
     "answered" -> {
         val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
         nativeName(chosen).ifEmpty {
-            when (chosen?.text("kind")) {
-                "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
-                else -> translate("Answered")
+            permissionScopeLabel(chosen?.text("scope"), true, translate).ifEmpty {
+                when (chosen?.text("kind")) {
+                    "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
+                    else -> translate("Answered")
+                }
             }
         }
     }

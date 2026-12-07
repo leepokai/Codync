@@ -532,7 +532,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        let goes_on = self.end_task(|| Outcome::not_started(e));
+        let goes_on = self.end_task(|| Outcome::start_failed(e));
         self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;

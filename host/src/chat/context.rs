@@ -336,7 +336,11 @@ fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool)
     lines.push(String::new());
     lines.push(codync_mem::compaction::KEEP.to_owned());
     let mut out = lines.join("\n");
-    let memory = if memory { crate::chat::memory::opening(store, &cfg.as_owner()) } else { String::new() };
+    let memory = if memory && crate::chat::memory::on_as_saved(store, cfg) {
+        crate::chat::memory::opening(store, &cfg.as_owner())
+    } else {
+        String::new()
+    };
     if !memory.is_empty() {
         out.push_str("\n\n");
         out.push_str(&memory);
@@ -419,7 +423,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     }
     // Told the task alone, it still gets the bot's notes by name, its task's project's first: what was learned on
     // earlier tasks.
-    if !as_bot {
+    if !as_bot && crate::chat::memory::on_as_saved(store, cfg) {
         let task = crate::chat::work::task_folder(store, cfg);
         lines.push(String::new());
         lines.push(crate::chat::memory::files::index(store, &cfg.as_owner(), task.as_deref().or(Some(&cfg.cwd))));
@@ -591,6 +595,21 @@ mod tests {
 
     fn thread_of(owner: &BotConfig) -> BotConfig {
         BotConfig { id: "thread-1".into(), thread_of: Some(owner.id.clone()), ..owner.clone() }
+    }
+
+    #[test]
+    fn the_memory_settings_shape_the_bots_memory_section() {
+        let store = store();
+        let mut bot = cfg("Scout", "");
+        assert!(render_bot(&store, &bot, OWN_CHAT).contains("Memory: what you have learned"));
+        bot.remember_person = false;
+        assert!(render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"));
+        bot.harness_memory = true;
+        bot.codync_memory = false;
+        let text = render_bot(&store, &bot, OWN_CHAT);
+        assert!(!text.contains("Memory: what you have learned") && !text.contains("\nNotes: "), "{text}");
+        let text = render_thread(&store, &thread_of(&bot), &Source::Bot);
+        assert!(!text.contains("\nNotes: "), "a thread gets no notes index either: {text}");
     }
 
     #[test]

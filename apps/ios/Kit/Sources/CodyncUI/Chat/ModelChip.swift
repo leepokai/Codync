@@ -62,7 +62,7 @@ struct ModelChip: View {
         guard !Task.isCancelled else { return }
         await saving?.value
         guard !Task.isCancelled, let saved = model.bots[bot.id], draft != BotDraft(saved), draft.isValid else { return }
-        await save { _ = try await model.save(draft.normalized) }
+        await save { _ = try await model.save(draft.normalized(saved: saved)) }
     }
 
     private func autosave(_ pick: ThreadPick) async {

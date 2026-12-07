@@ -70,6 +70,15 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI):
     /// every bot on it shares it. Nil from an older host.
     public var harnessMemoryShared: Bool?
+    /// Codync's own memory is on; off only beside the harness's own (`harnessMemory`). Nil from an older host.
+    public var codyncMemory: Bool?
+    /// The bot remembers things about the user as a person, not only the work. Nil from an older host.
+    public var rememberPerson: Bool?
+    /// The model dreaming runs on; nil is Auto.
+    public var dreamModel: String?
+    /// Quiet minutes before dreaming runs, and messages it reads a run; nil is the host's default (20, 15).
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// When Codync summarizes its chat ahead of time. Nil where it doesn't (an agent it can't ask, a group, an
     /// older host): no setting to show.
     public var compaction: CompactionThreshold?
@@ -238,6 +247,11 @@ extension Bot {
         sharedMemory = try c.decodeIfPresent(Bool.self, forKey: .sharedMemory)
         harnessMemory = try c.decodeIfPresent(Bool.self, forKey: .harnessMemory)
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
+        codyncMemory = try? c.decodeIfPresent(Bool.self, forKey: .codyncMemory)
+        rememberPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberPerson)
+        dreamModel = try? c.decodeIfPresent(String.self, forKey: .dreamModel)
+        dreamIdleMinutes = try? c.decodeIfPresent(Int.self, forKey: .dreamIdleMinutes)
+        dreamBatch = try? c.decodeIfPresent(Int.self, forKey: .dreamBatch)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)

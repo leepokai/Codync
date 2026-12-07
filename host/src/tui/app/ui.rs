@@ -127,6 +127,19 @@ pub enum ConfirmAct {
     NewSession(String),
     /// Keeps a bot's harness's own memory on beside Codync's.
     KeepHarnessMemory(String),
+    /// Forgets a fact: its line taken out of the layer's `MEMORY.md`.
+    ForgetMemoryLine {
+        bot: String,
+        shared: bool,
+        line: String,
+    },
+    /// Deletes a memory note, over the content with hash `base`.
+    DeleteMemoryFile {
+        bot: String,
+        shared: bool,
+        file: String,
+        base: Option<String>,
+    },
     DeleteRoutine(String, String),
     RotateRoutineKey(String, String),
     RemoveConnector(String),

@@ -519,6 +519,12 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var sharedMemory: Bool?
     /// Only sent when the user changes it.
     public var harnessMemory: Bool?
+    /// The memory settings: each only sent when the user changes it; `dreamModel` `""` is Auto.
+    public var codyncMemory: Bool?
+    public var rememberPerson: Bool?
+    public var dreamModel: String?
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
@@ -650,7 +656,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
-        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
+        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
+        follow(\.dreamModel); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         // Limit by limit: one changed on another device survives a save here that changed a different one.

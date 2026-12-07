@@ -159,7 +159,7 @@ struct BotDetailsView: View {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             do {
-                _ = try await model.save(draft.normalized)
+                _ = try await model.save(draft.normalized(saved: bot))
                 saveError = nil
             } catch {
                 if presence.shown { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }

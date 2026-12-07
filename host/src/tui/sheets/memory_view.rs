@@ -18,23 +18,51 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
     let inner = page_tabs(buf, inner, Page::Memory);
     tabs(buf, inner, memory);
     let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height.saturating_sub(5));
+    let list_keys;
     let keys = match &memory.mode {
-        MemoryMode::File { detail, .. } => {
+        MemoryMode::File { detail, history: None, .. } => {
             note(buf, body, detail.as_ref(), &memory.scroll);
+            if app.edits_memory() {
+                "↑↓ scroll · e edit · R rename · x delete · h history · Esc back"
+            } else {
+                "↑↓ scroll · Esc back"
+            }
+        }
+        MemoryMode::File { detail, history: Some(at), .. } => {
+            history(buf, body, app, detail.as_ref(), *at);
+            "↑↓ move · ↵ bring back · Esc back"
+        }
+        MemoryMode::Source { at, text } => {
+            read(buf, body, &format!("{} · {}", tr("Source message"), when(*at)), text, &memory.scroll);
             "↑↓ scroll · Esc back"
+        }
+        MemoryMode::Import(import) => {
+            super::memory_import_view::draw(buf, body, import);
+            "↑↓ move · space pick · ↵ import · Esc back"
         }
         MemoryMode::Browse => match memory.section {
             Section::Notes => {
                 notes(buf, body, memory);
-                "←→ section · ↑↓ move · ↵ open · Esc close · the bot writes notes"
+                if !app.edits_memory() {
+                    "←→ section · ↑↓ move · ↵ open · Esc close"
+                } else if memory.view.as_ref().is_some_and(|v| v["shared"] == true) {
+                    "←→ section · ↑↓ move · ↵ open · n new · N new shared · e edit · R rename · x delete · Esc close"
+                } else {
+                    "←→ section · ↑↓ move · ↵ open · n new · e edit · R rename · x delete · Esc close"
+                }
             }
             Section::Yours | Section::Bot => {
                 entries(buf, body, app, memory);
-                "←→ section · ↑↓ move · s shared · Esc close · tell the bot to change it"
+                list_keys = entry_keys(app, memory);
+                &list_keys
             }
             Section::Dreams => {
-                dreams(buf, body, memory);
-                "←→ section · ↑↓ move · r refresh · Esc close · read-only"
+                dreams(buf, body, dream_settings(app, memory).as_deref(), memory);
+                if app.bots.get(&memory.bot).is_some_and(|b| b.codync_memory) {
+                    "←→ section · ↑↓ move · d model · i quiet time · b messages · r refresh · Esc close"
+                } else {
+                    "←→ section · ↑↓ move · r refresh · Esc close"
+                }
             }
             Section::Harness => {
                 harness(buf, body, memory);
@@ -92,6 +120,24 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
         }
         (_, _, None) => tr("What this bot learned about you").into_owned(),
     };
+    let note = match bot.filter(|_| memory.section == Section::Bot) {
+        Some(b) => {
+            let about = tr(if b.remember_person { "remembers you: on" } else { "remembers you: off, work only" });
+            let codync = match (b.harness_memory, b.codync_memory) {
+                (Some(OwnMemory::Switch(true)), true) => format!(" · {}", tr("Codync's memory on")),
+                (Some(OwnMemory::Switch(true)), false) => {
+                    format!(
+                        " · {}",
+                        tr("Codync's memory off: {harness}'s own is this bot's").replace("{harness}", &harness)
+                    )
+                }
+                _ => String::new(),
+            };
+            format!("{note} · {about}{codync}")
+        }
+        None => note,
+    };
+    let note = format!("{note} · {}", tr("Edit it here or tell the bot."));
     let top = caption(buf, body, &note);
     let rows = memory.rows();
     if rows.is_empty() {
@@ -123,20 +169,62 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
 
 fn author(app: &App, e: &Value) -> String {
     match s(e, "author") {
-        "user" => tr("You wrote it").into_owned(),
+        // A note's versions name the app and the computer apart; the user wrote either.
+        "user" | "app" | "computer" => tr("You wrote it").into_owned(),
         "bot" => tr("{name} remembered it").replace("{name}", &name_of(app, s(e, "authorBot"))),
         "dream" => tr("Dreaming").into_owned(),
         _ => tr("Moved from the old memory").into_owned(),
     }
 }
 
-/// What dreaming did, read-only, under what it does (the other apps' info sheet, short).
-fn dreams(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
+/// The keys of a memory list: the bot's own adds its switches, each only where it does something.
+fn entry_keys(app: &App, memory: &MemorySheet) -> String {
+    let edits = app.edits_memory();
+    let mut keys = String::from(if edits {
+        "←→ ↑↓ · a add · e edit · x forget · o source · v to a note · E MEMORY.md · s shared"
+    } else {
+        "←→ ↑↓ · o source · s shared"
+    });
+    if let Some(bot) = app.bots.get(&memory.bot).filter(|_| memory.section == Section::Bot) {
+        keys.push_str(if edits { " · I import · p about you" } else { " · p about you" });
+        if let Some(OwnMemory::Switch(on)) = bot.harness_memory {
+            keys.push_str(" · m harness memory");
+            if on {
+                keys.push_str(" · c Codync's");
+            }
+        }
+    }
+    keys + " · Esc close"
+}
+
+/// The bot's dreaming settings, one line: its model, quiet time and messages a run.
+fn dream_settings(app: &App, memory: &MemorySheet) -> Option<String> {
+    app.bots.get(&memory.bot).map(|b| {
+        if !b.codync_memory {
+            return tr("Dreaming is off while Codync's memory is off.").into_owned();
+        }
+        let (idle, batch) = (crate::chat::memory::DREAM_IDLE_MINUTES.into(), crate::chat::memory::DREAM_BATCH.into());
+        tr("Model {model} · after {idle} quiet minutes · up to {batch} messages a run")
+            .replace("{model}", b.dream_model.as_deref().unwrap_or(&tr("Auto")))
+            .replace("{idle}", &b.dream_idle_minutes.unwrap_or(idle).to_string())
+            .replace("{batch}", &b.dream_batch.unwrap_or(batch).to_string())
+    })
+}
+
+/// What dreaming did under what it does (the other apps' info sheet, short).
+fn dreams(buf: &mut Buffer, body: Rect, settings: Option<&str>, memory: &MemorySheet) {
     let palette = theme();
+    let body = match settings {
+        Some(line) => {
+            let used = caption(buf, body, line);
+            Rect::new(body.x, body.y + used, body.width, body.height.saturating_sub(used))
+        }
+        None => body,
+    };
     let about = "Between chats, and once memory is nearly full, the bot tidies its memory from what you typed, away \
                  from the chat: + added, − taken out or moved word for word into a note, which keeps one line per \
-                 topic pointing to it. Pasted text and its replies never count. A record: to change a memory, tell \
-                 the bot.";
+                 topic pointing to it. Pasted text and its replies never count. A record: to change a memory, edit \
+                 it here or tell the bot.";
     let mut top = caption(buf, body, about);
     if let Some(failure) = memory.view.as_ref().map(|v| &v["dreamFailure"]).filter(|f| f.is_object()) {
         top +=
@@ -249,6 +337,26 @@ fn note(buf: &mut Buffer, body: Rect, detail: Option<&Value>, scroll: &Scroll) {
     read(buf, body, s(detail, "path"), detail["content"].as_str().unwrap_or("Deleted."), scroll);
 }
 
+/// A note's versions, newest first, the picked one marked; one holding what the note holds now can't be brought
+/// back.
+fn history(buf: &mut Buffer, body: Rect, app: &App, detail: Option<&Value>, at: usize) {
+    let palette = theme();
+    let Some(detail) = detail else { return };
+    let versions = detail["versions"].as_array().map_or(&[][..], Vec::as_slice);
+    put(buf, body.x, body.y, body.width, s(detail, "file"), palette.dim.patch(palette.panel));
+    let height = usize::from(body.height.saturating_sub(2)) / 2;
+    for (position, (index, v)) in versions.iter().enumerate().skip(window(at, height)).take(height).enumerate() {
+        let y = body.y + 2 + u(position * 2);
+        let base = row(buf, body, y, index == at);
+        let now = if v["content"] == detail["content"] { " · now" } else { "" };
+        let head = format!("{} · {} · {}{now}", when(v["at"].as_i64().unwrap_or(0)), author(app, v), s(v, "cause"));
+        put(buf, body.x, y, body.width, &head, palette.text.patch(base));
+        let first =
+            v["content"].as_str().map_or("Deleted.", |c| c.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+        put(buf, body.x, y + 1, body.width, first, palette.dim.patch(palette.panel));
+    }
+}
+
 fn harness(buf: &mut Buffer, body: Rect, memory: &MemorySheet) {
     let Some(project) = memory.view.as_ref().map(|v| &v["projectMemory"]) else { return };
     let text = s(project, "text");
@@ -308,7 +416,7 @@ mod tests {
                 error: None,
                 busy: false,
             };
-            dreams(&mut buf, area, &memory);
+            dreams(&mut buf, area, None, &memory);
             let line = |y: u16| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>();
             assert!(line(rows - 1).trim_end().ends_with("tell the bot."), "{width}: {}", line(rows - 1));
             assert_eq!(line(rows + 1).trim_end(), "No dreams yet.", "{width}");
@@ -332,7 +440,7 @@ mod tests {
             error: None,
             busy: false,
         };
-        dreams(&mut buf, area, &memory);
+        dreams(&mut buf, area, None, &memory);
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
         assert!(line(6).starts_with("⚠ Dreaming failed · "), "{}", line(6));
         assert!(line(7).starts_with("Tried 3 times in a row."), "{}", line(7));
@@ -364,7 +472,11 @@ mod tests {
         entries(&mut buf, area, &app, &memory);
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
         let note = format!("{} {}", line(0).trim_end(), line(1).trim_end());
-        assert!(note.ends_with("shared by every hermes bot"), "{note}");
+        assert!(
+            note.contains("shared by every hermes bot · remembers you: on")
+                && note.ends_with("Edit it here or tell the bot."),
+            "{note}"
+        );
         assert_eq!(line(3).trim_end(), "Nothing yet. What this bot learns about you shows up here.");
     }
 }

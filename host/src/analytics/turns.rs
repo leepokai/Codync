@@ -433,6 +433,11 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         if cause.downcast_ref::<std::io::Error>().is_some() {
             return ("io", None);
         }
+        // An HTTP request of the host's own failed while starting the agent: its download from the ACP registry, or
+        // Node.js's (#783).
+        if cause.downcast_ref::<reqwest::Error>().is_some() {
+            return ("download", None);
+        }
     }
     ("other", None)
 }
@@ -511,6 +516,9 @@ mod tests {
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "/Users/me/bin/agent");
         let spawn = Err::<(), _>(missing).context("starting `/Users/me/bin/agent`");
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
+        let request = reqwest::Client::new().get("not a url").build().expect_err("not a url");
+        let download = Err::<(), _>(request).context("downloading agent.zip for an-agent");
+        assert_eq!(code(&download.expect_err("failed")), ("download", None));
         let rpc_error = |code, message: &str, kind: Option<&str>| {
             anyhow::Error::new(RpcError { code, message: message.into(), kind: kind.map(Into::into) })
         };

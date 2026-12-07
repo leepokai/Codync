@@ -23,8 +23,8 @@ repo=$(git rev-parse --show-toplevel)
 . "$repo/tools/pre-commit-guard.sh"
 # The host and Android builds share one snapshot and one build cache across the main checkout and all its worktrees,
 # so a commit from a new worktree builds warm. The queue lock already lets one pre-commit run in this repository;
-# the snapshot lock keeps a second writer, including an older hook, off that copy. Every other check reads a private
-# copy of the staged tree.
+# the snapshot lock keeps a second writer, including an older hook, off that copy. A check that is still running
+# keeps that lock after the hook that started it has exited. Every other check reads a private copy of the staged tree.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 # Beside the build cache, in the main checkout's ignored host/target: not under .git, where cargo, listing a path
 # crate's files through git (host/vendor/noq-udp), takes .git for a bare repository and stops.
@@ -40,9 +40,16 @@ private=""
 
 cleanup() {
     # Free the snapshot before the queue, so the commit that was waiting does not find it still taken.
+    # A check that is still running keeps the lock; the next hook waits for it instead of rewriting the tree.
     # Re-exit with the status we entered with: the release command would otherwise become the hook's status.
     status=$?
-    [ -z "$locked" ] || rm -rf "$lock" || true
+    if [ -n "$locked" ]; then
+        if snapshot_checks_alive; then
+            :
+        else
+            rm -rf "$lock" || true
+        fi
+    fi
     [ -z "$private" ] || rm -rf "$private" || true
     precommit_queue_release || true
     exit "$status"
@@ -62,11 +69,31 @@ fi
 
 # Runs a command, and everything it starts, for at most $1 seconds: a hung test would otherwise hold
 # the commit, and every other commit waiting on the lock, until someone notices.
+# The command is its own process group, so it can outlive this shell. Its pid is recorded before it
+# starts; a later hook then keeps the snapshot lock until that process exits.
 within() {
-    perl -e '$s = shift; $pid = fork // die "fork: $!\n";
-        if (!$pid) { setpgrp; exec @ARGV or die "exec: $!\n" }
+    perl -e '
+        $s = shift;
+        pipe(my $child_reads, my $parent_holds) or die "pipe: $!\n";
+        my $pid = fork // die "fork: $!\n";
+        if (!$pid) {
+            close $parent_holds;
+            setpgrp;
+            sysread $child_reads, my $buf, 1;
+            exec @ARGV or die "exec: $!\n";
+        }
+        close $child_reads;
+        my $pids = $ENV{PRECOMMIT_SNAPSHOT_PIDS};
+        if (defined $pids && $pids ne "") {
+            open my $mark, ">", "$pids/$pid" or die "snapshot checks: $!\n";
+            close $mark or die "snapshot checks: $!\n";
+        }
+        close $parent_holds;
         $SIG{ALRM} = sub { kill "KILL", -$pid; die "Still running after $s s, so a test hangs: stopped it.\n" };
-        alarm $s; waitpid $pid, 0; exit(($? >> 8) || ($? & 127))' "$@"
+        alarm $s;
+        waitpid $pid, 0;
+        exit(($? >> 8) || ($? & 127));
+    ' "$@"
 }
 
 # The staged tree in a folder of this commit's own ($private), for the checks that keep no build cache.
@@ -76,21 +103,100 @@ private_copy() {
     git archive "$tree" | tar -x -C "$private"
 }
 
+# True when a recorded check process is still running. A missing directory means nothing was recorded.
+snapshot_checks_alive() {
+    [ -d "$lock/pids" ] || return 1
+    for snapshot_pid in "$lock/pids"/*; do
+        [ -e "$snapshot_pid" ] || continue
+        snapshot_pid=${snapshot_pid##*/}
+        case $snapshot_pid in
+            *[!0-9]*) continue ;;
+        esac
+        if kill -0 "$snapshot_pid" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The hook that created the lock is gone, and so is every check it recorded. A dead shell pid alone is
+# not enough: the host and Android checks run in their own processes and keep using the snapshot.
+snapshot_lock_abandoned() {
+    [ -f "$lock/pid" ] || return 1
+    snapshot_holder=$(cat "$lock/pid" 2>/dev/null || true)
+    [ -n "$snapshot_holder" ] || return 1
+    if kill -0 "$snapshot_holder" 2>/dev/null; then
+        return 1
+    fi
+    if snapshot_checks_alive; then
+        return 1
+    fi
+    return 0
+}
+
+# Run one command that uses the snapshot. Its pid is stored before it starts. If this shell dies first,
+# the command exits instead of touching the tree. The fifo is the signal; the short poll only waits for the pid.
+snapshot_run() {
+    snapshot_tmp=$(mktemp -d)
+    mkfifo "$snapshot_tmp/go"
+    exec 7<>"$snapshot_tmp/go"
+    (
+        exec 7>&-
+        sh -c 'echo "$PPID"' > "$snapshot_tmp/pid"
+        read -r snapshot_go < "$snapshot_tmp/go" || exit 1
+        [ "$snapshot_go" = "go" ] || exit 1
+        "$@"
+    ) &
+    snapshot_child=$!
+    snapshot_status=0
+    snapshot_spins=0
+    while [ ! -s "$snapshot_tmp/pid" ]; do
+        if ! kill -0 "$snapshot_child" 2>/dev/null; then
+            snapshot_status=1
+            break
+        fi
+        snapshot_spins=$((snapshot_spins + 1))
+        if [ "$snapshot_spins" -gt 1000 ]; then
+            echo "The snapshot check did not report its pid." >&2
+            snapshot_status=1
+            break
+        fi
+        sleep 0.02
+    done
+    if [ "$snapshot_status" -eq 0 ]; then
+        : > "$lock/pids/$(cat "$snapshot_tmp/pid")"
+        printf 'go\n' >&7
+        set +e
+        wait "$snapshot_child"
+        snapshot_status=$?
+        set -e
+    else
+        exec 7>&-
+        kill "$snapshot_child" 2>/dev/null || true
+        set +e
+        wait "$snapshot_child"
+        set -e
+        snapshot_status=1
+    fi
+    exec 7>&- 2>/dev/null || true
+    rm -rf "$snapshot_tmp"
+    return "$snapshot_status"
+}
+
 # The staged tree in the shared snapshot ($snapshot), under the lock, for the host and Android builds.
-# A holder that exited without removing the directory is dropped (its pid is gone). The wait stops at the
-# same limit as the repository queue, so a leftover directory cannot hold the commit forever.
+# The lock stays until the hook and the checks it started have exited. The wait stops at the same limit
+# as the repository queue, so a leftover check cannot hold the commit forever.
 shared_copy() {
     [ -n "$locked" ] && return
     snapshot_waited=0
     snapshot_limit=$(precommit_queue_wait)
     while ! mkdir "$lock" 2>/dev/null; do
-        snapshot_holder=$(cat "$lock/pid" 2>/dev/null || true)
-        if [ -n "$snapshot_holder" ] && ! kill -0 "$snapshot_holder" 2>/dev/null; then
+        if snapshot_lock_abandoned; then
             rm -rf "$lock"
             continue
         fi
         if [ "$snapshot_waited" -ge "$snapshot_limit" ]; then
-            echo "The shared pre-commit snapshot is still in use after ${snapshot_limit}s; stopped waiting so this commit is not left hanging." >&2
+            echo "The shared pre-commit snapshot is still in use after ${snapshot_limit}s (a host or Android check has not finished); stopped waiting so this commit is not left hanging." >&2
             exit 1
         fi
         echo "Waiting for another commit's host or Android checks..."
@@ -103,12 +209,15 @@ shared_copy() {
     done
     locked=1
     printf '%s\n' "$$" > "$lock/pid"
+    mkdir -p "$lock/pids"
+    PRECOMMIT_SNAPSHOT_PIDS=$lock/pids
+    export PRECOMMIT_SNAPSHOT_PIDS
     # Only the files that differ are rewritten: an unchanged file keeps its time, so cargo and Gradle rebuild only
     # what changed. node_modules are links to the checkout's own, made again by each check.
     staged=$(mktemp -d)
     git archive "$tree" | tar -x -C "$staged"
     mkdir -p "$snapshot"
-    rsync -rlpc --delete --exclude=node_modules "$staged/" "$snapshot/"
+    snapshot_run rsync -rlpc --delete --exclude=node_modules "$staged/" "$snapshot/"
     rm -rf "$staged"
 }
 
@@ -424,7 +533,7 @@ if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vect
         # itself hanging: a loaded machine runs the whole suite for well over 15 minutes without anything being stuck.
         # No debug info: a failing test still names its file and line, the build links in half the time, and macOS
         # keeps no object files beside the binaries. `nice` leaves the computer to what someone is using.
-        precommit_finish host "$host_key" run_host "$@"
+        precommit_finish host "$host_key" snapshot_run run_host "$@"
     fi
 fi
 
@@ -441,7 +550,7 @@ if printf '%s\n' "$staged_files" | grep -v '^apps/android/.*\.md$' |
             echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
             # Kotlin compiles inside Gradle's daemon instead of a second one, and that daemon quits after ten idle
             # minutes instead of three hours: neither holds gigabytes of memory between commits.
-            precommit_finish android "$android_key" android_checks
+            precommit_finish android "$android_key" snapshot_run android_checks
         fi
     else
         echo "Skipping the Android checks (needs JDK 21)."

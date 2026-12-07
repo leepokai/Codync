@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -549,6 +550,116 @@ def check_does_not_keep_the_queue_lock(base):
                 pass
 
 
+def surviving_check_keeps_the_snapshot_lock(base):
+    """Killing the hook leaves the host check running. The next hook must not replace the snapshot."""
+    repo = hook_fixture(base / "snapshot-lock")
+    source = repo / "host" / "src" / "a.rs"
+    source.parent.mkdir(parents=True)
+    source.write_text("v1\n")
+    git(repo, "add", "host/src/a.rs")
+
+    bindir = base / "snapshot-bin"
+    bindir.mkdir()
+    check_pid = base / "snapshot-check.pid"
+    check_ready = base / "snapshot-check.ready"
+    check_stop = base / "snapshot-check.stop"
+    (bindir / "cargo").write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        'if [ "${1:-}" = "nextest" ] && [ "${2:-}" = "--version" ]; then\n'
+        '    echo "cargo-nextest 0.0.0-test"\n'
+        "    exit 0\n"
+        "fi\n"
+        'case "${1:-}" in\n'
+        "    fmt|clippy) exit 0 ;;\n"
+        "    nextest)\n"
+        '        printf "%s\\n" "$$" > "$CHECK_PID"\n'
+        '        : > "$CHECK_READY"\n'
+        "        trap '' HUP INT TERM\n"
+        '        while [ ! -f "$CHECK_STOP" ]; do sleep 0.05; done\n'
+        "        exit 0\n"
+        "        ;;\n"
+        "esac\n"
+        "exit 0\n"
+    )
+    (bindir / "cargo").chmod(0o755)
+
+    env = without_git_env()
+    env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    env["LINT_LOG"] = str(base / "snapshot-lint")
+    env["LINT_EXIT"] = "0"
+    env["PRECOMMIT_LOCK_STATUS"] = str(base / "snapshot-status")
+    env["CHECK_PID"] = str(check_pid)
+    env["CHECK_READY"] = str(check_ready)
+    env["CHECK_STOP"] = str(check_stop)
+    first = subprocess.Popen(
+        ["sh", str(repo / ".githooks" / "pre-commit")], cwd=repo, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    second = None
+    try:
+        wait_for(lambda: check_ready.is_file(), "the host check did not start", seconds=20)
+        pid = int(check_pid.read_text().strip())
+        lock = repo / ".git" / "precommit.lock"
+        snap = repo / "host" / "target" / "precommit-snapshot" / "host" / "src" / "a.rs"
+
+        def recorded():
+            return (lock / "pids" / str(pid)).is_file()
+
+        wait_for(recorded, "the check pid was not stored in the snapshot lock before the check started", seconds=5)
+        inode = lock.stat().st_ino
+        assert snap.read_text() == "v1\n"
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait(timeout=5)
+        first = None
+        assert alive(pid), "the check died with the hook"
+        assert lock.is_dir(), "killing the hook removed the snapshot lock while its check was running"
+
+        source.write_text("v2\n")
+        git(repo, "add", "host/src/a.rs")
+        second_env = dict(env)
+        second_env["PRECOMMIT_LOCK_STATUS"] = str(base / "snapshot-second-status")
+        second_env["LINT_LOG"] = str(base / "snapshot-second-lint")
+        stdout_lines = []
+        stderr_lines = []
+
+        def collect(pipe, dest):
+            for line in pipe:
+                dest.append(line)
+
+        second = subprocess.Popen(
+            ["sh", str(repo / ".githooks" / "pre-commit")], cwd=repo, env=second_env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        threading.Thread(target=collect, args=(second.stdout, stdout_lines), daemon=True).start()
+        threading.Thread(target=collect, args=(second.stderr, stderr_lines), daemon=True).start()
+        def next_hook_is_waiting():
+            return any("Waiting for another commit" in line for line in stdout_lines)
+
+        try:
+            wait_for(next_hook_is_waiting, "the next hook did not wait for the snapshot lock", seconds=20)
+        except AssertionError:
+            raise AssertionError(
+                "the next hook did not wait for the snapshot lock\n"
+                + "".join(stdout_lines) + "".join(stderr_lines)) from None
+        assert alive(pid), "the check exited before the next hook had waited"
+        assert lock.is_dir() and lock.stat().st_ino == inode, "the next hook replaced the snapshot lock"
+        assert snap.read_text() == "v1\n", "the next hook rewrote the snapshot while the check was still running"
+
+        check_stop.write_text("stop\n")
+        wait_for(lambda: not alive(pid), "the check did not exit after it was released", seconds=10)
+        assert second.wait(timeout=30) == 0, "".join(stderr_lines) + "".join(stdout_lines)
+        second = None
+        assert snap.read_text() == "v2\n", "the next hook did not rewrite the snapshot after the check exited"
+        assert not lock.exists(), "the snapshot lock was still held after its checks had exited"
+    finally:
+        stop(first)
+        stop(second)
+        if check_pid.is_file():
+            try:
+                os.kill(int(check_pid.read_text().strip()), signal.SIGKILL)
+            except (ProcessLookupError, ValueError):
+                pass
+
+
 def lock_helper_must_start(base):
     repo = init_repo(base / "helper")
     # An empty directory, not /bin. On Linux /bin is often /usr/bin, which still contains perl.
@@ -582,6 +693,7 @@ def main():
         lock_helper_must_start(base)
         cloud_tools_file_busts_the_host_cache(base)
         check_does_not_keep_the_queue_lock(base)
+        surviving_check_keeps_the_snapshot_lock(base)
         queue_cases(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)

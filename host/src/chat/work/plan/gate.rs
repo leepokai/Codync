@@ -3,6 +3,8 @@
 //! `chat` and `memory` tools (which refuse a plan thread what it may not do themselves) and the `computer` tools that
 //! only look; everything else is denied.
 
+/// Whether a command runs a browser (`plan_request_gated`'s `browser`).
+pub use super::browser::is_browser;
 use super::classify::{self, Refusal};
 use codync_agent::acp::Permission;
 use serde::Serialize;
@@ -61,11 +63,6 @@ pub fn judge(permission: &Permission) -> Verdict {
         _ if own_tool(permission.tool.title.as_deref().unwrap_or_default()) => Verdict::Allow,
         _ => Verdict::Deny(Reason::Kind),
     }
-}
-
-/// Whether `command` runs a browser (`plan_request_gated`'s `browser`).
-pub fn is_browser(command: &str) -> bool {
-    super::browser::judge(command).is_some()
 }
 
 /// Whether a read's files (or its title) name Codync's own data folder.

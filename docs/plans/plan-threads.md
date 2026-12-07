@@ -249,20 +249,28 @@ config still runs on a plain `git show`, `diff`, `log -p` or `blame` (the host d
 
 `plan::browser` takes `ego-browser` before the list above: `ego-browser`, `skill`, `help [topic]`, `--help`,
 `--version` run; `nodejs -e '<script>'` (no `$`, backtick or operator outside single quotes) and
-`nodejs <<'TAG'` … `TAG` (a quoted tag, nothing after it) run once `plan::script::only_browses` passes the script;
+`nodejs <<'TAG'` … `TAG` (a quoted tag, nothing after it, and no line of the script that is the tag, where the shell
+would end the heredoc and run the rest) run once `plan::script::only_browses` passes the script;
 `upgrade`, `import`, `nodejs < file` and the rest are refused. The script runs in a full Node.js (`require`, `this` the
-global object, the file system), so the check fails closed: it lexes the script (no `\` outside strings, no `\x`/`\u`/octal
-escapes in strings, no `/` right after `)` or `}`, which JavaScript may read either way) and refuses:
+global object, the file system), so the check fails closed: it lexes the script (`plan::script::lex`: no `\` outside
+strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U+2028 or U+2029, no HTML comment `<!--`
+/ `-->`, no `/` right after `)`, `}` or a word that is a keyword in one place and a name in another, `of`, `let`,
+`yield`, `await`, which JavaScript may read either way) and refuses:
 
 - names that reach Node, the global object or code from a string (`import`, `require`, `module`, `process`, `global`,
   `globalThis`, `this`, `arguments`, `caller`, `eval`, `Function`, `constructor`, `prototype`, `Reflect`, `Proxy`,
-  `with`, `class`, every name starting `__`, the runtime's `ego`…), or that build an object's keys at run time
-  (`parse`, `fromEntries`, `assign`, `entries`, `values`, `json`, `Response`, `defineProperty`…), as a name or a string;
-- a property read by a computed name (`x[k]`; only a number, `rows[0]`) and a computed key (`{[k]: v}`);
+  `with`, `class`, every name starting `__`, the runtime's `ego`…), that build an object's keys at run time
+  (`parse`, `fromEntries`, `assign`, `entries`, `values`, `groups`, `json`, `Response`, `defineProperty`…), take a
+  method off its object (`bind`, `call`, `apply`), or reach a server past the page (`WebSocket`, `EventSource`,
+  `XMLHttpRequest`, `Worker`), as a name or a string, and Node's own `fetch` (only `page.fetch`);
+- a property read by a computed name (`x[k]`, also after `of`/`let`/`yield`/`await`, so `let [a] = x` is refused; only
+  a number, `rows[0]`) and a computed key (`{[k]: v}`);
 - the browser API's file writes and raw protocol: `path`, `saveAs`, `setFiles`, `setInputFiles`, `waitForFileChooser`,
-  `cdp`; `screenshot` and `fetch` options only as an object written in the call, never spread (so a screenshot goes to the
-  temporary folder);
-- an address in `goto`/`newPage` that isn't a plain string, and any string naming `file:` or `.codync`.
+  `cdp`; `screenshot`, `fetch`, `goto` and `newPage` only called right where they are named (no `?.(`, alias or
+  `(page.goto)(…)`), `screenshot` and `fetch` options only as an object written in the call, never spread (so a
+  screenshot goes to the temporary folder);
+- an address in `goto`/`newPage` that isn't a plain `http:`/`https:` string, and any string naming `file:` or `.codync`
+  once its control characters (which an address parser drops) are out.
 
 Known limit: a lexical check, not a sandbox. It is meant to keep a planning agent (and a page it reads) from writing
 through the browser runtime; it was checked against the ways listed in `script.rs`'s tests, not proven complete.

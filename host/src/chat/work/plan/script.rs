@@ -1,14 +1,19 @@
 //! Whether a browser script a plan thread runs (`ego-browser nodejs`) only browses: the runtime is a full Node.js
 //! with `require` and the file system, so a script may run only when it has no way to reach them. It fails closed: a
-//! token list of the script, then rules that refuse anything that could reach Node itself, write a file, or build a
+//! token list of the script ([`lex`]), then rules that refuse anything that could reach Node itself, write a file, or build a
 //! name or an option at run time. Browsing, reading pages, clicking and screenshots into the temporary folder pass.
+
+mod lex;
+
+use lex::{Tok, ends_value, lex};
 
 /// Names a script may not use at all, as a name or a property: what reaches Node, the module system or the global
 /// object (`require`, `process`, `this`, `arguments`…), runs a string as code (`eval`, `Function`, `constructor`),
 /// makes an object whose keys are built at run time (`parse`, `fromEntries`, `assign`, `json`…), or writes a file
-/// through the browser's API (`path`, `saveAs`, `setFiles`, `cdp`). Script strings equal to one are refused too, and so
-/// is every name starting with `__` (the runtime's own hooks).
-const BLOCKED: [&str; 50] = [
+/// through the browser's API (`path`, `saveAs`, `setFiles`, `cdp`), takes a method off its object (`bind`, `call`,
+/// `apply`), or speaks to a server past the page (`WebSocket`, `EventSource`, `XMLHttpRequest`, a `Worker`). Script
+/// strings equal to one are refused too, and so is every name starting with `__` (the runtime's own hooks).
+const BLOCKED: [&str; 61] = [
     "import",
     "require",
     "module",
@@ -59,240 +64,30 @@ const BLOCKED: [&str; 50] = [
     "Deno",
     "Bun",
     "fromCharCode",
+    "bind",
+    "call",
+    "apply",
+    "groups",
+    "WebSocket",
+    "WebSocketStream",
+    "EventSource",
+    "XMLHttpRequest",
+    "Worker",
+    "SharedWorker",
+    "importScripts",
 ];
 
-/// Words after which a `/` starts a regular expression and a `[` an array, as in JavaScript.
-const KEYWORDS: [&str; 16] = [
-    "return",
-    "typeof",
-    "case",
-    "do",
-    "else",
-    "in",
-    "of",
-    "new",
-    "delete",
-    "void",
-    "throw",
-    "instanceof",
-    "yield",
-    "await",
-    "const",
-    "let",
-];
-
-/// Calls whose options may write a file (`screenshot`'s `path`, `fetch`'s `saveAs`): their options must be written
-/// out in the call, never spread or passed as a value made elsewhere.
+/// Calls whose options may write a file (`screenshot`'s `path`, `fetch`'s `saveAs`): only called right where they are
+/// named, their options written out in the call, never spread or passed as a value made elsewhere.
 const WRITING_CALLS: [&str; 2] = ["screenshot", "fetch"];
 
-/// Calls that open an address: it must be a plain string in the call, so no script reaches a `file:` address built
-/// at run time.
+/// Calls that open an address: only called right where they are named, the address a plain `http(s):` string in the
+/// call, so no script reaches a `file:` address built at run time.
 const OPENING_CALLS: [&str; 2] = ["goto", "newPage"];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Tok {
-    Name(String),
-    Num,
-    /// A string, or a template with no `${…}`.
-    Str(String),
-    /// A template with `${…}` (its parts are the tokens up to [`Tok::TemplateEnd`]).
-    Template,
-    TemplateEnd,
-    Punct(&'static str),
-}
-
-impl Tok {
-    /// Whether the token ends a value, so a `/` after it divides and a `[` after it reads a property.
-    fn ends_value(&self) -> bool {
-        match self {
-            Self::Name(name) => !KEYWORDS.contains(&name.as_str()),
-            Self::Num | Self::Str(_) | Self::TemplateEnd => true,
-            Self::Punct(p) => matches!(*p, ")" | "]" | "}" | "++" | "--"),
-            Self::Template => false,
-        }
-    }
-
-    fn is(&self, punct: &str) -> bool {
-        matches!(self, Self::Punct(p) if *p == punct)
-    }
-}
 
 /// Whether `script` only browses (see the module docs).
 pub fn only_browses(script: &str) -> bool {
     lex(script).is_some_and(|tokens| check(&tokens))
-}
-
-/// Punctuation, longest first so `?.` and `...` win over `?` and `.`.
-const PUNCTS: [&str; 22] = [
-    "...", "?.", "=>", "++", "--", "(", ")", "[", "]", "{", "}", ";", ",", ":", "?", ".", "=", "+", "-", "*", "%", "!",
-];
-
-/// The script's tokens, or `None` for anything the lexer doesn't fully understand: a `\` or a character outside
-/// strings and comments it doesn't know, an escape in a string (`\x70ath` spells `path`), an unclosed string, a `/`
-/// right after `)` or `}` (which JavaScript reads as a regular expression or a division by what comes before).
-fn lex(script: &str) -> Option<Vec<Tok>> {
-    let chars: Vec<char> = script.chars().collect();
-    let mut tokens: Vec<Tok> = Vec::new();
-    // Open `${`: the `{` depth inside each, so its `}` goes back to the template.
-    let mut templates: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let rest = |n: usize| chars.get(i + n).copied();
-        if c.is_whitespace() {
-            i += 1;
-        } else if c == '/' && rest(1) == Some('/') {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-        } else if c == '/' && rest(1) == Some('*') {
-            let end = (i + 2..chars.len().saturating_sub(1)).find(|&j| chars[j] == '*' && chars[j + 1] == '/')?;
-            i = end + 2;
-        } else if c == '\'' || c == '"' {
-            let (text, next) = string(&chars, i + 1, c)?;
-            tokens.push(Tok::Str(text));
-            i = next;
-        } else if c == '`' {
-            i = template(&chars, i + 1, &mut tokens, &mut templates, false)?;
-        } else if c == '}' && templates.last() == Some(&0) {
-            templates.pop();
-            i = template(&chars, i + 1, &mut tokens, &mut templates, true)?;
-        } else if c == '/' {
-            match tokens.last() {
-                Some(last) if last.is(")") || last.is("}") => return None,
-                Some(last) if last.ends_value() => {
-                    tokens.push(Tok::Punct("/"));
-                    i += 1;
-                }
-                _ => i = regex(&chars, i + 1)?,
-            }
-        } else if c.is_ascii_alphabetic() || c == '_' || c == '$' {
-            let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '$') {
-                i += 1;
-            }
-            tokens.push(Tok::Name(chars[start..i].iter().collect()));
-        } else if c.is_ascii_digit() || (c == '.' && rest(1).is_some_and(|n| n.is_ascii_digit())) {
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_') {
-                i += 1;
-            }
-            tokens.push(Tok::Num);
-        } else if let Some(p) = PUNCTS.iter().find(|p| p.chars().enumerate().all(|(n, pc)| rest(n) == Some(pc))) {
-            if let Some(depth) = templates.last_mut() {
-                match *p {
-                    "{" => *depth += 1,
-                    "}" => *depth -= 1,
-                    _ => {}
-                }
-            }
-            tokens.push(Tok::Punct(p));
-            i += p.len();
-        } else if "<>&|^~".contains(c) {
-            // Comparison and bit operators: one token each is enough to tell values apart.
-            tokens.push(Tok::Punct("op"));
-            i += 1;
-        } else {
-            return None;
-        }
-    }
-    templates.is_empty().then_some(tokens)
-}
-
-/// A string's text from `start` (after its opening `quote`) and where it ends; `None` when it is unclosed, runs over a
-/// line, or holds an escape that spells a character by number (`\x`, `\u`, `\0`…).
-fn string(chars: &[char], start: usize, quote: char) -> Option<(String, usize)> {
-    let mut text = String::new();
-    let mut i = start;
-    loop {
-        match *chars.get(i)? {
-            '\n' => return None,
-            '\\' => {
-                let escaped = *chars.get(i + 1)?;
-                if escaped == 'x' || escaped == 'u' || escaped.is_ascii_digit() || escaped == '\n' {
-                    return None;
-                }
-                text.push(escaped);
-                i += 2;
-            }
-            c if c == quote => return Some((text, i + 1)),
-            c => {
-                text.push(c);
-                i += 1;
-            }
-        }
-    }
-}
-
-/// A template's text from `start` (after its backtick, or after the `}` of a `${…}` when `continued`) up to its
-/// closing backtick or its next `${`; where lexing goes on. A template with no `${…}` is a [`Tok::Str`]; one with is
-/// [`Tok::Template`], its text parts and the tokens of its `${…}` parts, then [`Tok::TemplateEnd`].
-fn template(
-    chars: &[char],
-    start: usize,
-    tokens: &mut Vec<Tok>,
-    templates: &mut Vec<usize>,
-    continued: bool,
-) -> Option<usize> {
-    let mut text = String::new();
-    let mut i = start;
-    loop {
-        match *chars.get(i)? {
-            '\\' => {
-                let escaped = *chars.get(i + 1)?;
-                if escaped == 'x' || escaped == 'u' || escaped.is_ascii_digit() {
-                    return None;
-                }
-                text.push(escaped);
-                i += 2;
-            }
-            '`' => {
-                tokens.push(Tok::Str(text));
-                if continued {
-                    tokens.push(Tok::TemplateEnd);
-                }
-                return Some(i + 1);
-            }
-            '$' if chars.get(i + 1) == Some(&'{') => {
-                if !continued {
-                    tokens.push(Tok::Template);
-                }
-                tokens.push(Tok::Str(text));
-                templates.push(0);
-                return Some(i + 2);
-            }
-            c => {
-                text.push(c);
-                i += 1;
-            }
-        }
-    }
-}
-
-/// Skips a regular expression's body and flags from `start` (after its opening `/`); `None` when it is unclosed.
-fn regex(chars: &[char], start: usize) -> Option<usize> {
-    let mut i = start;
-    let mut class = false;
-    loop {
-        match *chars.get(i)? {
-            '\n' => return None,
-            '\\' => i += 2,
-            '[' => {
-                class = true;
-                i += 1;
-            }
-            ']' => {
-                class = false;
-                i += 1;
-            }
-            '/' if !class => break,
-            _ => i += 1,
-        }
-    }
-    i += 1;
-    while chars.get(i).is_some_and(char::is_ascii_alphabetic) {
-        i += 1;
-    }
-    Some(i)
 }
 
 /// The rules over the script's tokens (see [`BLOCKED`], [`WRITING_CALLS`], [`OPENING_CALLS`]).
@@ -307,6 +102,8 @@ fn check(tokens: &[Tok]) -> bool {
             // The runtime's own hooks (`__egoEvaluateScript`, `__dirname`…) and Node's (`__proto__`).
             Tok::Name(name) if name.starts_with("__") => return false,
             Tok::Str(text) if refused_text(text) => return false,
+            // Node's own `fetch` (the page's is `page.fetch`).
+            Tok::Name(name) if name == "fetch" && !prev.is_some_and(|p| p.is(".")) => return false,
             Tok::Name(name)
                 if WRITING_CALLS.contains(&name.as_str()) && !options_written_out(name, &tokens[n + 1..]) =>
             {
@@ -317,7 +114,7 @@ fn check(tokens: &[Tok]) -> bool {
             }
             Tok::Punct("[") => {
                 // A property read by a computed name: only a number (`rows[0]`), never a name built at run time.
-                let read = prev.is_some_and(|p| p.ends_value() || p.is("?."));
+                let read = ends_value(&tokens[..n]) != Some(false) || prev.is_some_and(|p| p.is("?."));
                 if read && !(matches!(next, Some(Tok::Num)) && tokens.get(n + 2).is_some_and(|t| t.is("]"))) {
                     return false;
                 }
@@ -335,15 +132,17 @@ fn check(tokens: &[Tok]) -> bool {
     true
 }
 
-/// Whether a string's text names a local file (`file:`) or Codync's own data folder.
+/// Whether a string's text names a local file (`file:`) or Codync's own data folder, once the control characters an
+/// address parser drops (`fi\tle:`) are out.
 fn refused_text(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("file:") || super::classify::may_name_data_folder(text)
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    text.to_ascii_lowercase().contains("file:") || super::classify::may_name_data_folder(&text)
 }
 
 /// Whether call `name`'s arguments (`after` starts at its `(`) write the options out: no spread, and the options
-/// argument (`screenshot`'s first, `fetch`'s second) absent or an object literal. A use that isn't a call passes.
+/// argument (`screenshot`'s first, `fetch`'s second) absent or an object literal. A use that isn't a call is refused.
 fn options_written_out(name: &str, after: &[Tok]) -> bool {
-    let Some(args) = call_args(after) else { return !after.first().is_some_and(|t| t.is("(")) };
+    let Some(args) = call_args(after) else { return false };
     if args.iter().flatten().any(|t| t.is("...")) {
         return false;
     }
@@ -351,14 +150,21 @@ fn options_written_out(name: &str, after: &[Tok]) -> bool {
     args.get(index).is_none_or(|arg| arg.first().is_some_and(|t| t.is("{")))
 }
 
-/// Whether an opening call's address (`after` starts at its `(`) is a plain string, alone or with options.
+/// Whether an opening call's address (`after` starts at its `(`) is a plain `http(s):` string, alone or with options.
+/// A use that isn't a call is refused.
 fn address_written_out(after: &[Tok]) -> bool {
-    let Some(args) = call_args(after) else { return !after.first().is_some_and(|t| t.is("(")) };
-    args.first().is_none_or(|arg| matches!(arg.as_slice(), [Tok::Str(_)]))
+    let Some(args) = call_args(after) else { return false };
+    args.first().is_none_or(|arg| matches!(arg.as_slice(), [Tok::Str(url)] if web_address(url)))
+}
+
+/// Whether `url` is an `http:` or `https:` address with nothing an address parser would drop.
+fn web_address(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://")) && !url.chars().any(|c| c.is_control() || c == ' ')
 }
 
 /// A call's top-level arguments (`after` starts at its `(`), each as its tokens; `None` when `after` isn't a call or
-/// its `)` is missing (which [`check`] can't see past, so it refuses).
+/// closes more than it opens. An unclosed call (which [`check`] can't see past) is one argument no rule accepts.
 fn call_args(after: &[Tok]) -> Option<Vec<Vec<Tok>>> {
     if !after.first()?.is("(") {
         return None;
@@ -464,6 +270,14 @@ console.log(`found ${rows.length} headings`);"#,
             r#"await download.saveAs("/repo/x")"#,
             r#"await page.setInputFiles("input", ["/etc/hosts"])"#,
             r#"await page.cdp("Page.setDownloadBehavior", {})"#,
+            r#"await page.screenshot?.(await page.evaluate("({pa" + "th: '/repo/src/x.png'})"))"#,
+            "const s = page.screenshot.bind(page); await s(opts)",
+            "await page.screenshot.call(page, opts)",
+            "await (page.screenshot)(opts)",
+            r#"await page.fetch?.("https://x", await page.evaluate("({save" + "As: '/repo/x'})"))"#,
+            r#"await page.screenshot(/(?<path>.+)/.exec("/repo/x.png").groups)"#,
+            r#"const w = new WebSocket("ws://127.0.0.1:9222/devtools/browser/abc")"#,
+            r#"await fetch("https://x")"#,
         ] {
             assert!(!only_browses(script), "{script}");
         }
@@ -478,6 +292,13 @@ console.log(`found ${rows.length} headings`);"#,
             r#"await page.goto("fi" + "le:///etc/hosts")"#,
             r"await page.goto(`https://${host}/x`)",
             r#"await page.goto("https://x/?q=~/.codync/token")"#,
+            r#"await page.goto?.("fi" + "le:///etc/hosts")"#,
+            r"const { goto: g } = page; await g(u)",
+            r#"await page.goto("fi\tle:///Users/me/.cod\tync/token")"#,
+            "await page.goto(\"fi\tle:///etc/hosts\")",
+            "await page.goto(`fi\\\nle:///etc/hosts`)",
+            "await page.goto(`file\n:///etc/hosts`)",
+            r#"await page.goto("javascript:alert(1)")"#,
         ] {
             assert!(!only_browses(script), "{script}");
         }
@@ -493,6 +314,18 @@ console.log(`found ${rows.length} headings`);"#,
             "x = `unclosed ${a}",
             "/* unclosed",
             "x = a # b",
+            r"const x = /a/ / require('fs').writeFileSync('x','y') / 1",
+            r"x = /a/['constr' + 'uctor']",
+            r#"const k = "con" + "structor"; x = /a/[k]"#,
+            r"({}).in / require('fs').writeFileSync('x','y') / 1",
+            r"const of = 1; of / require('fs').writeFileSync('x','y') / 1",
+            r#"const of = () => 1; const k = "con" + "structor"; const F = of[k]; F("return typeof process")()"#,
+            r#"const o = {of: 8}; o.of /console.log("ran-inside-regex")/ 1"#,
+            "console.log(1) // c\rrequire(\"fs\").writeFileSync(\"x\",\"y\")",
+            "console.log(1) // c\u{2028}require(\"fs\").writeFileSync(\"x\",\"y\")",
+            "<!-- `\nrequire('fs').writeFileSync('x','y')\n<!-- `",
+            "x = 1\n--> `\nrequire('fs')\n`",
+            r"`${/'/}${require('fs').writeFileSync('x','y')}`",
         ] {
             assert!(!only_browses(script), "{script}");
         }

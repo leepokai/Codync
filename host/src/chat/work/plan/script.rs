@@ -147,7 +147,32 @@ fn options_written_out(name: &str, after: &[Tok]) -> bool {
         return false;
     }
     let index = usize::from(name == "fetch");
-    args.get(index).is_none_or(|arg| arg.first().is_some_and(|t| t.is("{")))
+    args.get(index).is_none_or(|arg| object_literal(arg))
+}
+
+/// Whether `arg` is one object literal and nothing else: its first `{` closes on its last token, so no operator or
+/// call after it (`{} && …`) can stand in for the options.
+fn object_literal(arg: &[Tok]) -> bool {
+    if !arg.first().is_some_and(|t| t.is("{")) {
+        return false;
+    }
+    let mut depth = 0isize;
+    for (n, token) in arg.iter().enumerate() {
+        depth += isize::from(nesting(token));
+        if depth == 0 {
+            return n + 1 == arg.len();
+        }
+    }
+    false
+}
+
+/// How a token changes the bracket depth: +1 for an opener (a template's `${` too), -1 for a closer.
+fn nesting(token: &Tok) -> i8 {
+    match token {
+        Tok::Punct("(" | "[" | "{") | Tok::Template => 1,
+        Tok::Punct(")" | "]" | "}") | Tok::TemplateEnd => -1,
+        _ => 0,
+    }
 }
 
 /// Whether an opening call's address (`after` starts at its `(`) is a plain `http(s):` string, alone or with options.
@@ -171,21 +196,17 @@ fn call_args(after: &[Tok]) -> Option<Vec<Vec<Tok>>> {
     }
     let (mut args, mut arg, mut depth) = (Vec::new(), Vec::new(), 0usize);
     for token in &after[1..] {
-        match token {
-            Tok::Punct("(" | "[" | "{") | Tok::Template => depth += 1,
-            Tok::Punct(")") if depth == 0 => {
-                if !arg.is_empty() {
-                    args.push(arg);
-                }
-                return Some(args);
+        if depth == 0 && token.is(")") {
+            if !arg.is_empty() {
+                args.push(arg);
             }
-            Tok::Punct(")" | "]" | "}") | Tok::TemplateEnd => depth = depth.checked_sub(1)?,
-            Tok::Punct(",") if depth == 0 => {
-                args.push(std::mem::take(&mut arg));
-                continue;
-            }
-            _ => {}
+            return Some(args);
         }
+        if depth == 0 && token.is(",") {
+            args.push(std::mem::take(&mut arg));
+            continue;
+        }
+        depth = depth.checked_add_signed(isize::from(nesting(token)))?;
         arg.push(token.clone());
     }
     // Unclosed: refused by an empty argument that isn't an object or a string.
@@ -234,6 +255,13 @@ console.log(`found ${rows.length} headings`);"#,
             "eval(code)",
             "new Function(code)()",
             "(() => {}).constructor",
+            r#"0..constructor.constructor("return process")()"#,
+            "0x1.constructor",
+            "0o7.constructor",
+            "0b1.constructor",
+            r#"010.constructor.constructor("return process")()"#,
+            r#"01. in / constructor.constructor("return process")() / 1"#,
+            "01.\nin / x / 1",
             r#"(() => {})["con" + "structor"]("return 1")()"#,
             r#"const k = "con" + "structor"; const f = (() => {})[k];"#,
             r"const { [k]: f } = () => {};",
@@ -276,6 +304,9 @@ console.log(`found ${rows.length} headings`);"#,
             "await (page.screenshot)(opts)",
             r#"await page.fetch?.("https://x", await page.evaluate("({save" + "As: '/repo/x'})"))"#,
             r#"await page.screenshot(/(?<path>.+)/.exec("/repo/x.png").groups)"#,
+            r#"await page.screenshot({} && await page.evaluate("({pa" + "th: '/tmp/x.png'})"))"#,
+            r"await page.screenshot({} || opts)",
+            r#"await page.fetch("https://x", {}.constructor(opts))"#,
             r#"const w = new WebSocket("ws://127.0.0.1:9222/devtools/browser/abc")"#,
             r#"await fetch("https://x")"#,
         ] {

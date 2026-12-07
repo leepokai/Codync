@@ -135,7 +135,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
   const selected = selectedMention(draft, members)
   const pickChip = (member: Bot) => {
-    setDraft(withMentionChip(draft, members, member))
+    dictation.editBefore((text) => withMentionChip(text, members, member))
     analytics.track({ event: 'chat_mention_chip_clicked' })
     field.current?.focus()
   }

@@ -18,6 +18,11 @@ export class SpeechSegments {
   /** When `current` came. */
   private last = 0
 
+  /** Everything heard so far before the next recognizer event. */
+  text(): string {
+    return joinDictated(this.done, this.current)
+  }
+
   /** Everything heard so far, given the recognizer's latest result. */
   heard(e: Extract<SpeechEvent, { type: 'partial' | 'final' }>, at = Date.now()): string {
     const ends = e.type === 'final' || e.ends === true

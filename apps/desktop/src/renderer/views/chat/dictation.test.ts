@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpeechEvent } from '../../../shared/ipc.ts'
+import { normalizeBot } from '../../../shared/models.ts'
 import { Dictation, type DictationPlatform } from './dictation.ts'
 import { MIN_SAMPLES, PIECE_SAMPLES } from './dictation-pieces.ts'
+import { withMentionChip } from './mentions.ts'
 
 /** A stub platform: a speech helper driven by `say`, a microphone fed by `hear`, transcripts on demand. */
 function setup(over: Partial<DictationPlatform> = {}) {
@@ -268,4 +270,78 @@ test('the end marker closes what was said, so the next words go after it even ri
   s.say({ type: 'partial', text: 'I fixed the parser', ends: true })
   s.say({ type: 'partial', text: 'now run all the tests' })
   assert.equal(s.box(), 'Fix the bug I fixed the parser now run all the tests')
+})
+
+test('switching a mention chip during on-device dictation keeps the new recipient across speech updates', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const ada = normalizeBot({ id: 'ada', name: 'Ada' })
+  const bo = normalizeBot({ id: 'bo', name: 'Bo' })
+  const members = [ada, bo]
+  const s = setup()
+  // Start dictating with an existing @Bo mention, speak partially, then click Ada.
+  s.dictation.editBefore(() => '@Bo ')
+  s.dictation.start(s.box())
+  s.say({ type: 'partial', text: 'in the' })
+  assert.equal(s.box(), '@Bo in the')
+
+  s.dictation.editBefore((text) => withMentionChip(text, members, ada))
+  assert.equal(s.box(), '@Ada in the')
+
+  s.say({ type: 'final', text: 'in the parser' })
+  assert.equal(s.box(), '@Ada in the parser')
+  t.mock.timers.tick(3000)
+  s.say({ type: 'final', text: 'today' })
+  s.dictation.finish()
+  s.say({ type: 'stopped' })
+  assert.equal(s.box(), '@Ada in the parser today')
+})
+
+test('switching a mention chip before speech and switching again mid-dictation keeps the latest recipient', () => {
+  const ada = normalizeBot({ id: 'ada', name: 'Ada' })
+  const bo = normalizeBot({ id: 'bo', name: 'Bo' })
+  const members = [ada, bo]
+  const s = setup()
+  s.dictation.editBefore(() => '@Bo ')
+  s.dictation.start(s.box())
+  s.dictation.editBefore((text) => withMentionChip(text, members, ada))
+  assert.equal(s.box(), '@Ada ')
+  s.say({ type: 'partial', text: 'check' })
+  assert.equal(s.box(), '@Ada check')
+
+  s.dictation.editBefore((text) => withMentionChip(text, members, bo))
+  assert.equal(s.box(), '@Bo check')
+  s.say({ type: 'final', text: 'check the build' })
+  assert.equal(s.box(), '@Bo check the build')
+})
+
+test('picking a chip on an empty draft mid-dictation prepends the mention without duplicating heard words', () => {
+  const ada = normalizeBot({ id: 'ada', name: 'Ada' })
+  const bo = normalizeBot({ id: 'bo', name: 'Bo' })
+  const members = [ada, bo]
+  const s = setup()
+  s.dictation.editBefore(() => '')
+  s.dictation.start(s.box())
+  s.say({ type: 'final', text: 'check the build' })
+  s.dictation.editBefore((text) => withMentionChip(text, members, ada))
+  assert.equal(s.box(), '@Ada check the build')
+  s.say({ type: 'final', text: 'please' })
+  assert.equal(s.box(), '@Ada check the build please')
+})
+
+test('switching a mention chip during provider dictation keeps the new recipient when transcription lands', async () => {
+  const ada = normalizeBot({ id: 'ada', name: 'Ada' })
+  const bo = normalizeBot({ id: 'bo', name: 'Bo' })
+  const members = [ada, bo]
+  const s = setup({ provider: () => 'openai' })
+  s.dictation.editBefore(() => '@Bo ')
+  s.dictation.start(s.box())
+  await settle()
+  s.hear(MIN_SAMPLES * 2)
+  s.dictation.editBefore((text) => withMentionChip(text, members, ada))
+  assert.equal(s.box(), '@Ada ')
+  s.dictation.finish()
+  await settle()
+  s.pending[0]!.answer('check the build')
+  await settle()
+  assert.equal(s.box(), '@Ada check the build')
 })

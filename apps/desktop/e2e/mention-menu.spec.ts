@@ -154,7 +154,7 @@ test('a group member chip writes that @name at the front without touching the @ 
         trackWarnings.push(msg.text())
       }
     })
-    const field = page.locator('.composer textarea')
+    const field = page.locator('.composer .composer-input')
     const list = page.getByRole('listbox', { name: 'Members' })
     const chips = page.getByRole('group', { name: 'Members' })
     const chip = chips.getByRole('button', { name: `Ask ${beta}` })
@@ -164,7 +164,7 @@ test('a group member chip writes that @name at the front without touching the @ 
     await expect(chip).toHaveAttribute('aria-pressed', 'false')
 
     await chip.click()
-    await expect(field).toHaveValue(`@${beta} `)
+    await expect(field).toHaveAttribute('data-value', `@${beta} `)
     await expect(field).toBeFocused()
     await expect(chip).toHaveAttribute('aria-pressed', 'true')
     await expect(list).toHaveCount(0)
@@ -174,18 +174,18 @@ test('a group member chip writes that @name at the front without touching the @ 
     await expect(list.getByRole('option')).toHaveCount(2)
     await expect(chips.getByRole('option')).toHaveCount(0)
     await chip.click()
-    await expect(field).toHaveValue(`ship @${beta} `)
+    await expect(field).toHaveAttribute('data-value', `ship @${beta} `)
     await expect(list).toHaveCount(0)
 
     // Leading @name before a newline switches cleanly; an unmatched trailing @tag stays intact.
     const alphaChip = chips.getByRole('button', { name: `Ask ${alpha}` })
     await field.fill(`@${beta}\nreview this`)
     await alphaChip.click()
-    await expect(field).toHaveValue(`@${alpha}\nreview this`)
+    await expect(field).toHaveAttribute('data-value', `@${alpha}\nreview this`)
 
     await field.fill('deploy as @release-owner')
     await chip.click()
-    await expect(field).toHaveValue(`@${beta} deploy as @release-owner`)
+    await expect(field).toHaveAttribute('data-value', `@${beta} deploy as @release-owner`)
     expect(trackWarnings).toEqual([])
   })
 })

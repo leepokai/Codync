@@ -29,7 +29,6 @@ import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
 import './bots.css'
-import { trNow } from '../../lib/tr-now.ts'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
 
@@ -92,14 +91,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
     const timer = setTimeout(() => {
       store
         .save(normalized(draft, bot))
-        .then((bot) => {
-          setError(null)
-          // The host's bot is the truth. A success that omits `paused` did not pause it.
-          if (typeof draft.paused === 'boolean' && bot.paused !== draft.paused) {
-            change((d) => ({ ...d, paused: bot.paused }))
-            setError(trNow('Not applied on this computer'))
-          }
-        })
+        .then(() => setError(null))
         .catch((e: unknown) => setError(errorText(e)))
     }, 600)
     return () => clearTimeout(timer)
@@ -302,14 +294,15 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
-          {/* From a host that has it, and not for a group: a group has no agent to pause. Putting
-              `paused` on its draft is refused, so the rest of the profile would not save. The row menu hides it too. */}
+          {/* From a host that has it, and not for a group: a group has no agent to pause. The switch is the pause
+              itself (`setPaused`, as the row menu is), not part of the profile: a whole-row save must never carry a
+              flag built from a snapshot another device has moved past. */}
           {saved && store.hasBotPause && !isGroup(saved) ? (
             <SwitchRow
               title="Paused"
               detail="It answers nothing and spends nothing until you resume it: new messages are refused, and its queued routine runs are cancelled."
-              on={draft.paused ?? false}
-              onChange={(on) => set('paused', on)}
+              on={saved.paused}
+              onChange={(on) => store.setPaused(saved, on)}
             />
           ) : null}
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />

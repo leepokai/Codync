@@ -24,6 +24,11 @@
 //! - `before_steer_write` — a spawned `_session/steering` write has not been sent. A pause can
 //!   close admission in that gap. The wait is before any admission ticket, so the pause does not
 //!   sit behind the write.
+//! - `before_prompt_admission` — a turn's setup is done and its prompt is not yet admitted. A
+//!   pause that lands in that gap is refused at admission, and the drain comes round again with
+//!   the queue it must leave for the resume.
+//! - `before_cmd` — the actor has read a command and has not acted on it. A pause can close
+//!   admission in that gap, so a click, an answer or a grant is read while the bot is paused.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

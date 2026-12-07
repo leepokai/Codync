@@ -299,6 +299,7 @@ impl Actor {
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Admission is the last gate before the prompt. A pause that began during session setup has closed it, and
         // one that begins after this point waits until the prompt has reached the agent before it returns.
+        super::race_gate::wait("before_prompt_admission").await;
         let admission = self
             .hub
             .pause

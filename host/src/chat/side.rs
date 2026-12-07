@@ -137,10 +137,18 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
                 )
             }
         };
+        // A pause landed while the side agent answered: the paused bot answers nothing, so the answer is not put up
+        // and the user is told why. Nothing is retried on a resume (a side question belongs to its moment).
+        let withheld = hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner());
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let outcome = if withheld { crate::analytics::SideOutcome::Paused } else { outcome };
         crate::analytics::side_answered(&hub, &cfg.backend, outcome, ms);
         // The bot (or its chat) may be gone by the time the answer lands.
         if hub.store.bot(&cfg.id).ok().flatten().is_none_or(|r| r.deleted) {
+            return;
+        }
+        if withheld {
+            notice(&hub, &cfg, PAUSED, NoticeStyle::Info);
             return;
         }
         notice(&hub, &cfg, &text, style);

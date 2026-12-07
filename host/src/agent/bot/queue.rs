@@ -36,22 +36,26 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text, arrived_epoch, arrived_blocked } => {
-                // What the user writes to a thread waits behind the turn its card holds: only a press
-                // answers a thread's card, and a message neither answers nor ends it.
-                if self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text) {
-                    // Arrival is the snapshot from `hand_on`, not `paused()` now. A resume does not
-                    // move the epoch, so an equal epoch is not proof the message arrived afterwards:
-                    // `arrived_blocked` is that fact. A message that arrived while admission was open
-                    // is held when this actor only reads it after a later pause began.
-                    let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
-                    if arrived_blocked {
-                        self.cancel_paused_message(&entry_id);
-                    } else {
-                        if pause_began_after_arrival && self.paused() {
-                            tracing::debug!(arrived_epoch, "holding a message that arrived before this pause");
-                        }
-                        self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                // Arrival is the snapshot from `hand_on`, not `paused()` now. A resume does not move the
+                // epoch, so an equal epoch is not proof the message arrived afterwards: `arrived_blocked`
+                // is that fact. A message that arrived while admission was open is held when this actor
+                // only reads it after a later pause began.
+                let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
+                let paused_now = pause_began_after_arrival && self.paused();
+                if arrived_blocked {
+                    // A message that reached the paused bot is cancelled whatever it says. It must not
+                    // answer a card first: `try_decision_message` would release the asker into a turn
+                    // the pause is stopping, which is a reply and a spend during the pause.
+                    self.cancel_paused_message(&entry_id);
+                } else if paused_now || self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text)
+                {
+                    // A message this actor reads only during a pause is an ordinary message to the bot:
+                    // a card that was open is being cancelled with the turn, and the words wait for the
+                    // resume as any other message that arrived before the pause does.
+                    if paused_now {
+                        tracing::debug!(arrived_epoch, "holding a message that arrived before this pause");
                     }
+                    self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
@@ -102,7 +106,12 @@ impl Actor {
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
-                if !reply.is_closed() {
+                // A paused bot answers nothing: a press read after the pause began would release the asker's
+                // waiting call into a turn the pause is stopping, which is the answer and the spend the pause
+                // is meant to stop. `try_decision_message` holds the same line for typed answers.
+                if !reply.is_closed() && self.paused() {
+                    let _ = reply.send(Err(anyhow!("this bot is paused")));
+                } else if !reply.is_closed() {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
@@ -128,7 +137,17 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
-            Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
+            // A click is answered only while admission is open, and the ticket makes the pause wait for the answer it
+            // admits: a pause that begins after the ticket is taken waits for the response to reach the agent, as it
+            // does for a turn's prompt write, so no grant can land after admission closed. Without a ticket the click
+            // is dropped; the pause's own cleanup answers the card as cancelled.
+            Cmd::Permission { entry_id, option_id } => {
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                if let Some(_admitted) = hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)) {
+                    self.answer_permission(&entry_id, option_id).await;
+                }
+            }
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
@@ -394,6 +413,14 @@ impl Actor {
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && !self.queue.is_empty() {
+            // The check above is not enough for a pause that lands while the turn it let through is setting
+            // up: the refused turn clears `self.turn`, and this loop comes round again with the queue still
+            // full. What waits there arrived before the pause, so it keeps waiting for the resume: starting
+            // it now would cancel or spend it during the pause.
+            if self.paused() {
+                self.refuse_paused();
+                return;
+            }
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies carry
             // another computer's text.
             self.hub.ceilings.set(&self.cfg.id, Access::Allow);

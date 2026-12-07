@@ -18,13 +18,20 @@ test('a bot keeps its Fast mode through the settings draft', () => {
   assert.equal(draftOf(bot).fastMode, true)
 })
 
-test('a group profile draft leaves pause out, and a bot draft still sends it', () => {
+test('the body a profile save sends carries no pause, so a stale snapshot cannot resume a bot paused elsewhere', () => {
+  // Both save sites send `normalized(draftOf(bot), live)`, and `normalized` only rewrites `command`: these keys are
+  // the body. B opened the profile before A paused the bot on another device; saving the name must not carry B's stale
+  // false. `setPaused` (id + flag) is the only update that names the flag, and the host keeps the saved one when a
+  // patch leaves it out.
   for (const paused of [false, true]) {
-    const wire = JSON.parse(JSON.stringify(draftOf(normalizeBot({ id: 'g', kind: 'group', name: 'Crew', paused })))) as Record<string, unknown>
-    assert.equal('paused' in wire, false)
+    const bot = normalizeBot({ id: 'b', paused })
+    const body = JSON.parse(JSON.stringify(draftOf(bot))) as Record<string, unknown>
+    assert.equal('paused' in body, false)
+    assert.equal('command' in body, true, 'the body is the draft the save sends, not an empty one')
+    const group = JSON.parse(JSON.stringify(draftOf(normalizeBot({ id: 'g', kind: 'group', name: 'Crew', paused })))) as Record<string, unknown>
+    assert.equal('paused' in group, false)
   }
-  assert.equal(draftOf(normalizeBot({ id: 'b', paused: false })).paused, false)
-  assert.equal(draftOf(normalizeBot({ id: 'b', paused: true })).paused, true)
+  assert.equal(normalizeBot({ id: 'b', paused: true }).paused, true, 'the row still shows the pause')
 })
 
 test('a bot without a section, or with a cleared one, has none', () => {

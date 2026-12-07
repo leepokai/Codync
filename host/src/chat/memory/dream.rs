@@ -386,6 +386,13 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         Err(error) => return Err(error),
     };
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
+    // The plan was made for a bot that has since been paused: it is not applied now, and the bookmark stays where it
+    // was so the same messages are read again after a resume. The ticket is taken against the generation now, so a
+    // pause that begins from here waits for the write it admits instead of racing it, and one already in flight
+    // refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(bot_id, hub.pause.epoch(bot_id)) else {
+        return Ok(Ran::Later);
+    };
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;

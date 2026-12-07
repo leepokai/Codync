@@ -595,6 +595,9 @@ impl Actor {
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
+                    // A command the actor has read, before it acts on it: a test holds it here so a pause can
+                    // close admission while the command waits, as it does when the actor is busy elsewhere.
+                    race_gate::wait("before_cmd").await;
                     if !self.on_cmd(cmd, &done_tx).await { break }
                 }
                 Some(file) = self.files.rx.recv() => self.finish_file(file),

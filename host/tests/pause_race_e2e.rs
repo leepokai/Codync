@@ -186,6 +186,127 @@ async fn a_request_queued_before_a_pause_does_not_start_after_resume() {
     assert!(kept.is_none(), "a refused request was kept in the paused bot's box: {kept:?}");
 }
 
+/// A request caught by a pause is refused at once, not left waiting: the asker hears the refusal while the target is
+/// still paused, the box keeps nothing, nothing starts on the resume, and the freed slot takes a new request then.
+/// This is the fail-fast + rollback rule for code that only coordinates other bots (a review request, here a bot
+/// request): unlike a scheduled message of the user's, it must not be held for the resume.
+#[tokio::test]
+async fn a_request_caught_by_a_pause_is_refused_at_once_and_the_slot_takes_a_new_one_after_resume() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
+    host.reply(&asker, "hello").await;
+
+    gates.arm("before_boxed_request_insert");
+    host.call(
+        "send",
+        json!({"botId": asker, "text": format!("MESSAGE {bot}|PRE_PAUSE_REQUEST"), "clientNonce": "refused"}),
+    )
+    .await;
+    gates.entered("before_boxed_request_insert").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_boxed_request_insert");
+
+    // The asker is told while the target is still paused: the request's lifetime is completed by the refusal, so no
+    // other bot waits on a turn that will never start.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let history = host.call("history", json!({"botId": asker})).await;
+        let refused = history["entries"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e["kind"] == "notice"
+                    && e["data"]["status"] == "failed"
+                    && e["data"]["text"].as_str().is_some_and(|text| text.contains("this bot is paused"))
+            })
+        });
+        if refused {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the asker was never told the request was refused: {history}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // Nothing of it runs on the resume, and the box holds nothing of it.
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    let leaked = leaked_within(&host, &bot, "PRE_PAUSE_REQUEST", 10).await;
+    assert!(leaked.is_none(), "a refused request ran after the resume: {leaked:?}");
+    let snapshot = host.snapshot().await;
+    let kept = snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).and_then(|bot| {
+        bot["work"].as_array()?.iter().find(|task| task.to_string().contains("PRE_PAUSE_REQUEST")).cloned()
+    });
+    assert!(kept.is_none(), "a refused request stayed in the box: {kept:?}");
+
+    // The slot it held is free: a new request after the resume is answered.
+    host.call(
+        "send",
+        json!({"botId": asker, "text": format!("MESSAGE {bot}|AFTER_PAUSE_REQUEST"), "clientNonce": "after"}),
+    )
+    .await;
+    wait_for("the new request to reach the target's agent", async || {
+        prompt_blob(&host).contains("AFTER_PAUSE_REQUEST")
+    })
+    .await;
+}
+
+/// A request that was already waiting in the box when the pause lands is refused at the pause too: the asker hears it
+/// while the bot is still paused, and the row is gone rather than waiting for a resume. (The other path, a request
+/// refused as the box takes it, is `a_request_caught_by_a_pause_is_refused_at_once_and_the_slot_takes_a_new_one_after_resume`.)
+#[tokio::test]
+async fn a_request_waiting_in_the_box_is_refused_at_the_pause() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 1})).await;
+    let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
+    host.reply(&asker, "hello").await;
+
+    // The bot's only thread slot is held, so the request waits in the box.
+    host.reply(&bot, "ADD Held|HOLD:work|place=here").await;
+    wait_for("the holding thread's prompt", async || prompt_blob(&host).contains("HOLD:work")).await;
+    host.call(
+        "send",
+        json!({"botId": asker, "text": format!("MESSAGE {bot}|WAITING_REQUEST"), "clientNonce": "waiting"}),
+    )
+    .await;
+    wait_for("the request to wait in the box", async || {
+        let snapshot = host.snapshot().await;
+        snapshot["bots"].as_array().is_some_and(|bots| {
+            bots.iter().any(|b| {
+                b["id"] == bot
+                    && b["work"].as_array().is_some_and(|work| {
+                        work.iter()
+                            .any(|task| task["status"] == "waiting" && task.to_string().contains("WAITING_REQUEST"))
+                    })
+            })
+        })
+    })
+    .await;
+
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    // The asker is told while the bot is still paused.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let history = host.call("history", json!({"botId": asker})).await;
+        let refused = history["entries"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e["kind"] == "notice"
+                    && e["data"]["status"] == "failed"
+                    && e["data"]["text"].as_str().is_some_and(|text| text.contains("this bot is paused"))
+            })
+        });
+        if refused {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the asker was never told the waiting request was refused: {history}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    std::fs::write(host.workspace(&bot).join("release-work"), "").unwrap();
+    let leaked = leaked_within(&host, &bot, "WAITING_REQUEST", 10).await;
+    assert!(leaked.is_none(), "a request refused at the pause ran after the resume: {leaked:?}");
+}
+
 #[tokio::test]
 async fn a_request_that_missed_pause_cleanup_does_not_start_after_resume() {
     let gates = Gates::new();
@@ -531,6 +652,188 @@ async fn a_user_message_queued_before_a_pause_is_delivered_on_resume() {
         !prompts.contains("WHILE_PAUSED"),
         "a message sent while paused was delivered after resume: {}",
         around(&prompts, "WHILE_PAUSED")
+    );
+}
+
+/// A pause that lands while a turn is being set up is refused at admission, and the drain comes round again with the
+/// queue it was about to work through. What waits there arrived before the pause, so it keeps waiting for the resume:
+/// working through it now cancels or drops it during the pause. The workflow's step is queued first (its run returns
+/// only after the step's command is sent), and the message is queued behind it, so the second item the drain would
+/// work through is the message. `before_prompt_admission` holds the step's setup still while the pause lands.
+#[tokio::test]
+async fn a_pause_that_lands_in_a_turns_setup_leaves_the_queue_for_the_resume() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let created = host.call("createWorkflow", json!({"title": "Step"})).await;
+    let workflow = created["workflow"]["id"].as_str().unwrap().to_owned();
+    let graph = json!({
+        "nodes": [
+            {"id": "t", "kind": "trigger", "at": {"x": 80, "y": 80}, "fields": {"trigger": "manual"}},
+            {"id": "a", "kind": "agent", "at": {"x": 80, "y": 300}, "fields": {"botId": bot, "task": "WORKFLOW_STEP"}},
+            {"id": "o", "kind": "output", "at": {"x": 480, "y": 180}, "fields": {"target": "notify"}}
+        ],
+        "edges": [
+            {"id": "t>a:text", "from": "t", "to": "a", "type": "text"},
+            {"id": "a>o:text", "from": "a", "to": "o", "type": "text"}
+        ]
+    });
+    host.call("saveWorkflowGraph", json!({"id": workflow, "baseRevision": 1, "graph": graph})).await;
+
+    host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
+    wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
+    host.call("startWorkflowRun", json!({"id": workflow, "requestId": "drain"})).await;
+    host.call("send", json!({"botId": bot, "text": "QUEUED_BEFORE_PAUSE", "clientNonce": "queued"})).await;
+    wait_for("the message to wait behind the turn", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "QUEUED_BEFORE_PAUSE").as_deref() == Some("queued")
+    })
+    .await;
+
+    // The step's turn ends the running one, and its setup waits at the admission gate until the test lets it go.
+    gates.arm("before_prompt_admission");
+    std::fs::write(host.workspace(&bot).join("release-chat"), "").unwrap();
+    gates.entered("before_prompt_admission").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_prompt_admission");
+    wait_for("the paused bot to be idle", async || common::bot(&host.snapshot().await, &bot)["status"] == "idle").await;
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(
+        user_status(&history, "QUEUED_BEFORE_PAUSE").as_deref(),
+        Some("queued"),
+        "the paused drain cancelled a message that should have waited for the resume: {history}"
+    );
+    let prompts = prompt_blob(&host);
+    assert!(
+        !prompts.contains("QUEUED_BEFORE_PAUSE"),
+        "the paused drain sent the message to the agent: {}",
+        around(&prompts, "QUEUED_BEFORE_PAUSE")
+    );
+
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    wait_for("the message to reach the agent after the resume", async || {
+        prompt_blob(&host).contains("QUEUED_BEFORE_PAUSE")
+    })
+    .await;
+}
+
+/// The pending choice card in `bot`'s chat, once it shows.
+async fn card(host: &Host, bot: &str) -> Value {
+    let mut found = Value::Null;
+    wait_for("the choice card", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        found = history["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending")
+            .cloned()
+            .unwrap_or(Value::Null);
+        !found.is_null()
+    })
+    .await;
+    found
+}
+
+/// What the question's asker logged it got.
+fn answered_log(host: &Host, bot: &str) -> Vec<Value> {
+    host.log(bot, "responses.jsonl")
+}
+
+/// A typed message this actor reads only after the pause began is an ordinary message: it must not answer the card
+/// that waits (`try_decision_message` before the cancel did), which would release the asker into a turn the pause is
+/// stopping, and it waits for the resume as any message that arrived before the pause does.
+#[tokio::test]
+async fn a_typed_answer_read_during_a_pause_does_not_answer_the_agents_question() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Hermes", "elicitation_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "ASK_TEXT", "clientNonce": "ask"})).await;
+    let asked = card(&host, &bot).await;
+
+    // The answer is read by the actor, and the pause lands before it acts on it.
+    gates.arm("before_cmd");
+    host.call("send", json!({"botId": bot, "text": "Postgres, the one we run", "clientNonce": "answer"})).await;
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_cmd");
+    wait_for("the paused bot to be idle", async || common::bot(&host.snapshot().await, &bot)["status"] == "idle").await;
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let now = history["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["id"] == asked["id"])
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_ne!(now["data"]["status"], "answered", "the paused bot answered the question: {history}");
+    let responses = answered_log(&host, &bot);
+    assert!(
+        responses.iter().all(|r| r["result"]["action"] != "accept"),
+        "the paused bot released the asker with the user's answer: {responses:?}"
+    );
+    assert_eq!(
+        user_status(&history, "Postgres, the one we run").as_deref(),
+        Some("queued"),
+        "the answer was not kept for the resume: {history}"
+    );
+}
+
+/// A grant the actor reads after the pause began must not reach the agent: it would let the turn the pause is stopping
+/// go on spending. The pause's own cleanup answers the card as cancelled instead.
+#[tokio::test]
+async fn a_permission_grant_read_during_a_pause_does_not_answer_the_card() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Kept", "kept_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "ask", "clientNonce": "ask"})).await;
+    let mut card = Value::Null;
+    wait_for("the approval card", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        card = history["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+            .cloned()
+            .unwrap_or(Value::Null);
+        !card.is_null()
+    })
+    .await;
+
+    gates.arm("before_cmd");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_cmd");
+    wait_for("the paused bot to be idle", async || common::bot(&host.snapshot().await, &bot)["status"] == "idle").await;
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let now = history["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["id"] == card["id"])
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_ne!(now["data"]["status"], "answered", "the paused bot's agent was let through: {history}");
+}
+
+/// A group has no actor and no admission of its own, so a pause on it would be saved and honoured by nothing. Creating
+/// one paused is refused, as updating one to paused is, and no row is left.
+#[tokio::test]
+async fn a_group_cannot_be_created_paused() {
+    let host = Host::start().await;
+    let member = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let error =
+        host.refused("createBot", json!({"name": "Crew", "kind": "group", "members": [member], "paused": true})).await;
+    assert!(error.contains("a group can't be paused"), "{error}");
+    let snapshot = host.snapshot().await;
+    assert!(
+        !snapshot["bots"].as_array().is_some_and(|bots| bots.iter().any(|b| b["kind"] == "group")),
+        "a refused group was saved: {snapshot}"
     );
 }
 

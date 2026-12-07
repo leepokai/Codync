@@ -8,6 +8,11 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
         bail!("name is required");
     }
     cfg.limits.check()?;
+    // A group has no actor and no admission of its own: its members take the work, so a flag on it would be saved
+    // and honoured by nothing. Refuse it here as `update_bot` does, so creating one paused fails the same way.
+    if cfg.is_group() && cfg.paused {
+        bail!("a group can't be paused: pause its members instead");
+    }
     if cfg.is_group() {
         return Ok(());
     }

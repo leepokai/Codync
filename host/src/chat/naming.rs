@@ -61,6 +61,12 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());
     };
+    // The namer answered for a bot that has since been paused: it is named after a resume, from the turns still kept.
+    // The ticket is taken against the generation now, so a pause that begins from here waits for the rename it admits
+    // instead of racing it, and one already in flight refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(bot_id, hub.pause.epoch(bot_id)) else {
+        return Ok(());
+    };
     // The user may have renamed it while the namer ran.
     if !hub.store.bot(bot_id)?.is_some_and(|b| !b.deleted && b.config.auto_name) {
         return Ok(());

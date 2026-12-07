@@ -379,6 +379,12 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
             Err(error) => return Err(error),
         };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
+    // The titler answered for a bot that has since been paused: the call keeps its line unnamed. The ticket is taken
+    // against the generation now, so a pause that begins from here waits for the title it admits instead of racing it,
+    // and one already in flight refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(cfg.owner(), hub.pause.epoch(cfg.owner())) else {
+        return Ok(());
+    };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };
     e.data["text"] = name.into();
     hub.set_entry(&line.id, &e.data);

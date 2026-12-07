@@ -89,6 +89,9 @@ async fn job(
     if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
         return Err(Paused.into());
     }
+    // The generation this job was admitted under. The prompt below is admitted against it, so a pause that begins
+    // while the agent and its session are being set up refuses the write instead of racing it.
+    let epoch = hub.pause.epoch(cfg.owner());
     // A picked model runs as the bot's own would, through `select_model` on any harness.
     let picked;
     let cfg = match model {
@@ -158,19 +161,33 @@ async fn job(
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
         // Unlocking the vault, starting the agent and opening its session take time, and a pause can land while they
-        // do: this prompt would spend for a paused bot, so the check sits as late as it can -- reading the transition's
-        // admission bit as well as the flag, since `Pause::block` closes admission before it saves the flag -- with no
-        // await between the check and the write it guards. That narrows the window; it does not close it, and the job
-        // never hears the pause afterwards: it runs on a connection of its own, outside the bot's actor, so a pause
-        // saved after the check -- even one that lands while the write is still in flight -- leaves the job streaming
-        // to its own timeout (`TIMEOUT`, three minutes). A turn's prompt write is admitted and waited for; this one is
-        // not, which is the bounded spend a pause can miss. The follow-up is to subscribe a job to the pause notice and
-        // send `session/cancel`, as a turn does.
+        // do: this prompt would spend for a paused bot, so it is admitted against the generation the job started
+        // under. The ticket is taken in the same transaction as the pause's `block`, so a pause that lands after this
+        // point waits for the write rather than racing it, and a pause that began earlier (or a resume that followed
+        // one) refuses it with no await in between. The write is bounded like a turn's (`PROMPT_WRITE_TIMEOUT`), so a
+        // pipe the agent stopped reading cannot hold a pause past its own deadline and then land after it: the agent
+        // is killed instead, which is the one thing that makes the write impossible rather than merely late. The job
+        // never hears the pause after the write: it runs on a connection of its own, outside the bot's actor, so a
+        // pause saved then leaves it streaming to its own timeout (`TIMEOUT`, three minutes). Cancelling that running
+        // job on a pause notice is the follow-up that bounds this one.
         let prompt = async {
-            if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
-                return Err(Paused.into());
-            }
-            acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await
+            let admission = hub.pause.admit_prompt(cfg.owner(), epoch).ok_or_else(|| anyhow::Error::new(Paused))?;
+            let written = tokio::time::timeout(
+                crate::hub::PROMPT_WRITE_TIMEOUT,
+                acp.session(&sid).prompt(json!([{"type": "text", "text": text}])),
+            )
+            .await;
+            let Ok(answer) = written else {
+                drop(admission);
+                acp.kill().await;
+                bail!(
+                    "the background job's agent didn't accept the prompt within {}s",
+                    crate::hub::PROMPT_WRITE_TIMEOUT.as_secs()
+                );
+            };
+            let answer = answer?;
+            drop(admission);
+            answer.response().await
         };
         tokio::pin!(prompt);
         let deadline = tokio::time::sleep(TIMEOUT);

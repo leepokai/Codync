@@ -479,7 +479,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           }} />
         </div>
       ) : null}
-      {hint ? <div className="workflow-banner"><Text size="caption">{hint}</Text></div> : null}
+      {hint ? <div className="workflow-banner"><Text size="caption">{tr(hint)}</Text></div> : null}
       {chrome && folded ? (
         <div className="workflow-zoom">
           <WorkflowTip label="Tools">

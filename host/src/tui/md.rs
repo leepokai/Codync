@@ -1,6 +1,8 @@
 //! Text layout for the terminal: a Markdown subset to styled lines, and wrapping
 //! that counts display width (CJK and emoji take two cells).
 
+use std::collections::HashMap;
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthChar;
@@ -137,6 +139,7 @@ const TRAILING_PUNCTUATION: [char; 10] = ['?', '!', '.', ',', ':', ';', '*', '_'
 /// brackets the URL doesn't open stay outside (`…/A_(b)` keeps its balanced final `)`). The same rule as
 /// the desktop's `bareUrlLength` and iOS `MarkdownBareLinks`.
 fn bare_url_len(scanned: &[char]) -> usize {
+    let mut counts = bracket_counts(scanned);
     let mut end = scanned.len();
     loop {
         let before = end;
@@ -149,9 +152,11 @@ fn bare_url_len(scanned: &[char]) -> usize {
         for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
             while end > 0
                 && scanned[end - 1] == close
-                && scanned[..end].iter().filter(|&&c| c == close).count()
-                    > scanned[..end].iter().filter(|&&c| c == open).count()
+                && counts.get(&close).copied().unwrap_or_default() > counts.get(&open).copied().unwrap_or_default()
             {
+                if let Some(count) = counts.get_mut(&close) {
+                    *count -= 1;
+                }
                 end -= 1;
             }
         }
@@ -159,6 +164,16 @@ fn bare_url_len(scanned: &[char]) -> usize {
             return end;
         }
     }
+}
+
+fn bracket_counts(scanned: &[char]) -> HashMap<char, usize> {
+    let mut counts = HashMap::new();
+    for &c in scanned {
+        if matches!(c, '(' | ')' | '[' | ']' | '{' | '}') {
+            *counts.entry(c).or_insert(0) += 1;
+        }
+    }
+    counts
 }
 
 /// The end (exclusive) of the usable bare `http(s)` URL starting at `start`: the scan ends at whitespace,
@@ -436,6 +451,13 @@ mod tests {
         assert_eq!(underlined("https://en.wikipedia.org/wiki/A_(b))"), ["https://en.wikipedia.org/wiki/A_(b)"]);
         let s = inline("see https://a.dev/x. next", Style::default());
         assert_eq!(s.iter().map(|s| s.content.as_ref()).collect::<Vec<_>>(), ["see ", "https://a.dev/x", ". next"]);
+    }
+
+    #[test]
+    fn a_long_suffix_of_closing_brackets_trims_without_recounting_it() {
+        let suffix = ")".repeat(5_000);
+        let scanned: Vec<char> = format!("https://a.dev/{suffix}").chars().collect();
+        assert_eq!(bare_url_len(&scanned), "https://a.dev/".chars().count());
     }
 
     #[test]

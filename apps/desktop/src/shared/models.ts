@@ -93,6 +93,8 @@ export interface Bot {
   codyncMemory: boolean
   /** Memory keeps what the user says about themselves, not only the work. */
   rememberPerson: boolean
+  /** The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all bots share, unless its harness's own is its only memory): the line under the switch. */
+  rememberingPerson: boolean
   /** Dreaming's model (null: Auto), quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
   dreamModel: string | null
   dreamIdleMinutes: number | null
@@ -219,6 +221,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     codyncMemory: raw.codyncMemory ?? true,
     rememberPerson: raw.rememberPerson ?? true,
+    rememberingPerson: raw.rememberingPerson ?? raw.rememberPerson ?? true,
     dreamModel: raw.dreamModel || null,
     dreamIdleMinutes: raw.dreamIdleMinutes ?? null,
     dreamBatch: raw.dreamBatch ?? null,

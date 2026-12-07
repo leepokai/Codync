@@ -107,7 +107,7 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
         let empty = tr(if memory.section == Section::Yours {
             "Nothing shared yet. Facts every bot should know (your name, time zone, people) go here."
         } else {
-            "Nothing yet. What this bot learns about you shows up here."
+            "Nothing yet. What this bot learns about the work shows up here."
         });
         put(buf, body.x, body.y + top, body.width, &empty, palette.secondary);
         return;
@@ -142,7 +142,8 @@ fn caption_note(app: &App, memory: &MemorySheet, view: &Value) -> String {
         });
         match bot {
             Some(b) => {
-                let about = tr(if b.remember_person { "remembers you: on" } else { "remembers you: off, work only" });
+                let about =
+                    tr(if b.remembering_person { "remembers you: on" } else { "remembers you: off, work only" });
                 format!("{about} · {shared}")
             }
             None => shared.into_owned(),
@@ -151,15 +152,15 @@ fn caption_note(app: &App, memory: &MemorySheet, view: &Value) -> String {
         let harness = app.harness_name(&memory.bot);
         let own = match bot.and_then(|b| b.harness_memory) {
             Some(OwnMemory::Switch(true)) => {
-                tr("What this bot learned about you · {harness}'s own memory on · m turns it off")
+                tr("What this bot learned about the work · {harness}'s own memory on · m turns it off")
             }
             Some(OwnMemory::Switch(false)) => {
-                tr("What this bot learned about you · {harness}'s own memory off · m turns it on")
+                tr("What this bot learned about the work · {harness}'s own memory off · m turns it on")
             }
             Some(OwnMemory::Shared) => {
-                tr("What this bot learned about you · {harness}'s own memory: shared by every {harness} bot")
+                tr("What this bot learned about the work · {harness}'s own memory: shared by every {harness} bot")
             }
-            None => tr("What this bot learned about you"),
+            None => tr("What this bot learned about the work"),
         }
         .replace("{harness}", &harness);
         let codync = match bot.map(|b| (b.harness_memory, b.codync_memory)) {
@@ -493,21 +494,24 @@ mod tests {
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
         let note = format!("{} {}", line(0).trim_end(), line(1).trim_end());
         assert!(
-            note.starts_with("What this bot learned about you · ")
+            note.starts_with("What this bot learned about the work · ")
                 && note.contains("shared by every hermes bot")
                 && note.ends_with("Edit it here or tell the bot."),
             "{note}"
         );
-        assert_eq!(line(3).trim_end(), "Nothing yet. What this bot learns about you shows up here.");
+        assert_eq!(line(3).trim_end(), "Nothing yet. What this bot learns about the work shows up here.");
     }
 
     #[test]
     fn remembering_you_leads_about_you_not_this_bot() {
         let mut app = crate::tui::app::test_app();
-        let bot = serde_json::json!({"id": "b", "name": "B", "backend": "claude", "rememberPerson": false});
-        app.on_msg(crate::tui::app::Msg::Event(serde_json::json!({"type": "bot", "bot": bot})));
-        let view = serde_json::json!({"shared": true});
-        let note = |section| {
+        let person = |app: &mut App, remembering: bool| {
+            let bot = serde_json::json!({"id": "b", "name": "B", "backend": "claude", "rememberPerson": true,
+                "rememberingPerson": remembering});
+            app.on_msg(crate::tui::app::Msg::Event(serde_json::json!({"type": "bot", "bot": bot})));
+        };
+        person(&mut app, false);
+        let note = |app: &App, section, shared: bool| {
             let memory = MemorySheet {
                 bot: "b".into(),
                 view: None,
@@ -518,11 +522,16 @@ mod tests {
                 error: None,
                 busy: false,
             };
-            caption_note(&app, &memory, &view)
+            caption_note(app, &memory, &serde_json::json!({"shared": shared}))
         };
-        let yours = note(Section::Yours);
+        let yours = note(&app, Section::Yours, true);
         assert!(yours.starts_with("remembers you: off, work only · Shared by your bots"), "{yours}");
-        let bot = note(Section::Bot);
+        let bot = note(&app, Section::Bot, true);
         assert!(!bot.contains("remembers you"), "{bot}");
+        person(&mut app, true);
+        assert!(note(&app, Section::Yours, true).starts_with("remembers you: on · "));
+        person(&mut app, false);
+        let alone = note(&app, Section::Yours, false);
+        assert!(alone.starts_with("remembers you: off, work only · "), "the host's word, switch on or not: {alone}");
     }
 }

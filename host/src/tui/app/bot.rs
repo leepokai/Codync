@@ -83,6 +83,8 @@ pub struct Bot {
     pub codync_memory: bool,
     /// Memory keeps what the user says about themselves, not only the work.
     pub remember_person: bool,
+    /// What the bot keeps about the user, as its switch and its memories make it (`chat::memory::person`).
+    pub remembering_person: bool,
     /// Dreaming's model (`None`: Auto), quiet minutes and messages a run (`None`: the host's defaults).
     pub dream_model: Option<String>,
     pub dream_idle_minutes: Option<u64>,
@@ -340,6 +342,7 @@ impl Bot {
                 .or_else(|| (v["harnessMemoryShared"] == true).then_some(OwnMemory::Shared)),
             codync_memory: v["codyncMemory"].as_bool().unwrap_or(true),
             remember_person: v["rememberPerson"].as_bool().unwrap_or(true),
+            remembering_person: v["rememberingPerson"].as_bool().or(v["rememberPerson"].as_bool()).unwrap_or(true),
             dream_model: v["dreamModel"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             dream_idle_minutes: v["dreamIdleMinutes"].as_u64(),
             dream_batch: v["dreamBatch"].as_u64(),

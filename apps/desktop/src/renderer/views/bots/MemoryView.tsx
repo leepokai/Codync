@@ -141,14 +141,14 @@ export function MemoryCard({ botId }: { botId: string }) {
           <div key="note" className="memory-layer-note">
             <p className="memory-muted">{tr(shared
               ? 'Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot.'
-              : 'What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.')
+              : 'What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.')
               .replace('{used}', String(layer.used)).replace('{cap}', String(layer.cap))}</p>
             {edits && <MoreButton items={layerItems} />}
           </div>,
           ...(notice ? [<p key="notice" role="status" className={`fade-in ${notice.error ? 'memory-error' : 'memory-attention'}`}>{notice.lines.map((l) => tr(l)).join(' ')}</p>] : []),
           ...(layer.entries.length ? [] : [<div key="empty" className="memory-empty">
             <Icon name="brain" size={20} color="var(--tertiary)" />
-            <span>{tr(section === 'yours' ? 'Nothing shared yet.' : 'Nothing yet. What this bot learns about you shows up here.')}</span>
+            <span>{tr(section === 'yours' ? 'Nothing shared yet.' : 'Nothing yet. What this bot learns about the work shows up here.')}</span>
           </div>]),
           ...layer.entries.map((entry) => <EntryRow key={entry.id} entry={entry} items={edits ? () => entryItems(entry) : undefined} />),
           ...(view?.files ? fileRows(view.files, shared, setFile, edits ? noteItems : undefined, tr) : []),
@@ -186,7 +186,7 @@ export function MemoryCard({ botId }: { botId: string }) {
       {editing?.kind === 'file' && <FileEditor memory={memory} shared={editing.shared} name={editing.name} onDone={finish} />}
       {editing?.kind === 'history' && <NoteHistory memory={memory} shared={editing.shared} name={editing.name} onDone={finish} />}
       {editing?.kind === 'source' && editing.entry.source && <SourceMessage source={editing.entry.source} />}
-      {editing?.kind === 'import' && <MemoryImportSheet memory={memory} rememberPerson={bot?.rememberPerson ?? true} />}
+      {editing?.kind === 'import' && <MemoryImportSheet memory={memory} rememberPerson={bot?.rememberingPerson ?? true} />}
     </FormSheet>
     <Dialog open={confirm !== null} title={confirm?.title ?? ''} message={confirm?.message}
       actions={confirm ? [{ title: confirm.action, destructive: true, action: () => change(confirm.change) }] : []} onClose={() => setConfirm(null)} />

@@ -74,6 +74,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var codyncMemory: Bool?
     /// The bot remembers things about the user as a person, not only the work. Nil from an older host.
     public var rememberPerson: Bool?
+    /// The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all
+    /// bots share, unless its harness's own is its only memory): the line under the switch. Nil from an older host.
+    public var rememberingPerson: Bool?
     /// The model dreaming runs on; nil is Auto.
     public var dreamModel: String?
     /// Quiet minutes before dreaming runs, and messages it reads a run; nil is the host's default (20, 15).
@@ -190,6 +193,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
+    /// `rememberingPerson`, or the switch from an older host that doesn't say.
+    public var remembersPerson: Bool { rememberingPerson ?? rememberPerson ?? true }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
     /// project folder's name.
     public var folderName: String {
@@ -249,6 +254,7 @@ extension Bot {
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
         codyncMemory = try? c.decodeIfPresent(Bool.self, forKey: .codyncMemory)
         rememberPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberPerson)
+        rememberingPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberingPerson)
         dreamModel = try? c.decodeIfPresent(String.self, forKey: .dreamModel)
         dreamIdleMinutes = try? c.decodeIfPresent(Int.self, forKey: .dreamIdleMinutes)
         dreamBatch = try? c.decodeIfPresent(Int.self, forKey: .dreamBatch)

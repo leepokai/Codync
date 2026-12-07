@@ -2,7 +2,8 @@ import CodyncKit
 import SwiftUI
 
 /// Remembering the person, first in About you: this bot's own switch, for whichever memory it keeps; its line says it's
-/// this bot's, as the facts under it are shared by every bot.
+/// this bot's, as the facts under it are shared by every bot, and what the host makes of it (`rememberingPerson`: a bot
+/// that doesn't use what the bots share keeps only the work).
 struct MemoryPersonSwitch: View {
     let bot: Bot
     @Environment(BotStore.self) private var host
@@ -12,9 +13,9 @@ struct MemoryPersonSwitch: View {
             host.setMemorySetting(bot) { $0.rememberPerson = on; $1.rememberPerson = on }
         })) { Text(L10n.tr("Remember things about you")) }
             .toggleStyle(.codync)
-        MemoryNote(L10n.tr(bot.rememberPerson == false
-            ? "Off: this bot remembers only the work, nothing about you as a person."
-            : "This bot keeps what you tell it about yourself."))
+        MemoryNote(L10n.tr(bot.remembersPerson
+            ? "This bot keeps what you tell it about yourself."
+            : "Off: this bot remembers only the work, nothing about you as a person."))
     }
 }
 

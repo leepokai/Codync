@@ -114,3 +114,10 @@ import Testing
     #expect(skipped("exists") == "A note with that name exists")
     #expect(skipped("unreadable") == "Couldn't import")
 }
+
+@Test func rememberingThePersonIsTheHostsWordElseTheSwitch() throws {
+    let bot = { (json: String) in try JSONDecoder().decode(Bot.self, from: Data(json.utf8)) }
+    #expect(try !bot(#"{"id":"b","name":"B","rememberPerson":true,"rememberingPerson":false}"#).remembersPerson)
+    #expect(try !bot(#"{"id":"b","name":"B","rememberPerson":false}"#).remembersPerson)
+    #expect(try bot(#"{"id":"b","name":"B"}"#).remembersPerson)
+}

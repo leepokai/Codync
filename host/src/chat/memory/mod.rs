@@ -43,15 +43,16 @@ pub fn on_as_saved(store: &Store, cfg: &BotConfig) -> bool {
     store.bot(&cfg.id).ok().flatten().map_or_else(|| on(cfg), |row| on(&row.config))
 }
 
-/// Whether memory keeps what the user says about themselves, beside the work (`BotConfig::remember_person`).
+/// Whether memory keeps what the user says about themselves, beside the work (`BotConfig::remember_person`). In
+/// Codync's memory that lives only in the memory every bot shares, so a bot that doesn't use it keeps only the work.
 pub fn person(cfg: &BotConfig) -> bool {
-    cfg.remember_person
+    cfg.remember_person && (shared(cfg) || !on(cfg))
 }
 
-/// What the instructions add when the user turned remembering things about them off.
-const WORK_ONLY: &str = "The user turned off remembering things about them for this bot: keep only the work (how \
-they want it done, decisions and fixes, where things are), and save nothing about them as a person (who they are, \
-their people, health, preferences outside the work).";
+/// What the instructions add when the bot keeps nothing about the user as a person.
+const WORK_ONLY: &str = "Remembering things about the user is off for this bot: keep only the work (how they want it \
+done, decisions and fixes, where things are), and save nothing about them as a person (who they are, their people, \
+health, preferences outside the work).";
 
 /// What the instructions say when the user turned remembering things about them off, for whichever memory the bot
 /// keeps (Codync's or its harness's own); none while it's on.
@@ -146,7 +147,7 @@ fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
 }
 
 const PERSON_ON: &str = "Remembering things about the user is on again for you: what they tell you about themselves \
-goes in memory too, beside the work.";
+goes in memory too (in Codync's, only the memory all their bots share), beside the work.";
 const CODYNC_ON: &str = "Codync's memory is on again for you: its MEMORY.md, notes and memory tools are yours to use. \
 Read MEMORY.md if it matters now.";
 const CODYNC_OFF: &str = "Codync's memory is now off for you: your engine's own memory is your memory. The Codync \

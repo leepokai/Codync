@@ -134,7 +134,7 @@ private class MemoryActions(val edit: (MemoryEdit) -> Unit, val ask: (MemoryAsk)
     }
     CodyncSheet(note, { note = null }) { MemoryNoteView(memory, it) }
     CodyncSheet(edit, { edit = null }) { shown ->
-        MemoryEditSheet(shown, memory, bot?.rememberPerson) { id -> state.bots.firstOrNull { it.id == id }?.name }
+        MemoryEditSheet(shown, memory, bot?.remembersPerson) { id -> state.bots.firstOrNull { it.id == id }?.name }
     }
     MemoryDialogs(ask, { ask = null }, memory)
     if (bot != null) BothOnDialog(ask, { ask = null }, bot, harness, store)
@@ -216,7 +216,7 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
     row {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr(if (shared) "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
-                else "What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.")
+                else "What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.")
                 .replace("{used}", "${layer.used}").replace("{cap}", "${layer.cap}"), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
             if (state.editsMemory) MoreMenu {
                 listOfNotNull(
@@ -228,7 +228,7 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
             }
         }
     }
-    if (layer.entries.isEmpty()) row { EmptyMemory("brain", if (shared) "Nothing shared yet." else "Nothing yet. What this bot learns about you shows up here.") }
+    if (layer.entries.isEmpty()) row { EmptyMemory("brain", if (shared) "Nothing shared yet." else "Nothing yet. What this bot learns about the work shows up here.") }
     for (entry in layer.entries) row {
         val menu = {
             listOfNotNull(

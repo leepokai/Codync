@@ -18,6 +18,12 @@ test('a bot keeps its Fast mode through the settings draft', () => {
   assert.equal(draftOf(bot).fastMode, true)
 })
 
+test('remembering the person is the host\'s word, else the switch from an older host', () => {
+  assert.equal(normalizeBot({ id: 'b', rememberPerson: true, rememberingPerson: false }).rememberingPerson, false)
+  assert.equal(normalizeBot({ id: 'b', rememberPerson: false }).rememberingPerson, false, 'an older host: the switch')
+  assert.equal(normalizeBot({ id: 'b' }).rememberingPerson, true)
+})
+
 test('a bot without a section, or with a cleared one, has none', () => {
   assert.equal(normalizeBot({ id: 'b', section: 'Work' }).section, 'Work')
   assert.equal(normalizeBot({ id: 'b' }).section, undefined)

@@ -42,11 +42,21 @@ impl Actor {
                 // only reads it after a later pause began.
                 let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
                 let paused_now = pause_began_after_arrival && self.paused();
-                if arrived_blocked {
+                // A host brief for this thread's own request is coordination between bots, not the user's words: a
+                // pause since it arrived gives it back at once — the entry is cancelled and the task ended as stopped
+                // — whether the actor reads it during the pause or after the resume that follows, so nothing of it
+                // starts after a pause. (`pause_began_after_arrival`, not `paused_now`: a pause and resume that both
+                // finish before this command is read still mean the brief was caught by a pause.)
+                let host_brief = (arrived_blocked || pause_began_after_arrival) && self.host_brief(&entry_id);
+                if arrived_blocked || host_brief {
                     // A message that reached the paused bot is cancelled whatever it says. It must not
                     // answer a card first: `try_decision_message` would release the asker into a turn
                     // the pause is stopping, which is a reply and a spend during the pause.
-                    self.cancel_paused_message(&entry_id);
+                    if host_brief {
+                        self.refuse_host_brief(&entry_id);
+                    } else {
+                        self.cancel_paused_message(&entry_id);
+                    }
                 } else if paused_now || self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text)
                 {
                     // A message this actor reads only during a pause is an ordinary message to the bot:
@@ -106,10 +116,19 @@ impl Actor {
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
-                // A paused bot answers nothing: a press read after the pause began would release the asker's
-                // waiting call into a turn the pause is stopping, which is the answer and the spend the pause
-                // is meant to stop. `try_decision_message` holds the same line for typed answers.
-                if !reply.is_closed() && self.paused() {
+                // A card a running turn raised belongs to that turn, so the press is admitted against **its**
+                // generation: a pause since the turn started — and a resume that follows it, which does not move the
+                // epoch — refuses the press, and a pause that begins from here waits for the answer it admits. A card
+                // no running turn owns (a plan's, kept open after its task, or one a host turn raised before a turn
+                // began) is admitted against the generation now: `turn_epoch` outlives its turn and would otherwise
+                // refuse the press long after a resume.
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                let admitted = match (self.turn, self.turn_epoch) {
+                    (Some(_), Some(epoch)) => hub.pause.admit_prompt(&owner, epoch),
+                    _ => hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)),
+                };
+                if !reply.is_closed() && admitted.is_none() {
                     let _ = reply.send(Err(anyhow!("this bot is paused")));
                 } else if !reply.is_closed() {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
@@ -121,6 +140,7 @@ impl Actor {
                     };
                     let _ = reply.send(answer);
                 }
+                drop(admitted);
             }
             Cmd::React { emoji, to, reply } => {
                 let _ = reply.send(self.react(&emoji, to.as_deref()));
@@ -137,16 +157,23 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
-            // A click is answered only while admission is open, and the ticket makes the pause wait for the answer it
-            // admits: a pause that begins after the ticket is taken waits for the response to reach the agent, as it
-            // does for a turn's prompt write, so no grant can land after admission closed. Without a ticket the click
-            // is dropped; the pause's own cleanup answers the card as cancelled.
+            // A click is answered only for the turn that raised the card, and the ticket makes the pause wait for the
+            // answer it admits: a pause since that turn started — and a resume after it — refuses the click, and a
+            // pause that begins from here waits for the response to reach the agent. Without a ticket the click is
+            // dropped; the pause's own cleanup answers the card as cancelled.
             Cmd::Permission { entry_id, option_id } => {
                 let hub = self.hub.clone();
                 let owner = self.cfg.owner().to_owned();
-                if let Some(_admitted) = hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)) {
+                // The card belongs to the running turn; with none, the click is admitted against the generation now
+                // (`turn_epoch` outlives its turn).
+                let admitted = match (self.turn, self.turn_epoch) {
+                    (Some(_), Some(epoch)) => hub.pause.admit_prompt(&owner, epoch),
+                    _ => hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)),
+                };
+                if admitted.is_some() {
                     self.answer_permission(&entry_id, option_id).await;
                 }
+                drop(admitted);
             }
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
             Cmd::NewSession(by) => {
@@ -684,13 +711,54 @@ impl Actor {
         self.add_between_turns(EntryKind::Notice, &json!({"text": PAUSED_NOTICE, "style": "info"}));
     }
 
+    /// A host brief for this thread's own work from another bot's request: coordination, not the user's words. A
+    /// routine's run is not one of these — the pause cancels a due run through the routine's own schedule, so its
+    /// brief is host work of the bot's own. Only a thread with a request task of its own has one.
+    fn host_brief(&self, entry_id: &str) -> bool {
+        self.cfg.in_box()
+            && self.hub.store.entry(entry_id).is_some_and(|e| e.data["from"] == "host")
+            && work::in_request(&self.hub, &self.cfg)
+    }
+
+    /// A host brief a pause caught before it started: cancelled in the chat, its request ended with the pause's
+    /// reason, and its task ended as stopped — so the bot that asked hears why at once and nothing of it starts after
+    /// the resume. This closes the window between dispatch posting the brief and the thread's actor reading it (and
+    /// the queued case `refuse_paused` drops). No test drives either branch: the e2e harness cannot hold a live
+    /// thread's first command (the gate that would also holds the command that dispatches the thread), so this half is
+    /// guarded, not pinned; the box-row refusals the harness can drive are pinned by
+    /// `a_request_caught_by_a_pause…` and `a_request_waiting_in_the_box…` and do not exercise it.
+    fn refuse_host_brief(&mut self, entry_id: &str) {
+        self.cancel_paused_message(entry_id);
+        work::refuse_request(&self.hub, &self.cfg, "this bot is paused");
+        work::finished(&self.hub, &self.cfg, Outcome::Stopped);
+    }
+
     /// Paused: what waits on this bot hears so now, and nothing of theirs is spent. A user message already in
     /// this queue keeps waiting and runs when the bot is resumed. A message that arrives while paused is refused
-    /// at `Cmd::Send` instead. A bot's request ends as not started, replies go to their notices, a room's turn is
-    /// dropped with why, a workflow step is stopped, and a call's opening is not spoken. Host turns (a task's
-    /// report, the watchdog, a due follow-up) and compactions stay queued: they run when it is resumed. A due
-    /// routine run is cancelled instead (see below): its schedule continues from the next trigger after the resume.
+    /// at `Cmd::Send` instead. A host brief for this thread's own request is refused too: it is coordination, not the
+    /// user's words. A bot's request ends as not started, replies go to their notices, a room's turn is dropped with
+    /// why, a workflow step is stopped, and a call's opening is not spoken. Host turns (a task's report, the watchdog,
+    /// a due follow-up) and compactions stay queued: they run when it is resumed. A due routine run is cancelled
+    /// instead (see below): its schedule continues from the next trigger after the resume.
     pub(super) fn refuse_paused(&mut self) {
+        // Before the partition, which keeps `Queued::User`: a host brief among them is not the user's to resume.
+        let briefs: Vec<String> = self
+            .queue
+            .iter()
+            .filter_map(|q| match &q.item {
+                Queued::User { entry_id, .. } if self.host_brief(entry_id) => Some(entry_id.clone()),
+                _ => None,
+            })
+            .collect();
+        if !briefs.is_empty() {
+            self.queue.retain(|q| match &q.item {
+                Queued::User { entry_id, .. } => !briefs.contains(entry_id),
+                _ => true,
+            });
+            for entry in briefs {
+                self.refuse_host_brief(&entry);
+            }
+        }
         let (kept, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue).into_iter().partition(|q| {
             !matches!(&q.item, Queued::BotReply(_) | Queued::Group(_) | Queued::WorkflowStep(_) | Queued::Prompt { .. })
         });

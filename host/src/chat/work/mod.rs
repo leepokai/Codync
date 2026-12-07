@@ -406,6 +406,21 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// A host brief for `cfg`'s own work that a pause refused before it started: the request ends as not started with
+/// the pause's reason, so the bot that asked hears why rather than "stopped" or a wait that outlives the pause.
+pub fn refuse_request(hub: &Hub, cfg: &BotConfig, why: &str) {
+    let Some(task) = task_of(&hub.store, cfg) else { return };
+    if let Some(request) = hub.work.requests.locked().remove(&task.id) {
+        request.complete(Err(crate::chat::team::no_reply::not_started(why)), false);
+    }
+}
+
+/// Whether `cfg`'s current task came from another bot's request: the coordination a pause refuses at once, unlike a
+/// routine's run (which the pause cancels through the routine's own schedule) or the bot's own work.
+pub fn in_request(hub: &Hub, cfg: &BotConfig) -> bool {
+    task_of(&hub.store, cfg).is_some_and(|task| matches!(task.source, Source::Request { .. }))
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd

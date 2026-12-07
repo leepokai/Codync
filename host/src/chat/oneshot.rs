@@ -82,6 +82,10 @@ async fn job(
     tools: Tools,
     model: Option<&str>,
 ) -> Result<String> {
+    // The generation this job runs under, read before anything else: the open check below and the prompt write further
+    // on are both admitted against it, so a pause that runs its whole course (pause and resume) while the agent and its
+    // session are being set up still refuses this job — a resume does not move the generation back.
+    let epoch = hub.pause.epoch(cfg.owner());
     // Paused, or a pause transaction that has already closed admission: the job would spend, so it starts nothing at
     // all (not even the agent). The flag alone is not enough here: `Pause::block` closes admission first and saves
     // the flag after it has waited for a prompt write already in progress. It sits in `job` so every entry point
@@ -89,9 +93,6 @@ async fn job(
     if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
         return Err(Paused.into());
     }
-    // The generation this job was admitted under. The prompt below is admitted against it, so a pause that begins
-    // while the agent and its session are being set up refuses the write instead of racing it.
-    let epoch = hub.pause.epoch(cfg.owner());
     // A picked model runs as the bot's own would, through `select_model` on any harness.
     let picked;
     let cfg = match model {

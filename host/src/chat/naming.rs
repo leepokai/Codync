@@ -62,11 +62,14 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
         return Ok(());
     };
     // The namer answered for a bot that has since been paused: it is named after a resume, from the turns still kept.
-    // The ticket is taken against the generation now, so a pause that begins from here waits for the rename it admits
-    // instead of racing it, and one already in flight refuses it.
-    let Some(_admitted) = hub.pause.admit_prompt(bot_id, hub.pause.epoch(bot_id)) else {
+    // The check reads the saved flag and the admission bit a pause closes first. It is a snapshot, not a ticket: a
+    // pause that begins between it and the update below can still land the rename (nothing is spent — the one-shot's
+    // own generation gate covers the agent, session and prompt — and the bot is then named during the pause rather
+    // than after the resume). A ticket here would invert the lock: `update_bot` takes the pause transition itself, so
+    // a held ticket would have each side waiting for the other.
+    if hub.paused(bot_id) || hub.pause.blocked(bot_id) {
         return Ok(());
-    };
+    }
     // The user may have renamed it while the namer ran.
     if !hub.store.bot(bot_id)?.is_some_and(|b| !b.deleted && b.config.auto_name) {
         return Ok(());

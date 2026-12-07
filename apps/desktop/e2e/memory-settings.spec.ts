@@ -1,7 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { api, attach, echoBot, openDetails, rosterRow, useEnglish, workBot } from './sandbox.ts'
 
-type MemorySettings = { rememberPerson?: boolean; harnessMemory?: boolean | null; codyncMemory?: boolean; dreamIdleMinutes?: number | null; dreamBatch?: number | null }
+type MemorySettings = {
+  rememberPerson?: boolean; harnessMemory?: boolean | null; codyncMemory?: boolean; dreamIdleMinutes?: number | null; dreamBatch?: number | null
+  dreamAgent?: { backend: string; model: string | null } | null; dreamModelRule?: string; dreamModels?: Record<string, string>
+}
 const settings = async (page: Page, id: string) => (await api<{ bot: MemorySettings }>(page, 'updateBot', { id })).bot
 
 useEnglish()
@@ -41,7 +44,8 @@ test('remembering you is on by default, and dreaming runs at the pace the user p
     await details.getByTitle('15', { exact: true }).click()
     await page.getByRole('menuitemradio', { name: '40', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).dreamBatch).toBe(40)
-    await expect(details.getByTitle('Auto', { exact: true })).toBeVisible()
+    // A custom command has no cheapest model: dreaming runs on the bot's.
+    await expect(details.getByTitle("Cheapest · uses the bot's model", { exact: true })).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -86,6 +90,46 @@ test('each memory switch has its own row, and keeping both memories asks first',
     const again = page.getByRole('alertdialog', { name: "Turn on Codync's memory?" })
     await again.getByRole('button', { name: 'Turn on', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).codyncMemory).toBe(true)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("dreaming follows the bot's agent on its model rule, or the agent the user picks, whatever agent the bot moves to", async () => {
+  const { browser, page } = await attach()
+  const name = `Dreaming agent e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name, 'claude')).id
+    await rosterRow(page, name).click()
+    const details = await openDetails(page, 'Memory')
+    await details.getByRole('tab', { name: 'Dreams', exact: true }).click()
+    await expect(details.getByTitle('Same as this bot', { exact: true })).toBeVisible()
+    // Claude's cheapest, the default rule.
+    await details.getByTitle('Cheapest · haiku', { exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Per agent', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).dreamModelRule).toBe('perAgent')
+    await api(page, 'updateBot', { id: botId, dreamModels: { claude: 'sonnet', codex: 'gpt-e2e' } })
+
+    // Another agent for the bot keeps the rule and the models picked per agent.
+    await api(page, 'updateBot', { id: botId, backend: 'codex' })
+    const moved = await settings(page, botId)
+    expect([moved.dreamModelRule, moved.dreamModels]).toEqual(['perAgent', { claude: 'sonnet', codex: 'gpt-e2e' }])
+    await details.getByTitle('Per agent', { exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Cheapest · uses the bot\'s model', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).dreamModelRule).toBe('cheapest')
+
+    // Picked: its own agent row, which stays when the bot moves on.
+    await details.getByTitle('Same as this bot', { exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Pick one', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).dreamAgent?.backend).toBe('codex')
+    await expect(details.getByText("Dreaming's agent", { exact: true })).toBeVisible()
+    await api(page, 'updateBot', { id: botId, backend: 'claude' })
+    expect((await settings(page, botId)).dreamAgent?.backend).toBe('codex')
+    await details.getByTitle('Pick one', { exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Same as this bot', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).dreamAgent ?? null).toBeNull()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

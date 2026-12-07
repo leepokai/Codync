@@ -277,7 +277,7 @@ Source policy for dreaming:
 
 **Schedule.**
 
-- It runs after 20 idle minutes or 15 queued user messages, unless the user picks the bot's own (`dreamIdleMinutes`, `dreamBatch`), on the model the user picks (`dreamModel`, Auto by default), and not at all while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
+- It runs after 20 idle minutes or 15 queued user messages, unless the user picks the bot's own (`dreamIdleMinutes`, `dreamBatch`), on the agent and model the user picks (`dreamAgent`, `dreamModelRule`, `dreamModels`: the bot's agent on its cheapest model by default), and not at all while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
@@ -578,7 +578,7 @@ build.
 - **"Remember things about you"** (`rememberPerson`) first in About you, on by default: the bot's own setting (a line under it says "This bot keeps what you tell it about yourself", or that it remembers only the work: switched off, or on for a bot that doesn't use "yours" while Codync's memory is on; the bot snapshot's `rememberingPerson`), for whichever memory the bot keeps. Off, About you still shows the shared facts: the switch only stops this bot adding to them.
 - **The harness's own memory switch** first in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
 - **"Codync's memory"** beside it, only while the harness's is on, on by default. Turning on whichever leaves both on asks first (remembered twice, the two can disagree, both take context, Codync's edits don't reach the harness's), and a line under it says so while both are on.
-- **Dreaming's settings** above the dream log: Model, Runs after quiet time, Messages a run.
+- **Dreaming's settings** above the dream log: Agent (Same as this bot or Pick one), Model (Same as the bot, Cheapest, Per agent), Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).
 - **Notes** under each layer's facts: name, description, size and date, an over-cap mark, a view to read one, and a
   `⋯` to edit, rename, delete or bring back a version.

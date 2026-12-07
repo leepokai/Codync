@@ -227,9 +227,12 @@ fn dreams(store: &Store, bot: &str) -> bool {
     store.bot(bot).ok().flatten().is_some_and(|b| !b.deleted && super::on(&b.config))
 }
 
-/// Analytics hears how a run ended (`dream_ran`): `report` as the run filled it, with its agent, time and failure.
+/// Analytics hears how a run ended (`dream_ran`): `report` as the run filled it, with its agent (the one it ran on), time and failure.
 fn reported(hub: &Hub, bot: &str, mut report: serde_json::Value, started: Instant, error: Option<&anyhow::Error>) {
-    report["agent"] = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default().into();
+    // The agent the run picked (`run`), else, for a run that stopped before, the bot's.
+    if report.get("agent").is_none() {
+        report["agent"] = hub.store.bot(bot).ok().flatten().map(|b| b.config.backend).unwrap_or_default().into();
+    }
     report["ms"] = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX).into();
     if let Some(error) = error {
         report["outcome"] = "failed".into();

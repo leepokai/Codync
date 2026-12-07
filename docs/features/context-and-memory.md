@@ -248,13 +248,26 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   false, a bot's write and dreaming add nothing to "yours" (`WorkOnly`, `codync_mem::files::check_person`); taking
   lines out stays open. Line-level routing of a fact about the user out of a bot's own `MEMORY.md` is the prompt's
   (the opening's and dreaming's), not a check: only notes are checked, by name.
-- **Dreaming's settings**, at the top of the dream log: Model (`dreamModel`, null or `""` is Auto, the harness's
-  usual pick above; else one of the bot's agent's models, `oneshot::one_shot_on`), Runs after quiet time
-  (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25 or 40). The terminal UI
-  steps them with `d`, `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you",
-  and `c` toggles Codync's memory in "This bot".
-  A picked model goes back to Auto when the bot moves to another agent or login. While Codync's memory is off the
-  section says dreaming is off in place of the pickers.
+- **Dreaming's settings**, at the top of the dream log (`agent::fallback::dreaming` turns them into the job):
+  - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
+    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
+    with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
+    model, and show it in the same agent row as Thread settings, `AgentStepRow`).
+  - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
+    (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
+    only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,
+    which may serve no `haiku`, Claude runs the bot's) or Per agent (`dreamModels`, a model per agent id; an agent it
+    doesn't name runs the cheapest; one row per installed agent, the bot's first). Each agent's cheapest comes with
+    hello's `backends` (`cheapest`).
+  - Runs after quiet time (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25
+    or 40).
+
+  Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules. The usage brake
+  and the sign-in pause go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
+  each agent), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
+  agent), `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you", and `c` toggles Codync's
+  memory in "This bot". While Codync's memory
+  is off the section says dreaming is off in place of the pickers.
 - **Shared by every bot.** Gemini CLI (`~/.gemini/GEMINI.md`) and Hermes Agent (`~/.hermes/memories`) keep one
   memory for all their sessions that Codync can't turn off (`own_memory::shared`, bot field `harnessMemoryShared`).
   In place of the switch, "This bot" shows "<harness>'s own memory · Shared" with an info button (the host doesn't

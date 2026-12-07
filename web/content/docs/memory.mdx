@@ -95,15 +95,16 @@ Between chats, the bot tidies its memory from your own words. This is called dre
 - **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
 - **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
 
-Dreaming runs in a session of its own, away from the chat, on the bot's own agent (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): it then waits while usage is past the percent you set (75% unless you change it).
+Dreaming runs in a session of its own, away from the chat, by default on the bot's own agent and its cheapest model (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): it then waits while usage is past the percent you set (75% unless you change it).
 
 At the top of the **Dreams** tab you can change how dreaming runs:
 
-- **Model:** **Auto** (Haiku on Claude Code, else the agent's usual pick) or one of the bot's agent's models.
+- **Agent:** **Same as this bot** (the default) follows the bot's agent, also when you move the bot to another one. **Pick one** runs dreaming on an agent, login and model you choose, for example a small Codex model for a Claude Code bot, whatever agent the bot is on later.
+- **Model** (with Same as this bot): **Same as the bot**, **Cheapest** (the default: the agent's newest cheap model, Haiku on Claude Code; for an agent without a known cheap model, the bot's own, and the picker says so) or **Per agent**, a model for each agent the bot may be on (an agent you leave on Cheapest runs its cheapest). Moving the bot to another agent keeps all of these.
 - **Runs after quiet time:** 5, 10, 20 (the default), 30 or 60 minutes.
 - **Messages a run:** 5, 10, 15 (the default), 25 or 40.
 
-In the terminal UI, press `d`, `i` and `b` in the Dreams section.
+In the terminal UI, press `g` (agent), `d` (model), `e` (under Per agent, the model for the bot's agent), `i` and `b` in the Dreams section.
 
 The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
 

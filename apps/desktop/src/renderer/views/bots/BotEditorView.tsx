@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
-import { restLine, restOf, withBackend, withThreadSettings } from '@shared/fallbacks'
+import { restLine, restOf, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
 import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STEP } from '@shared/work'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -17,7 +17,7 @@ import { ModelPicker } from './ModelPicker'
 import { useModeMenu } from './mode-menu'
 import { loginSeats } from './seats'
 import { AgentStepBanner, FallbacksRow } from './Fallbacks'
-import { ThreadsAgentRow } from './ThreadsAgentRow'
+import { AgentStepRow } from './AgentStepRow'
 import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, usePlugins, type Plugins } from './drafts'
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
@@ -192,7 +192,13 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         onChange={(on) => onChange((d) => withThreadSettings(d, on, backends))}
       />
       {draft.threadAgent ? <>
-        <ThreadsAgentRow agent={draft.threadAgent} bot={saved} onChange={onChange} />
+        <AgentStepRow
+          title="Threads' agent"
+          agent={draft.threadAgent}
+          bot={saved}
+          set={(change) => onChange((d) => (d.threadAgent ? { ...d, threadAgent: { ...d.threadAgent, ...change } } : d))}
+          pick={(backend, loginProfile) => onChange((d) => withThreadBackend(d, { backend, loginProfile }))}
+        />
         <FallbacksRow threads draft={draft} bot={saved} onChange={onChange} />
       </> : null}
     </VStack>

@@ -5,7 +5,10 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import type { BotStore } from '../../store/bot-store'
-import type { Bot } from '@shared/models'
+import type { AgentModels } from '@shared/agent-models'
+import type { Backend, Bot, Fallback } from '@shared/models'
+import { AgentIcon } from '../../components/AgentIcon'
+import { AgentStepRow } from './AgentStepRow'
 import { modelChoices, useAgentModels } from './agent-models'
 
 /** Dreaming's quiet minutes and messages a run on offer, the host's defaults (20, 15) among them. */
@@ -40,21 +43,58 @@ export function codyncRows(bot: Bot, harness: string, host: BotStore, tr: Tr, tu
   ]
 }
 
-/** How dreaming runs: its model (Auto, then the agent's own), the quiet time before a run and the messages it reads. */
+/** The label of the Cheapest choice for agent `backend`: the model it runs on, by its name where the agent's list has it. */
+function cheapestLabel(backend: Backend | undefined, catalog: AgentModels | null, tr: Tr): string {
+  const id = backend?.cheapest
+  if (!id) return tr("Cheapest · uses the bot's model")
+  const name = catalog?.models.find((m) => m.id === id)?.name ?? id
+  return tr('Cheapest · {name}').replaceAll('{name}', () => name)
+}
+
+/** How dreaming runs: on the bot's agent (its model by a rule) or on one the user picked, the quiet time before a run
+ *  and the messages it reads. */
 export function DreamSettings({ bot }: { bot: Bot }) {
   const host = useStore()
   const tr = useTr()
   const { catalog } = useAgentModels(bot.backend, bot.loginProfile)
-  const { value, options } = modelChoices(catalog, bot.dreamModel, tr)
-  const models = [{ id: '', label: 'Auto' }, ...options.slice(1)]
+  const backends = host.hello?.backends ?? []
+  const own = backends.find((b) => b.id === bot.backend)
   const minutes = DREAM_IDLE.map((n) => ({ id: n, label: tr('{count} min').replaceAll('{count}', () => String(n)) }))
   const batches = DREAM_BATCH.map((n) => ({ id: n, label: String(n) }))
   if (!bot.codyncMemory) return <p className="memory-muted">{tr("Dreaming is off while Codync's memory is off.")}</p>
+  const fixed = bot.dreamAgent
+  // Picked: the bot's agent and login to start from, on its cheapest model.
+  const pick = (backend: string, loginProfile: string | null): Fallback => ({
+    backend, loginProfile, model: backends.find((b) => b.id === backend)?.cheapest ?? null, modelOptions: {},
+  })
+  // The bot's own agent and login, else (a custom command, which the apps can't pick) the first agent on the computer.
+  const start = () => own ? pick(own.id, bot.loginProfile ?? null) : pick(backends.find((b) => b.available)?.id ?? bot.backend, null)
+  const agentChoices = [{ id: 'follow', label: 'Same as this bot' }, { id: 'pick', label: 'Pick one' }]
+  const rules = [
+    { id: 'same' as const, label: 'Same as the bot' },
+    { id: 'cheapest' as const, label: cheapestLabel(own, catalog, tr) },
+    { id: 'perAgent' as const, label: 'Per agent' },
+  ]
   return <VStack gap={8}>
     <HStack gap={8}>
-      <Text grow>{tr('Model')}</Text>
-      <ChoicePicker selection={value} options={models} onChange={(id) => host.setMemorySetting(bot, { dreamModel: id || null })} />
+      <Text grow>{tr('Agent')}</Text>
+      <ChoicePicker selection={fixed ? 'pick' : 'follow'} options={agentChoices} onChange={(id) => host.setMemorySetting(bot, { dreamAgent: id === 'pick' ? start() : null })} />
     </HStack>
+    {fixed
+      ? <AgentStepRow
+          title="Dreaming's agent"
+          agent={fixed}
+          bot={bot}
+          set={(change) => host.setMemorySetting(bot, { dreamAgent: { ...fixed, ...change } })}
+          pick={(backend, loginProfile) => host.setMemorySetting(bot, { dreamAgent: backend === fixed.backend ? { ...fixed, loginProfile } : pick(backend, loginProfile) })}
+        />
+      : <HStack gap={8}>
+          <Text grow>{tr('Model')}</Text>
+          <ChoicePicker selection={bot.dreamModelRule} options={rules} onChange={(rule) => host.setMemorySetting(bot, { dreamModelRule: rule })} />
+        </HStack>}
+    {!fixed && bot.dreamModelRule === 'perAgent'
+      ? backends.filter((b) => b.available).sort((a, b) => Number(b.id === bot.backend) - Number(a.id === bot.backend)).map((b) => <PerAgentModel key={b.id} bot={bot} backend={b} />)
+      : null}
     <HStack gap={8}>
       <Text grow>{tr('Runs after quiet time')}</Text>
       <ChoicePicker selection={bot.dreamIdleMinutes ?? DREAM_DEFAULTS.idle} options={minutes} onChange={(n) => host.setMemorySetting(bot, { dreamIdleMinutes: n })} />
@@ -64,4 +104,22 @@ export function DreamSettings({ bot }: { bot: Bot }) {
       <ChoicePicker selection={bot.dreamBatch ?? DREAM_DEFAULTS.batch} options={batches} onChange={(n) => host.setMemorySetting(bot, { dreamBatch: n })} />
     </HStack>
   </VStack>
+}
+
+/** Per agent: the model dreaming runs on while the bot is on `backend`, Cheapest (none named) first. */
+function PerAgentModel({ bot, backend }: { bot: Bot; backend: Backend }) {
+  const host = useStore()
+  const tr = useTr()
+  const { catalog } = useAgentModels(backend.id, null)
+  const { options } = modelChoices(catalog, bot.dreamModels[backend.id] ?? null, tr)
+  const models = [{ id: '', label: cheapestLabel(backend, catalog, tr) }, ...options.slice(1)]
+  const set = (id: string) => {
+    const { [backend.id]: _, ...rest } = bot.dreamModels
+    host.setMemorySetting(bot, { dreamModels: id ? { ...rest, [backend.id]: id } : rest })
+  }
+  return <HStack gap={8}>
+    <AgentIcon registry={host.agentRegistry(backend.id)} size={14} />
+    <Text grow>{backend.name}</Text>
+    <ChoicePicker selection={bot.dreamModels[backend.id] ?? ''} options={models} onChange={set} />
+  </HStack>
 }

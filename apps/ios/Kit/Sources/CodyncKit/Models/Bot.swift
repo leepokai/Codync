@@ -77,8 +77,12 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all
     /// bots share, unless its harness's own is its only memory): the line under the switch. Nil from an older host.
     public var rememberingPerson: Bool?
-    /// The model dreaming runs on; nil is Auto.
-    public var dreamModel: String?
+    /// Dreaming's own agent, login and model; nil: the bot's own agent, on the model `dreamModelRule` picks.
+    public var dreamAgent: BotFallback?
+    /// Which model of the bot's agent dreaming runs on; nil from an older host.
+    public var dreamModelRule: DreamModelRule?
+    /// The model dreaming runs on for each agent id under Per agent.
+    public var dreamModels: [String: String]?
     /// Quiet minutes before dreaming runs, and messages it reads a run; nil is the host's default (20, 15).
     public var dreamIdleMinutes: Int?
     public var dreamBatch: Int?
@@ -202,6 +206,30 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent.
+public enum DreamModelRule: String, Codable, Hashable, Sendable, CaseIterable {
+    case same, cheapest, perAgent
+}
+
+/// Dreaming's agent as an edit sends it: the bot's own (`null` on the wire), or one the user picked.
+public enum DreamAgent: Codable, Hashable, Sendable {
+    case followsBot
+    case fixed(BotFallback)
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        self = c.decodeNil() ? .followsBot : .fixed(try c.decode(BotFallback.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .followsBot: try c.encodeNil()
+        case .fixed(let step): try c.encode(step)
+        }
+    }
+}
+
 extension Bot {
     /// Lenient: a host that is a little newer or older than the app still yields a usable bot.
     public init(from decoder: Decoder) throws {
@@ -255,7 +283,9 @@ extension Bot {
         codyncMemory = try? c.decodeIfPresent(Bool.self, forKey: .codyncMemory)
         rememberPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberPerson)
         rememberingPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberingPerson)
-        dreamModel = try? c.decodeIfPresent(String.self, forKey: .dreamModel)
+        dreamAgent = try? c.decodeIfPresent(BotFallback.self, forKey: .dreamAgent)
+        dreamModelRule = (try? c.decodeIfPresent(String.self, forKey: .dreamModelRule)).flatMap { $0 }.map { DreamModelRule(rawValue: $0) ?? .cheapest }
+        dreamModels = try? c.decodeIfPresent([String: String].self, forKey: .dreamModels)
         dreamIdleMinutes = try? c.decodeIfPresent(Int.self, forKey: .dreamIdleMinutes)
         dreamBatch = try? c.decodeIfPresent(Int.self, forKey: .dreamBatch)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)

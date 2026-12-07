@@ -95,8 +95,11 @@ export interface Bot {
   rememberPerson: boolean
   /** The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all bots share, unless its harness's own is its only memory): the line under the switch. */
   rememberingPerson: boolean
-  /** Dreaming's model (null: Auto), quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
-  dreamModel: string | null
+  /** Dreaming's own agent, login and model (null: the bot's own agent, on `dreamModelRule`'s model), the model per
+   *  agent id under Per agent, quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
+  dreamAgent: Fallback | null
+  dreamModelRule: DreamModelRule
+  dreamModels: Record<string, string>
   dreamIdleMinutes: number | null
   dreamBatch: number | null
   /** When Codync summarizes the chat ahead of time; null where it doesn't (an agent it can't ask, an older host). */
@@ -222,7 +225,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     codyncMemory: raw.codyncMemory ?? true,
     rememberPerson: raw.rememberPerson ?? true,
     rememberingPerson: raw.rememberingPerson ?? raw.rememberPerson ?? true,
-    dreamModel: raw.dreamModel || null,
+    dreamAgent: raw.dreamAgent ?? null,
+    dreamModelRule: DREAM_MODEL_RULES.includes(raw.dreamModelRule as DreamModelRule) ? raw.dreamModelRule as DreamModelRule : 'cheapest',
+    dreamModels: raw.dreamModels ?? {},
     dreamIdleMinutes: raw.dreamIdleMinutes ?? null,
     dreamBatch: raw.dreamBatch ?? null,
     compaction: raw.compaction ?? null,
@@ -795,9 +800,15 @@ export interface Usage {
   services?: UsageService[]
 }
 
+/** Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent. */
+export const DREAM_MODEL_RULES = ['same', 'cheapest', 'perAgent'] as const
+export type DreamModelRule = (typeof DREAM_MODEL_RULES)[number]
+
 export interface Backend {
   id: string
   name: string
+  /** Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); null where it has none. */
+  cheapest?: string | null
   available: boolean
   command: string
   installHint: string
@@ -1115,7 +1126,9 @@ export interface BotDraft {
   harnessMemory?: boolean
   codyncMemory?: boolean
   rememberPerson?: boolean
-  dreamModel?: string | null
+  dreamAgent?: Fallback | null
+  dreamModelRule?: DreamModelRule
+  dreamModels?: Record<string, string>
   dreamIdleMinutes?: number
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */

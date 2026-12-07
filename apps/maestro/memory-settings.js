@@ -1,5 +1,5 @@
 // Makes the bot `memory-settings.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed
-// with `-e`), on the fixture agent FIXTURE_AGENT (host/tests/fixtures/instructions_agent.py, its full path). `FIELD` and `STORED` check the host keeps that memory setting; `CLEANUP`, when the flow completes,
+// with `-e`), on the fixture agent FIXTURE_AGENT (host/tests/fixtures/instructions_agent.py, its full path). `FIELD` (dotted for a field inside one) and `STORED` check the host keeps that memory setting; `CLEANUP`, when the flow completes,
 // deletes the bot again.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
@@ -18,7 +18,8 @@ if (typeof CLEANUP !== 'undefined') {
   for (let tries = 0; tries < 10 && String(kept) !== STORED; tries++) {
     const until = Date.now() + 300
     while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 3 s
-    kept = api('updateBot', { id: output.bot.id }).bot[FIELD]
+    // A dotted field reads inside the setting (`dreamAgent.backend`).
+    kept = FIELD.split('.').reduce((value, key) => (value == null ? value : value[key]), api('updateBot', { id: output.bot.id }).bot)
   }
   if (String(kept) !== STORED) throw new Error(`the host keeps ${FIELD} ${kept}, not ${STORED}`)
 } else {

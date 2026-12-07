@@ -61,25 +61,7 @@ pub fn arguments() -> &'static BTreeSet<String> {
 
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
 /// list), `catalog` (its model list didn't load) or `denied` (the approval card wasn't allowed in time).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub(crate) fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {
     let mut setup = json!({

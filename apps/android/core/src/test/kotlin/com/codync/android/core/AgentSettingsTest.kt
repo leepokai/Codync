@@ -55,14 +55,30 @@ class AgentSettingsTest {
         assertFalse("an unnamed bot is only created, never saved", draft.isValid)
         assertTrue(draft.copy(name = "Scout").isValid)
         // Left unset, the host turns on every connector and skill.
-        assertEquals(JsonNull, draft.body()["connectors"])
-        assertEquals(JsonNull, draft.body()["skills"])
-        assertEquals(JsonNull, draft.body()["command"])
+        assertEquals(JsonNull, draft.body(null)["connectors"])
+        assertEquals(JsonNull, draft.body(null)["skills"])
+        assertEquals(JsonNull, draft.body(null)["command"])
         // An unset switch is left out: the host's booleans don't take null.
-        assertFalse("fastMode" in draft.body() || "notify" in draft.body())
+        assertFalse("fastMode" in draft.body(null) || "notify" in draft.body(null))
         assertFalse(draft.toggleNotifications().notify!!)
         assertTrue(draft.toggleNotifications().toggleNotifications().notify!!)
         assertFalse(draft.copy(id = "existing", name = "  ").isValid)
-        assertEquals("private-agent", draft.copy(backend = "custom", command = "private-agent").body()["command"]?.jsonPrimitive?.content)
+        assertEquals("private-agent", draft.copy(backend = "custom", command = "private-agent").body(null)["command"]?.jsonPrimitive?.content)
+    }
+
+    // #786: a save that keeps the bot's built-in agent keeps its own command; another agent drops it.
+    @Test fun `a save on the bot's own built-in agent keeps its own command`() {
+        val hermes = Bot(id = "b1", backend = "hermes", command = "/opt/hermes -p work acp")
+        val draft = BotDraft.from(hermes)
+        assertEquals(hermes.command, draft.body(hermes)["command"]?.jsonPrimitive?.content)
+        assertEquals(JsonNull, draft.copy(backend = "claude").body(hermes)["command"])
+        assertEquals(hermes.command, draft.copy(backend = "custom").body(hermes)["command"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `a command typed under Custom is dropped when the bot's own agent is picked again`() {
+        val hermes = Bot(id = "b1", backend = "hermes", command = "/opt/hermes -p work acp")
+        val draft = BotDraft.from(hermes).copy(command = "my-agent --acp")
+        assertEquals(hermes.command, draft.body(hermes)["command"]?.jsonPrimitive?.content)
+        assertEquals(JsonNull, draft.body(hermes.copy(command = null))["command"])
     }
 }

@@ -36,8 +36,8 @@ These hold at every level but Deny.
   and outside it (a `.env`, an SSH key, its memory, your conversation with it), and put it in the reply that goes back
   to the sender. This is the largest risk: Ask stops changes, not leaks.
 - **Your conversation with the bot.** The request runs in a thread that starts as a copy of the bot's
-  conversation where its agent can, so it sees what you said there. An answer to the bot's own request, and a
-  request to a bot with computer use or Manage the team on, runs in the bot's chat itself: its text stays in that
+  conversation where its agent can, so it sees what you said there. An answer to the bot's own request runs in the
+  bot's chat itself: its text stays in that
   session afterwards, and a later turn of yours can act on what it planted, without the level.
 - **What the agent itself allows.** A command or tool you allowed in the agent's own settings (Claude Code's
   `permissions.allow`, a Codex sandbox setting, an MCP server set to trusted) never reaches Codync, so no card shows.

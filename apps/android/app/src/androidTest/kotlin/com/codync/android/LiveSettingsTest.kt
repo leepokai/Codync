@@ -32,7 +32,7 @@ class LiveSettingsTest {
             val bots = runBlocking { HostClient.bots(channel) }
             val parent = bots.single { it.name == "Android chat acceptance" }
             val response = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null,
-                name = "Settings acceptance " + UUID.randomUUID().toString().take(6), projects = emptyList(), notify = null).body()) }
+                name = "Settings acceptance " + UUID.randomUUID().toString().take(6), projects = emptyList(), notify = null).body(null)) }
             val bot = HostClient.decode(response.jsonObject.getValue("bot").jsonObject)
             clone = bot.id
             val listingResponse = runBlocking { channel.call("listDirs", body("path" to "/tmp")) }

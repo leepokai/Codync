@@ -20,12 +20,16 @@ mod event;
 mod lifecycle;
 mod link_failure;
 mod observe;
+mod refused;
 pub mod reported;
 mod session;
 mod side;
 mod turns;
 
-pub use dream::dream_failed;
+pub use dream::{
+    dream_failed, dream_ran, failure as failure_category, memory_edited, memory_imported, memory_tool,
+    refusal as memory_refusal,
+};
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
@@ -34,6 +38,7 @@ pub use lifecycle::{
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
+pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{

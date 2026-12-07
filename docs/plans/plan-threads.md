@@ -39,6 +39,9 @@ Sources of truth this builds on (read them first; this page only says what chang
 9. Plan threads take no seat, list in a section of their own, and can be gone back to at any time. They are kept like
    threads (30 days after they last ended), and kept while a working thread started from them still exists.
 10. A command outside the read-only list is denied with no card. Web fetches are allowed. Memory is read only.
+11. Browsing works (2026-12-07, 「plan thread 好像開啟不了 ego browser 這些 browser use tools」): ego-browser's guide and
+    its browser scripts run once [the script check](#browser-scripts) passes them, and the `computer` server is given
+    (when the bot's `computer` is on) with only the tools that look.
 
 ## What the research found
 
@@ -148,7 +151,12 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   the user started.
 - At most **3 plan threads working at once per bot** (`PLAN_LIMIT`): a further one the user opens waits
   (`plan::held` in `dispatch::standings`), and `open_plan` past it is refused.
-- Its status is the task's as today, with `needsYou` while its start card is open. It never reports to the bot's chat
+- Its status is the task's as today, with `needsYou` while its start card is open. **It stays open until work starts
+  from it**: a turn that ends with no working thread started from it (`started` empty) ends as `done` in the box but
+  the plan is open (`plan::is_open`): it lists with the live tasks (`tasks::shown`), never leaves the box by age
+  (`age`), and its row carries `planOpen: true`, so every client keeps it in the upper Threads block with a
+  `Planning` line, never under Recent or Done. Once work started from it, or it failed or was stopped, it ends like
+  any thread. It never reports to the bot's chat
   (`work::mark` is none for it).
 - It never gets a worktree (`place: here`, forced): the working thread gets the bot's worktree choice.
 - Kept like threads (`threadKeepDays`); the archive's cleanup skips a plan while a task it started still exists, and
@@ -168,8 +176,10 @@ refuses the rest, so anything added later is refused until listed.
 | everything else of `chat` | Refused: "isn't available in a plan thread: it reads and plans" | as today |
 | `open_plan {title, brief, folder?}` → `{asked}` | Not listed | The lead bot's own chat only (`--lead`); refused under a ceiling and past `PLAN_LIMIT` |
 
-`memory`: reads only; `edit_memory` is refused in a plan thread. `routines`, `team`, `manage`, `computer`, workflows,
-connectors and project MCP servers aren't given to a plan thread's session.
+`memory`: reads only; `edit_memory` is refused in a plan thread. `computer` (when the bot's `computer` is on) lists only
+the tools that look (`list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`; on a Linux helper
+`screenshot`, `ui_tree`): `computerTools` filters them for a plan bot and `screen::computer` refuses it the rest.
+`routines`, `team`, `manage`, workflows, connectors and project MCP servers aren't given to a plan thread's session.
 
 The plan thread is told (`plan::instructions`, in place of a thread's user line): it plans and doesn't do; the folder
 is read only and commands that change anything are refused; the plan lives only in `save_plan` (never a file); save
@@ -202,6 +212,7 @@ permission request, which the gate denies.
 | kind `execute` with a command the classifier passes | allow once |
 | kind `execute` with any other command, or no command text | deny |
 | Codync's own `chat`/`memory` tools a plan thread may use | allow once (the server itself refuses the rest) |
+| a `computer` tool that only looks | allow once (the host refuses a plan thread the rest too) |
 | kind `edit`, `delete`, `move`, `switch_mode`, `other`, none, an MCP tool of the user's own | deny |
 | outside a turn (a background subagent) | deny |
 
@@ -239,6 +250,39 @@ The `git` row refuses only flags written out: a textconv driver, external diff o
 config still runs on a plain `git show`, `diff`, `log -p` or `blame` (the host doesn't add `--no-textconv` /
 `--no-ext-diff`).
 
+#### Browser scripts
+
+`plan::browser` takes `ego-browser` before the list above: `ego-browser`, `skill`, `help [topic]`, `--help`,
+`--version` run; `nodejs -e '<script>'` (no `$`, backtick or operator outside single quotes) and
+`nodejs <<'TAG'` … `TAG` (a quoted tag, nothing after it, and no line of the script that is the tag, where the shell
+would end the heredoc and run the rest) run once `plan::script::only_browses` passes the script;
+`upgrade`, `import`, `nodejs < file` and the rest are refused. The script runs in a full Node.js (`require`, `this` the
+global object, the file system), so the check fails closed: it lexes the script (`plan::script::lex`: no `\` outside
+strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U+2028 or U+2029, no HTML comment `<!--`
+/ `-->`, no `/` right after `)`, `}` or a word that is a keyword in one place and a name in another, `of`, `let`,
+`yield`, `await`, which JavaScript may read either way; numbers read the way JavaScript reads them, so the property in
+`0..constructor` or `0x1.constructor` is its own token, and no number with a leading zero, `01`, or with a name
+character straight after it, `1constructor`) and refuses:
+
+- names that reach Node, the global object or code from a string (`import`, `require`, `module`, `process`, `global`,
+  `globalThis`, `this`, `arguments`, `caller`, `eval`, `Function`, `constructor`, `prototype`, `Reflect`, `Proxy`,
+  `with`, `class`, every name starting `__`, the runtime's `ego`…), that build an object's keys at run time
+  (`parse`, `fromEntries`, `assign`, `entries`, `values`, `groups`, `json`, `Response`, `defineProperty`…), take a
+  method off its object (`bind`, `call`, `apply`), or reach a server past the page (`WebSocket`, `EventSource`,
+  `XMLHttpRequest`, `Worker`), as a name or a string, and Node's own `fetch` (only `page.fetch`);
+- a property read by a computed name (`x[k]`, also after `of`/`let`/`yield`/`await`, so `let [a] = x` is refused; only
+  a number, `rows[0]`) and a computed key (`{[k]: v}`);
+- the browser API's file writes and raw protocol: `path`, `saveAs`, `setFiles`, `setInputFiles`, `waitForFileChooser`,
+  `cdp`; `screenshot`, `fetch`, `goto` and `newPage` only called right where they are named (no `?.(`, alias or
+  `(page.goto)(…)`), `screenshot` and `fetch` options only as one object written in the call and nothing else (its
+  first `{` closes on the argument's last token, so `{} && …`, `{} || opts` and `{}.constructor(opts)` are refused),
+  never spread (so a screenshot goes to the temporary folder);
+- an address in `goto`/`newPage` that isn't a plain `http:`/`https:` string, and any string naming `file:` or `.codync`
+  once its control characters (which an address parser drops) are out.
+
+Known limit: a lexical check, not a sandbox. It is meant to keep a planning agent (and a page it reads) from writing
+through the browser runtime; it was checked against the ways listed in `script.rs`'s tests, not proven complete.
+
 Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package managers, build and test tools, `curl`,
 `wget`, `gh`, `make`. A plan that needs a test run says so; the working thread runs it.
 
@@ -275,6 +319,32 @@ hold it where it works (on a copy, any); a turn on an agent that can't (a fallba
 - **Parts**: each part is a task whose brief is the whole plan plus "Your part"; a part may name the one it follows
   (`after`). A plan can start work again later, each start adding to `started`.
 
+### The bot's chat and its plan threads
+
+Added 2026-12-07, at the owner's word: 「plan thread 也是我的一個 thread 啊你為什麼沒有辦法溝通這也是在這個 chat 開啟的啊」.
+A plan thread opens from the bot's chat (`/plan`, or the bot's `open_plan`), so it is that chat's thread as well as
+the user's: `Task::seen_by_bot` lets the bot's work tools reach it, where every other thread the user started stays
+theirs (`users`).
+
+- `work_status` lists it, with `kind: "plan"`, `planVersion` and `workStarted` on its row; an open plan
+  (`plan::is_open`: its turn ended, no work started from it) reads `status: "open"`, not done. `recall_task` finds
+  it. The box summary in the bot's instructions counts only seated work and names the open plan threads on a line of
+  their own (`plan::summary_line`).
+- `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
+  (every client quotes it as what the thread was told). The plan thread hears them with its own line
+  (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
+  "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
+  turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
+  (`Told::Reopened { kind: Kind::Plan }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come; a question to one that hasn't started is refused (`not_started`). A text that starts with
+  `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
+- `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
+  reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between
+  turns, and closes its open start card (`plan_work_answered` `stopped`), so nothing starts from it; one the bot
+  stops stays news to the user (unread). Stopping everything (a call's stop, `stopWork` with no task) leaves open
+  plans alone. Only the user starts work from its plan.
+- Analytics: `work_told` and `work_steered` (`by: bot`) carry `kind` (`work`, `plan`); a refused steer of a plan
+  thread is `work_steered` with `refused`. An open plan stopped later sends no second `work_finished`.
+
 ### Commands and cards in the host
 
 - `/plan` in `messages::save` (a bot's own chat): `data.plan`, `sent`, and `hand_on` hands it to `plan::handle_command`.
@@ -289,7 +359,8 @@ Additive; `hello.planThreads: true` on a host that has it.
 
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
   until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "mode" | "gate" | "copy"`,
-  `folder` (the user's, on a copy) and `startCard: true` (while its card is open) on a plan.
+  `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
+  and no work started from it yet, with no start card open: a row reads `needsYou` or `planOpen`, never both) on a plan.
 - `readPlan {botId, taskId, version?}` → `{version, title, text, savedAt, versions: [{version, title, savedAt}]}`.
 - Entries: `Plan saved` (`notice`, `data.planDoc: {version, title}`), the start card (`data.planStart: {version,
   parts}`), `Working · … started` (`data.planWork: [task id]`), the chat's notices (`data.planThread: {id, title}`),
@@ -302,17 +373,17 @@ Every client gets the same pieces; layout follows each platform.
 | | iPhone | Android | Desktop | Terminal |
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
-| Where plans list | in their group of the thread list, under a small **Plans** label below its other threads | same | same, in the sidebar thread list | no Threads list: live plans with their bot's threads on the `E` page |
+| Where plans list | in their group of the thread list, under a small **Plans** label above its other threads | same | same, in the sidebar thread list | no Threads list: live and open plans (`Planning`) with their bot's threads on the `E` page, which lists a bot whose only work is an open plan |
 | The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
 | Links, read-only line | under the title, tap opens / explains | same | same | in the heading |
 
 A plan lists where the list's grouping puts it, with no section of its own: grouped by bot under its bot, by folder
 under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
-its plans come after the group's other threads, under a small **Plans** label (none in a group without plans); in a
+its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans); in a
 flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
 (`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
-answered. On a bot's Details a working plan
+answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
@@ -332,7 +403,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
 | `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
-| `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `background`) |
+| `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
@@ -341,7 +412,9 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
 
-`work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`.
+`work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
+`planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from
+versions before the fix is the bug of a plan thread moving to Done before it was started.
 
 ## Compatibility
 

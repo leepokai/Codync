@@ -20,13 +20,38 @@ A form with exactly one field and a question of at most 2000 characters (as `req
 
 The card waits with no time limit: the request stays open until the user answers (`{action: "accept", content: {<field>: <value>}}`: the words, the option's value, or `true`/`false`), and is cancelled (`{action: "cancel"}`) when its card stops waiting unanswered: the user stops the turn or sends a message the card can't take, the turn ends, or the actor or host goes away (the card expires as above). One card waits at a time, so `request_decision` is refused while a question waits. Analytics: `decision_asked` with `asker: agent`, the card's usual `decision_answered` / `decision_expired`, and `elicitation_replied` with what the agent was told.
 
+## Markdown emphasis
+
+The phone renderers first parse inline Markdown with Foundation (iPhone) or CommonMark
+(Android). They then (`MarkdownInline.swift`, `MarkdownStrong.kt`, one pairing rule) recover literal, unescaped `**` pairs on one line when the source
+character before the closing `**` is whitespace, punctuation or a symbol (a code span's
+closing backtick, `C++`), such as `**狀態：**完成` or `**Status: **ready`. An opening `**`
+right after an ASCII letter, digit, `(` or `{` (or `[` outside a link label) stays literal,
+so code written outside backticks (`f(**kwargs)`, `{**a, **b}`, `a**(b)**c`) keeps its
+asterisks. Known trade-off: `pass **kwargs and **opts` has the same shape as
+`**Status: **ready` and renders `kwargs and ` bold.
+Only exact double-asterisk runs in unchanged text nodes qualify; code spans, escaped
+markers, entities, link destinations and existing emphasis remain owned by the parser.
+Nested inline styles and links keep their attributes, and whitespace stays in place.
+Unclosed pairs, pairs across lines and pairs split by a link's edge remain literal. Fenced
+code bypasses inline parsing. The desktop and terminal renderers already accept these
+boundaries.
+
 ## Markdown links
 
-Markdown links in bot replies are underlined on desktop and iPhone so they remain
-recognizable in both light and dark themes. Hovering a desktop link shows its
-destination URL; clicking opens it in the default browser. iPhone links keep the
-system link interaction. The terminal already underlines Markdown link labels;
-it has no pointer tooltip or link-opening action.
+Only a Markdown link to the web or to mail (`http:`, `https:`, `mailto:`, in any case) is a link
+in a bot reply; any other destination (a path on the computer, `file:`, `~`, `javascript:`) shows its
+label as plain text, since no client can open it and a link that does nothing reads as broken (#779).
+Codync never opens or previews a host file from a link: files reach a chat through `send_file`.
+The check is `isWebLink` in `apps/desktop/src/shared/links.ts` (also the main process's
+`app:openExternal` filter), the scheme check in iOS `MarkdownText.inline`, `isWebLink` in
+Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md.rs`.
+
+Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
+and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
+default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
+reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
+mail link labels only; it has no pointer tooltip or link-opening action.
 
 ## Messages are sent, not streamed
 
@@ -43,10 +68,10 @@ it has no pointer tooltip or link-opening action.
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Bot requests (`message_bot`) and routines reject `send_message` and `send_file`: their reply is the turn's last text
+- Bot requests (`message_bot`) and routines reject `send_message` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
   (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
   the room as the bot, and the room reads the messages sent, or the final reply when none was
-  ([groups](groups-and-replies.md)); `send_file` and artifact cards stay the own chat's (`Actor::in_own_chat`).
+  ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
 - Between turns, work the agent goes on with in the background (a subagent's result) can still `send_message`
   (`send_between_turns`): a final entry in the bot's main lane, numbered with its latest turn, plus a *done* push;
   refused when the user stopped the last turn. `send_file` and `publish_artifact` need a running turn, and say to
@@ -135,6 +160,36 @@ the subagent's calls, and `subagent` (`kind`, `model`, `background`, `tokens`, `
 until an update sends it again) on the launch; other calls carry neither. A step whose launch isn't among the steps
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
+
+### Tool calls
+
+An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
+`chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
+in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
+to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
+
+- **Title:** one English sentence, which every client translates through its `{token}` phrases. Codync's own tools
+  read as what they do, with the argument that names their subject: **Add task: Fix login**, **Message thread:
+  Fix login** (the task's title for its id), **Ask Scout for help** (the bot's name), **Run workflow**; a few read
+  as their name in words (**List dev servers**). A Codync tool the host has no entry for reads the same way, with
+  its server's symbol, and reports `tool_title_fallback`. An outside server's tool reads **GitHub · Create pull
+  request**: the connector's name, or the server's, then the tool's name with its underscores as spaces,
+  untranslated.
+- **Icon:** a Codync tool draws the symbol the app already uses for the feature it acts on: `task` checklist
+  (Threads), `thread` branch, `bot` and `workflow` the custom Bots and Workflows marks, `network` the custom
+  codync-network mark, `memory` brain, `routine` clock, `connector` the MCP mark, `login` key, `extensions` grid,
+  `computer` the "Using the computer" cursor, and so on (desktop `views/chat/tool-labels.ts`, iOS
+  `Chat/ToolLabel.swift`, Android `ToolLabels.kt`). An outside tool draws its service's logo when `site` is known,
+  else the MCP mark (`point.3.connected.trianglepath.dotted`). The terminal names the source in the label column
+  instead.
+- **Arguments:** the host keeps a call's arguments as `input` (ACP's `rawInput`), with every value under a key
+  that names a credential (`token`, `secret`, `password`, `apiKey`, `authorization`, `cookie` …) replaced by
+  `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
+  the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
+  output; an approval card shows them instead of the raw request.
+- The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
+  clients translate too) and the push.
 
 Full conversation remains available through a message's Show what it did (its touch-and-hold
 menu on the iPhone and Android, its actions on the desktop). It contains narration, all

@@ -24,6 +24,9 @@ test('a new bot uses what your bots share, and the switch turns it off and on ag
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
     await expect.poll(() => shared(page, botId!)).toBe(false)
+    // Remembering you stays this bot's switch, on, but with nowhere to keep it the bot keeps only the work.
+    await expect(details.getByRole('switch', { name: 'Remember things about you' })).toHaveAttribute('aria-checked', 'true')
+    await expect(details.getByText('Off: this bot remembers only the work, nothing about you as a person.')).toBeVisible()
 
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'true')

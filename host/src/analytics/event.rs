@@ -85,6 +85,9 @@ pub enum Event {
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
+    /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
+    CommandBubbleUnresolved,
     /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
@@ -107,6 +110,15 @@ pub enum Event {
     SideAnswered,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
+    /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
+    DreamRan,
+    /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
+    MemoryTool,
+    /// The user changed memory on an app's memory screen (`chat::memory::edit_api`): what, and how it went.
+    MemoryEdited,
+    /// The user brought Claude Code's own memory into a bot's (`chat::memory::claude_import`): how many, and why
+    /// the rest weren't.
+    MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -176,6 +188,10 @@ pub enum Event {
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
+    /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
+    /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
+    /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
+    WorkflowScriptFailed,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -267,6 +283,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
+    ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
@@ -305,6 +323,9 @@ pub enum Event {
     McpClientRevoked,
     McpCall,
     McpThreadLaunched,
+    /// A task of the MCP Tasks extension (`chat::team::control::tasks`): created, its end polled, a choice answered,
+    /// cancelled, or a cloud stream of tasks opened.
+    McpTask,
     /// The user wrote to a task's thread (`chat::work::thread`): whether it reopened the task, and whether it waits.
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
@@ -369,6 +390,8 @@ pub enum Event {
     ArtifactPublished,
     /// A bot's `send_file` with text: a message that carries a voice note.
     VoiceNoteSent,
+    /// A bot's `send_file`, posted or refused (`outcome`, `error`), from its own chat, a group or a thread (`source`).
+    FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -408,6 +431,8 @@ pub enum Event {
     /// opened or dismissed.
     KofiInviteShown,
     KofiInviteAnswered,
+    /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
+    MemoryBothOnAnswered,
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
@@ -517,6 +542,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::CommandBubbleUnresolved => "command_bubble_unresolved",
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
@@ -528,6 +554,10 @@ impl Event {
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::DreamFailed => "dream_failed",
+            Self::DreamRan => "dream_ran",
+            Self::MemoryTool => "memory_tool",
+            Self::MemoryEdited => "memory_edited",
+            Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -565,6 +595,7 @@ impl Event {
             Self::RoutineRun => "routine_run",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
+            Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -601,6 +632,7 @@ impl Event {
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
@@ -619,6 +651,7 @@ impl Event {
             Self::McpClientRevoked => "mcp_client_revoked",
             Self::McpCall => "mcp_call",
             Self::McpThreadLaunched => "mcp_thread_launched",
+            Self::McpTask => "mcp_task",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
             Self::ThreadRenamed => "thread_renamed",
@@ -656,6 +689,7 @@ impl Event {
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",
             Self::VoiceNoteSent => "voice_note_sent",
+            Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",
@@ -678,6 +712,7 @@ impl Event {
             Self::CloudSnapshotsDeleted => "cloud_snapshots_deleted",
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
+            Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",

@@ -65,8 +65,11 @@ its own context and compacts it itself.
 
 ## Memory (`host/src/chat/memory/`, crate `host/crates/memory`)
 
-Memory records the person, not the work; what a bot learns about a project goes in a note of its own, and where
-a routine's runs stand is that routine's [progress note](routines.md#progress-note), not memory. The
+Memory records what makes the bot better next time, in the fewest tokens, the way Claude Code's own memory does:
+how the user wants work done (what they corrected, or confirmed when it wasn't obvious), decisions with their
+reasons, problems met and how they were solved, where things are, and who the user is. What the code or the
+project's `CLAUDE.md` / `AGENTS.md` already say, and a one-off task's progress, stay out; where a routine's runs
+stand is that routine's [progress note](routines.md#progress-note), not memory. The
 [design](../design/bot-memory.md#memory-is-files) explains why. Memory is Markdown files the bot keeps itself, like
 Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/memory` runs them in the host.
 
@@ -78,15 +81,41 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   has no `sharedMemory` and is still `false` gets it unset again, with the threads it opened since
   (`shared_memory_unstamped`), and their sessions hear of "yours" as after `updateBot` (`memory::shared_switched`). A bot
   the user turned off after its move can't be told from a stamped one and is unset too.
-  - `MEMORY.md`: the short version, one short fact per line (at most 150 tokens a line), the way a project keeps
-    its `CLAUDE.md` short and its `docs/` detailed. Caps count tokens (one per CJK character, one per four others):
+  - `MEMORY.md`: the index, one short rule or fact every reply may need per line (at most 150 tokens a line), or
+    one line pointing to a note (`→ feedback/testing.md`), the way a project keeps its `CLAUDE.md` short and its
+    `docs/` detailed. Caps count tokens (one per CJK character, one per four others):
     400 for "yours", 1,200 per bot. It may be empty. Dreaming keeps it within its cap (below).
-  - Notes: the detail, one topic each, `lowercase-with-dashes.md` in up to three topic folders
-    (`health/allergies.md`), starting with frontmatter whose `description:` says when to read it; at most 2,000
-    tokens a note and 20 notes a layer, marked when passed, never cut. Links (a topic folder too: the host never
+  - Notes: the detail, one topic each, `lowercase-with-dashes.md` in up to three folders, starting with
+    frontmatter whose `description:` says when to read it; at most 2,000 tokens a note, marked when passed, never
+    cut, and as many notes as the bot keeps (no cap since 2.58.2; nothing is archived or deleted on its own). The
+    layout is a folder per topic of work, Claude Code's types inside it (`codync_mem::files::KINDS`), within the
+    same three-folder limit:
+    - `<topic>/`: one kind of work the user gives the bot, whether or not it is a bound project (a repo, job
+      applications, a research thread, a trip). It holds `decisions.md` (decisions with their reasons, problems and
+      their fixes, where the work stands), `feedback/<point>.md` (how the user wants that work done: the rule, then
+      `Why:` and `How to apply:`) and `reference/<point>.md` (where things are). The bot decides which topic a note
+      belongs to, reuses a topic folder that fits, else starts one.
+    - Each of the bot's projects (`projects` in its config) is a topic named after the project folder,
+      lowercase-with-dashes (`/Users/k/My App` → `my-app/`); a later project of the same name, or one named
+      `feedback` or `reference`, or like a folder about the user (`about-you`, `people`, `health`), gets `-2`, `-3`… (`chat::memory::projects::slugs`). The opening names each project's topic folder.
+    - At the top: `feedback/` and `reference/` for what holds across topics. A bot's own memory keeps only the
+      work: what is about the user as a person (who they are, their people, health, preferences outside the work)
+      lives only in "yours", in folders about them (`people/`, `health/`, `about-you/`). A bot's write that adds
+      lines to a note named after one of those in its own layer is refused (`AboutYou`, `codync_mem::files::about_you`,
+      in `check_change`); dreaming sends an append to such a note to "yours", or drops it when the bot doesn't use
+      "yours"; and a bot that doesn't use "yours" keeps only the work (`chat::memory::person`: `rememberPerson` and
+      "yours", unless only its harness's own memory is on). What a bot's own layer already holds stays.
+    - `MEMORY.md` lines about one topic go under its `## <topic>` heading.
+    - Notes from before this layout (`projects/codync.md`) stay where they are: nothing moves them. Links (a topic folder too: the host never
     reads or writes through one), hidden files and folders, and folders deeper than three are ignored.
 - **The opening** holds each `MEMORY.md` the bot sees in full (over its cap: marked, never cut), then the index of
-  its notes (path, description, tokens). It doesn't change for a memory change, so the prompt cache holds: every
+  its notes (path, description, tokens) within about 1,000 tokens (`codync_mem::files::INDEX_BUDGET`, split between
+  the two layers): past it, a layer lists each topic folder's count, then the notes of the topic the session works
+  in, then the others changed last, as many as fit, and says how many more `read_memory` lists. The session's topic
+  is its project's: a thread's task folder, else the bot's default project (a topic that isn't a project gets no
+  priority; the bot finds it with `read_memory`). Then one line maps each project to its topic folder. Dreaming's material lists the notes the same way, with the same project line. A
+  thread on a handed-out task, told the task alone, gets the index of its bot's notes (its project's first) but not
+  its `MEMORY.md`. It doesn't change for a memory change, so the prompt cache holds: every
   change (the bot's, another bot's in "yours", dreaming's, an edit on the computer) reaches each session of the
   bots that see it on its next message as one line in a `<memory_update>`, naming the files that changed and never
   their content (`Memory updated: shared MEMORY.md, your travel.md. Read the file if it matters now.`, at most five
@@ -104,7 +133,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **One way to write, for every harness.** The bot changes memory by editing the files:
   - The built-in `memory` MCP server is the same for every harness: `read_memory` (a file, or the list),
     `edit_memory` (`append` a line, `old`/`new`, the whole `content`, or `delete`), `search_memory` (lines of the
-    files; a `MEMORY.md` line names the message it was learned from as `source`) and `search_history`.
+    files; a `MEMORY.md` line names the message it was learned from as `source`) and `search_history`. Each tool
+    carries `_meta {"anthropic/alwaysLoad": true}`, so Claude Code never defers it behind tool search (a bot once
+    called `edit_memory` without its schema). Each call sends PostHog `memory_tool` (tool, op, the file's kind,
+    bot or thread, outcome and the refusal's category).
+  - **When to write** (the server's instructions, `chat::memory::INSTRUCTIONS`): as it works, not only when asked.
+    Corrected on how it works, or told an approach that wasn't obvious was right → a `feedback/<point>.md`; a
+    decision made, or a problem met and its fix → a `decisions.md` with the reason; where something lives → a
+    `reference/` note; each in the folder of the topic it belongs to, at the top when it holds across topics; what the user says about themselves → where it fits. A line in `MEMORY.md` points to a note only
+    when every reply may need it. Dreaming is the backstop for what the bot missed. A thread on a handed-out task is
+    told the same in its own words (`context::TASK`): a problem's cause and fix, or how the user wants work done,
+    goes into its task's topic folder (add-only there), never the task's progress.
   - Agents that take ACP `additionalDirectories` (Claude, Codex) get both folders on every session request and may
     use their own file tools instead. A tool call that changes a file there (an edit, delete or move, or one with
     diffs, naming the path) is noted with the turn it came in; a change no tool call named (a shell command) is
@@ -140,7 +179,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   lines that fails the checks. Host writes (`edit_memory`, dreaming, the moves below) are compare-and-swap on the
   content's hash, one at a time with the scans, through a temporary file renamed over it. Each fact of `MEMORY.md`
   keeps who wrote it, when, and the message it was learned from (`memory_facts`).
-- **Dreaming** (`chat/memory/dream.rs`). After five idle minutes or eight user messages (sooner on a new session or
+- **Dreaming** (`chat/memory/dream.rs`). After 20 idle minutes or 15 user messages (a bot's own `dreamIdleMinutes`
+  and `dreamBatch` override them, clamped to 1–1,440 minutes and 1–100 messages; a run reads at most three entries
+  per message of its batch), sooner on a new session or
   compaction, and once a day for the time review, which rewrites a dated line whose date has passed, once), it
   reads the bot's chat since its bookmark on the bot's own harness (Claude: Haiku, no tools, none of the user's
   settings but the `env` of the login's `settings.json`, where a gateway's address and token may be; behind a
@@ -154,7 +195,12 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   **Failures** back off from ten minutes, doubling up to 160, and are never silent: the last one (`at`, `error`
   cut to 500 characters, `failures` in a row) is kept in kv `memory.dream.failure.<bot>` until a run goes through,
   carries its count across a host restart (the next failure waits as long as the run after it would have), moves `memoryRev`, and is sent as the `memory` method's `dreamFailure`
-  (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`.
+  (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`. A run that failed for
+  want of a sign-in or an installed agent (`sign_in`, `not_installed`) isn't retried until the bot finishes a
+  turn again, which shows its agent works. Every run sends `dream_ran`: its `outcome` (`skipped`: nothing the
+  user typed worth reading; `waited`: near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
+  memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
+  it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
   **Tidying:** when a `MEMORY.md` the bot sees is nine-tenths full (`codync_mem::dream::full`), a run moves its
   detail word for word into the notes of their topics (`moveOut`), a topic's lines together, the user's lines too,
   and leaves one line per topic that sums it up and points to its note, the way `CLAUDE.md` points into `docs/`
@@ -162,7 +208,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the first that passes `MEMORY.md`'s checks and fits; when none does, the topic gets no line and the index still
   lists the note, so a pointer never costs the run its other changes. A topic that already points to its note
   keeps that line unless the run sums it up anew and the user didn't write it; a pointing line never moves itself.
-  A move keeps the line, so it doesn't count toward the quarter. It runs for this even with no new conversation,
+  A move keeps the line, so it doesn't count toward the quarter. A layer's moves are taken only while its
+  `MEMORY.md` is still the one the run read: changed meanwhile (a line the user took out, say), they're rejected and
+  no note gets their lines. It runs for this even with no new conversation,
   and again after each run that moved something, until there is room or a run moves nothing (`tidied` in `kv`
   holds, per layer, the hash of the `MEMORY.md` a run last saw nearly full). Runs of bots that see the shared
   layer take turns, so one run tidies it and the others find it tidied. It waits while the agent is near its usage limit ([what counts](work.md#the-usage-guard)). It writes the files
@@ -176,10 +224,54 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Keeping it on.** Where Codync has the switch, the memory screen's "This bot" section offers "<harness>'s own
   memory" (bot field `harnessMemory`, `null` without a switch), off by default, with an info button: the bot may
   remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach it.
+  Codync's memory is on whenever the harness's is off, so turning the harness's on (or Codync's back on beside it)
+  leaves both on: every client asks first in a dialog ("Turn on <harness>'s own memory?" / "Turn on Codync's
+  memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
+  reach the harness's), Cancel changes nothing, and while both stay on a line under "Codync's memory" says so
+  (the terminal UI: the section's note; `memory_both_on_answered`).
   Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
   (empty until it saves something). An edit to another harness turns the switch off. Using the harness's memory
-  instead of Codync's is planned: [harness memory](../plans/harness-memory.md).
+  instead of Codync's: below.
+- **Codync's memory off** (bot field `codyncMemory`, default true). With the harness's own memory kept on, "This bot"
+  offers a second switch, "Codync's memory"; `own_memory::settle` turns it back on whenever the harness's goes off, so
+  a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
+  `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
+  doesn't run; the files stay. Changing it restarts the agent before its next turn and tells the open sessions.
+- **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "About you" (the bot's own setting, its
+  note "This bot keeps what you tell it about yourself" or the off line; the shared facts under it stay shown): "Remember
+  things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)
+  and dreaming's prompt asks for nothing about the user as a person (`codync_mem::dream::Snapshot::person`); what's
+  already there stays. It holds for whichever memory the bot keeps: with Codync's memory off the opening still
+  carries `WORK_ONLY`, and so does a thread's while the harness's own memory is kept on, so the harness's own memory
+  is told the same (an instruction; Codync can't enforce what the harness writes). In Codync's memory what is about
+  the user lives only in "yours", so the bot keeps it only with the switch on and "yours" in use
+  (`chat::memory::person`; with only the harness's own memory, the switch alone); the bot snapshot carries that as
+  `rememberingPerson`, which picks the note under the switch and the import sheet's default picks. While it is
+  false, a bot's write and dreaming add nothing to "yours" (`WorkOnly`, `codync_mem::files::check_person`); taking
+  lines out stays open. Line-level routing of a fact about the user out of a bot's own `MEMORY.md` is the prompt's
+  (the opening's and dreaming's), not a check: only notes are checked, by name.
+- **Dreaming's settings**, at the top of the dream log (`agent::fallback::dreaming` turns them into the job):
+  - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
+    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
+    with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
+    model, and show it in the same agent row as Thread settings, `AgentStepRow`).
+  - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
+    (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
+    only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,
+    which may serve no `haiku`, Claude runs the bot's) or Per agent (`dreamModels`, a model per agent id; an agent it
+    doesn't name runs the cheapest; one row per installed agent, the bot's first). Each agent's cheapest comes with
+    hello's `backends` (`cheapest`).
+  - Runs after quiet time (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25
+    or 40).
+
+  Nothing here resets when the bot changes agent or login; `dreamModels` stays under the other rules (an agent gone
+  from the computer drops out of it on the bot's next save). The usage brake, the sign-in pause and the rest shown
+  under Dreaming's agent (`resting`) go by the agent dreaming runs on. The terminal UI steps them with `g` (agent: the bot's, then
+  each agent), `d` (the fixed agent's model, else the rule), `e` (under Per agent, the model for the bot's current
+  agent), `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you", and `c` toggles Codync's
+  memory in "This bot". While Codync's memory
+  is off the section says dreaming is off in place of the pickers.
 - **Shared by every bot.** Gemini CLI (`~/.gemini/GEMINI.md`) and Hermes Agent (`~/.hermes/memories`) keep one
   memory for all their sessions that Codync can't turn off (`own_memory::shared`, bot field `harnessMemoryShared`).
   In place of the switch, "This bot" shows "<harness>'s own memory · Shared" with an info button (the host doesn't
@@ -188,16 +280,62 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   them, Codync can't show them, and a harness setting, where there is one (Hermes Agent's `memory.*` flags; Gemini CLI has none), turns them off for every session at once.
   The terminal UI says it in the section's note. Kilo Code and Kiro aren't marked: how far their memory is shared
   isn't confirmed.
-- **The apps** (iPhone, desktop, terminal) show "About you", "This bot", the dream log and Claude Code's notes,
-  read-only: the user changes memory by telling the bot in the chat. Each layer shows its `MEMORY.md` facts with
-  who wrote them (the `memory` method keeps the shape of the earlier entries: one per fact, `state` active), then
-  its notes (the terminal: a Notes section) with description, size and date, marked past a cap; a note opens to
-  read. The dream log shows added lines green and taken-out ones red, beside an info button (the terminal: a short
-  paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing, "Dreaming failed"
-  with when, how many runs in a row and the error. The switches stay: "Use what your bots share" and the harness's
-  own memory. They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev` moves. The
-  apps' edit methods of 2.18 to 2.20 are gone, so the host's `minApp` is 2.21.0
-  ([floor history](../reference/compatibility.md#floor-history)).
+- **The apps** (iPhone, Android, desktop, terminal) show "About you", "This bot", the dream log and Claude Code's
+  notes. Each layer shows its `MEMORY.md` facts with who wrote them (the `memory` method keeps the shape of the
+  earlier entries: one per fact, `state` active; `source`: the message it was learned from, `{text, at, botId,
+  entryId}`, while the chat still has it), then its notes (the terminal: a Notes section) with description, size and
+  date; a note opens to read. The dream log shows added lines green and taken-out ones red, beside an info button
+  (the terminal: a short paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing,
+  "Dreaming failed" with when, how many runs in a row and the error. The switches: in "About you", "Remember things about you"
+  (this bot's, `p` in the terminal) first, then "Use what your bots share"; in "This bot", the harness's own memory
+  and "Codync's memory" beside it, each switch and its note a row of its own; the dream log starts with
+  dreaming's settings (above). They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev`
+  moves.
+- **The user's own edits** (`chat/memory/edit_api.rs`, rules in `codync_mem::files::edit`; since 2.58.3, after the
+  read-only screens of 2.21.0 to 2.58.2). Each fact's row ends in one `⋯` (*More*): *Edit*, *Forget* (confirmed),
+  *Source message* (when it has a `source`) and *Move to a note*; each layer's heading has *Add a line*, *New note*
+  and *Edit MEMORY.md*, and "This bot" *Import from Claude Code* (below); each note's `⋯`: *Edit*, *Rename*,
+  *Delete*, *History* (a version to bring back). The terminal has them as keys: on a fact `a`, `e`, `x`, `o`, `v` and
+  `E` (the layer's whole `MEMORY.md`), `I` import; on a note `n`/`N` new, `e`, `R`, `x`, `h` history. A note's editor has its name (new notes), description, body and its
+  size against 2,000 tokens. The text under a layer reads "Edit it here or tell the bot."; the bot's instructions
+  say the user can edit memory in the app too. The methods, all additive (no `minApp` raise):
+  - `editMemoryLine {botId, shared, old?, new?, to?}`: `new` adds a line, `old` + `new` change it (its list marker
+    kept), `old` alone takes it out, `old` + `to` moves it word for word to the end of note `to` (made when missing,
+    the fact as its description).
+  - `saveMemoryFile {botId, shared, file, base, description, body}` for a note, or `{…, content}` as it is (also
+    `MEMORY.md` whole); `base` is the hash the app read, `null` for a new note (refused when one exists).
+  - `renameMemoryFile {botId, shared, file, to, base}`, `deleteMemoryFile {botId, shared, file, base}` (not
+    `MEMORY.md`), `restoreMemoryFile {botId, shared, file, version}`.
+  - Each answers `{saved: true, file, hash, warnings}` or, when the file changed since the app read it (a bot,
+    dreaming, another device), `{conflict: {file, content, hash}}` with nothing written: the app keeps the user's
+    draft, shows the file as it is now, and saves again over the new `hash`. `memoryFile` adds `description` and
+    `body` (a note without its frontmatter) for the editor.
+  - The user may change anything, but what they bring in passes the checks: hidden characters, prompt links, planted
+    instructions and secrets are refused with the reason; past a cap it saves with `warnings` (`full`: `MEMORY.md`
+    over its layer's cap, dreaming moves detail out; `too_long`: a line past 150 tokens; `file_too_long`: a note past
+    2,000), which the apps show. The user's own edits aren't held to the layer rules (`about_you`, `work_only`),
+    which bind only bots and dreaming; an import only skips notes about the user for a bot without "yours".
+  - Written as author `app` (shown as the user's, "You wrote it"). What an app edit takes out is **forgotten**
+    (`codync_mem::files::settle`, as for what a bot forgets when asked): no bot outside the user's own turn, no
+    routine and no dreaming writes it back; adding it again in the app, or asking a bot in its own chat, brings it
+    back. Unlike a line the user wrote on the computer, a line edited in an app isn't fixed: dreaming may change or
+    take it out later, but only on a quote of the user's from after the edit (`codync_mem::dream::audit`).
+  - Each write is compare-and-swap on the content's hash under the scan lock (`files::write`), so an edit and a
+    bot's or dreaming's write never lose each other; it moves `memoryRev`, the apps fetch again, and each session
+    hears the changed file on its next message. PostHog `memory_edited`.
+- **Import from Claude Code** (`chat/memory/claude_import.rs`): `memoryImportSources {botId}` lists the notes Claude
+  Code keeps for the bot's folder and each of its projects (`~/.claude/projects/<folder with every non-alphanumeric
+  character a dash>/memory/*.md`, its `MEMORY.md` index left out): `{sources: [{folder, topic, memory, notes:
+  [{file, type, description, tokens, as, shared, imported}]}]}`. The apps' sheet groups them by `type` (Feedback,
+  Project, Reference, About you), each checked unless `imported` (came in before) or, while the bot keeps only the work
+  (`rememberingPerson` false), about the user. `importMemory {botId, files: [{folder, file}]}` writes each as a note in Codync's layout:
+  `feedback` → `<topic>/feedback/<name>.md`, `reference` → `<topic>/reference/<name>.md`, `project` →
+  `<topic>/<name>.md` (the bot's own folder: at the top), `user` → `about-you/<name>.md` in "yours", skipped as `about_you` when the bot doesn't
+  use it; the name without Claude Code's `feedback_` prefix, `-2`… when taken; the description kept, the
+  rest of the frontmatter dropped; author `imported`. It answers `{imported: [{file, as, shared}], skipped: [{file,
+  reason}]}` (`secret`, `instruction`, `hidden`, `prompt_link`, `about_you`, `exists`, `unreadable`, `failed`, `not_found`); the
+  hashes brought in are kept in kv `memory.claudeImported.<bot>`, only for the sheet's `imported`: a note picked again
+  comes in again (a note deleted since can be brought back). PostHog `memory_imported`.
 - **Moving the old memory**, once, on the first start of a host that has it: the memory entries of 2.18 to 2.20
   (`codync_mem::legacy`). Each layer's active entries go into its `MEMORY.md` as far as the cap allows (pinned
   first, then the newest), each with who wrote it and its source message; the rest, the archived ones and any too
@@ -286,9 +424,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   that can't keeps its session, and its next new session gets them. An edit to a connector the bot has on restarts
   that one too, once its turn ends, told the conversation so far ([connector credentials](connector-credentials.md)).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,
-  `via: "command"`; never a group's) cancels the running turn as Stop does (a routine's run in the chat too; tasks that
+  `via: "command"`; never a group's) cancels the running turn as Stop does (tasks that
   turn added to the event box are dropped) but keeps the queue: waiting messages and follow-ups run in the new
-  session, waiting routines each in their own, and running threads report into it. A handoff card still in draft is
+  session, and running threads report into it. A handoff card still in draft is
   withdrawn, so no summary of the old conversation is carried in. The chat gets a notice `{"text": "New session",
   "newSession": true}` (`Actor::new_session_line`), which every client draws as a divider (a hairline either side of
   the label; the terminal a `─` rule): the messages above it stay in sight, but the new start is marked at it

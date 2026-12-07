@@ -37,8 +37,12 @@ export function newDraft(): BotDraft {
 /** A saved bot keeps a name; only a new one may go without (the host names it after its first conversations). */
 export const isValid = (d: BotDraft) => d.name.trim() !== ''
 
-/** What the host should get: no stale command unless the agent is custom. */
-export const normalized = (d: BotDraft): BotDraft => (d.backend === 'custom' ? d : { ...d, command: null })
+/**
+ * What the host should get: the typed command only on a custom agent; on the built-in agent the bot already runs
+ * (`saved`), the bot's own command (#786); any other agent, none.
+ */
+export const normalized = (d: BotDraft, saved: Pick<Bot, 'backend' | 'command'> | undefined): BotDraft =>
+  d.backend === 'custom' ? d : { ...d, command: d.backend === saved?.backend ? (saved.command ?? null) : null }
 
 /**
  * Picks an installed agent we know (a registry agent nobody chose is never the default);

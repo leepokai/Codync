@@ -166,7 +166,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             // An outside app's token, when the session brought one (`codync-host mcp network --token`).
             let token = b["mcpToken"].as_str();
-            crate::chat::team::assistant::local_call(hub, &caller, token, str_arg(&b, "name")?, &b["arguments"]).await?
+            // Whether its client takes tasks on this call (the Tasks extension), as its MCP server says.
+            let shape = crate::chat::team::control::tasks::Shape::of(b["tasks"] == true);
+            let (name, args) = (str_arg(&b, "name")?, &b["arguments"]);
+            crate::chat::team::assistant::local_call(hub, &caller, token, name, args, shape).await?
         }
         // The turn tier: a coding agent's hook asks whether letters wait (`codync-host network hook`).
         "networkHook" => {
@@ -431,7 +434,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `taskId`: to the thread of one of the bot's own tasks, where a running turn makes it wait as here.
             if let Some(task) = b["taskId"].as_str() {
                 if !b["replyTo"].is_null() || !b["call"].is_null() {
-                    return Err(work::ThreadRefused::error("unsupported", "a thread takes no quotes or calls".into()));
+                    return Err(work::ThreadRefused::error("unsupported", "a thread takes no quotes or calls"));
                 }
                 let hub = hub.clone();
                 let (bot, task, text, nonce) = (bot.to_owned(), task.to_owned(), text.to_owned(), nonce.to_owned());
@@ -608,7 +611,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession(crate::agent::bot::StartedBy::User))?;
             json!({})
         }
-        "memory" | "memoryFile" => crate::chat::memory::call(hub, method, &b).await?,
+        "memory"
+        | "memoryFile"
+        | "editMemoryLine"
+        | "saveMemoryFile"
+        | "renameMemoryFile"
+        | "deleteMemoryFile"
+        | "restoreMemoryFile"
+        | "memoryImportSources"
+        | "importMemory" => crate::chat::memory::call(hub, method, &b).await?,
         "library" => crate::chat::library::list(hub, str_arg(&b, "botId")?)?,
         "readArtifact" | "renameArtifact" => crate::chat::artifacts::api(hub, method, &b).await?,
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,

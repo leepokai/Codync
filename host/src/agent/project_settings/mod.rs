@@ -73,12 +73,14 @@ pub fn linked(cfg: &BotConfig) -> Option<&str> {
     state(cfg).and_then(|(project, state)| (state == State::On).then_some(project))
 }
 
-/// The login profile (none: the default login) of each place the bot runs Codex: its own agent, a fallback or its
-/// threads'.
+/// The login profile (none: the default login) of each place the bot runs Codex: its own agent, a fallback, its
+/// threads' or dreaming's.
 fn codex_logins(cfg: &BotConfig) -> Vec<Option<&str>> {
     std::iter::once((cfg.backend.as_str(), cfg.login_profile.as_deref()))
         .chain(cfg.fallbacks.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())))
-        .chain(cfg.thread_agent.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())))
+        .chain(
+            cfg.thread_agent.iter().chain(&cfg.dream_agent).map(|f| (f.backend.as_str(), f.login_profile.as_deref())),
+        )
         .filter(|(agent, _)| *agent == "codex")
         .map(|(_, profile)| profile)
         .collect()

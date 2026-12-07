@@ -79,6 +79,19 @@ pub struct Bot {
     pub created_at: i64,
     /// The harness's own memory beside Codync's; `None` where the screen says nothing about it.
     pub harness_memory: Option<OwnMemory>,
+    /// Codync's own memory, which the user may turn off beside the harness's.
+    pub codync_memory: bool,
+    /// Memory keeps what the user says about themselves, not only the work.
+    pub remember_person: bool,
+    /// What the bot keeps about the user, as its switch and its memories make it (`chat::memory::person`).
+    pub remembering_person: bool,
+    /// Dreaming's own agent (`None`: the bot's), its model rule and models per agent, quiet minutes and messages a
+    /// run (`None`: the host's defaults).
+    pub dream_agent: Option<crate::store::Fallback>,
+    pub dream_model_rule: crate::store::DreamModelRule,
+    pub dream_models: BTreeMap<String, String>,
+    pub dream_idle_minutes: Option<u64>,
+    pub dream_batch: Option<u64>,
     /// When Codync summarizes its chat; `None` where it doesn't.
     pub compaction: Option<codync_mem::compaction::Threshold>,
     /// The sizes it may take; `None` until the agent has told its window.
@@ -330,6 +343,14 @@ impl Bot {
                 .as_bool()
                 .map(OwnMemory::Switch)
                 .or_else(|| (v["harnessMemoryShared"] == true).then_some(OwnMemory::Shared)),
+            codync_memory: v["codyncMemory"].as_bool().unwrap_or(true),
+            remember_person: v["rememberPerson"].as_bool().unwrap_or(true),
+            remembering_person: v["rememberingPerson"].as_bool().or(v["rememberPerson"].as_bool()).unwrap_or(true),
+            dream_agent: serde_json::from_value(v["dreamAgent"].clone()).ok().flatten(),
+            dream_model_rule: serde_json::from_value(v["dreamModelRule"].clone()).unwrap_or_default(),
+            dream_models: serde_json::from_value(v["dreamModels"].clone()).unwrap_or_default(),
+            dream_idle_minutes: v["dreamIdleMinutes"].as_u64(),
+            dream_batch: v["dreamBatch"].as_u64(),
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),

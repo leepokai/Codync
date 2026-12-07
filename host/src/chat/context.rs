@@ -237,8 +237,11 @@ and where (files, branch). When you need something only the bot that gave you th
 user meant, a choice within the task), ask it with ask_chat instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
 depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
-publish_artifact. Save what should outlast this task with edit_memory. When the bot that gave you the task asks you \
-a question, answer it in one short message, then go on with your task.";
+publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
+comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
+edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
+and How to apply:), never the task's progress. When the bot that gave you the task asks you a question, answer it in one short message, then go \
+on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "Away from your chat: the user opened this thread to work with you directly. It starts without \
@@ -333,7 +336,14 @@ fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool)
     lines.push(String::new());
     lines.push(codync_mem::compaction::KEEP.to_owned());
     let mut out = lines.join("\n");
-    let memory = if memory { crate::chat::memory::opening(store, &cfg.as_owner()) } else { String::new() };
+    let memory = if memory && crate::chat::memory::on_as_saved(store, cfg) {
+        crate::chat::memory::opening(store, &cfg.as_owner())
+    } else if crate::agent::own_memory::kept(cfg) {
+        // The harness's own memory keeps what this session learns (a thread's too), and the user's choice holds for it.
+        crate::chat::memory::work_only(cfg).unwrap_or_default().to_owned()
+    } else {
+        String::new()
+    };
     if !memory.is_empty() {
         out.push_str("\n\n");
         out.push_str(&memory);
@@ -413,6 +423,13 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     if matches!(source, Source::Routine { .. }) {
         lines.push(String::new());
         lines.push(OTHER_COMPUTERS.to_owned());
+    }
+    // Told the task alone, it still gets the bot's notes by name, its task's project's first: what was learned on
+    // earlier tasks.
+    if !as_bot && crate::chat::memory::on_as_saved(store, cfg) {
+        let task = crate::chat::work::task_folder(store, cfg);
+        lines.push(String::new());
+        lines.push(crate::chat::memory::files::index(store, &cfg.as_owner(), task.as_deref().or(Some(&cfg.cwd))));
     }
     closing(store, cfg, lines, as_bot)
 }
@@ -584,6 +601,37 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_settings_shape_the_bots_memory_section() {
+        let store = store();
+        let mut bot = cfg("Scout", "");
+        assert!(render_bot(&store, &bot, OWN_CHAT).contains("Memory: what you have learned"));
+        bot.remember_person = false;
+        assert!(render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"));
+        bot.remember_person = true;
+        bot.shared_memory = Some(false);
+        assert!(
+            render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"),
+            "what is about the user lives only in the shared memory, which this bot doesn't use"
+        );
+        bot.shared_memory = None;
+        bot.remember_person = false;
+        bot.harness_memory = true;
+        bot.codync_memory = false;
+        let text = render_bot(&store, &bot, OWN_CHAT);
+        assert!(!text.contains("Memory: what you have learned") && !text.contains("\nNotes: "), "{text}");
+        assert!(
+            text.contains("save nothing about them as a person"),
+            "the harness's own memory keeps only the work too: {text}"
+        );
+        bot.remember_person = true;
+        assert!(!render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"));
+        bot.remember_person = false;
+        let text = render_thread(&store, &thread_of(&bot), &Source::Bot);
+        assert!(!text.contains("\nNotes: "), "a thread gets no notes index either: {text}");
+        assert!(text.contains("save nothing about them as a person"), "nor does its harness's own memory: {text}");
+    }
+
+    #[test]
     fn a_thread_on_a_handed_out_task_is_told_the_task_alone() {
         let store = store();
         let text = render_thread(&store, &thread_of(&cfg("Fixer", "Fix bugs")), &Source::Bot);
@@ -593,6 +641,11 @@ mod tests {
         }
         assert!(text.contains("Workspace: you work in /tmp."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
+        assert!(
+            text.contains("\nNotes: one topic each") && text.contains("feedback/"),
+            "the bot's notes by name: {text}"
+        );
+        assert!(!text.contains("Memory: what you have learned"), "not the bot's MEMORY.md: {text}");
     }
 
     #[test]

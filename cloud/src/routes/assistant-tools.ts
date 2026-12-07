@@ -60,7 +60,8 @@ const TOOLS = [
     description:
       "Send a self-contained request to one of the user's Codync bots. It runs in that bot's own chat on the " +
       "user's computer, with the bot's tools, folder and permissions, and this returns as soon as it is queued. " +
-      "The reply comes to your inbox on that computer (check_inbox). To answer a letter from check_inbox, set " +
+      "The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks (the Tasks extension), " +
+      "it gets a task that ends with the bot's reply instead. To answer a letter from check_inbox, set " +
       "replyTo to its id, botId to its from and computer to the computer it waits on.",
     inputSchema: {
       type: "object",
@@ -176,7 +177,8 @@ const WORKER_TOOLS = [
     title: "Start a thread",
     description:
       "Start a coding agent on your message, on one of the user's bots (botId) or without a bot on an agent there (agent). " +
-      "It returns at once: follow it with thread_wait and thread_read. approval: ask (default, every request is an approval " +
+      "It returns at once: follow it with thread_wait and thread_read. If your MCP client handles tasks (the Tasks extension), it " +
+      "gets a task that ends with the thread instead: you needn't call thread_wait. approval: ask (default, every request is an approval " +
       "card on the user's devices), auto (the agent's own auto mode) or full; never more than worker_capabilities allows. " +
       "Approvals are never answered here. Give clientRequestId so a retry never starts a second thread.",
     inputSchema: {
@@ -203,7 +205,9 @@ const WORKER_TOOLS = [
   {
     name: "thread_send",
     title: "Write to a thread",
-    description: "Write to a thread as a message in it: it waits behind a running turn (queue), or steer hands it to that turn now.",
+    description:
+      "Write to a thread as a message in it: it waits behind a running turn (queue), or steer hands it to that turn now. " +
+      "If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
     inputSchema: {
       type: "object",
       properties: { ...THREAD, message: { type: "string" }, mode: { type: "string", enum: ["queue", "steer"] }, clientRequestId: { type: "string" }, accessLimit: LIMIT },
@@ -216,7 +220,8 @@ const WORKER_TOOLS = [
     title: "Wait on a thread",
     description:
       "Wait up to 8 seconds for a thread to change (with cursor) or to end or need the user (without). Returns status, " +
-      "activity, needsYou, the result once it ended, and cursor; on timedOut call it again without a cursor to keep waiting for its end.",
+      "activity, needsYou, the result once it ended, and cursor; on timedOut call it again without a cursor to keep waiting for its end. " +
+      "Not needed for a thread your MCP client follows as a task.",
     inputSchema: {
       type: "object",
       properties: { ...THREAD, timeoutSecs: { type: "integer", minimum: 0, maximum: 8 }, cursor: { type: "string" } },
@@ -282,7 +287,7 @@ const WORKER_TOOLS = [
   {
     name: "routine_run",
     title: "Run a routine",
-    description: "Run one of a bot's routines now (full access only).",
+    description: "Run one of a bot's routines now (full access only). If your MCP client handles tasks, it gets a task that ends with the run.",
     inputSchema: {
       type: "object",
       properties: { botId: { type: "string" }, routineId: { type: "string" }, clientRequestId: { type: "string" }, accessLimit: LIMIT, computer: COMPUTER },
@@ -300,7 +305,7 @@ const WORKER_TOOLS = [
   {
     name: "workflow_run",
     title: "Run a workflow",
-    description: "Start a workflow (full access only).",
+    description: "Start a workflow (full access only). If your MCP client handles tasks, it gets a task that ends with the run.",
     inputSchema: {
       type: "object",
       properties: { workflowId: { type: "string" }, input: { type: "string" }, clientRequestId: { type: "string" }, accessLimit: LIMIT, computer: COMPUTER },

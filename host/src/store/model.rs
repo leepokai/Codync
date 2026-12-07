@@ -181,6 +181,33 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Uses Codync's memory (`chat::memory`): its opening, tools, folders and dreaming. Off only beside the harness's
+    /// own memory (`agent::own_memory::settle`), which then is the bot's only memory; its files stay.
+    #[serde(default = "yes")]
+    pub codync_memory: bool,
+    /// Codync's memory keeps what the user says about themselves (who they are, their people, preferences), not only
+    /// the work (`chat::memory::person`).
+    #[serde(default = "yes")]
+    pub remember_person: bool,
+    /// The agent, login and model dreaming runs on whatever the bot's agent is (`agent::fallback::dreaming`); `None`:
+    /// the bot's own agent and login, on the model `dream_model_rule` picks.
+    #[serde(default)]
+    pub dream_agent: Option<Fallback>,
+    /// Which model of the bot's own agent dreaming runs on, when it follows the bot (`dream_agent` none).
+    #[serde(default, deserialize_with = "or_default")]
+    pub dream_model_rule: DreamModelRule,
+    /// The model dreaming runs on for each agent (`codync_agent::backends::agent_id`) under
+    /// [`DreamModelRule::PerAgent`]; an agent it doesn't name runs the cheapest. Kept under the other rules.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dream_models: BTreeMap<String, String>,
+    /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_idle_minutes: Option<u32>,
+    /// The user's messages that start a dreaming run without waiting for quiet, and the most one run reads;
+    /// `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_batch: Option<u32>,
     /// When Codync summarizes the bot's chat ahead of time (see `agent::bot::compaction`); only for an agent it can
     /// ask to, and the apps show it only there. `null` and values from a newer app read as the default.
     #[serde(default)]
@@ -337,6 +364,17 @@ impl BotConfig {
         self.is_thread() && !self.is_group_chat()
     }
 
+    /// Which chat of its bot this is, for analytics: `group` (its chat in a group), `thread` or `chat` (its own).
+    pub fn chat_kind(&self) -> &'static str {
+        if self.is_group_chat() {
+            "group"
+        } else if self.in_box() {
+            "thread"
+        } else {
+            "chat"
+        }
+    }
+
     /// The bot it is to the user: a thread's bot, else itself.
     pub fn owner(&self) -> &str {
         self.thread_of.as_deref().unwrap_or(&self.id)
@@ -349,15 +387,39 @@ impl BotConfig {
         Self { id: self.owner().to_owned(), thread_of: None, ..self.clone() }
     }
 
-    /// The steps the bot runs besides its own agent: its fallbacks and, with Thread settings on, its threads' agent and theirs.
+    /// The steps the bot runs besides its own agent: its fallbacks, with Thread settings on its threads' agent and theirs,
+    /// and dreaming's own agent.
     pub fn fallback_steps(&self) -> impl Iterator<Item = &Fallback> {
-        self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks)
+        self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks).chain(&self.dream_agent)
     }
 
     /// [`Self::fallback_steps`], to change.
     pub fn fallback_steps_mut(&mut self) -> impl Iterator<Item = &mut Fallback> {
-        self.fallbacks.iter_mut().chain(&mut self.thread_agent).chain(&mut self.thread_fallbacks)
+        self.fallbacks
+            .iter_mut()
+            .chain(&mut self.thread_agent)
+            .chain(&mut self.thread_fallbacks)
+            .chain(&mut self.dream_agent)
     }
+}
+
+/// Which model of the bot's own agent dreaming runs on. `null` and values from a newer app read as the default.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DreamModelRule {
+    /// The bot's own model.
+    Same,
+    /// The agent's cheapest (`codync_agent::models_chain::cheapest_model`), else the bot's own.
+    #[default]
+    Cheapest,
+    /// The one `dream_models` names for the agent, else the cheapest.
+    PerAgent,
+}
+
+fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    value: D,
+) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(value)?).unwrap_or_default())
 }
 
 /// One step of a bot's fallback chain: another agent and the model to use on it.
@@ -397,7 +459,7 @@ fn default_shape() -> String {
     "blob".into()
 }
 
-/// kv key for the agent session of one of a bot's routine runs (`slot`: see `routines::session_slot`).
+/// kv key for the agent session of one of a bot's workflow steps (`slot`: see `workflows::session_slot`).
 pub fn run_session_key(bot_id: &str, slot: &str) -> String {
     format!("lane.session.{bot_id}@{bot_id}/{slot}")
 }
@@ -470,6 +532,17 @@ mod tests {
     fn a_thread_bot_is_known_by_its_id_new_or_from_before_this_release() {
         assert!(is_side_id("thread-1") && is_side_id("task-1") && is_side_id("groupchat-g.b") && !is_side_id("b1"));
         assert_eq!(side_ids("id"), "(id GLOB 'thread-*' OR id GLOB 'task-*' OR id GLOB 'groupchat-*')");
+    }
+
+    #[test]
+    fn a_chat_kind_names_the_bots_own_chat_a_thread_or_a_group_chat() {
+        let kind = |id: &str, thread_of: Option<&str>| {
+            let cfg = serde_json::json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of});
+            serde_json::from_value::<BotConfig>(cfg).expect("a bot").chat_kind()
+        };
+        assert_eq!(kind("b", None), "chat");
+        assert_eq!(kind("thread-1", Some("b")), "thread");
+        assert_eq!(kind("groupchat-g.b", Some("b")), "group");
     }
 
     #[test]

@@ -17,6 +17,8 @@ import kotlinx.serialization.json.*
     val available: Boolean = false, val description: String? = null, val installHint: String = "",
     val signedIn: Boolean? = null, val canInstall: Boolean = false, val curated: Boolean = false,
     val registry: String? = null, val node: String? = null,
+    /** Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); null where it has none. */
+    val cheapest: String? = null,
     /** Its login profiles beside the default one (null from older hosts: the feature hides). */
     val loginProfiles: List<LoginProfile>? = null,
     /** The default login profile: the login the computer already has, as the user named it and who it signs in. */

@@ -73,6 +73,54 @@ fn tool_label(kind: &str) -> &str {
     }
 }
 
+/// Where a labeled call comes from, in the label column: the outside server's name, or the feature a Codync tool
+/// acts on (the terminal's stand-in for the apps' symbol). An icon this build doesn't know reads as its server.
+fn source_label(tool: &serde_json::Value) -> String {
+    use crate::agent::bot::tool_label::ToolIcon as I;
+    let server = || tool["server"].as_str().unwrap_or("mcp").to_owned();
+    let Ok(icon) = serde_json::from_value::<I>(tool["icon"].clone()) else { return server() };
+    let word = match icon {
+        I::Mcp => return server(),
+        I::Task => "task",
+        I::Thread => "thread",
+        I::Bot => "bot",
+        I::Network => "network",
+        I::Memory => "memory",
+        I::Routine => "routine",
+        I::Workflow => "workflow",
+        I::Connector => "connector",
+        I::Login => "login",
+        I::Computer => "computer",
+        I::DevServer => "server",
+        I::Extensions => "apps",
+        I::Fallbacks
+        | I::Decision
+        | I::Question
+        | I::Rename
+        | I::React
+        | I::Message
+        | I::File
+        | I::Artifact
+        | I::Plan
+        | I::Skill => "chat",
+    };
+    word.to_owned()
+}
+
+/// A labeled call's arguments (secrets already hidden by the host), dim under its line: one `name: value` line each
+/// in full, else all on one line. Another call's title already says what it does, so its arguments show only in full.
+fn push_params(out: &mut Vec<Line<'static>>, input: &serde_json::Value, width: usize, full: bool) {
+    let Some(map) = input.as_object().filter(|m| !m.is_empty()) else { return };
+    let rows: Vec<String> =
+        map.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect();
+    let pad = " ".repeat(12);
+    let lines = if full { rows } else { vec![rows.join(" · ")] };
+    for row in lines {
+        let row = row.replace('\n', " ");
+        out.push(Line::from(Span::styled(format!("{pad}{}", truncate(&row, text_rest(width))), theme().dim)));
+    }
+}
+
 fn build_trace(app: &App, b: &Bot, turn: i64, width: usize, full: bool) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = vec![];
     let Some(map) = app.entries.get(&b.id) else { return out };
@@ -98,15 +146,17 @@ fn build_trace(app: &App, b: &Bot, turn: i64, width: usize, full: bool) -> Vec<L
 
 /// A step's lines, a subagent's indented under the call that launched it.
 pub(super) fn push_nested(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, depth: usize, width: usize, full: bool) {
-    let pad = 2 * depth;
     let mut lines = vec![];
-    push_step(&mut lines, app, e, width.saturating_sub(pad), full);
-    out.extend(lines.into_iter().map(|mut line| {
-        if pad > 0 {
-            line.spans.insert(0, Span::raw(" ".repeat(pad)));
-        }
-        line
-    }));
+    push_step(&mut lines, app, e, width.saturating_sub(2 * depth), full);
+    out.extend(lines.into_iter().map(|line| nested_line(line, depth)));
+}
+
+/// `line` indented as a step `depth` calls deep.
+fn nested_line(mut line: Line<'static>, depth: usize) -> Line<'static> {
+    if depth > 0 {
+        line.spans.insert(0, Span::raw(" ".repeat(2 * depth)));
+    }
+    line
 }
 
 /// One entry's lines: a glyph, its kind and text. `full` shows a tool's whole diff and output,
@@ -114,11 +164,7 @@ pub(super) fn push_nested(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, de
 pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, full: bool) {
     let t = theme();
     match e.kind {
-        Kind::User => out.push(Line::from(vec![
-            Span::styled(" › ", t.dim),
-            label("you"),
-            Span::styled(truncate(&user_line(e), text_rest(width)), t.text),
-        ])),
+        Kind::User => out.push(user_step(e, width, |text| vec![Span::styled(text, t.text)])),
         Kind::Thought | Kind::Agent => push_text(out, e, width, full),
         Kind::Tool => push_tool(out, app, e, width, full),
         Kind::Plan => push_plan(out, e, width),
@@ -140,7 +186,10 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
                 Span::styled(" ◆ ", t.amber),
                 label("asked"),
                 Span::styled(
-                    truncate(e.data["title"].as_str().unwrap_or_default(), text_rest(width).saturating_sub(12)),
+                    truncate(
+                        &tr(super::permission::tool_title(&e.data).unwrap_or_default()),
+                        text_rest(width).saturating_sub(12),
+                    ),
                     t.text,
                 ),
                 Span::styled(format!("  {st}"), t.dim),
@@ -152,6 +201,26 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
         ])),
         Kind::Other => {}
     }
+}
+
+/// A message of the user's: a step's line, its text (cut to `width`) in the spans `spans_of` makes of it.
+fn user_step(e: &Entry, width: usize, spans_of: impl FnOnce(String) -> Vec<Span<'static>>) -> Line<'static> {
+    let text = truncate(&user_line(e), text_rest(width));
+    Line::from([Span::styled(" › ", theme().dim), label("you")].into_iter().chain(spans_of(text)).collect::<Vec<_>>())
+}
+
+/// A message of the user's in one of `bot`'s threads, `depth` calls deep: a step's line, the commands it named standing
+/// out as the apps' capsules do in a thread's bubble.
+pub(super) fn thread_user_step(app: &App, bot: &Bot, e: &Entry, depth: usize, width: usize) -> Line<'static> {
+    let t = theme();
+    let line = user_step(e, width.saturating_sub(2 * depth), |text| {
+        let pieces = app.thread_capsule_pieces(bot, &text, crate::market::Words::of(&e.data));
+        pieces
+            .into_iter()
+            .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
+            .collect()
+    });
+    nested_line(line, depth)
 }
 
 /// A step's kind, padded to the text column.
@@ -196,14 +265,20 @@ fn push_tool(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         Some("failed") => ("×".to_owned(), t.red),
         _ => (spin(app).to_owned(), t.secondary),
     };
-    let kind = tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned();
-    let title = e.data["title"].as_str().unwrap_or("Tool");
-    let title = if title == "Tool" { tr("Tool") } else { title.into() };
+    let tool = &e.data["tool"];
+    let kind = match tool["title"].as_str() {
+        Some(_) => source_label(tool),
+        None => tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned(),
+    };
+    let title = tr(super::permission::tool_title(&e.data).unwrap_or("Tool"));
     out.push(Line::from(vec![
         Span::styled(format!(" {g} "), gs),
         label(&kind),
         Span::styled(truncate(&title, text_rest(width)), t.text),
     ]));
+    if full || tool.is_object() {
+        push_params(out, &e.data["input"], width, full);
+    }
     if let Some(line) = subagent_line(&e.data) {
         out.push(Line::from(Span::styled(format!("{}{}", " ".repeat(12), truncate(&line, text_rest(width))), t.dim)));
     }

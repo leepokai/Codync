@@ -525,13 +525,14 @@ fn member_prompt(
     }
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
-         user, with your instructions, memory and tools. The room sees what you send with send_message, or your \
-         final reply when you send nothing. Keep it short and conversational. After this round, only the \
+         user, with your instructions, memory and tools. The room sees what you send with send_message and \
+         send_file and the artifacts you publish, or your final reply when you send nothing. Keep it short and conversational. After this round, only the \
          participants someone @-mentions answer again: @-mention another participant when you need their \
          answer or action, and only then. If you have nothing new worth adding, reply exactly \"{PASS}\". Never \
          reveal private one-on-one context. Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
-         nothing to add, a reaction and \"{PASS}\" agrees without a message."
+         nothing to add, a reaction and \"{PASS}\" agrees without a message. A line starts with its message's \
+         [id]: reply_to takes it to quote that message."
     ));
     out.push(String::new());
 
@@ -574,7 +575,12 @@ fn member_prompt(
     Ok(out.join("\n"))
 }
 
+/// A room line, led by its message's id (`[<id>]`), which `send_message` and `send_file` take as `reply_to`.
 fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
+    format!("[{}] {}", e.id, said(hub, group, e, me))
+}
+
+fn said(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
     let text = e.data["text"].as_str().unwrap_or_default();
     let reacted = crate::chat::reactions::describe(hub, e);
     if e.kind == EntryKind::User.as_str() {

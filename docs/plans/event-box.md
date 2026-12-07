@@ -227,9 +227,8 @@ from the text below:
 - **Wire**: `work[].source = {kind: routine | request, id?}`, absent on the bot's own task. `id` is the routine's
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
-- **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
-  requests to the box is its own change.
+- **A bot with computer use or Manage the team on** takes its routine runs and requests in its box too (built
+  2026-12): its threads have both servers, under the computer and team locks.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a
@@ -237,7 +236,7 @@ from the text below:
 - **`retryWork`** on a routine's task runs the routine again (a new run, a new task, the old row gone); on a
   request's it is refused. **`stopWork` / `dropWork`** cancel the run or the request. `workFirst` is as for any task.
 - **Stop in the chat** stops neither: they are the box's now.
-- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat does: no
+- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat did: no
   fork and no chat so far, so it costs and sees what it did before (corrected after stage 3 first forked it). A
   request starts like any task.
 - **A request answered with exactly `(pass)`** gives the asking bot those words, as a turn in the chat did.
@@ -290,8 +289,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   box rows, with the rows' own actions. No `Free` rows, Later, Routines or Recent there. A row that needs you opens
   its thread, where its card waits (one without a thread: the chat at its card; terminal: the chat with that card
   picked); the sheet closes when nothing is live or waiting.
-  Terminal: `E` from the roster (listed in the keys sheet only while there is work; with none it says `No
-  work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
+  Terminal: `E` from the roster (listed in the keys sheet only while there is work, an open plan counting, shown
+  as `Planning`; with none it says `No work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
 - **5.** The `Work · <title>` line is on a thread's choice card, file message, voice note and artifact
   card as on its permission card. A thread's choice card has no **Something else** row: only a press answers it.

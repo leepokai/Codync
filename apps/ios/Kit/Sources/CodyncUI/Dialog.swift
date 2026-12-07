@@ -38,12 +38,13 @@ public extension View {
     /// A centered card over a dimmed screen with the actions and Cancel:
     /// the replacement for `confirmationDialog` and `alert`. A `field` sits above the actions;
     /// Return in it runs the first action.
-    /// Set `inPlace` only at the navigation root to keep underlying glass unchanged.
+    /// Set `inPlace` only at the navigation root to keep underlying glass unchanged. `onCancel` runs when it closes
+    /// without an action (Cancel, or a tap on the dim).
     func codyncDialog(_ title: String, isPresented: Binding<Bool>, message: String? = nil, field: DialogField? = nil,
-                      cancel: String? = "Cancel", inPlace: Bool = false,
+                      cancel: String? = "Cancel", inPlace: Bool = false, onCancel: (() -> Void)? = nil,
                       actions: @escaping () -> [DialogAction]) -> some View {
         modifier(CodyncDialog(title: title, message: message, field: field, cancel: cancel, inPlace: inPlace,
-                              isPresented: isPresented, actions: actions))
+                              onCancel: onCancel, isPresented: isPresented, actions: actions))
     }
 }
 
@@ -54,6 +55,7 @@ private struct CodyncDialog: ViewModifier {
     let cancel: String?
     /// Use only above the navigation container so the scrim also covers its toolbar.
     let inPlace: Bool
+    let onCancel: (() -> Void)?
     @Binding var isPresented: Bool
     let actions: () -> [DialogAction]
     /// Counts the dismissals: each opening of the in-place card is a fresh card, so one that closed
@@ -68,7 +70,8 @@ private struct CodyncDialog: ViewModifier {
                 .accessibilityHidden(isPresented)
                 .overlay {
                     if isPresented {
-                        DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions()) {
+                        DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions(),
+                                   onCancel: onCancel) {
                             isPresented = false
                             opening += 1
                         }
@@ -86,7 +89,8 @@ private struct CodyncDialog: ViewModifier {
                 .animation(Motion.reduced(Motion.fade, reduceMotion), value: isPresented)
         } else {
             content.codyncOverlay(isPresented: $isPresented) { close in
-                DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions(), dismiss: close)
+                DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions(),
+                           onCancel: onCancel, dismiss: close)
             }
         }
     }
@@ -98,6 +102,7 @@ private struct DialogCard: View {
     let field: DialogField?
     let cancel: String?
     let actions: [DialogAction]
+    let onCancel: (() -> Void)?
     let dismiss: () -> Void
     @FocusState private var typing: Bool
     /// Set once the card begins to close: a second tap or Return during the fade runs nothing.
@@ -106,7 +111,7 @@ private struct DialogCard: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture { if cancel != nil { close() } }
+                .onTapGesture { if cancel != nil { cancelled() } }
             VStack(spacing: 14) {
                 VStack(spacing: 6) {
                     Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
@@ -131,7 +136,7 @@ private struct DialogCard: View {
                 }
                 DialogButtons(cancelFirst: cancel != nil) {
                     if let cancel {
-                        Button(action: close) { Text(L10n.tr(cancel)).frame(maxWidth: .infinity) }
+                        Button(action: cancelled) { Text(L10n.tr(cancel)).frame(maxWidth: .infinity) }
                             .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
                             .keyboardShortcut(.cancelAction)
                     }
@@ -156,6 +161,12 @@ private struct DialogCard: View {
         // One modal container: on the bare stack the trait lands on every element and only the last (Cancel) stays reachable.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private func cancelled() {
+        guard !closed else { return }
+        close()
+        onCancel?()
     }
 
     private func close() {

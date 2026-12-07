@@ -55,6 +55,8 @@ enum Answer {
     Changes,
     /// The plan was saved again: the card named an older version.
     Superseded,
+    /// The plan thread was stopped.
+    Stopped,
 }
 
 /// How work started (`plan_work_started`'s `via`).
@@ -228,11 +230,21 @@ fn captured(hub: &Hub, outcome: Answer) {
 
 /// A new save of plan `task_id` ends its open start card `card`, which named the version before.
 pub(super) fn supersede(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Superseded);
+}
+
+/// Plan `task_id` was stopped: its open start card `card` ends, so no work starts from it.
+pub fn stopped(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Stopped);
+}
+
+/// Plan `task_id`'s start card `card` ends unanswered, if it is still open (`outcome`: why).
+fn expire(hub: &Hub, bot: &str, task_id: &str, card: &str, outcome: Answer) {
     if let Some(card) =
         hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
     {
         close(hub, bot, task_id, &card, None);
-        captured(hub, Answer::Superseded);
+        captured(hub, outcome);
     }
 }
 

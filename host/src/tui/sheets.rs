@@ -16,6 +16,7 @@ mod gear_view;
 mod library_view;
 mod login_keys_view;
 mod market_view;
+mod memory_import_view;
 mod memory_view;
 pub use all_work_view::draw as all_work;
 pub use computer_view::draw as computer;

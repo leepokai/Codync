@@ -103,10 +103,7 @@ public struct ChatView: View {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { reportFind(found: !matches.isEmpty) }
         }
-        // The computer's skills, which a skill's chip names (the box's and a sent bubble's), once it is reachable.
-        .task(id: model.connection == .online) {
-            if model.connection == .online, model.installedSkills.isEmpty { await model.refreshPlugins() }
-        }
+        .readsInstalledSkills()
     }
 
     // MARK: find

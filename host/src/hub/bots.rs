@@ -14,6 +14,8 @@ impl Hub {
     fn settle_config(&self, cfg: &mut BotConfig, before: Option<&BotConfig>) -> Result<()> {
         crate::agent::login_profiles::settle(&self.store, cfg)?;
         crate::agent::fallback::tidy(cfg);
+        // A model picked for an agent the computer no longer has: nothing in the apps could clear it.
+        cfg.dream_models.retain(|agent, _| codync_agent::backends::is_known(agent));
         cfg.section = sections::normalize_section(cfg.section.as_deref())?;
         projects::settle(cfg, before)?;
         // ponytail: validated under the lock, so a workspace folder on a hung network share (its `is_dir`)
@@ -51,6 +53,8 @@ impl Hub {
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
+            // Codync's memory goes off only beside the harness's own, as an edit settles it (`own_memory::settle`).
+            cfg.codync_memory |= !crate::agent::own_memory::kept(&cfg);
             check()?;
             // Closed to cloud assistants right before its row is saved: a refused rule (a full table) refuses the
             // bot, instead of leaving it saved live without its actor (#715).
@@ -125,12 +129,21 @@ impl Hub {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
                 crate::chat::memory::shared_switched(self, &cfg);
             }
+            if crate::chat::memory::person(&cfg) != crate::chat::memory::person(&before) {
+                crate::chat::memory::person_switched(self, &cfg);
+            }
+            if crate::chat::memory::on(&cfg) != crate::chat::memory::on(&before) {
+                crate::chat::memory::codync_switched(self, &cfg);
+            }
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
                 || cfg.compaction != before.compaction
+                || cfg.harness_memory != before.harness_memory
+                || cfg.codync_memory != before.codync_memory
+                || cfg.remember_person != before.remember_person
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {

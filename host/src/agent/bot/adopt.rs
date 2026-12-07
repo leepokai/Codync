@@ -174,8 +174,6 @@ impl Actor {
     async fn leave_turn(&mut self) -> Result<(), Unkept> {
         let tie = if !self.resumes() {
             Some(Tie::NotResumable)
-        } else if self.active_routine.is_some() {
-            Some(Tie::Request)
         } else if self.compacting.is_some() {
             Some(Tie::Compaction)
         } else if self.agent_turn.is_some() {
@@ -211,12 +209,7 @@ impl Actor {
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
         if !self.perms.is_empty() || !self.asked.is_empty() {
             Some(Tie::Card)
-        } else if self.active_request.is_some()
-            || self.active_group.is_some()
-            || self.active_routine.is_some()
-            || self.active_workflow.is_some()
-            || self.routine_completion.is_some()
-        {
+        } else if self.active_group.is_some() || self.active_workflow.is_some() {
             Some(Tie::Request)
         } else if self.compacting.is_some() {
             Some(Tie::Compaction)

@@ -50,15 +50,15 @@ pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
-pub use sources::{access_of, add_request, add_routine, add_thread, boxed, routines_changed, source_of};
+pub use sources::{access_of, add_request, add_routine, add_thread, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, FromGroup, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
-    working_threads,
+    Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
+    wire, working_threads,
 };
-pub use tasks::{thread_of_task, thread_works};
+pub use tasks::{task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
@@ -132,10 +132,33 @@ pub enum Outcome {
     Stopped,
 }
 
+/// A turn's session setup ran into its time limit (a routine run's or a workflow step's).
+#[derive(Debug)]
+pub struct SetupTimedOut;
+
+impl std::fmt::Display for SetupTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("session setup ran past its time limit")
+    }
+}
+
+impl std::error::Error for SetupTimedOut {}
+
 impl Outcome {
     /// Its thread's turn never began, for `error`.
     pub fn not_started(error: &anyhow::Error) -> Self {
         Self::Failed(Failure::Start, format!("{NOT_STARTED}{error:#}"))
+    }
+
+    /// A routine run went past its time limit.
+    pub fn timed_out() -> Self {
+        Self::Failed(Failure::TimedOut, crate::routines::TIMED_OUT.into())
+    }
+
+    /// Its thread's turn couldn't start, for `error`: setup cut off by the time limit ([`SetupTimedOut`]) ends it as
+    /// timed out, as the box's own timer (`sources::watch`) does, so the run ends the same whichever fires first.
+    pub fn start_failed(error: &anyhow::Error) -> Self {
+        if error.is::<SetupTimedOut>() { Self::timed_out() } else { Self::not_started(error) }
     }
 
     /// The host couldn't give the task to its thread, for `error`: to the user, it could not start either.
@@ -239,11 +262,14 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
     thread.compaction = cfg.compaction;
+    thread.harness_memory = cfg.harness_memory;
+    thread.codync_memory = cfg.codync_memory;
+    thread.remember_person = cfg.remember_person;
     let approval = tasks::approval_of(cfg, tasks, thread);
     thread.mode = approval.mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, compaction or mode changed: its threads fall back the same way
+/// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
 /// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
@@ -352,6 +378,11 @@ pub fn card_actor(card: &Entry) -> String {
 /// The task thread `cfg` works on.
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
+}
+
+/// The project folder the task of thread `cfg` was set to work in, when it names one.
+pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
+    task_of(store, cfg)?.setup.cwd
 }
 
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).
@@ -710,6 +741,11 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         "source": task.source.kind(), "worktree": task.worktree.is_some(),
         "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(), "fromGroup": task.chat.group().is_some(),
     });
+    // A plan whose turn ended with no work started from it stays open (`planOpen`); a plan ended done without it is
+    // the bug of a plan thread moving to Done before the user started it.
+    if plan::is_open(task) {
+        properties["planOpen"] = true.into();
+    }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
     }
@@ -800,7 +836,8 @@ pub fn forget(hub: &Hub, bot: &str) {
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
-        let old = |i: &Task| i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        // An open plan stays until the user starts work from it or ends it.
+        let old = |i: &Task| !plan::is_open(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
         if !tasks.iter().any(old) {
             return Ok(());
         }
@@ -996,6 +1033,22 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_threads_memory_switches_follow_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { harness_memory: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let off = BotConfig { codync_memory: false, remember_person: false, ..cfg };
+        hub.store.save_bot(&off).expect("saved");
+        bot_changed(&hub, &off);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert!(!crate::chat::memory::on(&row), "Codync's memory went off for the thread too");
+        assert!(!row.remember_person);
     }
 
     #[test]
@@ -1196,6 +1249,23 @@ mod tests {
         assert_eq!((told["error"].as_str(), told.get("agent")), (Some("start"), None), "no thread, no agent");
         let unstarted = Task { started_at: None, ..never };
         assert_eq!(finished_properties(&unstarted, None).get("waitedMs"), None, "it never started");
+    }
+
+    #[test]
+    fn setup_cut_off_by_the_time_limit_ends_as_timed_out_not_as_a_start_failure() {
+        let ended = |error: anyhow::Error| match Outcome::start_failed(&error) {
+            Outcome::Failed(failure, why) => (failure, why),
+            _ => panic!("a turn that couldn't start fails"),
+        };
+        let timed_out = (Failure::TimedOut, crate::routines::TIMED_OUT.to_owned());
+        assert_eq!(ended(anyhow::Error::new(SetupTimedOut)), timed_out);
+        assert_eq!(
+            ended(anyhow::Error::new(SetupTimedOut).context("starting the turn")),
+            timed_out,
+            "under context too"
+        );
+        let other = ended(anyhow!("agent process exited"));
+        assert_eq!(other, (Failure::Start, "it could not start: agent process exited".to_owned()));
     }
 
     #[test]

@@ -107,7 +107,7 @@ A working folder isn't a sandbox: the bot can reach whatever its agent's own per
 Before this version a bot could live in a project folder. The first time Codync starts on a computer after the update, each such bot moves to its own folder:
 
 - The project becomes its first project, its default, so threads still work there.
-- Its routines keep running in the project, each run in a thread of its own. A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat instead, in its own folder.
+- Its routines keep running in the project, each run in a thread of its own.
 - Your next message carries a summary of the conversation, so the bot picks up where you left off in its new folder.
 - It uses **Use what your bots share** like every other bot (see [Memory](/docs/memory#two-layers)). An earlier version turned it off at the move; this version turns it back on once, even where you had turned it off yourself since. To keep it off, turn it off again under **About you** on the bot's **Memory** tab. The files you had sent it move into its own folder.
 - Nothing in the project changes, and a thread that was already working there finishes in it.
@@ -194,7 +194,7 @@ What the agent already has — its own skills, connectors, rules and plugins —
 
 ## Memory and routines
 
-Each bot keeps a long-term memory across sessions, which you can read on its **Memory** tab. See [Memory](/docs/memory). Routines, which run a bot on a schedule or from a webhook, are on its **Details** tab, with its work away from the chat. See [Routines](/docs/routines).
+Each bot keeps a long-term memory across sessions, which you can read and edit on its **Memory** tab. See [Memory](/docs/memory). Routines, which run a bot on a schedule or from a webhook, are on its **Details** tab, with its work away from the chat. See [Routines](/docs/routines).
 
 ## Organizing your bots
 

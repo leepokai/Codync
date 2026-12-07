@@ -403,6 +403,7 @@ Host → DO：
 | `hooks` | `hooks`：`[{"id","key","enabled"}]`（完整集合，≤ 1000） | 取代 DO 存的 webhook 集合（§7.8）；格式錯誤 → `{"t":"error","code":"badHooks"}` 且保留舊集合。成功 → `{"t":"hooks.ok","n"}` |
 | `hook.ack` | `seq`, `ok`（bool）, `retry`（bool）, `code` | `ok` 或 `retry:false` → 刪除；`retry:true` → 退回 queued，`not_before = now + min(30 s·2^attempts, 15 min)` |
 | `assistant.result` | `id`, `ok`（bool）, `result` 或 `error` | 回答同 `id` 的 `assistant.call`（§7.9）；沒有等待中的 `id` 就忽略 |
+| `assistant.task` | `sub`, `task`（MCP DetailedTask） | 轉給 tag 為 `sub:<sub>` 的 listen socket（§7.9）；沒有就忽略 |
 | `ping` | — | auto-response |
 
 DO → Host：
@@ -414,7 +415,7 @@ DO → Host：
 | `close` | `link`（device 斷線） |
 | `mbox.item` | `seq`, `from`（dk）, `nonce`（clientNonce）, `d`（blob b64url）, `exp` |
 | `hook.item` | `seq`, `hook`（routine id）, `delivery`, `headers`（白名單，小寫名）, `body`（b64url）, `at` |
-| `assistant.call` | `id`, `user`（Clerk user id）, `client`（OAuth client id，可能沒有）, `address`、`label`（帳號給這個助理 app 的地址與名稱，舊 Cloudflare Worker 沒有）, `tool`（`list_bots`／`message_bot`／`check_inbox`／`read_replies`，或 [MCP access](../features/mcp-access.md) 的 worker 工具）, `args`（§7.9） |
+| `assistant.call` | `id`, `user`（Clerk user id）, `client`（OAuth client id，可能沒有）, `address`、`label`（帳號給這個助理 app 的地址與名稱，舊 Cloudflare Worker 沒有）, `tool`（`list_bots`／`message_bot`／`check_inbox`／`read_replies`，或 [MCP access](../features/mcp-access.md) 的 worker 工具與 `tasks_*`）, `args`, `tasks`（client 宣告了 Tasks extension，§7.9） |
 | `hooks.ok` | `n` |
 | `cloud.changed` | —（Cloudflare Worker 通知：請立刻拉 `/v1/host/state`） |
 | `acl.ok` / `error` | 見上 |
@@ -495,6 +496,8 @@ Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unautho
 - **Worker 工具**：`worker_capabilities`、`thread_*`、`routine_*`、`workflow_*`（[MCP access](../features/mcp-access.md)）。Host 以 cloud assistant principal 執行：等級是電腦 access rules 裡這個助理的 `cloud:` row（開啟 cloud assistants 後預設 Auto，[access rules](../features/codync-network.md#access-rules)），逐個 bot 查，永遠不回答 approval。`thread_wait` 最多 8 秒（DO 10 秒逾時之內）。舊 host 回 `unknown tool`，Cloudflare Worker 改寫成「請更新 <電腦> 上的 Codync」。列表類工具在沒指定 `computer` 時問每一台在線的電腦。
 - **DO**：`POST /internal/assistant {user, client, address, label, tool, args}` → host 不在線 `503 {"ok":false,"code":"offline"}`；否則送 `assistant.call`，在 request 存活期間等同 `id` 的 `assistant.result`，最多 10 秒（逾時 `{"ok":false,"code":"timeout"}`，舊 host 會忽略這個訊息）。host 斷線時等待中的呼叫一律 `offline`。只在 request 存活時佔用 DO，不排隊、不存任何內容。
 - **Host**（`chat::team::assistant`）：預設關閉，`setAssistants`（loopback only：桌面 app 與 TUI 的 Cloud assistants 開關，或 `codync-host cloud --assistants on|off`）才開，且電腦不在 Codync 帳號裡時拒絕打開（這條連線還沒有成功的 state pull 時回「帳號還不知道」；關永遠可以），state pull 回 `owner: null` 時自動關掉，下次加入的帳號要重新同意；`user` 必須等於 host 的 owner（`/v1/host/state`）；private relay 上不處理。沒帶 `client`／`address`／`label` 的呼叫（比 host 舊的 Cloudflare Worker）一律拒絕。`message_bot` 走一般 bot request（`Back::Assistant`），回覆變成這個助理在這台電腦上信箱裡的一封信（`network_mail`，key `cloud:<clientId>`，從 bot 的地址寄出，`replyTo` 是 request id，`status` 為 `completed`／`failed`／`cancelled`），用 `check_inbox` 讀；記憶體裡只留執行中的 request（每個助理同時最多 16 則）。信放在 host 磁碟上（明文，每個助理每台最多 100 封，未讀 30 天），讀到的信要等下一次讀帶回它的 `cursor`（沒帶 cursor 的那次讀則由下一次讀確認）才刪；沒確認的再送一次（`again`），一天後刪除。這台的 bot 與 session 永遠可以寫信給 `chatgpt@cloud`（不是設定，與開關無關），信只留在這台，不跨電腦。`read_replies` 是過時的別名：執行中的 request 加上回覆信。每個結果帶 `you` 與這台的 `unread`。access rules 裡 `deny` 的 bot（`reachableByAssistants` 關掉即 `cloud:* → <bot> deny`）不列出、不收；`read` 只列不收；其餘等級讓 bot 的 turn 在該 ceiling 下執行。`list_bots` 也列同一 network 裡其他電腦提供的 bot（`reviewer@laptop`）；對它們的 `message_bot` 是一封由 `cloud-assistant@<這台>` 寄出的 codync-network 信，結果一樣變成信箱裡的一封信。信帶 `meta.cloud`（助理的 client id 與地址）；收信的電腦取它自己的 `cloud:` rows（所以它也要在帳號裡）與對寄件電腦的 row 中較嚴的那個。Host 在 relay session 外另起 task 回答 `assistant.call`（第一次列出時可能要等其他電腦最多 5 秒），不會卡住同一條連線上的裝置訊息。
+- **Tasks（MCP Tasks extension）**：client 在某次呼叫的 `_meta` 宣告 `io.modelcontextprotocol/tasks` 時，Cloudflare Worker 在 `assistant.call` 帶 `tasks: true`，host 對會繼續執行的工作回 `CreateTaskResult`；Cloudflare Worker 把 `taskId` 改成 `<computerId>.<hostId>`。`tasks/get`／`tasks/update`／`tasks/cancel` 拆開 id 後以 `tasks_get`／`tasks_update`／`tasks_cancel` 工具問那台電腦。未宣告 → `-32021`。詳見 [MCP access: tasks](../features/mcp-access.md#tasks)。
+- **Listen（`subscriptions/listen`）**：回應是 SSE stream（`text/event-stream`），先 `notifications/subscriptions/acknowledged`，再每次變化一則 `notifications/tasks`，全部結束時送 result 並關閉。每台相關電腦：Cloudflare Worker 以 WebSocket 連 DO `/internal/listen?sub=<id>`（DO 用 `acceptWebSocket`，tag `listen` 與 `sub:<id>`，所以仍可 hibernate，最多 32 條），再呼叫 `tasks_listen {sub, tasks}`。Host 記住這個 listen 3 分鐘，任務變化時在 relay 連線送 `{"t":"assistant.task","sub","task"}`，DO 轉給 tag 為 `sub:<id>` 的 socket。Cloudflare Worker 每 60 秒續約一次，每 25 秒送 SSE 註解與 WS ping（auto-response，不喚醒 DO）。Stream 期間 Worker 不耗 CPU，Workers 對連著的 HTTP request 沒有時長上限。
 - **信任邊界**：和 §7.8 一樣，雲端以 HTTPS 解開並看得到這些呼叫與回覆的明文，不是 §6 的端對端加密。因此要電腦本機同意（開關）才放行，雲端無法自行替電腦打開；App 與文件都需明講。
 
 ---

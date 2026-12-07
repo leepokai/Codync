@@ -92,7 +92,8 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
                 else -> Spinner(20.dp)
             }
         }
-        // No card (a group chat or another bot's request published it): nothing a message could reply to.
+        // No card (another bot's request published it): nothing a message could reply to. A card in another chat of the
+        // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
         val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
         if (quote != null) MessageComposer(bot, state, store, onCall = null, replyTo = quote, about = title, draftKey = artifactDraftKey(bot.id, open.id))
     }

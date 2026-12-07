@@ -1,34 +1,83 @@
 import CodyncKit
 import SwiftUI
 
-/// One layer's long-form notes, under its entries: name, description, size and date, marked past a cap. Read-only:
-/// the bot writes them.
+/// One layer's long-form notes, under its entries: name, description, size and date, marked past a cap. A note opens
+/// to read; its `⋯` edits, renames, deletes it or brings back a version.
 struct MemoryFilesList: View {
     let memory: MemoryStore
     let files: MemoryFiles
     let shared: Bool
-    @State private var open: MemoryFileTarget?
+    @State private var open: Sheet?
+    @State private var deleting: MemoryFile?
     @Environment(\.noteLines) private var noteLines
+    @Environment(BotStore.self) private var host
+
+    /// What a note's row opens.
+    enum Sheet: Identifiable {
+        case read(String), edit(String), rename(MemoryFile), history(String)
+
+        var id: String {
+            switch self {
+            case .read(let name): "read-\(name)"
+            case .edit(let name): "edit-\(name)"
+            case .rename(let file): "rename-\(file.name)"
+            case .history(let name): "history-\(name)"
+            }
+        }
+    }
 
     var body: some View {
         let live = (shared ? files.yours : files.bot).files.filter { !$0.deleted }
         Text(L10n.tr("Notes")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)
-            .codyncSheet(item: $open) { target in MemoryFileView(memory: memory, target: target) }
+            .codyncSheet(item: $open) { sheet in content(sheet) }
+            .codyncDialog("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                          message: "No bot or dreaming will write it back.") {
+                [DialogAction("Delete", destructive: true) {
+                    if let file = deleting { memory.editInPlace(.delete(file: file.name, base: file.hash), shared: shared) }
+                }]
+            }
         if live.isEmpty {
             Text(L10n.tr("Longer notes, one topic each. The bot reads one when its topic comes up."))
                 .font(.footnote).foregroundStyle(Palette.tertiary)
-        } else if live.count > files.folderCap {
-            Text(L10n.tr("\(live.count) notes, over the \(files.folderCap)-note cap. Ask the bot to merge some."))
-                .font(.footnote).foregroundStyle(Palette.attention)
         }
         ForEach(live) { file in row(file, cap: files.cap) }
     }
 
+    @ViewBuilder private func content(_ sheet: Sheet) -> some View {
+        switch sheet {
+        case .read(let name): MemoryFileView(memory: memory, target: MemoryFileTarget(name: name, shared: shared))
+        case .edit(let name): MemoryNoteEditor(memory: memory, mode: .note(name), shared: shared)
+        case .rename(let file):
+            RenameSheet("Rename", prompt: "topic/name.md", name: file.name) { to in
+                try await memory.editFromSheet(.rename(file: file.name, to: to, base: file.hash), shared: shared)
+            }
+        case .history(let name): MemoryHistoryView(memory: memory, file: name, shared: shared)
+        }
+    }
+
+    private func menu(_ file: MemoryFile) -> [MenuItem] {
+        let show = { (sheet: Sheet) in withAnimation(Motion.layout) { open = sheet } }
+        return [
+            MenuItem("Edit", icon: "pencil") { show(.edit(file.name)) },
+            MenuItem("Rename", icon: "character.cursor.ibeam") { show(.rename(file)) },
+            MenuItem("History", icon: "clock.arrow.circlepath") { show(.history(file.name)) },
+            MenuItem("Delete", icon: "trash", destructive: true, divider: true) { withAnimation(Motion.layout) { deleting = file } },
+        ]
+    }
+
     private func row(_ file: MemoryFile, cap: Int) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            link(file, cap: cap)
+            if host.editsMemory { MemoryMoreMenu { menu(file) } }
+        }
+        .contextActions { host.editsMemory ? menu(file) : [] }
+    }
+
+    private func link(_ file: MemoryFile, cap: Int) -> some View {
         Button {
-            withAnimation(Motion.layout) { open = MemoryFileTarget(name: file.name, shared: shared) }
+            withAnimation(Motion.layout) { open = .read(file.name) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Label(file.name, systemImage: "doc.text")

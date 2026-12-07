@@ -227,8 +227,12 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         val row = rows.next()
         val oversized = row.chars > PER_MESSAGE_CHARS
         // A card the window holds whole is an ordinary row and takes the ordinary path. One it cannot hold whole would
-        // be stubbed there, losing `connectionRequest` and with it Sign in, so it is kept as the card wherever it sits.
-        if (oversized && keepSignIn(row)) continue
+        // be stubbed there, losing `connectionRequest` and with it Sign in, so it is decided here instead: kept as the
+        // card, or left out when its own slice is spent. Never a stub with no Sign in on it.
+        if (oversized && row.namesSignIn()) {
+            keepSignIn(row)
+            continue
+        }
         if (!pastEdge && !oversized && !row.routingAmbiguous && row.chars <= budget - bytes) {
             // A malformed stored row must not abort the whole snapshot: keep what its head identifies as a stub.
             val read = try {
@@ -326,8 +330,9 @@ internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RE
 
 /**
  * Characters the pending agent sign-in cards kept past a chat's budget edge may add. Its own slice, so a card the
- * screen must offer Sign in for cannot be starved by pending approvals past the edge, nor starve them. Two whole
- * cards fit; a card the host let grow past [PER_MESSAGE_CHARS] keeps its closed head, which fits here.
+ * screen must offer Sign in for cannot be starved by pending approvals past the edge, nor starve them. A card whose
+ * row fits the slice is kept as it is; one the host grew past it is kept as the small fields Sign in reads
+ * ([signInRequest]), which fits here however long the row's `entryIds` list became.
  */
 internal const val SIGN_IN_RESERVE_CHARS = 16_384L
 
@@ -354,20 +359,22 @@ internal const val SIGN_IN_FRAGMENT_CHARS = 256
  * Whether [this] row is a pending agent sign-in card, and if so its request's small members. The host writes them in
  * [SIGN_IN_FIELDS] order and appends `entryIds` last (`market/agent_sign_in.rs`), then `loginProfile` after it, so a
  * bounded slice from the request's head cannot rely on the list being last: each field is read from where the row holds
- * it, the way a stub's flags and status are. A settled card (`status` other than `pending`) is not one.
+ * it, the way a stub's flags and status are. Only members inside the `connectionRequest` object are read, so a `title`
+ * or `status` the row carries elsewhere cannot name a card. A settled card (`status` other than `pending`) is not one.
  */
 private fun StoredRow.signInRequest(): Map<String, String>? {
     if (headFields(text)["kind"] != "notice") return null
     val whole = tail == null && chars <= PER_MESSAGE_CHARS
-    // A whole row is decoded as it is. An oversized row is read field by field from every slice it has: the head holds
-    // the request's start, the tail its end, and the media suffix the members written after a large list.
+    // A whole row is read as it is. An oversized row is read from every slice it has: the head holds the request's
+    // start, the tail its end, and the media suffix the members the host writes after a large list.
     val slices = if (whole) listOf(text) else listOfNotNull(text, tail, mediaSuffix)
     val at = text.indexOf("\"connectionRequest\"")
     if (at < 0) return null
     val found = LinkedHashMap<String, String>()
     for (field in SIGN_IN_FIELDS) {
-        val value = stubFieldAtHead(text.substring(at, minOf(text.length, at + SIGN_IN_FRAGMENT_CHARS * 2)), field)
-            ?: slices.firstNotNullOfOrNull { stubFieldAtAnywhere(it, field) }
+        // The request's own members first: a bounded read from where the request starts, then anywhere in the row.
+        val value = stubFieldAfter(text.substring(at, minOf(text.length, at + SIGN_IN_FRAGMENT_CHARS * 2)), field)
+            ?: slices.firstNotNullOfOrNull { stubFieldInRequest(it, field) }
         if (value != null) found[field] = value
     }
     if (found["kind"] != "agent") return null
@@ -375,15 +382,41 @@ private fun StoredRow.signInRequest(): Map<String, String>? {
     return found
 }
 
-/** The string value of [name] when [text] starts at it, else null. */
-private fun stubFieldAtHead(text: String, name: String): String? = stubField(text, name)
-
-/** The last string value the field [name] holds anywhere in [text]: bounded by [SIGN_IN_FRAGMENT_CHARS] after its name. */
-private fun stubFieldAtAnywhere(text: String, name: String): String? {
-    val at = text.lastIndexOf("\"$name\"")
+/** The string value of [name] anywhere in [text], bounded by [SIGN_IN_FRAGMENT_CHARS] after its name. */
+private fun stubFieldAfter(text: String, name: String): String? {
+    val at = text.indexOf("\"$name\"")
     if (at < 0) return null
     return stubField(text.substring(at, minOf(text.length, at + SIGN_IN_FRAGMENT_CHARS)), name)
 }
+
+/**
+ * The string value of the field [name] when it sits inside [slice]'s `connectionRequest` object, else null. A duplicate
+ * the row carries outside the request (a `status` on the entry itself, a `title` on a tool row) is not the card's.
+ */
+private fun stubFieldInRequest(slice: String, name: String): String? {
+    val request = slice.indexOf("\"connectionRequest\"")
+    // The tail and the media suffix start after the request did, so they carry no such key: what they hold is read.
+    if (request < 0) return stubFieldAfter(slice, name)
+    val at = slice.indexOf("\"$name\"", request)
+    if (at < 0) return null
+    // A value must still lie inside the request, not in a member written after it.
+    val open = slice.indexOf('{', request)
+    if (open in 0 until at) {
+        val close = closedObjectEnd(slice, open)
+        if (close != null && at > close) return null
+    }
+    return stubField(slice.substring(at, minOf(slice.length, at + SIGN_IN_FRAGMENT_CHARS)), name)
+}
+
+/** The index of the brace that closes the object open at [start] in [text], or null when the text ends inside it. */
+private fun closedObjectEnd(text: String, start: Int): Int? {
+    if (start < 0 || text.getOrNull(start) != '{') return null
+    val end = skipJsonContainer(text, start) ?: return null
+    return end - 1
+}
+
+/** Whether [this] row holds a pending agent sign-in card, whether or not the window can keep it. */
+private fun StoredRow.namesSignIn(): Boolean = signInRequest() != null
 
 /**
  * A bounded stand-in for an oversized sign-in card's row: the card's small fields, `entryIds` cut to the ids that fit
@@ -394,8 +427,9 @@ private fun stubFieldAtAnywhere(text: String, name: String): String? {
 private fun StoredRow.boundedSignIn(request: Map<String, String>): Entry? {
     val fields = headFields(text)
     val seq = fields["seq"]?.toLongOrNull() ?: return null
+    val slices = listOfNotNull(text, tail, mediaSuffix)
     val times = tailTimes(tail ?: text.takeLast(PAYLOAD_TAIL_CHARS))
-    val ids = entryIds(text, tail)
+    val ids = entryIds(slices)
     return Entry(
         id = fields["id"].orEmpty(),
         seq = seq,
@@ -427,17 +461,20 @@ private fun stubText(text: String): String? {
 internal const val SIGN_IN_IDS_CHARS = 4_096
 
 /**
- * The ids in an oversized card's `entryIds`, from its head and its tail, until [SIGN_IN_IDS_CHARS] is spent. A list the
- * slices cut in two keeps the ids from both ends; the middle the host appends to is what the bound drops.
+ * The ids in an oversized card's `entryIds`, read from every slice the row has (head, tail, media suffix) until
+ * [SIGN_IN_IDS_CHARS] is spent. The list is only what the host resends and Sign in never reads it, so what the bound
+ * drops is the middle the host appends to.
  */
-private fun entryIds(text: String, tail: String?): List<String> {
+private fun entryIds(slices: List<String>): List<String> {
     val ids = mutableListOf<String>()
     var spent = 0
-    for (source in listOfNotNull(text, tail)) {
+    for (source in slices) {
         val at = source.indexOf("\"entryIds\"")
         if (at < 0) continue
-        var i = source.indexOf('[', at).let { if (it < 0) -1 else it + 1 }
-        while (i in 1 until source.length) {
+        val open = source.indexOf('[', at)
+        if (open < 0) continue
+        var i = open + 1
+        while (i < source.length) {
             while (i < source.length && (source[i].isWhitespace() || source[i] == ',')) i++
             if (i >= source.length || source[i] == ']') break
             val token = readJsonString(source, i) ?: break

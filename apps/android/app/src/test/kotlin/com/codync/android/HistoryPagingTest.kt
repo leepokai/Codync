@@ -891,6 +891,38 @@ class HistoryPagingTest {
             entries.filterNot { it.isSignInOutsideWindow || it.isBeyondWindow }.any { it.seq == floor })
     }
 
+    @Test fun `a settled card or one whose status sits outside the request is not a sign-in to keep`() {
+        // A notice that carries a `status` of its own (an ordinary notice field) must not be read as a pending card: only
+        // the request's own members name one. Pass 1 found the first version searching the whole row.
+        val outside = WireJson.encodeToString(row(1, "notice").copy(data = buildJsonObject {
+            put("text", "Something else entirely")
+            put("status", "pending")
+            put("title", "Not a card")
+        }))
+        assertFalse("a status outside connectionRequest is not a card",
+            windowRows(sequenceOf(storedRow(outside)), 10, 1_000).any { it.entry.isSignInOutsideWindow })
+        // A card the host already answered is left out: there is no Sign in left to offer.
+        val settled = WireJson.encodeToString(row(2, "notice").copy(data = buildJsonObject {
+            put("text", "Signed in.")
+            put("connectionRequest", buildJsonObject {
+                put("kind", "agent"); put("status", "ready"); put("title", "Codex")
+                put("botId", "a"); put("backend", "codex")
+            })
+        }))
+        assertFalse("a ready card is not kept past the edge",
+            windowRows(sequenceOf(storedRow(settled)), 10, 1_000).any { it.entry.isSignInOutsideWindow })
+        // And one of another kind (a connector's request) is not a sign-in card either.
+        val connector = WireJson.encodeToString(row(3, "notice").copy(data = buildJsonObject {
+            put("text", "Connect Linear")
+            put("connectionRequest", buildJsonObject {
+                put("kind", "app"); put("status", "pending"); put("title", "Linear")
+                put("botId", "a"); put("toolkit", "linear")
+            })
+        }))
+        assertFalse("an app request is not a sign-in card",
+            windowRows(sequenceOf(storedRow(connector)), 10, 1_000).any { it.entry.isSignInOutsideWindow })
+    }
+
     @Test fun `an approval kept past the window's edge does not pin the chat's paging floor`() {
         // The same production state as the test above: a small pending card older than the rows that fill the window,
         // admitted past its edge from the approval reserve. Its `seq` is now the smallest in the chat.

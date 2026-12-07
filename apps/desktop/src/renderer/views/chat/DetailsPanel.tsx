@@ -1,8 +1,8 @@
 import { hasLibrary } from '@shared/artifacts'
-import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, showChooser, showView, threadTab, toggleSplit, type PanelView, type ThreadTab } from '@shared/panel-layout'
+import { closeView, hasTerminal, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
-import { createContext, type ReactNode } from 'react'
+import { createContext, useState, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton } from '../../components/Controls'
@@ -21,7 +21,7 @@ import { closeTerminal } from './TerminalTab'
 import { ComputerTab } from './ComputerTab'
 import { MultiTab, multiTabViews, PanelPane, type PaneView } from './PanelPane'
 import { ThreadChat } from './ThreadChat'
-import { PLAN_VIEW } from './PlanPanel'
+import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { NO_BAR_SLOTS, WindowBarSlots } from '../WindowBar'
 import { WorkTimeline } from './WorkTimeline'
 import '../bots/bots.css'
@@ -48,6 +48,10 @@ export const panelThreads = (bot: Bot | null | undefined, except?: string) => (b
 /** Opens one of the chat's bot's threads as a tab of the panel beside the chat (a chat's `Planning · …` notice):
  * false when the thread isn't among the bot's work, so the panel has no tab for it. */
 export const OpenPanelThread = createContext<((taskId: string) => boolean) | null>(null)
+
+/** Opens the plan of the plan thread shown as a tab of the panel, as a tab of its own: the latest (`version` null) or
+ * one version. Without it (the thread is the window's own) the thread opens its plan in its own panel. */
+export const OpenPanelPlan = createContext<((taskId: string, version: number | null) => void) | null>(null)
 
 /** Splits the panel into two panes, or joins them. */
 export function splitPanel() {
@@ -95,9 +99,25 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const own = PANEL_VIEWS.filter((v) => (v.id !== 'library' || hasLibrary(host)) && (v.id !== 'terminal' || hasTerminal(host)))
   // The bot's threads open as tabs too, named by their task; a thread's tab goes with its task.
   const threads = panelThreads(bot, thread?.id)
-  const fixed: PaneView[] = [...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []), ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true }))]
+  // A plan thread's plan opens as a tab too, named by its task with the plan's symbol.
+  const plans = threads.filter((t) => t.planDoc)
+  const fixed: PaneView[] = [
+    ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
+    ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true })),
+    ...plans.map((t) => ({ id: planTab(t.id), label: t.title, icon: PLAN_VIEW.icon, verbatim: true })),
+  ]
   const [stored, setStored] = usePref(prefs.panelLayout)
   const layout = panelLayout(stored, (tab) => fixed.some((v) => v.id === tab))
+  // The version each plan's tab shows: none for the latest.
+  const [planVersions, setPlanVersions] = useState<Record<string, number | null>>({})
+  const pickPlanVersion = (taskId: string, version: number | null) => setPlanVersions((v) => ({ ...v, [taskId]: version }))
+  const openPlan = (taskId: string, version: number | null) => {
+    const has = plans.some((t) => t.id === taskId)
+    analytics.track({ event: 'plan_tab_opened', outcome: has ? 'shown' : 'no_tab' })
+    if (!has) return
+    pickPlanVersion(taskId, version)
+    setStored(showView(layout, planTab(taskId)))
+  }
   // Browsers and terminals open as many tabs as are picked.
   const views = [...fixed, ...multiTabViews(layout.flatMap((p) => p.tabs), own, tr)]
   const view = (id: string, at: number) =>
@@ -116,6 +136,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
       <BotSettingsPanel botId={botId} />
     )
   const tabTask = (tab: string | null) => (tab && isThreadTab(tab) ? threads.find((t) => threadTab(t.id) === tab) : undefined)
+  const tabPlan = (tab: string | null) => (tab ? plans.find((t) => planTab(t.id) === tab) : undefined)
   return (
     <div className="details-panel">
       <div className="details-page">
@@ -132,6 +153,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
             <div className="details-panes">
               {layout.map((pane, at) => {
                 const task = tabTask(pane.shown)
+                const planOf = tabPlan(pane.shown)
                 const multi = pane.shown ? multiView(pane.shown) : null
                 return (
                 <PanelPane
@@ -155,7 +177,8 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                   {multi ? <MultiTab bot={bot} thread={thread?.thread} tab={pane.shown!} />
                     : pane.shown === SIDE_CHAT.id ? sideChat
                     : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
-                    : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></WindowBarSlots.Provider>
+                    : planOf ? <div key={planTab(planOf.id)} className="fade-in"><PlanPanel botId={bot.id} task={planOf} version={planVersions[planOf.id] ?? null} pick={(v) => pickPlanVersion(planOf.id, v)} /></div>
+                    : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>
                     : pane.shown ? <div key={pane.shown} className="details-tab fade-in">{view(pane.shown, at)}</div> : null}
                 </PanelPane>
                 )

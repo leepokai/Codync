@@ -47,6 +47,19 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(page.locator('.nav-rail-entry[data-page="bots"]')).toHaveAttribute('aria-current', 'page')
     await expect(details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
 
+    // In that tab its `v2` button opens the plan as a tab of the bot's panel, as rendered Markdown (it showed the empty
+    // chooser: the bot's panel has no Plan view), and a saved row opens its version there.
+    const tabThread = details.locator('.thread-chat[data-work-thread]').filter({ visible: true })
+    await expect(tabThread.locator('.chat-plan-notice', { hasText: 'Plan saved · v2' })).toBeVisible()
+    await tabThread.getByRole('button', { name: 'Plan', exact: true }).filter({ hasText: 'v2' }).click()
+    const tabPlan = details.locator('.plan-panel').filter({ visible: true })
+    await expect(tabPlan.locator('h1, .markdown').first()).toContainText('Fix the login')
+    await expect(tabPlan).toHaveAttribute('data-plan-version', '2')
+    await expect(details.getByRole('tab', { name: topic }).and(page.locator('[aria-selected="true"]'))).toHaveCount(1)
+    await details.getByRole('tab', { name: topic }).first().click()
+    await details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.chat-plan-notice', { hasText: 'Plan saved · v1' }).click()
+    await expect(details.locator('.plan-panel').filter({ visible: true })).toHaveAttribute('data-plan-version', '1')
+
     // On the Threads page: the plan, under Needs you while its start card waits.
     await openPage(page, 'Threads')
     await page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic }).click()

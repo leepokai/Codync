@@ -21,6 +21,97 @@ enum MarkdownBareLinks {
         return ranges
     }
 
+
+    /// Protects every bare-looking URL before Markdown parsing. ASCII characters become same-width
+    /// private-use placeholders, so Markdown can neither auto-link a glued URL nor eat markers inside
+    /// one; `restoringMarkdown` puts the original characters back with their run's attributes.
+    static func protectingMarkdown(in text: String) -> (text: String, base: UInt32) {
+        let chars = Array(text)
+        let base = protectionBase(in: chars)
+        var protected = chars
+        for range in candidates(in: chars) where !isLinkDestination(chars, at: range.lowerBound) {
+            for index in range {
+                guard protected[index].unicodeScalars.count == 1,
+                      let scalar = protected[index].unicodeScalars.first,
+                      scalar.value >= 0x20, scalar.value <= 0x7E,
+                      let encoded = Unicode.Scalar(base + scalar.value) else { continue }
+                protected[index] = Character(encoded)
+            }
+        }
+        return (String(protected), base)
+    }
+
+    /// Restores protected URL characters, keeping every run's attributes on its own text.
+    static func restoringMarkdown(in text: AttributedString, base: UInt32) -> AttributedString {
+        var result = AttributedString()
+        for run in text.runs {
+            let piece = String(text[run.range].characters)
+            var restored = AttributedString(String(piece.map { character in
+                guard character.unicodeScalars.count == 1,
+                      let scalar = character.unicodeScalars.first,
+                      scalar.value >= base + 0x20, scalar.value <= base + 0x7E,
+                      let original = Unicode.Scalar(scalar.value - base) else { return character }
+                return Character(original)
+            }))
+            restored.setAttributes(run.attributes)
+            result.append(restored)
+        }
+        return result
+    }
+
+    /// Every `http(s)://` span, even one a digit glues to a word: protection also keeps Foundation
+    /// from auto-linking what the final scanner must reject. A `](` sequence ends the scan so a
+    /// URL in a Markdown link label never swallows that link's destination.
+    private static func candidates(in chars: [Character]) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        var index = 0
+        while index < chars.count {
+            guard let scheme = schemeLength(chars, at: index) else {
+                index += 1
+                continue
+            }
+            var end = index + scheme
+            while end < chars.count, !stops(chars[end]), !linkBoundary(chars, at: end) { end += 1 }
+            // Protect only what the final scanner calls the URL: trailing `**` can be the emphasis
+            // marker that closes around it, while interior `**` stays part of the destination.
+            let length = urlLength(chars[index ..< end])
+            if length > scheme { ranges.append(index ..< index + length) }
+            index = max(end, index + 1)
+        }
+        return ranges
+    }
+
+    private static func linkBoundary(_ chars: [Character], at index: Int) -> Bool {
+        chars[index] == "]" && index + 1 < chars.count && chars[index + 1] == "("
+    }
+
+    /// Whether a candidate is the destination of an inline Markdown link or autolink, whose real
+    /// destination must stay untouched (`[label](https://…)` and `<https://…>`).
+    private static func isLinkDestination(_ chars: [Character], at start: Int) -> Bool {
+        guard start > 0 else { return false }
+        if chars[start - 1] == "<" { return true }
+        var index = start
+        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
+        guard index > 0, chars[index - 1] == "(" else { return false }
+        index -= 1
+        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
+        return index > 0 && chars[index - 1] == "]"
+    }
+
+    /// A private-use page outside the source's own characters, so protection cannot collide with prose.
+    private static func protectionBase(in chars: [Character]) -> UInt32 {
+        var used = Set<UInt32>()
+        for character in chars {
+            for scalar in character.unicodeScalars { used.insert(scalar.value) }
+        }
+        for page in 0 ..< 50 {
+            let base = UInt32(0xE000 + page * 0x80)
+            let range = (base + 0x20) ... (base + 0x7E)
+            if !range.contains(where: { used.contains($0) }) { return base }
+        }
+        return 0xE000
+    }
+
     /// `(scanned end, URL end)` when a usable bare URL starts at `start`, nil otherwise. The URL
     /// end trims trailing punctuation; the scanned end is where the next scan resumes.
     private static func scan(_ chars: [Character], from start: Int) -> (Int, Int)? {
@@ -30,7 +121,11 @@ enum MarkdownBareLinks {
         // doesn't space before a URL.
         if start > 0 {
             let before = chars[start - 1]
-            if before.asciiValue != nil, before.isLetter || before.isNumber { return nil }
+            if let ascii = before.asciiValue {
+                let digit = (48 ... 57).contains(ascii)
+                let letter = (65 ... 90).contains(ascii) || (97 ... 122).contains(ascii)
+                if digit || letter { return nil }
+            }
         }
         var end = start + scheme
         while end < chars.count, !stops(chars[end]) { end += 1 }

@@ -41,6 +41,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 記憶頁的「這個 bot」多了「記住關於你的事」開關（預設開）：關掉後 bot 和 dreaming 只記工作，不記你個人的事。Agent 自己的記憶開著時（例如 Claude Code），還可以關掉「Codync 的記憶」，只用 agent 自己的；已記下的內容會保留。「夢境」區可以選它用的模型（Auto 或這個 bot 的 agent 的模型）、閒置多久後執行（預設 20 分鐘）和每次處理幾則（預設 15 則）。
 - 記憶現在可以在 app 裡直接改：MEMORY.md 每一行右邊的 ⋯ 可以編輯、刪除、看它從哪則訊息學來，或移到一則筆記裡；筆記可以新增、改名、刪除、改說明和內容，也能還原成之前的版本。你在 app 刪掉的內容就是忘記：bot、整理（dreaming）和例行任務都不會再寫回來；你改過的行，只有你之後說了更新的話，整理才會再改它。密碼、金鑰和偽裝成指令的文字仍會被擋下，超過容量只提醒不擋。
 - 記憶頁新增「從 Claude Code 匯入」：列出 Claude Code 為這個 bot 的資料夾和專案記下的筆記，依類型分組勾選，匯入成 Codync 的筆記（關於你的、feedback、reference、專案各放到對的資料夾），一樣經過安全檢查；已匯入過的會標示出來。
+- 義大利文介面補齊工作流程與畫布用語，並修正誤植的德文或英文文字；訊息按鈕的無障礙標籤也會翻譯。
 
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
@@ -77,6 +78,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - The memory page's This bot section has a Remember things about you switch (on by default): off, the bot and dreaming keep only the work, nothing about you as a person. Where the agent's own memory is on (Claude Code, say), you can turn Codync's memory off and use the agent's alone; what Codync kept stays. Dreams lets you pick dreaming's model (Auto or one of the bot's agent's), the quiet time before it runs (20 minutes by default) and the messages it reads a run (15 by default).
 - Memory can now be edited in the app: the ⋯ at the end of each MEMORY.md line edits it, deletes it, shows the message it was learned from, or moves it into a note; notes can be created, renamed, deleted, given a new description and body, or brought back to an earlier version. What you delete in the app is forgotten: no bot, dreaming or routine writes it back, and a line you changed is changed again by dreaming only on something newer you said. Passwords, keys and planted instructions are still refused; going over the size only warns.
 - Import from Claude Code on the memory page lists the notes Claude Code keeps for the bot's folder and projects, grouped by type with checkboxes, and brings the ones you pick in as Codync notes (about you, feedback, reference and project notes each in their folder), through the same checks; ones already imported are marked.
+- The Italian interface now translates the workflow and canvas terms, fixing text that appeared in German or English; message-button accessibility labels are translated too.
 
 ## 2.57.2
 ### zh-Hant

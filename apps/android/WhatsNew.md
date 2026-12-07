@@ -38,6 +38,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
 - 記憶頁新增「記住關於你的事」開關（預設開，關掉只記工作）；agent 自己的記憶開著時可關掉「Codync 的記憶」。「夢境」可選它用的模型、閒置幾分鐘後執行（預設 20）和每次處理幾則（預設 15）。
 - 記憶可在 app 裡直接改：每行的 ⋯ 可編輯、刪除、看來源訊息或移到筆記；筆記可新增、改名、刪除、還原版本。刪掉的就是忘記，bot 和整理都不會寫回。記憶頁新增「從 Claude Code 匯入」，勾選 Claude Code 的筆記匯入成 Codync 筆記。
+- 義大利文介面補齊工作流程與畫布用語，並修正誤植的德文或英文文字；訊息按鈕的無障礙標籤也會翻譯。
 
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
@@ -69,6 +70,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
 - Memory: a Remember things about you switch (on by default; off keeps only the work), and Codync's memory can go off beside the agent's own. Dreams picks dreaming's model, quiet time (20 min) and messages a run (15).
 - Edit memory in the app: each line's ⋯ edits, deletes, shows its source message or moves it into a note; notes can be created, renamed, deleted or restored. What you delete stays forgotten. Import from Claude Code brings the notes you pick in as Codync notes.
+- The Italian interface now translates the workflow and canvas terms, fixing text that appeared in German or English; message-button accessibility labels are translated too.
 
 ## 2.57.2
 ### zh-Hant

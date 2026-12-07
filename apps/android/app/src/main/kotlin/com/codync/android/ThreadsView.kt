@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +63,7 @@ import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fill
 import com.codync.android.core.folded
+import com.codync.android.core.foldedPlans
 import com.codync.android.core.mark
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
@@ -364,12 +366,15 @@ private object HeadingMarkReport {
     // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans
     if (plans.isNotEmpty()) {
-        val plansKey = "plans/${group.key}"
-        val plansFolded = plansKey in foldedKeys
+        val plansFolded = group.plansKey in foldedKeys
+        val plansState = tr(if (plansFolded) "Collapsed" else "Expanded")
         val plansTurn by animateFloatAsState(if (plansFolded) -90f else 0f, Motion.layout(), label = "PlansChevron")
-        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp).semantics { heading() },
+        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp)
+            .semantics { heading(); stateDescription = plansState },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("Plans"), style = Type.caption, color = Palette.tertiary)
+            // Folded, it still says what is new in its plans, as a folded group's heading does.
+            if (plansFolded) group.foldedPlans?.let { ThreadMarkView(it.mark) }
             Symbol("chevron.down", Modifier.rotate(plansTurn), size = 9.dp, tint = Palette.tertiary)
         }
         if (!plansFolded) for (row in plans) line(row, named(row), 26.dp, false)

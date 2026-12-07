@@ -124,7 +124,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
       expect(above, 'the Plans section comes before the bot\'s other threads').toBe(true)
       await expect(page.locator('section[aria-label="Recent"] .thread-row', { hasText: 'Second PLAN:save' })).toHaveCount(0)
       // Its Plans label folds the plans (the bot's other threads stay) and unfolds them again.
-      const toggle = plans.getByRole('button', { name: 'Plans', exact: true })
+      // Folded, it also names the mark of what its plans hold (a working plan), so its name only starts with Plans.
+      const toggle = plans.getByRole('button', { name: /^Plans/ })
       await expect(toggle).toHaveAttribute('aria-expanded', 'true')
       await toggle.click()
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')

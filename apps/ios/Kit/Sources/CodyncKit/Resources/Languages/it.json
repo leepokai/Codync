@@ -763,6 +763,7 @@
   "No access": "Nessun accesso",
   "No agents match “{query}”.": "Nessun agente corrisponde a “{query}”.",
   "No agents yet.": "Non ci sono ancora agenti.",
+  "Answered for you": "Risposto per te",
   "No answer — the bot moved on": "Nessuna risposta: il bot è andato avanti",
   "No apps match “{query}”.": "Nessuna app corrisponde a “{query}”.",
   "No bots": "Nessun bot",

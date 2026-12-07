@@ -171,7 +171,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and asked as a working one is, and one that waits refuses the question (`not_started`). Counted in `work_told` (`reply`) and
   `thread_replied`. To see what a thread is doing without asking, `work_status` and `recall_task` show its
   [phase](#phases-and-whose-move-it-is).
-- `answer_thread {thread, answer}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool
+- `answer_thread {thread, answer, forUser?}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool
   (listed only for threads, not chat-only). Both are [asynchronous](../architecture/conversation-runtime.md): the
   thread's call hands the question over and returns at once (`{asked: true, note}`), and the question starts a turn in
   the bot's chat (`Cmd::TaskAnswer`) that tells it to answer from what it knows, then `(pass)`. That turn is
@@ -183,7 +183,12 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   session. `answer_thread` closes the question first, so the turn it starts never finds it still open. An answer to a
   task that ended is refused (`ended`). Only for the bot's own tasks, one question at a time a thread (a second is
   refused, `busy`); it goes when its task ends or is set aside, and with the host process. Counted in `chat_asked`
-  and `chat_answered`.
+  and `chat_answered`. A thread whose choice card waits for the user in the chat (a pending decision card
+  of its own; an approval, a usage limit or a sign-in doesn't count) and has no question open refuses a plain `answer_thread` (`awaits_user`): before 2.58.3 the words were passed on as told and
+  the call returned `working` while the card kept waiting, so the chat stopped the task and started a new one, losing
+  its session. With `forUser: true` the chat answers the thread's choice card [for the user](#answering-a-card-for-the-user).
+  Every call is counted in `thread_answered` (`outcome`: `question`, `card`, `told`, `failed` with `error`).
+  `tell_thread` to a thread waiting on the user still queues its words, and its note says they don't answer the card.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
   A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
@@ -709,6 +714,31 @@ A card that belongs to a thread, case by case:
 
 A permission card holds its agent's call: it ends with its turn, and a typed message never touches it. A task waiting
 on a card is never taken for lost by the hourly look: it needs the user.
+
+### Answering a card for the user
+
+The user often answers a thread's card in words to the bot instead of pressing it ("pick the suggested one", "1 and 3
+as suggested, 2 changed to …"). The bot then answers the card for them: `answer_thread {thread, answer, forUser:
+true}`. Its instructions (`work::BRIEF`) and the tool's description say to do this rather than stop the task and add a
+new one, and never without the user's word.
+
+- **Only on the user's word**: the call is refused (`no_users_word`) unless the chat's running turn answers the user's
+  own typed message in the bot's own chat (the runtime's `message`, as `steer_task` reads it). A turn the host started
+  (a report, a thread's `ask_chat`, the watchdog), a group chat or a routine has none, so it can't answer for them.
+  `request_decision`'s rule that the bot never picks for the user stays.
+- **Only a choice card**: the thread's actor answers its open `request_decision` card (`Cmd::AnswerForUser`,
+  `Actor::answer_for_user`). An approval (permission, `start_dev_server`, Manage), a sign-in and the agent's own
+  question (`elicitation/create`, which may be an outside server's consent form) are refused (`approval`), and so is a
+  thread with no card open (`no_card`). Plan start cards live in the plan thread, which has no `ask_chat` card here.
+- **As the user's press**: `answer` is an option as written, its number or the user's own words (`decision::answer_card`
+  as for a typed answer). The thread gets the same message a press sends (`from: decision`, quoting the question,
+  `work::tell_choice`) and goes on in its own session. The card is marked answered with `forUser: {message}` (the id of
+  the user's message that gave the word) and its text ends `Answered for you: <choice>` for older clients; every client
+  shows the choice with *Answered for you*. No user entry is added under the card: the user's own message is the
+  record. Counted as `decision_answered` with `via: for_user`, and in `thread_answered` (`outcome: card`, or `failed`
+  with `error`).
+- **Asynchronous**: the call returns as soon as the thread's actor has taken the answer (`{answered: "card", choice}`,
+  waiting at most 10 s for that actor's queue); the thread's reply comes later as its report.
 
 ## Other sources
 

@@ -82,6 +82,8 @@ extension BotStore {
 
     /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
     public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+    /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
+    public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
 
     /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
     public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {
@@ -354,6 +356,17 @@ extension BotStore {
         var d = BotDraft(bot)
         d.harnessMemory = on
         bots[bot.id]?.harnessMemory = on
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
+    /// One of the bot's memory settings (Codync's memory, remembering the person, dreaming's model, quiet time,
+    /// messages a run), set on the draft and on the bot shown until the host's update lands.
+    public func setMemorySetting(_ bot: Bot, _ change: (inout BotDraft, inout Bot) -> Void) {
+        // The bot as the store has it now, not the view's copy, so a change that landed meanwhile stays.
+        guard var shown = bots[bot.id] else { return }
+        var d = BotDraft(shown)
+        change(&d, &shown)
+        bots[bot.id] = shown
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 

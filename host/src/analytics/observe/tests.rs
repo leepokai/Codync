@@ -477,6 +477,22 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!(p["maxThreads"], json!(5));
+    // Memory settings: the switches turned, dreaming's pace, and its model (`auto` for none).
+    let (_, p) = observe_call(
+        &hub,
+        &Caller::Local,
+        "updateBot",
+        &json!({"id": "b1", "rememberPerson": false,
+        "codyncMemory": false, "dreamIdleMinutes": 5, "dreamBatch": 40, "dreamModel": ""}),
+    )
+    .unwrap();
+    assert_eq!((p.get("rememberPerson"), p.get("codyncMemory")), (Some(&json!(false)), Some(&json!(false))));
+    assert_eq!(
+        (p.get("dreamIdleMinutes"), p.get("dreamBatch"), p.get("dreamModel")),
+        (Some(&json!(5)), Some(&json!(40)), Some(&json!("auto")))
+    );
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "dreamModel": "sonnet"})).unwrap();
+    assert_eq!(p.get("dreamModel"), Some(&json!("sonnet")));
     // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
     assert_eq!(p["slowNearLimit"], json!(true));
@@ -497,6 +513,26 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "limits": limits})).unwrap();
     assert_eq!((&p["waitingTasks"], &p["groupRoundsAt"]), (&json!(true), &json!(5)));
     assert!(p.get("waitingTasksAt").is_none() && p.get("groupRounds").is_none(), "unchanged: 20, off");
+    // #786: a save that clears the bot's own command on the agent it keeps.
+    let mut cfg = hub.store.bot("b1").unwrap().unwrap().config;
+    cfg.command = Some("/opt/codex --profile work".into());
+    hub.store.save_bot(&cfg).unwrap();
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "codex", "command": null}))
+            .unwrap();
+    assert_eq!(p["ownCommandCleared"], json!(true));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "claude", "command": null}))
+            .unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "another agent");
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "name": "d"})).unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "left out");
+    cfg.backend = "custom".into();
+    hub.store.save_bot(&cfg).unwrap();
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "custom", "command": null}))
+            .unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "a custom agent's command cleared on purpose");
     let wakes = json!({"on": true, "at": 6});
     let (e, p) = observe_call(&hub, &Caller::Local, "setSessionWakes", &wakes).unwrap();
     assert_eq!(

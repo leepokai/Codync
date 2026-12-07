@@ -50,6 +50,10 @@ impl App {
                     }
                 }
             }
+            Reply::MemoryEdited(bot) => self.memory_edited(&bot, &v),
+            Reply::MemoryNote(bot) => self.memory_note_fetched(&bot, &v),
+            Reply::MemoryImportSources(bot) => self.import_sources(&bot, &v),
+            Reply::MemoryImported(bot) => self.memory_imported(&bot, &v),
             Reply::SkillDetails(id) => {
                 for o in &mut self.overlays {
                     if let Overlay::Skill(s) = o
@@ -417,6 +421,12 @@ impl App {
                 self.flash(&e);
             }
             Reply::Workflow(reply) => self.workflow_failed(reply, &e),
+            Reply::MemoryEdited(_)
+            | Reply::MemoryNote(_)
+            | Reply::MemoryImportSources(_)
+            | Reply::MemoryImported(_) => {
+                self.memory_edit_failed(e);
+            }
             Reply::Memory(_) | Reply::MemorySaved(_) | Reply::MemoryFile(_) | Reply::Routines(_) => {
                 for o in &mut self.overlays {
                     match o {

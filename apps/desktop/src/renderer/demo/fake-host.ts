@@ -352,6 +352,18 @@ export class FakeHost {
           shared: true, yours: { entries: [], used: 0, cap: 400 }, bot: { entries: [], used: 0, cap: 1200 },
           dreams: [], projectMemory: null, memoryRev: 0,
         }
+      // The demo bots remember nothing yet: no notes, nothing from Claude Code, and editing is the installed app's.
+      case 'memoryFile':
+        return { file: str('file'), shared: b.shared === true, content: null, hash: null, description: null, body: null, path: '', versions: [] }
+      case 'memoryImportSources':
+        return { sources: [] }
+      case 'editMemoryLine':
+      case 'saveMemoryFile':
+      case 'renameMemoryFile':
+      case 'deleteMemoryFile':
+      case 'restoreMemoryFile':
+      case 'importMemory':
+        throw demoRefusal()
       case 'routines':
         return { routines: [], runs: [] }
       case 'agentGear':

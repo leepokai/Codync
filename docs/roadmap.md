@@ -103,7 +103,6 @@ References: [conversation runtime](architecture/conversation-runtime.md),
 Goal: useful continuity with understandable personal, bot and project boundaries.
 
 - Define what carries from daily work to a project, what stays scoped to that project, and how users inspect or forget it.
-- Resolve Codync-memory versus harness-memory choices with explicit ownership and tradeoffs.
 - Benchmark recall, wrong or stale recall, tokens added, latency and growth after repeated consolidation.
 - Include cross-project leakage and forgotten information returning in acceptance scenarios.
 
@@ -111,8 +110,10 @@ Acceptance: repeatable fixtures support memory decisions; switching work context
 without exposing unrelated project knowledge. Storage and harness details remain in their authoritative docs.
 
 Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
-was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)).
-Next: the repeatable memory fixtures and the harness-memory choice ([harness memory](plans/harness-memory.md)).
+was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)); Codync's memory
+can go off beside the harness's own, remembering the person is a switch, and dreaming's model, quiet time and batch
+are the user's (2.58.3, [harness memory](plans/harness-memory.md)).
+Next: the repeatable memory fixtures.
 
 References: [context and memory](features/context-and-memory.md), [bot memory](design/bot-memory.md),
 [harness memory](plans/harness-memory.md).

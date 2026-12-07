@@ -40,6 +40,7 @@ pub async fn call(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &
             "recent_messages" => Ok(recent(hub, &cfg, args["count"].as_i64().unwrap_or(6))),
             "answer_approval" => answer(hub, &cfg, args["option"].as_str().unwrap_or_default()),
             "stop_bot" => stop(hub, &cfg),
+            // With Codync's memory off the memory tool answers so itself.
             "search_memory" if !cfg.is_group() => {
                 crate::chat::memory::tool_call(hub, &cfg.id, "search_memory", args).await
             }

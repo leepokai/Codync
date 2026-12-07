@@ -6,9 +6,11 @@
 //! what a change may be ([`check_change`], [`admit`]), and renders the index an opening carries ([`index`]). The
 //! caller lists, reads and writes the files.
 
+mod edit;
 mod facts;
 mod index;
 
+pub use edit::{check_users, compose_note, edit_line, split_note};
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
 pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
 
@@ -39,8 +41,11 @@ pub enum Author {
     Dream,
     /// Changed outside Codync, or by no bot's tool call.
     Computer,
-    /// Brought over from an earlier memory.
+    /// Brought over from an earlier memory, or from another app's (Claude Code's).
     Imported,
+    /// The user, in a Codync app's memory screen. Theirs, but not fixed: dreaming may change it later on newer words
+    /// of theirs.
+    App,
 }
 
 impl Author {
@@ -48,6 +53,11 @@ impl Author {
     /// tidying may move it word for word into a note.
     pub fn is_users(self) -> bool {
         matches!(self, Self::User | Self::Computer)
+    }
+
+    /// Only the user's own words change it: theirs, or edited in an app (then words newer than the edit).
+    pub fn wants_quote(self) -> bool {
+        self.is_users() || self == Self::App
     }
 }
 
@@ -152,13 +162,18 @@ pub fn hash(content: &str) -> String {
 
 /// The `description:` line of the frontmatter, which says when to read the file.
 pub fn description(content: &str) -> Option<String> {
+    field(content, "description")
+}
+
+/// The value of `key` in the content's frontmatter, unquoted (`None`: none, or empty).
+pub fn field(content: &str, key: &str) -> Option<String> {
     let rest = frontmatter(content)?;
     for line in rest.lines() {
         let line = line.trim();
         if line == "---" {
             return None;
         }
-        if let Some(value) = line.strip_prefix("description:") {
+        if let Some(value) = line.strip_prefix(key).and_then(|v| v.strip_prefix(':')) {
             let value = value.trim().trim_matches(['"', '\'']).trim();
             return (!value.is_empty()).then(|| value.to_owned());
         }
@@ -428,6 +443,7 @@ fn author_name(author: Author) -> &'static str {
         Author::Dream => "dream",
         Author::Computer => "computer",
         Author::Imported => "imported",
+        Author::App => "app",
     }
 }
 
@@ -437,6 +453,7 @@ pub(crate) fn parse_author(name: &str) -> Author {
         "dream" => Author::Dream,
         "computer" => Author::Computer,
         "imported" => Author::Imported,
+        "app" => Author::App,
         _ => Author::User,
     }
 }

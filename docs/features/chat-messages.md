@@ -39,11 +39,19 @@ boundaries.
 
 ## Markdown links
 
-Markdown links in bot replies are underlined on desktop and iPhone so they remain
-recognizable in both light and dark themes. Hovering a desktop link shows its
-destination URL; clicking opens it in the default browser. iPhone links keep the
-system link interaction. The terminal already underlines Markdown link labels;
-it has no pointer tooltip or link-opening action.
+Only a Markdown link to the web or to mail (`http:`, `https:`, `mailto:`, in any case) is a link
+in a bot reply; any other destination (a path on the computer, `file:`, `~`, `javascript:`) shows its
+label as plain text, since no client can open it and a link that does nothing reads as broken (#779).
+Codync never opens or previews a host file from a link: files reach a chat through `send_file`.
+The check is `isWebLink` in `apps/desktop/src/shared/links.ts` (also the main process's
+`app:openExternal` filter), the scheme check in iOS `MarkdownText.inline`, `isWebLink` in
+Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md.rs`.
+
+Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
+and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
+default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
+reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
+mail link labels only; it has no pointer tooltip or link-opening action.
 
 ## Messages are sent, not streamed
 

@@ -1,15 +1,17 @@
 import CodyncKit
 import SwiftUI
 
-/// A bot's memory, read-only: what all your bots know about you, what this one knows, its dreams, and its harness's
-/// own notes when the user kept them on. The user changes memory by telling the bot.
+/// A bot's memory: what all your bots know about you, what this one knows, its dreams, and its harness's own notes
+/// when the user kept them on. The user changes a layer here (each line's and heading's `⋯`) or by telling the bot.
 struct MemoryCard: View {
     let botId: String
     @Environment(BotStore.self) private var host
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var memory: MemoryStore?
     @State private var section: Section = .bot
-    @State private var info: Info?
+    @State private var sheet: MemorySheet?
+    /// The fact the user asked to forget, until they confirm.
+    @State private var forgetting: (text: String, shared: Bool)?
     /// Entries and dreams showing all their lines.
     @State private var unfolded: Set<Fold> = []
 
@@ -41,6 +43,7 @@ struct MemoryCard: View {
                 if let memory { contents(memory) }
                 else { Text(L10n.tr("Loading memory…")).foregroundStyle(Palette.secondary) }
             }
+            .animation(Motion.layout, value: memory?.notice)
         }
         .tracked(.screenViewed(.memory))
         // Memory changes anywhere move the bot's `memoryRev`: fetch again.
@@ -53,20 +56,24 @@ struct MemoryCard: View {
         .onChange(of: memory?.view.map { $0.projectMemory == nil } ?? false) { _, gone in
             if gone && section == .harness { section = .bot }
         }
-        .codyncSheet(item: $info) { info in
-            switch info {
-            case .harness:
-                if let bot {
-                    MemoryInfoSheet.harness(host.backendName(bot.backend), access: bot.harnessMemoryShared == true
-                        ? .shared : bot.backend == "claude" ? .readable : .hidden)
-                }
-            case .dreams: MemoryInfoSheet.dreams
-            }
+        .codyncSheet(item: $sheet) { sheet in
+            if let memory { MemorySheetContent(sheet: sheet, memory: memory, bot: bot) }
+        }
+        .codyncDialog("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                      message: "No bot or dreaming will write it back.") {
+            [DialogAction("Forget", destructive: true) {
+                if let fact = forgetting { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
+            }]
         }
     }
 
     @ViewBuilder private func contents(_ memory: MemoryStore) -> some View {
         if let error = memory.error { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
+        if let notice = memory.notice {
+            Text(L10n.tr(notice)).font(.footnote).foregroundStyle(Palette.attention)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
+        }
         if let view = memory.view {
             switch section {
             case .yours, .bot: layer(memory, view: view)
@@ -99,7 +106,7 @@ struct MemoryCard: View {
             HStack(spacing: 4) {
                 Text(own).lineLimit(1).layoutPriority(1)
                 IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
-                    withAnimation(Motion.layout) { info = .harness }
+                    withAnimation(Motion.layout) { sheet = .info(.harness) }
                 }
                 if let on = bot.harnessMemory {
                     Toggle(isOn: Binding(get: { on }, set: { host.setHarnessMemory(bot, $0) })) { EmptyView() }
@@ -111,31 +118,54 @@ struct MemoryCard: View {
                 }
             }
         }
-        Text(L10n.tr(shared
-                     ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. To change it, tell the bot."
-                     : "What this bot learned about you. {used} of {cap} in use. To change it, tell the bot.")
-            .replacingOccurrences(of: "{used}", with: "\(layer.used)")
-            .replacingOccurrences(of: "{cap}", with: "\(layer.cap)"))
-            .font(.footnote).foregroundStyle(Palette.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        if !shared, let bot { MemoryBotSwitches(bot: bot) }
+        HStack(alignment: .top, spacing: 4) {
+            Text(L10n.tr(shared
+                         ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
+                         : "What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.")
+                .replacingOccurrences(of: "{used}", with: "\(layer.used)")
+                .replacingOccurrences(of: "{cap}", with: "\(layer.cap)"))
+                .font(.footnote).foregroundStyle(Palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if host.editsMemory { MemoryMoreMenu { MemoryMenus.layer(shared: shared, open: show) } }
+        }
         if layer.entries.isEmpty {
             empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about you shows up here.")
         }
+        let notes = ((shared ? view.files?.yours : view.files?.bot)?.files ?? []).filter { !$0.deleted }.map(\.name)
         ForEach(layer.entries) { entry in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if entry.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.secondary) }
-                    Text(entry.text).foregroundStyle(entry.archived ? Palette.tertiary : Palette.text).lineLimit(lines(.entry(entry.id)))
+            let menu: () -> [MenuItem] = {
+                MemoryMenus.fact(entry, shared: shared, notes: notes, memory: memory, open: show) {
+                    withAnimation(Motion.layout) { forgetting = (entry.text, shared) }
                 }
-                Text("\(author(entry)) · \(Date(milliseconds: entry.updatedAt).formatted(.relative(presentation: .named)))\(entry.archived ? L10n.tr(" · archived") : "")")
-                    .font(.caption).foregroundStyle(Palette.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { unfold(.entry(entry.id)) }
-            .padding(.vertical, 6)
+            HStack(alignment: .top, spacing: 4) {
+                fact(entry)
+                if host.editsMemory { MemoryMoreMenu(items: menu) }
+            }
+            .contextActions { host.editsMemory ? menu() : [] }
         }
         if let files = view.files { MemoryFilesList(memory: memory, files: files, shared: shared) }
+    }
+
+    private func show(_ next: MemorySheet) {
+        withAnimation(Motion.layout) { sheet = next }
+    }
+
+    /// One fact, who wrote it and when; a tap shows all its lines.
+    private func fact(_ entry: MemoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if entry.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.secondary) }
+                Text(entry.text).foregroundStyle(entry.archived ? Palette.tertiary : Palette.text).lineLimit(lines(.entry(entry.id)))
+            }
+            Text("\(author(entry)) · \(Date(milliseconds: entry.updatedAt).formatted(.relative(presentation: .named)))\(entry.archived ? L10n.tr(" · archived") : "")")
+                .font(.caption).foregroundStyle(Palette.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { unfold(.entry(entry.id)) }
+        .padding(.vertical, 6)
     }
 
     /// What dreaming did.
@@ -145,9 +175,10 @@ struct MemoryCard: View {
                 .font(.footnote).foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             IconButton("About dreaming", systemImage: "info.circle") {
-                withAnimation(Motion.layout) { info = .dreams }
+                withAnimation(Motion.layout) { sheet = .info(.dreams) }
             }
         }
+        if let bot { DreamSettings(bot: bot) }
         if let failure { dreamFailure(failure) }
         if runs.isEmpty { empty("moon", "No dreams yet.") }
         ForEach(runs) { run in

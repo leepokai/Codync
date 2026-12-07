@@ -181,6 +181,17 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Uses Codync's memory (`chat::memory`): its opening, tools, folders and dreaming. Off only beside the harness's
+    /// own memory (`agent::own_memory::settle`), which then is the bot's only memory; its files stay.
+    #[serde(default = "yes")]
+    pub codync_memory: bool,
+    /// Codync's memory keeps what the user says about themselves (who they are, their people, preferences), not only
+    /// the work (`chat::memory::person`).
+    #[serde(default = "yes")]
+    pub remember_person: bool,
+    /// The model of the bot's agent dreaming runs on (`chat::memory::dream`); `None`: Auto, the job's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dream_model: Option<String>,
     /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
     /// `None`: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -239,11 +239,14 @@ fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
     thread.compaction = cfg.compaction;
+    thread.harness_memory = cfg.harness_memory;
+    thread.codync_memory = cfg.codync_memory;
+    thread.remember_person = cfg.remember_person;
     let approval = tasks::approval_of(cfg, tasks, thread);
     thread.mode = approval.mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, compaction or mode changed: its threads fall back the same way
+/// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
 /// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
@@ -1001,6 +1004,22 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_threads_memory_switches_follow_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { harness_memory: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let off = BotConfig { codync_memory: false, remember_person: false, ..cfg };
+        hub.store.save_bot(&off).expect("saved");
+        bot_changed(&hub, &off);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert!(!crate::chat::memory::on(&row), "Codync's memory went off for the thread too");
+        assert!(!row.remember_person);
     }
 
     #[test]

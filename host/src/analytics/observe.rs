@@ -378,8 +378,25 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
-                // A usage brake turned on or off, or its percent moved (Usage limits).
+                // Memory settings: what each was set to (`dreamModel`: `auto` or the model's id).
                 let c = &row.config;
+                for (key, was) in [("rememberPerson", c.remember_person), ("codyncMemory", c.codync_memory)] {
+                    if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
+                        p.insert(key.into(), on.into());
+                    }
+                }
+                for key in ["dreamIdleMinutes", "dreamBatch"] {
+                    if fields.iter().any(|f| f == key) {
+                        p.insert(key.into(), b[key].as_u64().map_or_else(|| "default".into(), Value::from));
+                    }
+                }
+                if fields.iter().any(|f| f == "dreamModel") {
+                    p.insert(
+                        "dreamModel".into(),
+                        b["dreamModel"].as_str().filter(|m| !m.is_empty()).unwrap_or("auto").into(),
+                    );
+                }
+                // A usage brake turned on or off, or its percent moved (Usage limits).
                 for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());
@@ -404,6 +421,12 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if let Some(at) = sent["at"].as_u64().filter(|at| *at != u64::from(was.at)) {
                         p.insert(format!("{key}At"), at.into());
                     }
+                }
+                // A save that cleared the bot's own command on the built-in agent it keeps (#786: an app before 2.58.3).
+                let kept_agent = b["backend"].as_str().is_none_or(|agent| agent == c.backend);
+                let cleared = b.get("command").is_some_and(Value::is_null);
+                if c.command.is_some() && c.backend != "custom" && kept_agent && cleared {
+                    p.insert("ownCommandCleared".into(), true.into());
                 }
                 p.insert("fields".into(), fields.into());
             }

@@ -125,6 +125,11 @@ fn push_cells(line: &mut Vec<Span<'static>>, cells: &[(char, Style)]) {
     }
 }
 
+/// Whether a Markdown link opens anywhere (web or mail): a path on the computer opens nowhere (#779).
+fn is_web_link(dest: &str) -> bool {
+    ["http:", "https:", "mailto:"].iter().any(|p| dest.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p)))
+}
+
 /// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url).
 pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let t = theme();
@@ -182,7 +187,9 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
         {
             flush(&mut run, &mut out, style(bold, italic));
             let label: String = chars[i + 1..close].iter().collect();
-            out.push(Span::styled(label, style(bold, italic).add_modifier(Modifier::UNDERLINED)));
+            let dest: String = chars[close + 2..end].iter().collect();
+            let s = style(bold, italic);
+            out.push(Span::styled(label, if is_web_link(&dest) { s.add_modifier(Modifier::UNDERLINED) } else { s }));
             i = end + 1;
             continue;
         }
@@ -292,6 +299,19 @@ mod tests {
         let s = inline("run `cargo` **now**", Style::default());
         let parts: Vec<&str> = s.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(parts, ["run ", "cargo", " ", "now"]);
+    }
+
+    #[test]
+    fn only_web_and_mail_links_are_underlined() {
+        let s =
+            inline("[web](HTTPS://codync.dev) [mail](mailto:a@b.c) [report](/Users/me/report.md)", Style::default());
+        let underlined: Vec<&str> = s
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(underlined, ["web", "mail"]);
+        assert!(s.iter().any(|s| s.content == "report"));
     }
 
     #[test]

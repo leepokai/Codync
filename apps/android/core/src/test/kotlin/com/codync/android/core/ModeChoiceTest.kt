@@ -19,8 +19,8 @@ class ModeChoiceTest {
     @Test fun newBotsStartInTheAgentsAutoMode() {
         val draft = BotDraft(name = "New")
         assertEquals("auto", draft.mode)
-        assertEquals("auto", draft.body().getValue("mode").jsonPrimitive.content)
-        assertFalse("permissions are the mode alone", "permission" in draft.body())
+        assertEquals("auto", draft.body(null).getValue("mode").jsonPrimitive.content)
+        assertFalse("permissions are the mode alone", "permission" in draft.body(null))
     }
 
     @Test fun theChoicesAreTheAgentsModesAsListed() {

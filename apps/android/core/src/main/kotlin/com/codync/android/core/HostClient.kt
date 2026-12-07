@@ -54,6 +54,15 @@ data class Bot(
     val harnessMemory: Boolean? = null,
     /** The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI): every bot on it shares it. */
     val harnessMemoryShared: Boolean? = null,
+    /** Codync's own memory is on; off only beside the harness's own ([harnessMemory]). Null from an older host. */
+    val codyncMemory: Boolean? = null,
+    /** The bot remembers things about the user as a person, not only the work; null from an older host. */
+    val rememberPerson: Boolean? = null,
+    /** The model dreaming runs on; null is Auto. */
+    val dreamModel: String? = null,
+    /** Quiet minutes before dreaming runs, and messages it reads a run; null is the host's default (20, 15). */
+    val dreamIdleMinutes: Int? = null,
+    val dreamBatch: Int? = null,
     /** When Codync summarizes its chat; null where it doesn't (an agent it can't ask to, a group, an older host). */
     val compaction: Compaction? = null,
     /** The sizes its agent's window allows; null until the agent has told its window. */

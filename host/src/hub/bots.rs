@@ -51,6 +51,8 @@ impl Hub {
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
+            // Codync's memory goes off only beside the harness's own, as an edit settles it (`own_memory::settle`).
+            cfg.codync_memory |= !crate::agent::own_memory::kept(&cfg);
             check()?;
             // Closed to cloud assistants right before its row is saved: a refused rule (a full table) refuses the
             // bot, instead of leaving it saved live without its actor (#715).
@@ -125,12 +127,21 @@ impl Hub {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
                 crate::chat::memory::shared_switched(self, &cfg);
             }
+            if crate::chat::memory::person(&cfg) != crate::chat::memory::person(&before) {
+                crate::chat::memory::person_switched(self, &cfg);
+            }
+            if crate::chat::memory::on(&cfg) != crate::chat::memory::on(&before) {
+                crate::chat::memory::codync_switched(self, &cfg);
+            }
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
                 || cfg.compaction != before.compaction
+                || cfg.harness_memory != before.harness_memory
+                || cfg.codync_memory != before.codync_memory
+                || cfg.remember_person != before.remember_person
                 || cfg.mode != before.mode
                 || cfg.backend != before.backend
             {

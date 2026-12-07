@@ -72,9 +72,11 @@ enum MarkdownBareLinks {
             }
             var end = index + scheme
             while end < chars.count, !stops(chars[end]), !linkBoundary(chars, at: end) { end += 1 }
-            // Protect only what the final scanner calls the URL: trailing `**` can be the emphasis
-            // marker that closes around it, while interior `**` stays part of the destination.
-            let length = urlLength(chars[index ..< end])
+            // A closing emphasis marker belongs to the Markdown around the URL, not to the URL,
+            // even when prose continues right after it (`**https://a.dev**正文`). Interior markers
+            // stay protected: only a marker of a kind already open before the URL can close it.
+            let urlEnd = closingEmphasis(in: chars, start: index, end: end) ?? end
+            let length = urlLength(chars[index ..< urlEnd])
             if length > scheme { ranges.append(index ..< index + length) }
             index = max(end, index + 1)
         }
@@ -83,6 +85,79 @@ enum MarkdownBareLinks {
 
     private static func linkBoundary(_ chars: [Character], at index: Int) -> Bool {
         chars[index] == "]" && index + 1 < chars.count && chars[index + 1] == "("
+    }
+
+    /// The first position where an emphasis delimiter open around the candidate closes, if the
+    /// scanned span carries one. The scan keeps the rest of the delimiter run outside the URL.
+    private static func closingEmphasis(in chars: [Character], start: Int, end: Int) -> Int? {
+        let active = activeEmphasis(in: chars, before: start)
+        var closings: [Int] = []
+        if active.doubleStar, let close = lastDouble(in: chars, marker: "*", from: start, end: end) { closings.append(close) }
+        if active.doubleUnderscore, let close = lastDouble(in: chars, marker: "_", from: start, end: end) { closings.append(close) }
+        if active.star, let close = lastSingle(in: chars, marker: "*", from: start, end: end) { closings.append(close) }
+        if active.underscore, let close = lastSingle(in: chars, marker: "_", from: start, end: end) { closings.append(close) }
+        return closings.min()
+    }
+
+    /// The emphasis delimiters left open before the candidate, counting unescaped single and
+    /// double runs separately. This intentionally stays simple: it only keeps Markdown around a
+    /// bare URL from being swallowed, while a URL outside emphasis keeps every marker it contains.
+    private static func activeEmphasis(in chars: [Character], before start: Int) -> (doubleStar: Bool, doubleUnderscore: Bool, star: Bool, underscore: Bool) {
+        var doubleStar = false
+        var doubleUnderscore = false
+        var star = false
+        var underscore = false
+        var index = 0
+        while index < start {
+            let marker = chars[index]
+            guard marker == "*" || marker == "_", !escaped(in: chars, at: index) else {
+                index += 1
+                continue
+            }
+            if index + 1 < start, chars[index + 1] == marker {
+                if marker == "*" { doubleStar.toggle() } else { doubleUnderscore.toggle() }
+                index += 2
+            } else {
+                if marker == "*" { star.toggle() } else { underscore.toggle() }
+                index += 1
+            }
+        }
+        return (doubleStar, doubleUnderscore, star, underscore)
+    }
+
+    private static func escaped(in chars: [Character], at index: Int) -> Bool {
+        var backslashes = 0
+        var cursor = index
+        while cursor > 0, chars[cursor - 1] == "\\" {
+            backslashes += 1
+            cursor -= 1
+        }
+        return backslashes % 2 == 1
+    }
+
+    private static func lastDouble(in chars: [Character], marker: Character, from start: Int, end: Int) -> Int? {
+        guard end - start >= 2 else { return nil }
+        var position = end - 2
+        while position >= start {
+            if chars[position] == marker, chars[position + 1] == marker,
+               position + 2 >= end || chars[position + 2] != marker {
+                return position
+            }
+            position -= 1
+        }
+        return nil
+    }
+
+    private static func lastSingle(in chars: [Character], marker: Character, from start: Int, end: Int) -> Int? {
+        guard end > start else { return nil }
+        var position = end - 1
+        while position >= start {
+            let pairedBefore = position > start && chars[position - 1] == marker
+            let pairedAfter = position + 1 < end && chars[position + 1] == marker
+            if chars[position] == marker, !pairedBefore, !pairedAfter { return position }
+            position -= 1
+        }
+        return nil
     }
 
     /// Whether a candidate is the destination of an inline Markdown link or autolink, whose real

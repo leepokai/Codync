@@ -77,6 +77,14 @@ import Testing
     #expect(emphasized.map(\.1) == ["https://a.dev/x"])
 }
 
+@MainActor @Test func closingEmphasisEndsABareUrlBeforeTextGluedToIt() {
+    let source = "**https://a.dev**正文"
+    let text = MarkdownText.inline(source)
+    #expect(String(text.characters) == "https://a.dev正文")
+    #expect(links(of: source).map(\.0) == ["https://a.dev"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev"])
+}
+
 @MainActor @Test func markdownLinkDestinationsKeepTheirMarkdownCharacters() {
     let links = links(of: "[label](https://a.dev/**x**/y)")
     #expect(links.map(\.0) == ["label"])

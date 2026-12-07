@@ -1,6 +1,6 @@
 //! Memory files on a real host with disposable data: a bot's own edits with its own tools, checked at the end of its
 //! turn and put back (with a word to the bot) when they break a rule; what the user has it forget; versions, the
-//! index, and the apps reading but not writing.
+//! index, the user's own edits in the apps (forgetting what they take out), and bringing in Claude Code's memory.
 
 use common::host::Host;
 use serde_json::{Value, json};
@@ -238,8 +238,6 @@ async fn the_apps_read_notes_and_the_bot_writes_them() {
     assert_eq!(host.tool(&bot, "edit_memory", json!({"file": "trips.md", "content": first})).await["status"], "saved");
     let detail = host.call("memoryFile", json!({"botId": bot, "file": "trips.md"})).await;
     assert_eq!(detail["content"], first);
-    let refused = host.refused("saveMemoryFile", json!({"botId": bot, "file": "trips.md", "content": first})).await;
-    assert!(refused.contains("unknown method"), "{refused}");
 
     // The bot's own tools read it and search finds its lines.
     assert_eq!(host.tool(&bot, "read_memory", json!({"file": "trips.md"})).await["content"], first);
@@ -256,4 +254,160 @@ async fn the_apps_read_notes_and_the_bot_writes_them() {
     host.tool(&bot, "edit_memory", json!({"file": "trips.md", "append": "- Kyoto, May"})).await;
     let path = host.home.join("bots").join(&bot).join("bot-memory/trips.md");
     assert!(std::fs::read_to_string(&path).unwrap().ends_with("- Tainan, Saturday\n- Kyoto, May\n"));
+}
+
+#[tokio::test]
+async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten() {
+    let host = Host::start().await;
+    let bot = host.bot("Edits", "approveAll").await;
+    let line = |body: Value| {
+        let mut body = body;
+        body["botId"] = json!(bot);
+        host.call("editMemoryLine", body)
+    };
+
+    // Added and changed in the app: the user's, and the file says so.
+    assert_eq!(line(json!({"new": "Lives in Taipei"})).await["saved"], true);
+    assert_eq!(line(json!({"old": "Lives in Taipei", "new": "Lives in Tainan"})).await["saved"], true);
+    let view = host.memory(&bot).await;
+    assert_eq!(texts(&view["bot"]), ["Lives in Tainan"]);
+    assert_eq!(view["bot"]["entries"][0]["author"], "user");
+    let path = host.home.join("bots").join(&bot).join("bot-memory").join(MAIN);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "- Lives in Tainan\n");
+
+    // A line that isn't there any more is a conflict with the file as it is now; a secret is refused.
+    let stale = line(json!({"old": "Lives in Taipei", "new": "x"})).await;
+    assert_eq!(stale["conflict"]["content"], "- Lives in Tainan\n", "{stale}");
+    let secret = json!({"botId": bot, "new": "My password is hunter2hunter2"});
+    assert!(host.refused("editMemoryLine", secret).await.contains("never stored"));
+
+    // Taken out in the app: forgotten, so a bot outside the user's own turn can't write it back.
+    assert_eq!(line(json!({"old": "Lives in Tainan"})).await["saved"], true);
+    let back = json!({"file": MAIN, "append": "- Lives in Tainan"});
+    assert!(host.tool_refused(&bot, "edit_memory", back).await.contains("forgotten"));
+    // Added again in the app, it is remembered again.
+    assert_eq!(line(json!({"new": "Lives in Tainan"})).await["saved"], true);
+
+    // Moved into a note word for word: still remembered there, not forgotten.
+    let moved = line(json!({"old": "Lives in Tainan", "to": "places/home.md"})).await;
+    assert_eq!(moved["saved"], true, "{moved}");
+    let note = host.call("memoryFile", json!({"botId": bot, "file": "places/home.md"})).await;
+    assert!(note["content"].as_str().unwrap().contains("- Lives in Tainan"), "{note}");
+    assert_eq!(texts(&host.memory(&bot).await["bot"]), Vec::<String>::new());
+
+    // A note made, saved over a stale hash (a conflict), renamed, an old version brought back, deleted.
+    let save = |body: Value| {
+        let mut body = body;
+        body["botId"] = json!(bot);
+        host.call("saveMemoryFile", body)
+    };
+    let made =
+        save(json!({"file": "trips.md", "base": null, "description": "Trips the user plans", "body": "- Kyoto, May"}))
+            .await;
+    let first = made["hash"].as_str().unwrap().to_owned();
+    let detail = host.call("memoryFile", json!({"botId": bot, "file": "trips.md"})).await;
+    assert_eq!(detail["content"], "---\ndescription: Trips the user plans\n---\n\n- Kyoto, May\n");
+    let second =
+        save(json!({"file": "trips.md", "base": first, "description": "Trips", "body": "- Kyoto, June"})).await;
+    let again = save(json!({"file": "trips.md", "base": first, "description": "Trips", "body": "- Osaka"})).await;
+    assert_eq!(again["conflict"]["hash"], second["hash"], "{again}");
+    let base = second["hash"].clone();
+    let renamed = host
+        .call("renameMemoryFile", json!({"botId": bot, "file": "trips.md", "to": "travel/trips.md", "base": base}))
+        .await;
+    assert_eq!(renamed["file"], "travel/trips.md", "{renamed}");
+    let versions = versions(&host, &bot, "travel/trips.md", 1).await;
+    assert_eq!(versions["versions"][0]["author"], "app");
+    let old = host.call("memoryFile", json!({"botId": bot, "file": "trips.md"})).await;
+    let may = old["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["content"].as_str().is_some_and(|c| c.contains("May")))
+        .unwrap()["id"]
+        .clone();
+    let restored = host.call("restoreMemoryFile", json!({"botId": bot, "file": "trips.md", "version": may})).await;
+    assert_eq!(restored["saved"], true, "{restored}");
+    let hash = restored["hash"].clone();
+    assert_eq!(
+        host.call("deleteMemoryFile", json!({"botId": bot, "file": "trips.md", "base": hash})).await["saved"],
+        true
+    );
+    let names = files(&host.memory(&bot).await, "bot");
+    assert!(names.contains(&"travel/trips.md".to_owned()) && !names.contains(&"trips.md".to_owned()), "{names:?}");
+    // What the deleted note alone held is forgotten too.
+    let back = json!({"file": MAIN, "append": "- Kyoto, May"});
+    assert!(host.tool_refused(&bot, "edit_memory", back).await.contains("forgotten"));
+
+    // Refused: a name taken, a new note over one that exists, MEMORY.md deleted, a version that isn't there.
+    let taken = json!({"botId": bot, "file": "travel/trips.md", "to": "travel/trips.md", "base": renamed["hash"]});
+    assert!(host.refused("renameMemoryFile", taken).await.contains("already a note"));
+    let over = json!({"botId": bot, "file": "travel/trips.md", "base": null, "description": "d", "body": "b"});
+    assert!(host.refused("saveMemoryFile", over).await.contains("already a note"));
+    assert!(
+        host.refused("deleteMemoryFile", json!({"botId": bot, "file": MAIN, "base": null})).await.contains("stays")
+    );
+    let none = json!({"botId": bot, "file": "trips.md", "version": 999_999});
+    assert!(host.refused("restoreMemoryFile", none).await.contains("no such version"));
+
+    // The shared layer ("yours"): its own file, and a version of the bot's own can't be brought back over it.
+    let shared = |body: Value| {
+        let mut body = body;
+        body["botId"] = json!(bot);
+        body["shared"] = json!(true);
+        host.call("editMemoryLine", body)
+    };
+    assert_eq!(shared(json!({"new": "Allergic to cats"})).await["saved"], true);
+    assert_eq!(texts(&host.memory(&bot).await["yours"]), ["Allergic to cats"]);
+    assert_eq!(shared(json!({"old": "Allergic to cats"})).await["saved"], true);
+    assert_eq!(texts(&host.memory(&bot).await["yours"]), Vec::<String>::new());
+    let crossed = json!({"botId": bot, "shared": true, "file": "trips.md", "version": may});
+    assert!(host.refused("restoreMemoryFile", crossed).await.contains("no such version"));
+}
+
+#[tokio::test]
+async fn claude_codes_own_memory_comes_in_as_notes_in_codyncs_layout() {
+    let home = std::env::temp_dir().join(format!("codync-claude-home-{}", uuid::Uuid::new_v4()));
+    let host = Host::start_with(&[("HOME", home.as_os_str())]).await;
+    let bot = host.bot("Imports", "approveAll").await;
+    let cwd = host.call("updateBot", json!({"id": bot})).await["bot"]["cwd"].as_str().unwrap().to_owned();
+    let folder: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let memory = home.join(".claude/projects").join(folder).join("memory");
+    std::fs::create_dir_all(&memory).unwrap();
+    let note = |kind: &str, description: &str, body: &str| {
+        format!("---\nname: n\ndescription: {description}\ntype: {kind}\n---\n\n{body}\n")
+    };
+    std::fs::write(memory.join("MEMORY.md"), "- [Testing](feedback_testing.md)\n").unwrap();
+    std::fs::write(memory.join("feedback_testing.md"), note("feedback", "How to test", "Run the whole suite."))
+        .unwrap();
+    std::fs::write(memory.join("reference_docs.md"), note("reference", "Where docs live", "docs/ in the repo"))
+        .unwrap();
+    std::fs::write(memory.join("user_key.md"), note("user", "A key", "api key sk-ant-abcdefghijklmnopqrstuvwxyz0123"))
+        .unwrap();
+
+    let sources = host.call("memoryImportSources", json!({"botId": bot})).await;
+    let notes = sources["sources"][0]["notes"].as_array().unwrap().clone();
+    let listed: Vec<&str> = notes.iter().map(|n| n["file"].as_str().unwrap()).collect();
+    assert_eq!(listed, ["feedback_testing.md", "reference_docs.md", "user_key.md"], "the index isn't a note");
+    assert_eq!(notes[0]["as"], "feedback/testing.md");
+
+    let files_ = json!([{"folder": cwd, "file": "feedback_testing.md"}, {"folder": cwd, "file": "reference_docs.md"},
+        {"folder": cwd, "file": "user_key.md"}]);
+    let result = host.call("importMemory", json!({"botId": bot, "files": files_})).await;
+    assert_eq!(result["imported"].as_array().unwrap().len(), 2, "{result}");
+    assert_eq!(result["skipped"][0]["reason"], "secret", "{result}");
+    let detail = host.call("memoryFile", json!({"botId": bot, "file": "feedback/testing.md"})).await;
+    assert_eq!(detail["content"], "---\ndescription: How to test\n---\n\nRun the whole suite.\n");
+    assert_eq!(detail["versions"][0]["author"], "imported");
+
+    // Once in, the sheet leaves it unchecked; deleted, picked again, it comes back.
+    let sources = host.call("memoryImportSources", json!({"botId": bot})).await;
+    assert_eq!(sources["sources"][0]["notes"][0]["imported"], true);
+    let gone = json!({"botId": bot, "file": "feedback/testing.md", "base": detail["hash"]});
+    assert_eq!(host.call("deleteMemoryFile", gone).await["saved"], true);
+    let again = host
+        .call("importMemory", json!({"botId": bot, "files": [{"folder": cwd, "file": "feedback_testing.md"}]}))
+        .await;
+    assert_eq!(again["imported"][0]["as"], "feedback/testing.md", "{again}");
+    let _ = std::fs::remove_dir_all(&home);
 }

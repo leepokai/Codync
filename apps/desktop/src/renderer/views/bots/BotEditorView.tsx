@@ -51,7 +51,7 @@ export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
     setSaving(true)
     setError(null)
     store
-      .save(normalized(draft))
+      .save(normalized(draft, initial.id ? store.bots.get(initial.id) : undefined))
       .then(dismiss)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setSaving(false))
@@ -91,7 +91,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
     if (!draft || !bot || JSON.stringify(draft) === JSON.stringify(draftOf(bot)) || !isValid(draft)) return
     const timer = setTimeout(() => {
       store
-        .save(normalized(draft))
+        .save(normalized(draft, bot))
         .then((bot) => {
           setError(null)
           // The host's bot is the truth. A success that omits `paused` did not pause it.

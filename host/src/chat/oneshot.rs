@@ -59,12 +59,49 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
 /// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
 /// open a session without them, before that session is created.
 pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
+    job(hub, cfg, system, user, tools, None).await
+}
+
+/// [`one_shot`] on `model` of the bot's agent, the one the user picked for the job (dreaming's `dreamModel`), in
+/// place of the job's own (Claude's `haiku`); `None`: as [`one_shot`].
+pub async fn one_shot_on(
+    hub: &Arc<Hub>,
+    cfg: &BotConfig,
+    system: &str,
+    user: &str,
+    model: Option<&str>,
+) -> Result<String> {
+    job(hub, cfg, system, user, Tools::On, model.filter(|m| !m.is_empty())).await
+}
+
+async fn job(
+    hub: &Arc<Hub>,
+    cfg: &BotConfig,
+    system: &str,
+    user: &str,
+    tools: Tools,
+    model: Option<&str>,
+) -> Result<String> {
     // Paused, or a pause transaction that has already closed admission: the job would spend, so it starts nothing at
     // all (not even the agent). The flag alone is not enough here: `Pause::block` closes admission first and saves
-    // the flag after it has waited for a prompt write already in progress.
+    // the flag after it has waited for a prompt write already in progress. It sits in `job` so every entry point
+    // (`one_shot_with`, `one_shot_on`) is gated, the model-picked one included.
     if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
         return Err(Paused.into());
     }
+    // A picked model runs as the bot's own would, through `select_model` on any harness.
+    let picked;
+    let cfg = match model {
+        Some(model) => {
+            picked = BotConfig {
+                model: Some(model.to_owned()),
+                model_options: std::collections::BTreeMap::default(),
+                ..cfg.clone()
+            };
+            &picked
+        }
+        None => cfg,
+    };
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -101,7 +138,7 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
         let mut params = json!({"cwd": cwd, "mcpServers": []});
         let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
-                let (meta, gateway) = claude_job(hub, cfg, system, &env).await?;
+                let (meta, gateway) = claude_job(hub, cfg, system, &env, model.is_some()).await?;
                 params["_meta"] = meta;
                 (user.to_owned(), gateway)
             }
@@ -117,7 +154,7 @@ pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: 
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
         // also Claude's behind a gateway, which may serve no `haiku` (#772).
-        if conn.adapter() != Adapter::Claude || gateway {
+        if conn.adapter() != Adapter::Claude || gateway || model.is_some() {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
         // Unlocking the vault, starting the agent and opening its session take time, and a pause can land while they
@@ -174,6 +211,7 @@ async fn claude_job(
     cfg: &BotConfig,
     system: &str,
     launch_env: &[(String, String)],
+    picked: bool,
 ) -> Result<(serde_json::Value, bool)> {
     let (hub, bot) = (hub.clone(), cfg.clone());
     let settings = tokio::task::spawn_blocking(move || {
@@ -182,7 +220,8 @@ async fn claude_job(
     })
     .await?;
     let gateway = behind_gateway(&settings.env, launch_env);
-    let model = job_model(gateway, settings.model, cfg.model.as_deref());
+    // A model the user picked for the job is set on the session (`select_model`), as behind a gateway.
+    let model = if picked { None } else { job_model(gateway, settings.model, cfg.model.as_deref()) };
     Ok((acp::claude::job_meta(system, settings.env, model), gateway))
 }
 

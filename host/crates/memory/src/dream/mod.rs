@@ -17,7 +17,7 @@ pub use notes::{Append, MoveOut, NOTE_CAP};
 
 use crate::check;
 use crate::evidence;
-use crate::files::{self, FILE_CAP, Fact, KINDS, MAIN};
+use crate::files::{self, Author, FILE_CAP, Fact, KINDS, MAIN};
 use crate::store::{self, fingerprint};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -35,6 +35,8 @@ pub struct Message {
     pub text: Vec<String>,
     /// `YYYY-MM-DD`.
     pub date: String,
+    /// When it was sent, Unix milliseconds.
+    pub at: i64,
 }
 
 /// One layer's `MEMORY.md` as a run saw it.
@@ -60,6 +62,8 @@ pub struct Snapshot {
     pub full: bool,
     /// `YYYY-MM-DD`.
     pub today: String,
+    /// Memory keeps what the user says about themselves, beside the work; off, only the work.
+    pub person: bool,
 }
 
 impl Snapshot {
@@ -105,6 +109,7 @@ pub fn snapshot(conn: &Connection, bot: &str, shared: bool, today: &str) -> stor
         files: index.yours.unwrap_or_default().into_iter().chain(index.bot).collect(),
         full: false,
         today: today.to_owned(),
+        person: true,
     };
     snapshot.full = snapshot.layers.iter().any(|l| snapshot.layer_full(l.shared));
     Ok(snapshot)
@@ -129,8 +134,12 @@ move it; give a new summary for its note when the moved lines change what it sho
     ", \"moveOut\": [{\"line\": \"...\", \"shared\": false, \"file\": \"health/allergies.md\", \"description\": \"...\", \"summary\": \"...\"}]",
 ];
 
-/// What the prompt says of the user as a person: memory keeps it beside the work.
-const PERSON: &str = "the person: who they are, their people, preferences, standing requests, plans and commitments.";
+/// What the prompt says of the user as a person, by [`Snapshot::person`]: left out, or kept beside the work.
+const PERSON: [&str; 2] = [
+    "nothing about the user as a person: the user turned that off, so leave out who they are, their people, health \
+and preferences outside the work.",
+    "the person: who they are, their people, preferences, standing requests, plans and commitments.",
+];
 
 /// The model's job: a system prompt and the material.
 pub fn prompt(snapshot: &Snapshot, messages: &[Message]) -> (String, String) {
@@ -180,6 +189,7 @@ Output only one JSON object:
 \"review\": [{{\"line\": \"...\", \"shared\": false, \"text\": \"...\"}}], \
 \"append\": [{{\"file\": \"people.md\", \"shared\": false, \"text\": \"...\", \"quote\": \"...\", \"message\": \"m5\", \"description\": \"...\"}}]{move_shape}}}",
         today = snapshot.today,
+        PERSON = PERSON[usize::from(snapshot.person)],
     );
     // Each line as the file has it, grouped under labels: a change names a line by its text, so a label on the line
     // would come back in the model's copy and match nothing.
@@ -326,7 +336,9 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         }
     }
     for mut remove in plan.remove {
-        match changeable(remove.shared, &remove.line).and_then(|_| cited(&remove.quote, &remove.message)) {
+        match changeable(remove.shared, &remove.line)
+            .and_then(|fact| newer(fact, cited(&remove.quote, &remove.message)?))
+        {
             Ok(_) => {
                 remove.shared &= snapshot.shared;
                 kept.remove.push(remove);
@@ -336,6 +348,9 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
     }
     for mut review in plan.review {
         let verdict = changeable(review.shared, &review.line).and_then(|fact| {
+            if fact.author == Author::App {
+                return Err("the user edited the line in an app");
+            }
             if !fact.text.chars().any(|c| c.is_ascii_digit() || "年月日號号週周".contains(c)) {
                 return Err("the line holds no date");
             }
@@ -371,6 +386,14 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         return (Plan::default(), rejected);
     }
     (kept, rejected)
+}
+
+/// A line the user edited in an app changes only on words of theirs that came after the edit.
+fn newer<'a>(fact: &Fact, message: &'a Message) -> Result<&'a Message, &'static str> {
+    if fact.author == Author::App && message.at <= fact.at {
+        return Err("the user edited the line after saying it");
+    }
+    Ok(message)
 }
 
 /// The user's message a change cites, when the quote is in their own words.

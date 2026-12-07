@@ -669,6 +669,11 @@ export class BotStore extends BotSync {
     this.patchBot(bot, { harnessMemory })
   }
 
+  /** A memory setting of the bot's: Codync's own memory, remembering the person, or how dreaming runs. */
+  setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamModel' | 'dreamIdleMinutes' | 'dreamBatch'>) {
+    this.patchBot(bot, patch)
+  }
+
   /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
   setLead(bot: Bot) {
     const before = [...this.bots.values()].find((b) => b.lead)?.id

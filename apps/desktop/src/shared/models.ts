@@ -91,6 +91,14 @@ export interface Bot {
   harnessMemory: boolean | null
   /** The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI): every bot on it shares it. */
   harnessMemoryShared: boolean
+  /** Codync's own memory; off only beside the harness's own, which is then the bot's only memory. */
+  codyncMemory: boolean
+  /** Memory keeps what the user says about themselves, not only the work. */
+  rememberPerson: boolean
+  /** Dreaming's model (null: Auto), quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
+  dreamModel: string | null
+  dreamIdleMinutes: number | null
+  dreamBatch: number | null
   /** When Codync summarizes the chat ahead of time; null where it doesn't (an agent it can't ask, an older host). */
   compaction: CompactionThreshold | null
   /** The sizes the chat's window allows; null until its agent has told the window. */
@@ -213,6 +221,11 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     sharedMemory: raw.sharedMemory ?? true,
     harnessMemory: raw.harnessMemory ?? null,
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
+    codyncMemory: raw.codyncMemory ?? true,
+    rememberPerson: raw.rememberPerson ?? true,
+    dreamModel: raw.dreamModel || null,
+    dreamIdleMinutes: raw.dreamIdleMinutes ?? null,
+    dreamBatch: raw.dreamBatch ?? null,
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
@@ -1082,6 +1095,11 @@ export interface BotDraft {
   reachableByAssistants?: boolean
   sharedMemory?: boolean
   harnessMemory?: boolean
+  codyncMemory?: boolean
+  rememberPerson?: boolean
+  dreamModel?: string | null
+  dreamIdleMinutes?: number
+  dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
   /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */

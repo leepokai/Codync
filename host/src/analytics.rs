@@ -26,7 +26,10 @@ mod session;
 mod side;
 mod turns;
 
-pub use dream::{dream_failed, dream_ran, failure as failure_category, memory_tool};
+pub use dream::{
+    dream_failed, dream_ran, failure as failure_category, memory_edited, memory_imported, memory_tool,
+    refusal as memory_refusal,
+};
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,

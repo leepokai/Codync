@@ -30,7 +30,7 @@ what holds across topics goes at the top (feedback/, reference/). What the user 
 you to remember, change or forget, goes where it fits. Add a line to MEMORY.md pointing to a note (\"→ \
 codync/feedback/testing.md\") only when every reply may need it, under its topic's \"## <topic>\" heading. Don't \
 save what the code or the project's own files already say, nor a one-off task's progress; don't make the project's \
-CLAUDE.md or AGENTS.md your memory unless the user asks. The user reads memory in the app but can't edit it: they ask you. Only in a turn the user started in \
+CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. Only in a turn the user started in \
 your own chat can memory lose or change a line; at other times you can only add. search_memory finds lines of your \
 memory files; search_history finds what was actually said in your past chats. When the user asks you to forget \
 something, take it out of MEMORY.md and your notes, and don't bring it back from your chat history either.";
@@ -121,7 +121,13 @@ fn kind(file: Option<&str>) -> &'static str {
     }
 }
 
+/// The tools' answer while the bot's Codync memory is off (analytics' `memory_off` refusal).
+pub const MEMORY_OFF: &str = "Codync's memory is off for this bot: its engine's own memory is its memory.";
+
 async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Result<Value> {
+    if !super::on(actor) {
+        bail!("{MEMORY_OFF}");
+    }
     // A plan thread reads its bot's memory and never writes it (`chat::work::plan`).
     if actor.plan && name == "edit_memory" {
         bail!(

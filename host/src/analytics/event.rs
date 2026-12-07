@@ -114,6 +114,11 @@ pub enum Event {
     DreamRan,
     /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
     MemoryTool,
+    /// The user changed memory on an app's memory screen (`chat::memory::edit_api`): what, and how it went.
+    MemoryEdited,
+    /// The user brought Claude Code's own memory into a bot's (`chat::memory::claude_import`): how many, and why
+    /// the rest weren't.
+    MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -547,6 +552,8 @@ impl Event {
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
+            Self::MemoryEdited => "memory_edited",
+            Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",

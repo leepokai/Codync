@@ -201,7 +201,12 @@ async fn dreaming_keeps_only_what_the_user_typed() {
     let entry = &view["bot"]["entries"][0];
     assert_eq!(entry["author"], "dream");
     assert_eq!(entry["evidence"], json!([message]), "it cites the message it learned from");
-    assert!(!view.to_string().contains("durian"), "pasted text isn't the user's own words");
+    // The message's own text is shown as the fact's source; nothing remembered may hold the paste.
+    let mut remembered = view.clone();
+    for entry in remembered["bot"]["entries"].as_array_mut().expect("entries") {
+        entry["source"] = Value::Null;
+    }
+    assert!(!remembered.to_string().contains("durian"), "pasted text isn't the user's own words");
     assert_eq!(view["dreams"][0]["added"][0]["text"], "Prefers concise Traditional Chinese explanations");
     // The review's session is deleted, or it would show in the harness's own history (Codex, ChatGPT: #346).
     let log = std::fs::read_to_string(host.home.join("background/dreams.log")).unwrap();

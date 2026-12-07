@@ -212,6 +212,8 @@ impl Actor {
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed
+                    // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
+                    || memory::on(&self.base) != memory::on(&old)
                     // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
                     // under Claude Code's minimum, which it ignores, restarts it all the same).
                     || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);

@@ -53,9 +53,9 @@ class CompactionTest {
     }
 
     @Test fun `a draft sends the choice as the host reads it, and nothing where there is none`() {
-        assertEquals(JsonPrimitive("nearLimit"), BotDraft.from(bot(""", "compaction": "nearLimit"""")).body()["compaction"])
-        assertEquals(JsonPrimitive(300_000), BotDraft.from(bot("")).copy(compaction = Compaction.Tokens(300_000)).body()["compaction"])
-        assertFalse("compaction" in BotDraft.from(bot("")).body())
+        assertEquals(JsonPrimitive("nearLimit"), BotDraft.from(bot(""", "compaction": "nearLimit"""")).body(null)["compaction"])
+        assertEquals(JsonPrimitive(300_000), BotDraft.from(bot("")).copy(compaction = Compaction.Tokens(300_000)).body(null)["compaction"])
+        assertFalse("compaction" in BotDraft.from(bot("")).body(null))
         // A stored bot reads back as written (the mirror database keeps bots as JSON).
         val stored = bot(""", "compaction": 80000""")
         assertEquals(stored, WireJson.decodeFromString<Bot>(WireJson.encodeToString(Bot.serializer(), stored)))

@@ -294,7 +294,7 @@ theirs (`users`).
   (`prompts::relayed(text, plan)`): take them into account, go on planning, save again if the plan changes; never
   "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
   turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
-  (`Told::Reopened { asked: true }`), never only kept for a report that doesn't come. A text that starts with
+  (`Told::Reopened { plan: true }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come. A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Only the user starts work from its plan.

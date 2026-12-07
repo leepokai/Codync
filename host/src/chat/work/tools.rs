@@ -476,17 +476,19 @@ fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         Told::Working { queued: false } => "Its thread takes it now.",
         Told::Working { queued: true } if now => "It takes this at its next step.",
         Told::Working { queued: true } => "It takes this once its current turn ends, before it reports.",
-        Told::Reopened { asked: true } => "Its plan thread takes this now, in the same session.",
-        Told::Reopened { asked: false } => {
+        Told::Reopened { plan: true } => {
+            "Its plan thread takes this now, in the same session, and plans on with it: it never reports to you."
+        }
+        Told::Reopened { plan: false } => {
             "Its task works again: it goes on from this in the same session and reports to you again."
         }
     };
     let answer = match to {
         _ if !reply => "",
-        Told::Working { .. } | Told::Reopened { asked: true } => {
+        Told::Working { .. } | Told::Reopened { plan: true } => {
             " Its answer comes to you later as a message of its own: don't wait for it."
         }
-        Told::Waiting | Told::Reopened { asked: false } => {
+        Told::Waiting | Told::Reopened { plan: false } => {
             " It has no turn running to answer from: its answer is in its report."
         }
     };
@@ -725,6 +727,7 @@ mod tests {
             call_now(&hub, "b1", TELL, &json!({"thread": "p2", "text": "how far?", "reply": true})).expect("asked");
         assert!(asked["note"].as_str().is_some_and(|n| n.contains("message of its own")), "{asked}");
         assert!(hub.work.replies.locked().contains_key("thread-q"), "its answer goes back to the chat");
+        assert!(!asked["note"].to_string().contains("reports to you again"), "a plan never reports: {asked}");
         assert!(tasks::load(&hub.store, "b1")[1].relayed.is_empty(), "a question is never kept");
 
         let first = call_now(&hub, "b1", "steer_task", &json!({"task": "p1", "how": "first"})).expect_err("a plan");

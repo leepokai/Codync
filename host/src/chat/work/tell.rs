@@ -19,9 +19,9 @@ pub enum Told {
     Waiting,
     /// A message in the working task's thread; `queued`: it waits behind a running turn.
     Working { queued: bool },
-    /// The task had ended: its thread works on it again, in the session it kept, from these words. `asked`: they are
-    /// the bot's question, which its thread answers as a working one does (a plan thread, which never reports).
-    Reopened { asked: bool },
+    /// The task had ended: its thread works on it again, in the session it kept, from these words. `plan`: a plan
+    /// thread, which never reports, so it answers the bot's question as a working one does.
+    Reopened { plan: bool },
 }
 
 impl Told {
@@ -240,7 +240,8 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
     let seated = task.source.seated();
     let hops = room_to_reopen(hub, owner, tasks, seated)?;
     let task = tasks::find(tasks, id)?;
-    let asked = passed == Passed::Asked && task.kind == Kind::Plan;
+    let plan = task.kind == Kind::Plan;
+    let asked = passed == Passed::Asked && plan;
     if asked {
         super::reply::ask(hub, &owner.id, task, &thread.id, text)?;
     }
@@ -258,7 +259,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
         }
         return Err(error);
     }
-    Ok(Told::Reopened { asked })
+    Ok(Told::Reopened { plan })
 }
 
 #[cfg(test)]
@@ -316,7 +317,7 @@ mod tests {
         );
         hub.work.answering("b1", 2);
 
-        assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened { asked: false });
+        assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened { plan: false });
         let ship = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!((ship.status, ship.said.as_deref()), (Status::Working, Some("Waiting on CI.")));
         assert_eq!(ship.relayed, ["CI is green: merge it."], "a new session would read it too");
@@ -349,7 +350,7 @@ mod tests {
                     "endedAt": 1, "thread": "thread-2"},
             ]),
         );
-        assert_eq!(told(&hub, "i2", "more").expect("told"), Told::Reopened { asked: false });
+        assert_eq!(told(&hub, "i2", "more").expect("told"), Told::Reopened { plan: false });
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Working);
     }
 
@@ -376,7 +377,7 @@ mod tests {
         assert_eq!(asked("i2").expect("told"), Told::Waiting);
         let relayed = |i: usize| tasks::load(&hub.store, "b1")[i].relayed.clone();
         assert_eq!((relayed(0).len(), relayed(1)), (0, vec!["how far?".to_owned()]));
-        assert_eq!(asked("i3").expect("told"), Told::Reopened { asked: false });
+        assert_eq!(asked("i3").expect("told"), Told::Reopened { plan: false });
         assert!(!hub.work.replies.locked().contains_key("thread-2"), "it answers in its report");
     }
 
@@ -415,7 +416,7 @@ mod tests {
         assert_eq!((docs.status, docs.relayed.len()), (Status::Failed, 0), "a late answer never reopens");
         assert_eq!(
             told(&hub, "i3", "try again").expect("told"),
-            Told::Reopened { asked: false },
+            Told::Reopened { plan: false },
             "a failed task goes on too"
         );
 
@@ -451,7 +452,7 @@ mod tests {
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");
 
         hub.work.answering("b1", 0);
-        assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened { asked: false });
+        assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened { plan: false });
         assert_eq!(task("a3").map(|i| i.status), Some(Status::Working), "back from the archive, going on");
 
         // Every seat taken now, and an archived task whose thread went on with a following one: told there, as

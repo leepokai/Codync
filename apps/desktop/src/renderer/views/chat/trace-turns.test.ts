@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedSteps, runningTurn, scrolledToEnd, subagentLine, traceTurns, workingSteps } from './trace-turns.ts'
+import { nestedSteps, runningTurn, scrolledToEnd, subagentLine, toolCallCount, traceTurns, workingSteps } from './trace-turns.ts'
 import type { Entry, EntryData } from '../../../shared/models.ts'
 
 const entry = (id: string, turn: number, kind = 'agent', status?: string, data: EntryData = {}): Entry => ({
@@ -24,6 +24,23 @@ test('the working steps are the running turn’s work, without what the chat or 
     entry('q', 3, 'user', 'queued'),
   ]
   assert.deepEqual(workingSteps(entries).map((e) => e.id), ['thinking', 'says', 'terminal', 'plan'])
+})
+
+
+test('the working line counts only the running turn’s visible tool calls', () => {
+  const entries = [
+    entry('old', 1, 'tool', 'completed', { bookkeeping: false }),
+    entry('u2', 2, 'user'),
+    entry('one', 2, 'tool', 'completed', { bookkeeping: false }),
+    entry('memory', 2, 'tool', 'completed', { bookkeeping: true }),
+    entry('unflagged', 2, 'tool', 'completed'),
+    entry('thought', 2, 'thought'),
+    entry('q', 3, 'user', 'queued'),
+  ]
+  assert.equal(toolCallCount(workingSteps(entries)), 1)
+  assert.equal(toolCallCount(workingSteps(entries.filter((e) => e.id !== 'one'))), 0)
+  const many = [entry('u1', 1, 'user'), entry('a', 1, 'tool', 'completed', { bookkeeping: false }), entry('b', 1, 'tool', 'in_progress', { bookkeeping: false }), entry('nested', 1, 'tool', 'completed', { bookkeeping: false, parent: 'a' })]
+  assert.equal(toolCallCount(workingSteps(many)), 3)
 })
 
 test('turns group in turn order and keep their entries in order', () => {

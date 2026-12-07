@@ -37,6 +37,28 @@ class TraceTest {
         assertEquals(listOf("thinking", "says", "terminal", "plan"), workingSteps(entries).map { it.id })
     }
 
+
+    @Test fun `the working line counts only the running turn's visible tool calls`() {
+        val entries = listOf(
+            entry("old", 1, status = "completed", kind = "tool", bookkeeping = false),
+            entry("u2", 2),
+            entry("one", 2, status = "completed", kind = "tool", bookkeeping = false),
+            entry("memory", 2, status = "completed", kind = "tool", bookkeeping = true),
+            entry("unflagged", 2, status = "completed", kind = "tool"),
+            entry("thought", 2, kind = "thought"),
+            entry("q", 3, status = "queued"),
+        )
+        assertEquals(1, toolCallCount(workingSteps(entries)))
+        assertEquals(0, toolCallCount(workingSteps(entries.filter { it.id != "one" })))
+        val many = listOf(
+            entry("u1", 1),
+            entry("a", 1, status = "completed", kind = "tool", bookkeeping = false),
+            entry("b", 1, status = "in_progress", kind = "tool", bookkeeping = false),
+            entry("nested", 1, status = "completed", kind = "tool", bookkeeping = false),
+        )
+        assertEquals(3, toolCallCount(workingSteps(many)))
+    }
+
     private fun tool(id: String, parent: String? = null, turn: Long = 1) = Entry(id, 0, "bot", 0, "tool", turn, buildJsonObject {
         put("toolCallId", id)
         if (parent != null) put("parent", parent)

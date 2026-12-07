@@ -50,4 +50,9 @@ public extension Entry {
         let turn = runningTurn(entries, working: true)
         return entries.filter { $0.turn == turn && $0.isWorkingStep }
     }
+
+    /// How many tool calls are among the working `steps` (already the running turn's): what its line counts.
+    static func toolCallCount(_ steps: [Entry]) -> Int {
+        steps.filter { $0.kind == "tool" }.count
+    }
 }

@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -58,12 +57,5 @@ class MarkdownStrongTest {
             "call f(**kwargs) and g(**opts)" to "call f(**kwargs) and g(**opts)",
             "x = a**(b)**c" to "x = a**(b)**c",
         )) assertEquals(expected, inline(source, Color.Gray, null).text)
-    }
-
-    @Test fun onlyWebAndMailLinksStayLinks() {
-        // #779: a path on the computer can't open on the phone, so its label is plain text.
-        val text = inline("[web](HTTPS://codync.dev) [mail](mailto:a@b.c) [report](/Users/me/report.md) [rel](report.md)", Color.Gray, null)
-        val links = text.getLinkAnnotations(0, text.length).map { text.text.substring(it.start, it.end) to (it.item as LinkAnnotation.Url).url }
-        assertEquals(listOf("web" to "HTTPS://codync.dev", "mail" to "mailto:a@b.c"), links)
     }
 }

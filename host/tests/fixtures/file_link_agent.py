@@ -1,6 +1,6 @@
 """ACP fixture for a report linked by its path (#779): writes `report.md` in its working folder and answers with an
 ordinary Markdown link to it by absolute path, `[Open report](/abs/path/report.md)`, the way a bot hands over a file,
-after a web link that still opens."""
+after a web link that still opens and a bare URL with trailing punctuation, which linkifies without the comma."""
 import json
 import os
 import sys
@@ -25,7 +25,7 @@ for line in sys.stdin:
         path = os.path.abspath("report.md")
         with open(path, "w", encoding="utf-8") as report:
             report.write("# Report\n\nAll good.\n")
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Done, see [the docs](https://codync.dev).\n\n[Open report]({path})"}})
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Done, see [the docs](https://codync.dev).\n\nBare https://codync.dev/bare, as written.\n\n[Open report]({path})"}})
         result = {"stopReason": "end_turn"}
     else:
         continue

@@ -178,6 +178,7 @@ dependencies {
     implementation(libs.commonmark)
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)
+    implementation(libs.commonmark.autolink)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.clerk)

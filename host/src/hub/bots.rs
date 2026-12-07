@@ -269,16 +269,29 @@ impl Hub {
                 }
             }
         }
+        // The access switch answers the Assistants page, so it is applied here, after the pause's own effects (the
+        // saved flag, the cancelled runs, the notices): `paused` is already saved by now, and this can fail (the
+        // table's 400-rule cap). The pause's effects must not be skipped by that failure, or a bot would read paused
+        // while its turns kept answering and spending.
+        //
+        // It is applied BEFORE the bot goes out because `reachableByAssistants` is read from this table
+        // (`hub::sync::bot_value`): a bot emitted first carries the switch's old value to every other client, which
+        // shows it reachable when it is not (or the reverse) until something else bumps its rev. The switch's error is
+        // still returned last, so a failed switch neither skips the pause nor keeps the paused bot from going out.
+        let switched = patch["reachableByAssistants"]
+            .as_bool()
+            .map(|open| crate::access::set_open_to_cloud(&self.store, &id, open));
+        if switched.as_ref().is_some_and(Result::is_ok) {
+            crate::access::api::applied(self);
+        }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);
-        // The access switch answers the Assistants page, so it is applied last: `paused` is already saved by now, and
-        // this can fail (the table's 400-rule cap). The pause's own effects must not be skipped by that failure, or a
-        // bot would read paused while its turns kept answering and spending.
-        if let Some(open) = patch["reachableByAssistants"].as_bool() {
-            crate::access::set_open_to_cloud(&self.store, &id, open)?;
-            crate::access::api::applied(self);
-        } else {
+        // `access::api::applied` published the network with the new rules; every other case still publishes this save.
+        if !switched.as_ref().is_some_and(Result::is_ok) {
             crate::network::publish(self);
+        }
+        if let Some(switched) = switched {
+            switched?;
         }
         Ok(self.bot_value(&id).unwrap_or(Value::Null))
     }
@@ -523,6 +536,39 @@ mod tests {
             .iter()
             .any(|r| r["id"].as_str() == Some(run.as_str()) && r["status"] != "pending");
         assert!(cancelled, "the pause cancelled the queued run although the access switch failed after the save");
+        hub.stop_actor("b");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The bot's `reachableByAssistants` is read from the access table (`hub::sync::bot_value`), so the switch has to
+    /// be applied before the bot goes out: an `emit_bot` first hands every other client the switch's old value, and
+    /// that client shows the bot as reachable when it is not (or the reverse) until something else bumps its rev.
+    #[tokio::test]
+    async fn a_reachability_change_reaches_clients_in_the_bot_it_emits() {
+        let dir = std::env::temp_dir().join(format!("codync-reachability-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "reachability".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": dir.join("work"),
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        assert!(crate::access::open_to_cloud(&crate::access::load(&hub.store), &cfg), "open to start");
+        let mut events = hub.events.subscribe();
+
+        hub.update_bot(&json!({"id": "b", "reachableByAssistants": false})).unwrap();
+
+        // The first bot event a client sees is the one it keeps: it must carry the switch's new value.
+        let bot = std::iter::from_fn(|| events.try_recv().ok())
+            .find(|e| e["type"] == "bot" && e["bot"]["id"] == "b")
+            .expect("the change goes out as a bot event");
+        assert_eq!(
+            bot["bot"]["reachableByAssistants"],
+            json!(false),
+            "another client hears the switch it was told about, not the one before it: {bot}"
+        );
+        assert!(!crate::access::open_to_cloud(&crate::access::load(&hub.store), &cfg), "and the table has it too");
         hub.stop_actor("b");
         let _ = std::fs::remove_dir_all(&dir);
     }

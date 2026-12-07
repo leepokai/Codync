@@ -150,31 +150,40 @@ async fn a_request_queued_before_a_pause_does_not_start_after_resume() {
     let gates = Gates::new();
     let host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.works_in_chat(&bot).await;
     let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
     host.reply(&asker, "hello").await;
 
     host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
     wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
 
-    gates.arm("unboxed_request_queued");
+    // The request arrives while the target is unpaused, and the bot's box takes it; the pause then lands before the
+    // box starts it. `before_boxed_request_insert` is where a pause's cleanup can run after the epoch check has passed
+    // (`#798` boxes every request, so this is the only intake left). `work::paused` clears the waiting request of the
+    // pause's own generation, so it is refused: the asker hears "paused", and the target's agent never sees it.
+    gates.arm("before_boxed_request_insert");
     host.call(
         "send",
         json!({"botId": asker, "text": format!("MESSAGE {bot}|PRE_PAUSE_REQUEST"), "clientNonce": "pre-pause"}),
     )
     .await;
-    gates.entered("unboxed_request_queued").await;
-    gates.release("unboxed_request_queued");
-
-    gates.arm("before_next_in_queue");
-    std::fs::write(host.workspace(&bot).join("release-chat"), "").unwrap();
-    gates.entered("before_next_in_queue").await;
+    gates.entered("before_boxed_request_insert").await;
     host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    gates.release("before_boxed_request_insert");
     host.call("updateBot", json!({"id": bot, "paused": false})).await;
-    gates.release("before_next_in_queue");
+    std::fs::write(host.workspace(&bot).join("release-chat"), "").unwrap();
 
     let leaked = leaked_within(&host, &bot, "PRE_PAUSE_REQUEST", 15).await;
     assert!(leaked.is_none(), "a request queued before the pause started after resume: {leaked:?}");
+    // A task a paused box keeps and starts on resume would show up as a request still sitting (or running) in the box.
+    let snapshot = host.snapshot().await;
+    let kept = snapshot["bots"].as_array().unwrap().iter().find(|b| b["id"] == bot).and_then(|bot| {
+        bot["work"]
+            .as_array()?
+            .iter()
+            .find(|task| task["source"]["kind"] == "request" && task.to_string().contains("PRE_PAUSE_REQUEST"))
+            .cloned()
+    });
+    assert!(kept.is_none(), "a refused request was kept in the paused bot's box: {kept:?}");
 }
 
 #[tokio::test]
@@ -205,17 +214,22 @@ async fn a_routine_admitted_after_resume_survives_a_stale_pause() {
     let gates = Gates::new();
     let host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.works_in_chat(&bot).await;
     let old = routine(&host, &bot, "Old", "SHOULD_NOT_RUN").await;
     let fresh = routine(&host, &bot, "Fresh", "PASS").await;
 
     host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
     wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
 
-    gates.arm("routine_queued");
+    // Every run waits in the box now (`#798`), so the pause's own cleanup is where a stale notice must not reach a
+    // run admitted after the resume. Wait until the scheduler has moved it there: a run still waiting for its box is
+    // not what the pause's cleanup cancels, so without this the test could pass on the timing alone.
     host.call("runRoutine", json!({"botId": bot, "id": old})).await;
-    gates.entered("routine_queued").await;
-    gates.release("routine_queued");
+    wait_for("the routine to wait in the box", async || {
+        host.call("routines", json!({"botId": bot})).await["runs"]
+            .as_array()
+            .is_some_and(|runs| runs.iter().any(|run| run["routineId"] == old.as_str() && run["boxed"] == true))
+    })
+    .await;
 
     gates.arm("before_refuse_paused");
     host.call("updateBot", json!({"id": bot, "paused": true})).await;
@@ -383,7 +397,6 @@ async fn a_routine_admitted_during_paused_startup_is_not_cancelled() {
     let gates = Gates::new();
     let mut host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.works_in_chat(&bot).await;
     host.reply(&bot, "hello").await;
     let fresh = routine(&host, &bot, "Fresh", "PASS").await;
 
@@ -428,7 +441,6 @@ async fn a_paused_startup_cancels_only_the_runs_captured_with_the_flag() {
     let gates = Gates::new();
     let mut host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.works_in_chat(&bot).await;
     let already = routine(&host, &bot, "Already", "ALREADY_ACTIVE").await;
     let fresh = routine(&host, &bot, "Fresh", "ADMITTED_LATER").await;
 
@@ -529,7 +541,6 @@ async fn a_user_message_queued_before_a_pause_is_delivered_on_resume() {
 async fn a_pause_survives_a_lead_and_fallback_save_delivered_after_it() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.works_in_chat(&bot).await;
 
     // Work that waits through the pause: a message queued behind a running turn.
     host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-saves"})).await;

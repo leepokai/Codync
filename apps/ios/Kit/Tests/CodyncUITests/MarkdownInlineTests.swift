@@ -94,3 +94,11 @@ func markdownStrongPreservesCodeEscapesAndUnrelatedSyntax(source: String) throws
     #expect(String(MarkdownText.inline("**标签：").characters) == "**标签：")
     #expect(String(MarkdownText.inline("**标签：**正文").characters) == "标签：正文")
 }
+
+@MainActor @Test func onlyWebAndMailLinksStayLinks() {
+    // #779: a path on the computer can't open on the phone, so its label is plain text.
+    let text = MarkdownText.inline("[web](https://codync.dev) [mail](mailto:a@b.c) [report](/Users/me/report.md) [rel](report.md)")
+    let links = text.runs.compactMap { run in run.link.map { (String(text[run.range].characters), $0.absoluteString) } }
+    #expect(links.map(\.0) == ["web", "mail"])
+    #expect(text.runs.filter { $0.underlineStyle != nil }.map { String(text[$0.range].characters) } == ["web", "mail"])
+}

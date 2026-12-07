@@ -1,5 +1,7 @@
 import { memo, type ReactNode } from 'react'
+import { isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
+import { openLink } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -8,7 +10,7 @@ import './markdown.css'
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
 
-/** Inline Markdown: `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url). */
+/** Inline Markdown: `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on the web or in mail. */
 export function inline(text: string, key = 'i'): ReactNode[] {
   const out: ReactNode[] = []
   // Code spans first: nothing inside them is styled.
@@ -39,11 +41,13 @@ function emphasis(text: string, key: string): ReactNode[] {
     const k = `${key}${n++}`
     if (m[1] !== undefined) {
       const url = m[2]!
-      out.push(
-        <a key={k} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); window.codync.app.openExternal(url) }}>
-          {emphasis(m[1], `${k}-`)}
-        </a>,
-      )
+      const label = emphasis(m[1], `${k}-`)
+      // A path or other address on the computer can't open from here: its label stays plain text.
+      out.push(isWebLink(url) ? (
+        <a key={k} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
+          {label}
+        </a>
+      ) : <span key={k}>{label}</span>)
     } else if (m[3] !== undefined || m[4] !== undefined) out.push(<strong key={k} className="md-strong">{emphasis(m[3] ?? m[4]!, `${k}-`)}</strong>)
     else if (m[5] !== undefined) out.push(<s key={k}>{emphasis(m[5], `${k}-`)}</s>)
     else out.push(<em key={k}>{emphasis(m[6] ?? m[7]!, `${k}-`)}</em>)

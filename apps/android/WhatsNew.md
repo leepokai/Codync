@@ -10,6 +10,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.58.3
 ### zh-Hant
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
+- Bot 回覆中指向電腦上檔案的連結（網頁、email 以外的位址），現在顯示為一般文字，不再是點了沒反應的底線連結。
 - Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
 - Bot 在群組裡就是它的另一個聊天：工具和規則跟自己的聊天一樣。成員把結論變成自己的工作，在群組貼「已開始：…」，做完由 bot 在群組說結果；在群組設的跟進也回到群組，群組的決定會記進 bot 的記憶。檔案和 artifact 也直接貼在群組裡。
 - 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
@@ -40,6 +41,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
+- Links in bot replies that point to a file on the computer (any address other than a web page or email) now show as plain text instead of an underlined link that did nothing when tapped.
 - A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
 - A bot in a group is another chat of the bot's, with its own chat's tools and rules: it turns the group's decision into its own task, posts Started: … and tells the group how it went; follow-ups set in a group come back there, and the group's decisions go into the bot's memory. Files and artifacts it shares show in the group.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.

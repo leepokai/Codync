@@ -356,7 +356,9 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
 - **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
-  on.") or the bot's own came back ("Back on Claude Code."); it unfolds to what the agent was told (past 8,000 bytes,
+  on.") or the bot's own came back ("Back on Claude Code."), posted only once that agent has its session
+  (`tell_moved` in `start_turn`): a start that fails posts none and moves on again, or ends in the failure notice, and
+  the next line names the agent the turn first left; it unfolds to what the agent was told (past 8,000 bytes,
   its start and its end: the messages in the middle are in the chat). Moving past a
   signed-out agent also posts its sign-in card (`connectionRequest` kind `agent`), whose Sign in opens the agent's
   sign-in sheet. A failure with

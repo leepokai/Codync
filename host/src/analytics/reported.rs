@@ -425,6 +425,8 @@ pub enum Link {
     WhatsNewFilm,
     /// A thread's pull request, from its header or its row's menu.
     PullRequest,
+    /// A web or mail link in a chat reply's Markdown.
+    Markdown,
     #[serde(other)]
     Other,
 }
@@ -949,6 +951,7 @@ mod tests {
                 Event::StarPromptAnswered,
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (

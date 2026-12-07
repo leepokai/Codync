@@ -7,7 +7,7 @@ import type { BotStatusGroup } from '@shared/work'
 import { moveInOrder } from '../lib/computer-roster'
 import { MERGED } from '../lib/merged-roster'
 import { pointerDrag, type Point } from '../lib/pointer-drag'
-import { prefs, usePref } from '../lib/prefs'
+import { prefs, usePref, type AgentPortrait } from '../lib/prefs'
 import { chatsDot } from '../lib/notification-dot'
 import { sameRosterGroup } from '../lib/roster-sections'
 import { reduceMotion } from '../lib/theme'
@@ -313,7 +313,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
 }
 
 /** The lifted row or heading under the pointer (iOS's lifted cell): a smaller, translucent copy that follows it. */
-function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean; portrait: 'original' | 'icon' }) {
+function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean; portrait: AgentPortrait }) {
   const card = 'item' in lift.held ? 'roster-row' : 'computer-roster-toggle'
   return createPortal(
     <div ref={ghost} className="roster-ghost" style={{ width: lift.width, translate: ghostTranslate(lift.at, lift.grab) }}>
@@ -327,7 +327,7 @@ function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefO
 
 /** The agent named on a bot, and whether its picture replaces the icon. A logo marks the avatar only while the
  * computer's bots mix agents, and never a group's. Original picture still names the agent when logos are off. */
-function rosterMark(item: RosterItem, logos: boolean, style: 'original' | 'icon'): { agent: string | null; portrait: boolean } {
+function rosterMark(item: RosterItem, logos: boolean, style: AgentPortrait): { agent: string | null; portrait: boolean } {
   const portrait = style === 'original'
   if (isGroup(item.bot)) return { agent: null, portrait }
   const running = runningAgent(item.bot)

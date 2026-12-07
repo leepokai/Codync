@@ -1,4 +1,5 @@
-# Settings › Appearance › Show agent logos is on by default, and switched off it stays off after a relaunch.
+# Settings › Appearance › Show agent logos is on by default, and switched off it stays off after a relaunch; Agent
+# portrait is Icon with badge by default, and Original picture is kept over a relaunch.
 # The bot list's logos themselves are checked on the desktop (apps/desktop/e2e/agent-logos.spec.ts).
 # Needs a signed-in phone (`npm run phone-account`, docs/guides/dev-app.md), so it keeps the app's state:
 # run it apart from `smoke`, whose welcome flow clears that state. A computer in the account leaves a fresh phone on
@@ -111,3 +112,30 @@ tags:
       - assertVisible:
           containsChild: "Show agent logos"
           checked: true
+# Agent portrait: Icon with badge by default; Original picture is kept over a relaunch.
+- scrollUntilVisible:
+    element: "Icon with badge"
+- tapOn: "Icon with badge"
+- tapOn: "Original picture"
+- assertVisible: "Original picture"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - stopApp: com.pokai.Codync.ios.dev
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - stopApp: com.pokai.Codync.android.dev
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Original picture"
+# Back to the default.
+- tapOn: "Original picture"
+- tapOn: "Icon with badge"
+- assertVisible: "Icon with badge"

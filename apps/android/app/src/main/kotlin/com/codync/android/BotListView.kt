@@ -363,15 +363,13 @@ private fun LazyListScope.botLines(prefix: String, roster: RosterBlock, owner: (
                 val lifted = reorder.dragged == key
                 owner(bot)?.let { owner ->
                     val state = owner.state
-                    val running = bot.runningAgent.takeIf { bot.kind != "group" }
-                    val original = showsOriginalPortrait(portraitStyle)
-                    val agent = running?.takeIf { original || owner.logos }?.let { AgentMark(agentRegistry(state, it), backendName(state, it)) }
+                    val face = rosterFace(bot, state, owner.logos, portraitStyle)
                     Box(Modifier.onSizeChanged { reorder.heights[key] = it.height }
                         .then(if (lifted) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; scaleX = 1.02f; scaleY = 1.02f }
                             else Modifier.animateItem())) {
                         // Search shows only some bots: no reordering then.
                         val reorderable = search.isEmpty()
-                        BotRowItem(bot, state, owner.store, reorder.handle(key).takeIf { reorderable }, { reorder.step(key, it) }, sections, several, agent, original, actions)
+                        BotRowItem(bot, state, owner.store, reorder.handle(key).takeIf { reorderable }, { reorder.step(key, it) }, sections, several, face, actions)
                     }
                 }
             }
@@ -392,16 +390,16 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
         SectionHeader(RosterLine.Header(tr("Hidden"), hidden.size, null, folded = !open), toggle, emptyList(), Modifier.animateItem())
     }
     if (open) items(hidden, key = { (owner, bot) -> "$prefix:hidden:${owner.state.computer.id}/${bot.id}" }) { (owner, bot) ->
-        Box(Modifier.animateItem()) { HiddenBotRowItem(bot, owner.state, owner.store, several, showsOriginalPortrait(portraitStyle), actions) }
+        Box(Modifier.animateItem()) { HiddenBotRowItem(bot, owner.state, owner.store, several, rosterFace(bot, owner.state, logos = false, portraitStyle), actions) }
     }
 }
 
 /** A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again (iOS `hiddenRow`). Never the lead,
  *  which can't be hidden, so Delete is always offered. */
-@Composable private fun HiddenBotRowItem(bot: Bot, state: AppState, store: AppStore, grouped: Boolean, original: Boolean, actions: RosterActions) {
+@Composable private fun HiddenBotRowItem(bot: Bot, state: AppState, store: AppStore, grouped: Boolean, face: RosterFace, actions: RosterActions) {
     val id = state.computer.id
     Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, preview = {
-        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, original = original) }
+        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
     }) {
         listOf(
             MenuItem("Unhide", icon = "eye") {
@@ -410,7 +408,7 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
             },
         ) + sharedItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
     }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
-        BotRow(bot, state, original = original)
+        BotRow(bot, state, face)
     }
 }
 
@@ -494,10 +492,10 @@ internal fun moved(roster: List<Bot>, id: String, offset: Int, key: (Bot) -> Str
 private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section == other.section)
 
 @Composable private fun BotRowItem(bot: Bot, state: AppState, store: AppStore, drag: ContextDrag?, step: (Int) -> Boolean, sections: List<String>,
-    grouped: Boolean, agent: AgentMark?, original: Boolean, actions: RosterActions) {
+    grouped: Boolean, face: RosterFace, actions: RosterActions) {
     val id = state.computer.id
     Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, reorder = drag, preview = {
-        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, agent, original) }
+        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
     }) {
         listOfNotNull(
             MenuItem(if (bot.pinned) "Unpin" else "Pin", icon = if (bot.pinned) "pin.slash" else "pin") {
@@ -523,18 +521,30 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             CustomAccessibilityAction(title) { step(offset) }
         }
     }) {
-        BotRow(bot, state, agent, original)
+        BotRow(bot, state, face)
     }
 }
 
-/** One bot: avatar with its needs-you badge (and [agent]'s logo, if any), name and day, then the live activity or last message and its chat's dot. */
-@Composable internal fun BotRow(bot: Bot, state: AppState, agent: AgentMark? = null, original: Boolean = false) {
-    // Original picture: the agent's picture is the face on every row, a hidden one included.
-    val mark = agent ?: bot.runningAgent.takeIf { original && bot.kind != "group" }?.let { AgentMark(agentRegistry(state, it), backendName(state, it)) }
+/** A roster row's avatar face: with Original picture the agent's picture on every row (a hidden one included; a group's,
+ *  its members' agents); otherwise the character, with its agent's logo in the corner while [logos]. */
+private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPortrait): RosterFace {
+    val original = style == AgentPortrait.Original
+    if (bot.kind == "group") {
+        return if (original) RosterFace.GroupPictures(bot.memberBots(state.bots).map { agentRegistry(state, it.runningAgent) }) else RosterFace.Character
+    }
+    val mark = AgentMark(agentRegistry(state, bot.runningAgent), backendName(state, bot.runningAgent))
+    return when {
+        original -> RosterFace.Picture(mark)
+        logos -> RosterFace.Badge(mark)
+        else -> RosterFace.Character
+    }
+}
+
+/** One bot: avatar with its needs-you badge and [face], name and day, then the live activity or last message and its chat's dot. */
+@Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val members = if (original && bot.kind == "group") bot.memberBots(state.bots).map { agentRegistry(state, it.runningAgent) } else emptyList()
-        AvatarWithStatus(bot, state.bots, 46.dp, mark, original, members)
+        AvatarWithStatus(bot, state.bots, 46.dp, face)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

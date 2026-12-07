@@ -166,14 +166,9 @@ fn doubao_uses_its_own_acp_server() {
 }
 
 #[test]
-fn doubao_is_offered_only_where_its_cli_ships() {
-    let offered = list().iter().any(|agent| agent["id"] == "doubao");
-    let ships = cfg!(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "x86_64"),
-    ));
-    assert_eq!(offered, ships);
+fn doubao_is_listed_only_where_the_catalog_offers_it() {
+    let listed = list().iter().any(|agent| agent["id"] == "doubao");
+    assert_eq!(listed, catalog::offered("doubao"), "the list follows the catalog's platform rule");
     assert!(catalog::offered("claude"), "a harness without a platform rule is offered everywhere");
 }
 

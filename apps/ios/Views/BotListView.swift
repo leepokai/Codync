@@ -44,7 +44,7 @@ struct BotListView: View {
     @AppStorage(ListLayout.botsByComputer) private var byComputer = true
     @AppStorage(ListLayout.botsByStatus) private var byStatus = false
     @AppStorage(AgentLogos.storageKey) private var agentLogos = true
-    @AppStorage(AgentPortraits.storageKey) private var portraitStyle = AgentPortraits.icon
+    @AppStorage(AgentPortrait.storageKey) private var portraitStyle = AgentPortrait.icon
     private var sectionOrder: RosterSectionOrder {
         get { RosterSectionOrder(data: sectionOrderData) }
         nonmutating set { sectionOrderData = newValue.data }
@@ -534,7 +534,7 @@ struct BotListView: View {
         // The agent's logo marks the avatar only while the computer's bots mix agents.
         // Original picture still names the agent when logos are off: that picture is the face.
         let running = bot.isGroup ? nil : bot.runningAgent
-        let original = portraitStyle == AgentPortraits.original
+        let original = portraitStyle == .original
         let agent = (original || (agentLogos && store.mixesAgents)) ? running : nil
         let name = agent.map { "\(bot.name), \(store.backendName($0))" } ?? bot.name
         // A plain button instead of a NavigationLink: same push, no chevron.

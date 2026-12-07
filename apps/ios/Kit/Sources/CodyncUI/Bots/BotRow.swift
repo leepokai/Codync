@@ -6,7 +6,7 @@ public struct BotRow: View {
     /// The agent whose logo marks the avatar, if any.
     let agent: String?
     @Environment(BotStore.self) private var model
-    @AppStorage(AgentPortraits.storageKey) private var portraitStyle = AgentPortraits.icon
+    @AppStorage(AgentPortrait.storageKey) private var portraitStyle = AgentPortrait.icon
 
     public init(bot: Bot, agent: String? = nil) {
         self.bot = bot
@@ -17,24 +17,31 @@ public struct BotRow: View {
     private let rowPadding: CGFloat = 10
     private let lineSpacing: CGFloat = 4
 
-    public var body: some View {
-        let original = portraitStyle == AgentPortraits.original
+    /// Original picture: the agent's picture is the face on every row, a hidden one included (a group's, its members'
+    /// agents). Otherwise the character, with `agent`'s logo in the corner.
+    @ViewBuilder private var face: some View {
         let members = model.members(of: bot)
-        HStack(spacing: 12) {
-            AvatarWithStatus(bot: bot, members: members, size: avatar, showsCharacter: !original)
-                .background {
-                    // Original picture: the agent's picture is the face on every row, a hidden one included.
-                    if original && bot.isGroup {
-                        GroupAgentFaces(registries: members.map { model.agentRegistry($0.runningAgent) }, size: avatar)
-                    } else if original {
-                        AgentIcon(registry: model.agentRegistry(bot.runningAgent), size: avatar)
-                    }
-                }
+        switch portraitStyle {
+        case .original where bot.isGroup:
+            let registries = members.map { model.agentRegistry($0.runningAgent) }
+            AvatarCluster(count: registries.count, size: avatar) { index, side in
+                AgentIcon(registry: registries[index], size: side)
+            }
+        case .original:
+            AgentIcon(registry: model.agentRegistry(bot.runningAgent), size: avatar)
+        case .icon:
+            BotAvatar(bot: bot, members: members, size: avatar)
                 .overlay(alignment: .bottomLeading) {
-                    if let agent, !original {
+                    if let agent {
                         AgentBadge(registry: model.agentRegistry(agent), size: avatar * 0.4)
                     }
                 }
+        }
+    }
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            AvatarWithStatus(bot: bot, size: avatar) { face }
             VStack(alignment: .leading, spacing: lineSpacing) {
                 HStack(alignment: .firstTextBaseline) {
                     if bot.pinned {

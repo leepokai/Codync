@@ -15,7 +15,7 @@ internal enum class Appearance(val value: String, val label: String) {
     }
 }
 
-/** How Doubao's picture sits on its bot (iOS `AgentPortraits`). Icon keeps the chosen icon large. */
+/** How a bot's agent shows on the roster (iOS `AgentPortrait`): [Original] its picture alone, [Icon] the chosen icon large with the agent's logo in the corner. */
 internal enum class AgentPortrait(val value: String) {
     Original("original"), Icon("icon");
 
@@ -23,9 +23,6 @@ internal enum class AgentPortrait(val value: String) {
         fun stored(value: String?) = entries.firstOrNull { it.value == value } ?: Icon
     }
 }
-
-/** Original shows only the agent's picture, for every bot. */
-internal fun showsOriginalPortrait(style: AgentPortrait) = style == AgentPortrait.Original
 
 /** Device-wide UI preference, independent of the active account and host. */
 internal object AppearancePreferences {
@@ -36,7 +33,7 @@ internal object AppearancePreferences {
     /** The roster marks each bot with its agent's logo while the bots run more than one agent (iOS `AgentLogos`). */
     val agentLogos = logos.asStateFlow()
     private val portraits = MutableStateFlow(AgentPortrait.Icon)
-    /** Doubao as only its picture, or the chosen icon large with Doubao in the corner. */
+    /** Each bot's agent picture alone, or the chosen icon large with the agent's logo in the corner. */
     val agentPortrait = portraits.asStateFlow()
 
     fun initialize(context: Context) {

@@ -125,7 +125,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   ([ceilings](codync-network.md#ceilings-auto-and-ask)): its work would run without it.
 - `steer_task {task, how, brief?, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `now` (it cuts in),
   `replace` (a new brief), `stop`. The user's own words of the running turn are added to the task's `notes`.
-  Refused under a ceiling, as `add_task` is.
+  Refused under a ceiling, as `add_task` is. A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)
+  can only be stopped (an open one too); any other `how` is refused.
 - `tell_thread {thread, text, now?, reply?}` → `{taskId, status, note}`: passes words on to a thread without starting its
   task over (what the user adds about work under way, a fact it needs, the go-ahead to go on). `thread` is the id of
   the task it works or worked on ([naming](#naming-the-tools)). The task keeps them in `relayed`, which a session that
@@ -145,7 +146,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   [archive](#older-threads) whose thread works on a task that followed it is told there the same way: it stays in
   the archive and takes no seat or hop check. One with no follower comes back to go on once it may and there is room;
   refused, it stays archived. Refused for a
-  stopped task (`stopped`: add a new one), a thread that is gone (`gone`), a thread the user started (`users`), for a
+  stopped task (`stopped`: add a new one), a thread that is gone (`gone`), a thread the user started (`users`; a
+  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat aside), for a
   routine's run and another bot's request (read only, as [their thread](#talking-to-a-thread) is), and under a
   ceiling, as `add_task` is. `answer_thread`'s late answer goes the same way but never reopens an ended task
   (`ended`: that answer came too late). Each report the bot reads names its
@@ -165,7 +167,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   (`busy` until it answers); one it never answers goes when its task ends or is set aside, or when it is taken out
   of the thread's queue unheard (unqueued, or Stop), and is lost with the host process. Stop in the bot's chat keeps
   a queued answer, as it keeps a report. A task that waits or ended has no running turn to answer from: `reply` is ignored there, the words are
-  told as usual and the note says the answer is in its report. Counted in `work_told` (`reply`) and
+  told as usual and the note says the answer is in its report. A plan thread never reports: an ended one is reopened
+  and asked as a working one is, and one that waits refuses the question (`not_started`). Counted in `work_told` (`reply`) and
   `thread_replied`. To see what a thread is doing without asking, `work_status` and `recall_task` show its
   [phase](#phases-and-whose-move-it-is).
 - `answer_thread {thread, answer}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool

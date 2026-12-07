@@ -48,14 +48,26 @@ public struct MarkdownText: View, Equatable {
             text[run.range].backgroundColor = Palette.text.opacity(0.08)
         }
         let plain = String(text.characters)
-        for range in MarkdownBareLinks.links(in: plain) {
-            guard let lower = AttributedString.Index(range.lowerBound, within: text),
-                  let upper = AttributedString.Index(range.upperBound, within: text) else { continue }
-            let linkRange = lower ..< upper
-            guard !blocked.contains(where: { $0.overlaps(linkRange) }),
-                  let url = URL(string: String(plain[range])) else { continue }
-            text[linkRange].link = url
-            text[linkRange].underlineStyle = .single
+        var plainCursor = plain.startIndex
+        // An emphasis boundary is a URL boundary too: once Markdown removes `**`, the prose after
+        // it would otherwise glue itself to the bare address (`**https://a.dev**正文`).
+        for run in text.runs {
+            let piece = String(text[run.range].characters)
+            for range in MarkdownBareLinks.links(in: piece) {
+                let lowerOffset = piece.distance(from: piece.startIndex, to: range.lowerBound)
+                let upperOffset = piece.distance(from: piece.startIndex, to: range.upperBound)
+                guard let plainLower = plain.index(plainCursor, offsetBy: lowerOffset, limitedBy: plain.endIndex),
+                      let plainUpper = plain.index(plainCursor, offsetBy: upperOffset, limitedBy: plain.endIndex),
+                      let lower = AttributedString.Index(plainLower, within: text),
+                      let upper = AttributedString.Index(plainUpper, within: text) else { continue }
+                let linkRange = lower ..< upper
+                guard !blocked.contains(where: { $0.overlaps(linkRange) }),
+                      let url = URL(string: String(piece[range])) else { continue }
+                text[linkRange].link = url
+                text[linkRange].underlineStyle = .single
+            }
+            guard let next = plain.index(plainCursor, offsetBy: piece.count, limitedBy: plain.endIndex) else { break }
+            plainCursor = next
         }
         return text
     }

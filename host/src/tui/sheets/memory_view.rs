@@ -124,7 +124,11 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
         Some(b) => {
             let about = tr(if b.remember_person { "remembers you: on" } else { "remembers you: off, work only" });
             let codync = match (b.harness_memory, b.codync_memory) {
-                (Some(OwnMemory::Switch(true)), true) => format!(" · {}", tr("Codync's memory on")),
+                (Some(OwnMemory::Switch(true)), true) => {
+                    let both = tr("Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.")
+                        .replace("{name}", &harness);
+                    format!(" · {} · {both}", tr("Codync's memory on"))
+                }
                 (Some(OwnMemory::Switch(true)), false) => {
                     format!(
                         " · {}",
@@ -133,7 +137,8 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
                 }
                 _ => String::new(),
             };
-            format!("{note} · {about}{codync}")
+            // Remembering the person comes first: it holds for whichever memory the bot keeps.
+            format!("{about} · {note}{codync}")
         }
         None => note,
     };
@@ -473,7 +478,8 @@ mod tests {
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
         let note = format!("{} {}", line(0).trim_end(), line(1).trim_end());
         assert!(
-            note.contains("shared by every hermes bot · remembers you: on")
+            note.starts_with("remembers you: on · ")
+                && note.contains("shared by every hermes bot")
                 && note.ends_with("Edit it here or tell the bot."),
             "{note}"
         );

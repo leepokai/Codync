@@ -24,7 +24,8 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const name = `Memory check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
-    name, backend: 'custom', command: `python3 -X utf8 -u '${FIXTURE_AGENT}' claude`, connectors: [], skills: [], notify: false,
+    // On Claude Code, whose own memory Codync can switch; the fixture never starts, as nothing is sent.
+    name, backend: 'claude', command: `python3 -X utf8 -u '${FIXTURE_AGENT}' claude`, connectors: [], skills: [], notify: false,
   }).bot
   output.bot = { name, id: bot.id }
 }

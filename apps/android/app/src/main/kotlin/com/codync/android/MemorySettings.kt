@@ -18,25 +18,31 @@ private val DREAM_BATCH = listOf(5, 10, 15, 25, 40)
 private const val DEFAULT_IDLE = 20
 private const val DEFAULT_BATCH = 15
 
-/** This bot's memory switches (iOS `MemoryBotSwitches`): Codync's own memory beside the harness's (only where that is
- * on), and remembering the person. */
-internal fun CardRows.memoryBotSwitches(bot: Bot, harness: String, store: AppStore) {
-    if (bot.harnessMemory == true) {
-        row {
-            CodyncSwitch(bot.codyncMemory ?: true, { store.setMemorySetting(bot, "codyncMemory", JsonPrimitive(it)) }, Modifier.fillMaxWidth()) {
-                Text(tr("Codync's memory"), style = Type.body, color = Palette.text)
-            }
-        }
-        if (bot.codyncMemory == false) row {
-            MutedNote(tr("Off: {name}'s own memory is this bot's memory. What Codync kept stays here.").replace("{name}", harness))
-        }
-    }
+/** Remembering the person, the bot's first memory switch (iOS `MemoryPersonSwitch`): it holds for whichever memory the
+ * bot keeps. */
+internal fun CardRows.memoryPersonSwitch(bot: Bot, store: AppStore) {
     row {
         CodyncSwitch(bot.rememberPerson ?: true, { store.setMemorySetting(bot, "rememberPerson", JsonPrimitive(it)) }, Modifier.fillMaxWidth()) {
             Text(tr("Remember things about you"), style = Type.body, color = Palette.text)
         }
     }
     if (bot.rememberPerson == false) row { MutedNote(tr("Off: this bot remembers only the work, nothing about you as a person.")) }
+}
+
+/** Codync's own memory beside the harness's, only where that is on (iOS `CodyncMemorySwitch`); [turnOn] asks first, as
+ * both memories would then be on. */
+internal fun CardRows.codyncMemorySwitch(bot: Bot, harness: String, store: AppStore, turnOn: () -> Unit) {
+    if (bot.harnessMemory != true) return
+    val on = bot.codyncMemory ?: true
+    row {
+        CodyncSwitch(on, { if (it) turnOn() else store.setMemorySetting(bot, "codyncMemory", JsonPrimitive(false)) }, Modifier.fillMaxWidth()) {
+            Text(tr("Codync's memory"), style = Type.body, color = Palette.text)
+        }
+    }
+    row {
+        MutedNote(tr(if (on) "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory."
+            else "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.").replace("{name}", harness))
+    }
 }
 
 /** How dreaming runs (iOS `DreamSettings`): its model (Auto, then the agent's own), the quiet time before a run and the

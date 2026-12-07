@@ -9,7 +9,7 @@ import { errorText } from '../../lib/error-text'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { useScreenViewed } from '../../store/analytics'
+import { analytics, useScreenViewed } from '../../store/analytics'
 import { MemoryStore, authorLabel, type DreamFailure, type MemoryEditResult, type MemoryEntry } from '../../store/memory-store'
 import { FormSheet } from '../marketplace/pieces'
 import { relativeTime } from '../chat/chat-items'
@@ -18,7 +18,7 @@ import { type FileTarget, MemoryFileSheet, fileRows } from './MemoryFiles'
 import { type Editing, FileEditor, LineEditor, MAIN, MoreButton, MoveEditor, NoteHistory, SourceMessage } from './MemoryEditors'
 import { MemoryImportSheet } from './MemoryImportSheet'
 import { canEditMemory, warningTexts } from './memory-edits'
-import { DreamSettings, MemoryBotSwitches } from './MemorySettings'
+import { DreamSettings, codyncRows, personRows } from './MemorySettings'
 import './memory.css'
 
 type Section = 'yours' | 'bot' | 'dreams' | 'harness'
@@ -26,6 +26,8 @@ type Section = 'yours' | 'bot' | 'dreams' | 'harness'
 type Info = 'harness' | 'dreams'
 /** A change to confirm first: forgetting a line, deleting a note. */
 interface Confirm { title: string; message: string; action: string; change: () => Promise<MemoryEditResult> }
+/** The switch whose turning on would leave the bot with both memories, its harness's own and Codync's: asked first. */
+type BothOn = 'harnessMemory' | 'codyncMemory'
 /** What the last change has to say under the layer's text: its warnings, a conflict, or why it failed. */
 interface Notice { lines: string[]; error: boolean }
 
@@ -44,6 +46,7 @@ export function MemoryCard({ botId }: { botId: string }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [renaming, setRenaming] = useState<{ shared: boolean; name: string; hash: string; to: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [bothOn, setBothOn] = useState<BothOn | null>(null)
   // Memory changes anywhere move the bot's `memoryRev`: fetch again.
   useEffect(() => { void memory.load() }, [memory, bot?.memoryRev, bot?.sharedMemory, bot?.harnessMemory])
 
@@ -73,6 +76,12 @@ export function MemoryCard({ botId }: { botId: string }) {
   const edit = (next: Editing) => {
     setNotice(null)
     setEditing(next)
+  }
+  const answerBothOn = (confirmed: boolean) => {
+    analytics.track({ event: 'memory_both_on_answered', confirmed })
+    if (!confirmed || !bot || !bothOn) return
+    if (bothOn === 'harnessMemory') host.setHarnessMemory(bot, true)
+    else host.setMemorySetting(bot, { codyncMemory: true })
   }
   const renamed = !!renaming?.to.trim() && renaming.to.trim() !== renaming.name
   const rename = () => {
@@ -118,14 +127,16 @@ export function MemoryCard({ botId }: { botId: string }) {
           Use what your bots share
         </Switch>}
         {/* The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it. */}
+        {view && bot && section === 'bot' && personRows(bot, host, tr)}
         {view && bot && section === 'bot' && (bot.harnessMemory !== null || bot.harnessMemoryShared) && <HStack gap={4}>
           <span>{own}</span>
           <IconButton title={tr("About {name}'s own memory").replaceAll('{name}', harness)} icon="info.circle" onClick={() => setInfo('harness')} />
           {bot.harnessMemory !== null
-            ? <Switch on={bot.harnessMemory} onChange={(on) => host.setHarnessMemory(bot, on)} label={own} className="memory-harness-switch" />
+            // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
+            ? <Switch on={bot.harnessMemory} onChange={(on) => on ? setBothOn('harnessMemory') : host.setHarnessMemory(bot, false)} label={own} className="memory-harness-switch" />
             : <Text tone="secondary" className="memory-harness-shared">{tr('Shared')}</Text>}
         </HStack>}
-        {view && bot && section === 'bot' && <MemoryBotSwitches bot={bot} harness={harness} />}
+        {view && bot && section === 'bot' && codyncRows(bot, harness, host, tr, () => setBothOn('codyncMemory'))}
         {layer && [
           <div key="note" className="memory-layer-note">
             <p className="memory-muted">{tr(shared
@@ -179,6 +190,10 @@ export function MemoryCard({ botId }: { botId: string }) {
     </FormSheet>
     <Dialog open={confirm !== null} title={confirm?.title ?? ''} message={confirm?.message}
       actions={confirm ? [{ title: confirm.action, destructive: true, action: () => change(confirm.change) }] : []} onClose={() => setConfirm(null)} />
+    <Dialog open={bothOn !== null}
+      title={bothOn === 'codyncMemory' ? tr("Turn on Codync's memory?") : tr("Turn on {name}'s own memory?").replaceAll('{name}', () => harness)}
+      message={`${tr('The bot may remember things twice, the two memories can disagree, and both take up room in its context.')} ${tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.").replaceAll('{name}', () => harness)}`}
+      actions={[{ title: 'Turn on', action: () => answerBothOn(true) }]} onCancel={() => answerBothOn(false)} onClose={() => setBothOn(null)} />
     <Dialog open={renaming !== null} title={tr('Rename')} message={renaming?.name}
       actions={[{ title: 'Rename', disabled: !renamed, action: rename }]} onClose={() => setRenaming(null)}>
       {renaming && <DialogField value={renaming.to} onChange={(to) => setRenaming({ ...renaming, to })} placeholder="topic/name.md" label={tr('Name')}

@@ -2834,5 +2834,9 @@
   "{name} changed it": "{name} 修改了它",
   "{name} undid a change": "{name} 撤销了一次修改",
   "{count} tokens": "{count} tokens",
-  "Editing memory needs Codync {version} on the computer": "编辑记忆需要电脑上的 Codync {version}"
+  "Editing memory needs Codync {version} on the computer": "编辑记忆需要电脑上的 Codync {version}",
+  "Turn on Codync's memory?": "开启 Codync 的记忆？",
+  "The bot may remember things twice, the two memories can disagree, and both take up room in its context.": "Bot 可能把同一件事记两遍，两份记忆可能互相矛盾，而且两份都会占用它的上下文。",
+  "Editing or forgetting something in Codync doesn't reach {name}'s own memory.": "在 Codync 里编辑或忘掉的内容，不会同步到 {name} 自己的记忆。",
+  "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.": "两种记忆都开着：同一件事可能被记两遍，在这里的修改也不会同步到 {name} 自己的记忆。"
 }

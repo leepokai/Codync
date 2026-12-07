@@ -933,7 +933,7 @@
   "Turning it off": "オフにするには",
   "Where {name} has a setting for it, that setting turns it off for every session at once.": "{name} に設定がある場合は、その設定ですべてのセッションで一度にオフになります。",
   "What this bot learned about you · {harness}'s own memory: shared by every {harness} bot": "このボットがあなたについて学んだこと · {harness}独自の記憶：{harness} のすべてのボットで共有",
-  "Turn on {name}'s own memory?": "{name} 自身のメモリをオンにしますか?",
+  "Turn on {name}'s own memory?": "{name}自身の記憶をオンにしますか?",
   "Tidying between chats": "チャットの合間に整理整頓",
   "Adds and takes out": "追加と削除",
   "Only your words": "あなたの言葉だけを",
@@ -2774,7 +2774,7 @@
   "The room stopped after {count} rounds, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} ラウンドで止まりました。",
   "The room stopped after {count} replies, its limit in the group's settings.": "グループの設定の上限どおり、ルームは {count} 件の返信で止まりました。",
   "Codync's memory": "Codync のメモリ",
-  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "オフ：このボットは {name} 自身のメモリを使います。Codync が覚えた内容はここに残ります。",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "オフ：このボットは {name}自身の記憶を使います。Codync が覚えた内容はここに残ります。",
   "Remember things about you": "あなたについて覚える",
   "Off: this bot remembers only the work, nothing about you as a person.": "オフ：このボットは仕事のことだけを覚え、あなた個人のことは覚えません。",
   "Runs after quiet time": "待機時間のあとに実行",
@@ -2834,5 +2834,9 @@
   "{name} changed it": "{name} が変更",
   "{name} undid a change": "{name} が変更を取り消し",
   "{count} tokens": "{count} トークン",
-  "Editing memory needs Codync {version} on the computer": "記憶の編集にはコンピュータ上の Codync {version} が必要です"
+  "Editing memory needs Codync {version} on the computer": "記憶の編集にはコンピュータ上の Codync {version} が必要です",
+  "Turn on Codync's memory?": "Codync のメモリをオンにしますか？",
+  "The bot may remember things twice, the two memories can disagree, and both take up room in its context.": "ボットが同じことを二重に覚えたり、2つのメモリの内容が食い違ったりすることがあります。どちらもコンテキストを消費します。",
+  "Editing or forgetting something in Codync doesn't reach {name}'s own memory.": "Codync で編集・削除した内容は {name}自身の記憶には反映されません。",
+  "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.": "両方のメモリがオンです：同じことが二重に記憶されることがあり、ここでの編集は {name}自身の記憶には反映されません。"
 }

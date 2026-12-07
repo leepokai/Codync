@@ -116,6 +116,7 @@ export type AnalyticsEvent =
   | { event: 'ssh_step_after_disconnect' }
   /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */
   | { event: 'computer_heading_tapped'; target: 'reconnect' }
+  | { event: 'memory_both_on_answered'; confirmed: boolean }
   /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
   | { event: 'ssh_connect_problem'; problem: SSHProblem }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }

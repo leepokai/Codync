@@ -2774,7 +2774,7 @@
   "The room stopped after {count} rounds, its limit in the group's settings.": "그룹 설정의 한도대로 방이 {count}라운드 후 멈췄습니다.",
   "The room stopped after {count} replies, its limit in the group's settings.": "그룹 설정의 한도대로 방이 답장 {count}개 후 멈췄습니다.",
   "Codync's memory": "Codync 메모리",
-  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "꺼짐: 이 봇은 {name} 자체 메모리를 사용합니다. Codync가 기억한 내용은 여기에 남습니다.",
+  "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "꺼짐: 이 봇은 {name} 자체 기억을 사용합니다. Codync가 기억한 내용은 여기에 남습니다.",
   "Remember things about you": "나에 대한 내용 기억하기",
   "Off: this bot remembers only the work, nothing about you as a person.": "꺼짐: 이 봇은 작업만 기억하고 개인적인 내용은 기억하지 않습니다.",
   "Runs after quiet time": "대기 시간 후 실행",
@@ -2834,5 +2834,9 @@
   "{name} changed it": "{name}이(가) 변경함",
   "{name} undid a change": "{name}이(가) 변경을 취소함",
   "{count} tokens": "{count} 토큰",
-  "Editing memory needs Codync {version} on the computer": "기억을 편집하려면 컴퓨터에 Codync {version}이(가) 필요합니다"
+  "Editing memory needs Codync {version} on the computer": "기억을 편집하려면 컴퓨터에 Codync {version}이(가) 필요합니다",
+  "Turn on Codync's memory?": "Codync 메모리를 켤까요?",
+  "The bot may remember things twice, the two memories can disagree, and both take up room in its context.": "봇이 같은 내용을 두 번 기억하거나 두 메모리의 내용이 서로 어긋날 수 있으며, 둘 다 컨텍스트를 차지합니다.",
+  "Editing or forgetting something in Codync doesn't reach {name}'s own memory.": "Codync에서 편집하거나 잊은 내용은 {name} 자체 기억에 반영되지 않습니다.",
+  "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.": "두 메모리가 모두 켜져 있습니다: 같은 내용이 두 번 기억될 수 있고, 여기서 편집한 내용은 {name} 자체 기억에 반영되지 않습니다."
 }

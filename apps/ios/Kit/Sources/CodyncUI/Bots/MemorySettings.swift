@@ -1,34 +1,50 @@
 import CodyncKit
 import SwiftUI
 
-/// This bot's memory switches: Codync's own memory beside the harness's (only where that is on), and remembering the
-/// person.
-struct MemoryBotSwitches: View {
+/// Remembering the person, the bot's first memory switch: it holds for whichever memory the bot keeps.
+struct MemoryPersonSwitch: View {
     let bot: Bot
     @Environment(BotStore.self) private var host
 
     var body: some View {
-        let harness = host.backendName(bot.backend)
-        if bot.harnessMemory == true {
-            Toggle(isOn: Binding(get: { bot.codyncMemory ?? true }, set: { on in
-                host.setMemorySetting(bot) { $0.codyncMemory = on; $1.codyncMemory = on }
-            })) { Text(L10n.tr("Codync's memory")) }
-                .toggleStyle(.codync)
-            if bot.codyncMemory == false {
-                note(L10n.tr("Off: {name}'s own memory is this bot's memory. What Codync kept stays here.")
-                    .replacingOccurrences(of: "{name}", with: harness))
-            }
-        }
         Toggle(isOn: Binding(get: { bot.rememberPerson ?? true }, set: { on in
             host.setMemorySetting(bot) { $0.rememberPerson = on; $1.rememberPerson = on }
         })) { Text(L10n.tr("Remember things about you")) }
             .toggleStyle(.codync)
         if bot.rememberPerson == false {
-            note(L10n.tr("Off: this bot remembers only the work, nothing about you as a person."))
+            MemoryNote(L10n.tr("Off: this bot remembers only the work, nothing about you as a person."))
         }
     }
+}
 
-    private func note(_ text: String) -> some View {
+/// Codync's own memory beside the harness's, only where that is on; `turnOn` asks first, as both memories would then
+/// be on.
+struct CodyncMemorySwitch: View {
+    let bot: Bot
+    let turnOn: () -> Void
+    @Environment(BotStore.self) private var host
+
+    var body: some View {
+        if bot.harnessMemory == true {
+            let on = bot.codyncMemory ?? true
+            Toggle(isOn: Binding(get: { on }, set: { next in
+                if next { turnOn() } else { host.setMemorySetting(bot) { $0.codyncMemory = false; $1.codyncMemory = false } }
+            })) { Text(L10n.tr("Codync's memory")) }
+                .toggleStyle(.codync)
+            MemoryNote(L10n.tr(on
+                ? "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory."
+                : "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.")
+                .replacingOccurrences(of: "{name}", with: host.backendName(bot.backend)))
+        }
+    }
+}
+
+/// A switch's quiet line under it.
+private struct MemoryNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
         Text(text).font(.footnote).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 }

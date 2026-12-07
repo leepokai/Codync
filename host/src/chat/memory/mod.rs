@@ -53,6 +53,12 @@ const WORK_ONLY: &str = "The user turned off remembering things about them for t
 they want it done, decisions and fixes, where things are), and save nothing about them as a person (who they are, \
 their people, health, preferences outside the work).";
 
+/// What the instructions say when the user turned remembering things about them off, for whichever memory the bot
+/// keeps (Codync's or its harness's own); none while it's on.
+pub fn work_only(cfg: &BotConfig) -> Option<&'static str> {
+    (!person(cfg)).then_some(WORK_ONLY)
+}
+
 /// The memory section of a bot's instructions: each `MEMORY.md` it sees, then the index of its notes.
 pub fn opening(store: &Store, cfg: &BotConfig) -> String {
     let memory = match store.memory_read(|c| codync_mem::opening::load(c, &cfg.id, shared(cfg))) {
@@ -62,7 +68,7 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    let work_only = if person(cfg) { String::new() } else { format!("\n{WORK_ONLY}") };
+    let work_only = work_only(cfg).map(|line| format!("\n{line}")).unwrap_or_default();
     format!("{memory}{work_only}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
 }
 

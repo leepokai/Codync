@@ -216,6 +216,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Keeping it on.** Where Codync has the switch, the memory screen's "This bot" section offers "<harness>'s own
   memory" (bot field `harnessMemory`, `null` without a switch), off by default, with an info button: the bot may
   remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach it.
+  Codync's memory is on whenever the harness's is off, so turning the harness's on (or Codync's back on beside it)
+  leaves both on: every client asks first in a dialog ("Turn on <harness>'s own memory?" / "Turn on Codync's
+  memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
+  reach the harness's), Cancel changes nothing, and while both stay on a line under "Codync's memory" says so
+  (the terminal UI: the section's note; `memory_both_on_answered`).
   Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
   (empty until it saves something). An edit to another harness turns the switch off. Using the harness's memory
@@ -225,9 +230,12 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
   `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
   doesn't run; the files stay. Changing it restarts the agent before its next turn and tells the open sessions.
-- **Remembering the person** (bot field `rememberPerson`, default true), a switch in "This bot": "Remember things
-  about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`) and dreaming's prompt asks for
-  nothing about the user as a person (`codync_mem::dream::Snapshot::person`); what's already there stays.
+- **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "This bot": "Remember
+  things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)
+  and dreaming's prompt asks for nothing about the user as a person (`codync_mem::dream::Snapshot::person`); what's
+  already there stays. It holds for whichever memory the bot keeps: with Codync's memory off the opening still
+  carries `WORK_ONLY`, and so does a thread's while the harness's own memory is kept on, so the harness's own memory
+  is told the same (an instruction; Codync can't enforce what the harness writes).
 - **Dreaming's settings**, at the top of the dream log: Model (`dreamModel`, null or `""` is Auto, the harness's
   usual pick above; else one of the bot's agent's models, `oneshot::one_shot_on`), Runs after quiet time
   (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25 or 40). The terminal UI
@@ -248,8 +256,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   entryId}`, while the chat still has it), then its notes (the terminal: a Notes section) with description, size and
   date; a note opens to read. The dream log shows added lines green and taken-out ones red, beside an info button
   (the terminal: a short paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing,
-  "Dreaming failed" with when, how many runs in a row and the error. The switches: "Use what your bots share", the
-  harness's own memory, "Codync's memory" beside it and "Remember things about you"; the dream log starts with
+  "Dreaming failed" with when, how many runs in a row and the error. The switches: "Use what your bots share" in
+  "About you"; in "This bot", "Remember things about you" first, then the harness's own memory and "Codync's memory"
+  beside it, each switch and its note a row of its own; the dream log starts with
   dreaming's settings (above). They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev`
   moves.
 - **The user's own edits** (`chat/memory/edit_api.rs`, rules in `codync_mem::files::edit`; since 2.58.3, after the

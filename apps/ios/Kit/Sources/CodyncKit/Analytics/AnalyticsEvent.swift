@@ -117,6 +117,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case planLinkOpened(PlanLink, stacked: Bool)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
+    /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
+    case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
     case shareSent(ShareSent)
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
@@ -398,6 +400,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
         case .computerHeadingTapped: "computer_heading_tapped"
+        case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
@@ -419,6 +422,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
+        case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]

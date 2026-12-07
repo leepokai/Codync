@@ -2834,5 +2834,9 @@
   "{name} changed it": "{name} hat sie geändert",
   "{name} undid a change": "{name} hat eine Änderung rückgängig gemacht",
   "{count} tokens": "{count} Tokens",
-  "Editing memory needs Codync {version} on the computer": "Zum Bearbeiten des Gedächtnisses braucht der Computer Codync {version}"
+  "Editing memory needs Codync {version} on the computer": "Zum Bearbeiten des Gedächtnisses braucht der Computer Codync {version}",
+  "Turn on Codync's memory?": "Codyncs Gedächtnis einschalten?",
+  "The bot may remember things twice, the two memories can disagree, and both take up room in its context.": "Der Bot merkt sich manches womöglich doppelt, die beiden Gedächtnisse können sich widersprechen, und beide belegen Platz in seinem Kontext.",
+  "Editing or forgetting something in Codync doesn't reach {name}'s own memory.": "Was du in Codync bearbeitest oder vergisst, erreicht das eigene Gedächtnis von {name} nicht.",
+  "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.": "Beide Gedächtnisse sind an: Manches wird womöglich doppelt gemerkt, und Änderungen hier erreichen das eigene Gedächtnis von {name} nicht."
 }

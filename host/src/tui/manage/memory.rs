@@ -2,7 +2,7 @@
 //! its dream log, and Claude Code's own memory where the user kept it on. The user edits facts and notes here
 //! (`memory_edit`), brings in Claude Code's notes (`memory_import`), or tells the bot.
 
-use super::super::app::{App, Confirm, ConfirmAct, Overlay, OwnMemory};
+use super::super::app::{App, BothOn, Confirm, ConfirmAct, Overlay, OwnMemory};
 use super::super::l10n::tr;
 use super::memory_edit::{NoteRef, note_fields};
 use super::s;
@@ -249,7 +249,7 @@ impl App {
                 );
             }
             KeyCode::Char('m') if !m.busy => return self.harness_memory_key(m),
-            KeyCode::Char('p' | 'c') if !m.busy && m.section == Section::Bot => self.memory_switch(&mut m, k.code),
+            KeyCode::Char('p' | 'c') if !m.busy && m.section == Section::Bot => return self.memory_switch(m, k.code),
             KeyCode::Char('d' | 'i' | 'b') if !m.busy && m.section == Section::Dreams => {
                 self.dream_setting(&mut m, k.code);
             }
@@ -277,17 +277,18 @@ impl App {
     }
 
     /// `p`: remembering things about the user on or off; `c`: Codync's own memory, only beside the harness's.
-    fn memory_switch(&mut self, m: &mut MemorySheet, key: KeyCode) {
-        let Some(bot) = self.bots.get(&m.bot) else { return };
+    fn memory_switch(&mut self, mut m: MemorySheet, key: KeyCode) -> Option<Overlay> {
+        let Some(bot) = self.bots.get(&m.bot) else { return Some(Overlay::Memory(m)) };
         let patch = match key {
             KeyCode::Char('p') => json!({"id": m.bot, "rememberPerson": !bot.remember_person}),
-            _ if bot.harness_memory == Some(OwnMemory::Switch(true)) => {
-                json!({"id": m.bot, "codyncMemory": !bot.codync_memory})
-            }
-            _ => return,
+            _ if bot.harness_memory != Some(OwnMemory::Switch(true)) => return Some(Overlay::Memory(m)),
+            _ if bot.codync_memory => json!({"id": m.bot, "codyncMemory": false}),
+            // Back on beside the harness's own: both memories, so it asks first.
+            _ => return self.ask_both_on(m, tr("Turn on Codync's memory?").into_owned(), BothOn::Codync),
         };
         m.busy = true;
         self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
+        Some(Overlay::Memory(m))
     }
 
     /// `d`, `i`, `b`: dreaming's next model (Auto, then the agent's own but its default, which Auto is), quiet time
@@ -339,21 +340,28 @@ impl App {
                 );
             }
             Some(OwnMemory::Switch(false)) => {
-                // One line each in the confirmation: the info sheets' points, short.
-                let c = Confirm {
-                    title: tr("Turn on {name}'s own memory?").replace("{name}", &self.harness_name(&m.bot)),
-                    detail: "It may store things twice; the two memories can disagree.".into(),
-                    note: "Forgetting something in Codync doesn't reach it.".into(),
-                    button: "Turn on",
-                    act: ConfirmAct::KeepHarnessMemory(m.bot.clone()),
-                };
-                self.overlays.push(Overlay::Memory(m));
-                self.overlays.push(Overlay::Confirm(c));
-                return None;
+                let title = tr("Turn on {name}'s own memory?").replace("{name}", &self.harness_name(&m.bot));
+                return self.ask_both_on(m, title, BothOn::Harness);
             }
             Some(OwnMemory::Shared) | None => {}
         }
         Some(Overlay::Memory(m))
+    }
+
+    /// Asks before turning on one memory beside the other, saying what having both costs.
+    fn ask_both_on(&mut self, m: MemorySheet, title: String, turn_on: BothOn) -> Option<Overlay> {
+        let c = Confirm {
+            title,
+            detail: tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.")
+                .into_owned(),
+            note: tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.")
+                .replace("{name}", &self.harness_name(&m.bot)),
+            button: "Turn on",
+            act: ConfirmAct::KeepBothMemories { bot: m.bot.clone(), turn_on },
+        };
+        self.overlays.push(Overlay::Memory(m));
+        self.overlays.push(Overlay::Confirm(c));
+        None
     }
 }
 
@@ -429,5 +437,27 @@ mod tests {
         };
         m.show(json!({"bot": entries, "projectMemory": null}));
         assert_eq!((m.section, m.cursor), (Section::Bot, 0));
+    }
+
+    #[test]
+    fn codyncs_memory_back_on_beside_the_harnesss_asks_first() {
+        let mut app = crate::tui::app::test_app();
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "harnessMemory": true, "codyncMemory": false});
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "bot", "bot": bot})));
+        let sheet = MemorySheet {
+            bot: "b".into(),
+            view: Some(json!({"bot": {"entries": []}})),
+            section: Section::Bot,
+            cursor: 0,
+            scroll: Scroll::default(),
+            mode: MemoryMode::Browse,
+            error: None,
+            busy: false,
+        };
+        assert!(app.memory_switch(sheet, KeyCode::Char('c')).is_none());
+        assert!(matches!(
+            app.overlays.as_slice(),
+            [Overlay::Memory(_), Overlay::Confirm(c)] if matches!(&c.act, ConfirmAct::KeepBothMemories { bot, turn_on: BothOn::Codync } if bot == "b")
+        ));
     }
 }

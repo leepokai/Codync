@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, openDetails, rosterRow, useEnglish } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, rosterRow, useEnglish, workBot } from './sandbox.ts'
 
-type MemorySettings = { rememberPerson?: boolean; dreamIdleMinutes?: number | null; dreamBatch?: number | null }
+type MemorySettings = { rememberPerson?: boolean; harnessMemory?: boolean | null; codyncMemory?: boolean; dreamIdleMinutes?: number | null; dreamBatch?: number | null }
 const settings = async (page: Page, id: string) => (await api<{ bot: MemorySettings }>(page, 'updateBot', { id })).bot
 
 useEnglish()
@@ -35,6 +35,53 @@ test('remembering you is on by default, and dreaming runs at the pace the user p
     await page.getByRole('menuitemradio', { name: '40', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).dreamBatch).toBe(40)
     await expect(details.getByTitle('Auto', { exact: true })).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('each memory switch has its own row, remembering you first, and keeping both memories asks first', async () => {
+  const { browser, page } = await attach()
+  const name = `Memory both on e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    // On Claude Code, whose own memory Codync can switch; the scripted agent never starts here.
+    botId = (await workBot(page, name, 'claude')).id
+    await rosterRow(page, name).click()
+    const details = await openDetails(page, 'Memory')
+    await details.getByRole('tab', { name: 'This bot', exact: true }).click()
+    const rows = details.locator('.card-row')
+    const person = details.getByRole('switch', { name: 'Remember things about you' })
+    await expect(rows.first().getByRole('switch', { name: 'Remember things about you' })).toBeVisible()
+
+    const own = details.getByRole('switch', { name: "Claude Code's own memory" })
+    await own.click()
+    const dialog = page.getByRole('alertdialog', { name: "Turn on Claude Code's own memory?" })
+    await expect(dialog).toContainText('the two memories can disagree')
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect((await settings(page, botId)).harnessMemory).toBe(false)
+
+    await own.click()
+    await dialog.getByRole('button', { name: 'Turn on', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).harnessMemory).toBe(true)
+    const codync = details.getByRole('switch', { name: "Codync's memory" })
+    await expect(codync).toHaveAttribute('aria-checked', 'true')
+    await expect(details.getByText("Both memories are on: things may be remembered twice, and edits here don't reach Claude Code's own memory.")).toBeVisible()
+    // Codync's memory and remembering you sit in rows of their own, one above the other.
+    const inRow = (name: string) => page.getByRole('switch', { name, exact: true })
+    await expect(rows.filter({ has: inRow("Codync's memory") })).toHaveCount(1)
+    await expect(rows.filter({ has: inRow("Codync's memory") }).filter({ has: inRow('Remember things about you') })).toHaveCount(0)
+    const [above, below] = [await person.boundingBox(), await codync.boundingBox()]
+    expect(below!.y).toBeGreaterThan(above!.y + above!.height)
+
+    await codync.click()
+    await expect.poll(async () => (await settings(page, botId!)).codyncMemory).toBe(false)
+    await codync.click()
+    const again = page.getByRole('alertdialog', { name: "Turn on Codync's memory?" })
+    await again.getByRole('button', { name: 'Turn on', exact: true }).click()
+    await expect.poll(async () => (await settings(page, botId!)).codyncMemory).toBe(true)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

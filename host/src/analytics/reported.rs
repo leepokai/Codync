@@ -230,6 +230,10 @@ pub enum Reported {
         ask: Option<u8>,
         opened: bool,
     },
+    /// `confirmed`: the user went on to keep both memories on; false, they kept one.
+    MemoryBothOnAnswered {
+        confirmed: bool,
+    },
     WhatsNewShown,
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
@@ -1029,6 +1033,10 @@ mod tests {
             (
                 json!({"event": "kofi_invite_answered", "app": "desktop", "ask": 1, "opened": false}),
                 Event::KofiInviteAnswered,
+            ),
+            (
+                json!({"event": "memory_both_on_answered", "app": "tui", "confirmed": false}),
+                Event::MemoryBothOnAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),

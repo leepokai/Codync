@@ -295,6 +295,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
     }
+    /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
+     *  (iOS `memoryBothOnAnswered`). */
+    data class MemoryBothOnAnswered(val confirmed: Boolean) : AnalyticsEvent("memory_both_on_answered") {
+        override val properties get() = mapOf("confirmed" to JsonPrimitive(confirmed))
+    }
 }
 
 /** One of a property's catalog values, as sent. */

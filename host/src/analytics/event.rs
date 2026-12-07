@@ -426,6 +426,8 @@ pub enum Event {
     /// opened or dismissed.
     KofiInviteShown,
     KofiInviteAnswered,
+    /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
+    MemoryBothOnAnswered,
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
@@ -703,6 +705,7 @@ impl Event {
             Self::CloudSnapshotsDeleted => "cloud_snapshots_deleted",
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
+            Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",

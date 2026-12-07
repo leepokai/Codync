@@ -50,7 +50,9 @@ pub fn encoder(bitrate_kbps: u32) -> Result<gst::Element> {
     let e = make(name)?;
     if *name == "x264enc" {
         e.set_property_from_str("tune", "zerolatency");
-        e.set_property_from_str("speed-preset", "veryfast");
+        // On low-core ARM machines 1080p at 30fps cannot keep up with `veryfast`; the
+        // leaky queue drops stale frames instead, so keep the encoder itself cheap.
+        e.set_property_from_str("speed-preset", "ultrafast");
         e.set_property("key-int-max", 120u32);
     }
     set_bitrate(&e, bitrate_kbps);

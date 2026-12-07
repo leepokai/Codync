@@ -1,7 +1,7 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
 use super::quality::{Profile, Summary, Tuner};
-use super::{Control, EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
+use super::{Control, EndedViewer, KV_ENABLED, Screen, ScreenError, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
@@ -58,6 +58,7 @@ impl Screen {
                     tuner,
                     summary: Summary::default(),
                     state: ViewerState::Prepared,
+                    error: None,
                     opened_at: now,
                     pending_until: now + 60_000,
                     link_id: link.id,
@@ -109,6 +110,7 @@ impl Screen {
                 // A helper can finish after the RPC times out. Keep retrying close until it acknowledges.
                 if let Some(viewer) = self.sessions.locked().get_mut(session) {
                     viewer.state = ViewerState::Failed;
+                    viewer.error = Some(ScreenError::Offer);
                 }
                 if let Err(close_error) = self.close(session).await {
                     tracing::warn!(error = format!("{close_error:#}"), "couldn't close failed screen session");
@@ -162,6 +164,15 @@ impl Screen {
         {
             viewer.state = ViewerState::Connected;
         }
+    }
+
+    #[cfg(any(unix, test))]
+    pub(super) fn session_failed(&self, session: &str, error: Option<&str>) -> bool {
+        if let Some(viewer) = self.sessions.locked().get_mut(session) {
+            viewer.state = ViewerState::Failed;
+            viewer.error = Some(ScreenError::from_helper(error));
+        }
+        self.remove_session(session)
     }
 
     /// A `stats` report: logs it, adds it to the session's summary, and returns the profile it was on and
@@ -334,6 +345,32 @@ mod tests {
             "remote_screen_finished carries the summary"
         );
         assert!(screen.session_stats("gone", &sample).is_none());
+    }
+
+    #[test]
+    fn a_failed_session_reports_a_bounded_error_category_and_never_raw_text() {
+        let (tx, _) = broadcast::channel(8);
+        let screen = Screen::new(Some(true), tx);
+        let (tx, _) = mpsc::unbounded_channel();
+        *screen.link.locked() =
+            Some(Arc::new(Link { id: 1, tx, pending: Mutex::default(), next_id: AtomicI64::new(1) }));
+        let id = screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+        assert!(screen.session_failed(&id, Some("encode")));
+        let ended = screen.take_ended(&id).unwrap();
+        assert_eq!(ended.outcome, "failed");
+        assert_eq!(ended.error, Some(ScreenError::Encode));
+        let sent = crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &ended));
+        assert_eq!(sent[0]["properties"]["outcome"], "failed");
+        assert_eq!(sent[0]["properties"]["error"], "encode");
+
+        let raw_id =
+            screen.prepare("phone", IceConfig::default(), false).unwrap()["session"].as_str().unwrap().to_owned();
+        assert!(screen.session_failed(&raw_id, Some("/secret/path/ximagesrc failed")));
+        let raw_ended = screen.take_ended(&raw_id).unwrap();
+        assert_eq!(raw_ended.error, Some(ScreenError::Other));
+        let sent =
+            crate::analytics::tests::queued(|hub| crate::analytics::remote_screen_finished(hub, "k", &raw_ended));
+        assert_eq!(sent[0]["properties"]["error"], "other");
     }
 
     #[test]

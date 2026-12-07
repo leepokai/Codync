@@ -58,6 +58,7 @@
   "Connecting": "연결 중",
   "Connecting…": "연결 중…",
   "If Codync saves you trips to your desk, a star on GitHub helps other people find it.": "Codync가 자리에 가는 수고를 덜어주고 있다면, GitHub에 스타를 눌러 다른 사람들이 찾을 수 있도록 도와주세요.",
+  "Answered for you": "대신 답변함",
   "No answer — the bot moved on": "답변 없음 — 봇이 계속 진행했습니다",
   "Shared folders": "공유 폴더",
   "Suggested": "추천",
@@ -2930,5 +2931,11 @@
   "Same as the bot": "봇과 동일",
   "Cheapest": "가장 저렴",
   "Per agent": "에이전트별",
-  "Dreaming's agent": "기억 정리 에이전트"
+  "Dreaming's agent": "기억 정리 에이전트",
+  "Create an API key named codync.": "codync라는 이름의 API 키를 만드세요.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "E2B 무료 요금제에는 $100 사용량이 포함됩니다. 샌드박스는 깨어 있은 지 1시간(Pro는 하루)이 지나면 잠자기 상태가 되고, 메시지를 보내면 깨어납니다.",
+  "Existing on {provider}": "{provider}에 있는 항목",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "있는 그대로 추가합니다. 이미 설치된 Codync의 봇은 옮겨집니다. 그 Codync가 계정에 있었다면 나중에 이전 컴퓨터를 제거하세요.",
+  "Add to Codync": "Codync에 추가",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync에서 제거합니다. 머신과 그 안의 내용은 공급자 계정에 그대로 남습니다."
 }

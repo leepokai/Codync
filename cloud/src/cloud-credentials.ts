@@ -2,7 +2,7 @@
 // they paste once is sealed in D1 (`secrets.ts`) and opened only to call the provider. It is never returned and never
 // logged: the apps see its hint (`boat_…9abc`) and, when the provider turns it down, what the owner has to fix.
 
-import { drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
+import { connectMessages, drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
 import type { Env } from "./index";
 import { open, seal } from "./secrets";
 
@@ -95,6 +95,24 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
       url: "https://instabox.sh/pricing",
     },
   },
+  e2b: {
+    name: "E2B",
+    region: "US",
+    // E2B's pricing page, 2026-12-07: the Hobby plan is $0 with $100 of usage once; a run lasts at most an hour there
+    // (24 h on Pro), then the computer sleeps until the next message.
+    plan: "Free plan available",
+    keyPrompt: "e2b_…",
+    setup: {
+      page: "https://e2b.dev/dashboard",
+      steps: ["Sign in, or sign up for the free plan.", "Create an API key named codync.", "Copy the key and paste it below."],
+      commands: ["npm install -g @e2b/cli", "e2b auth login", "# Then create the key in the dashboard: E2B's CLI can't", "# The key reaches every sandbox in this project"].join("\n"),
+    },
+    offer: {
+      label: "Get a free sandbox",
+      detail: "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.",
+      url: "https://e2b.dev/pricing",
+    },
+  },
 };
 
 /** Whether a route or a body names a provider in `PROVIDERS`. */
@@ -159,14 +177,21 @@ export const providersView = (keys: CredentialRow[]) =>
 /** `boat_…9abc`: its kind and last four, as the providers list keys. */
 export const hint = (key: string) => `${key.slice(0, key.indexOf("_") + 1)}…${key.slice(-4)}`;
 
-/** Sends `req` to `provider` with `key`. */
+/** Sends `req` to `provider` with `key` (a request to a machine's own `url` goes without it). */
 export async function sendWith(env: Env, provider: Provider, key: string, req: HttpRequest): Promise<HttpResponse> {
-  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL }[provider] ?? drivers[provider].url;
-  const res = await fetch(`${base}${req.path}`, {
+  const d = drivers[provider];
+  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL }[provider] ?? d.url;
+  const auth: Record<string, string> = d.keyHeader ? { [d.keyHeader]: key } : { authorization: `Bearer ${key}` };
+  const res = await fetch(req.url ?? `${base}${req.path}`, {
     method: req.method,
-    headers: { ...req.headers, authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    headers: { "content-type": "application/json", ...(req.url ? {} : auth), ...req.headers },
+    body: req.raw ?? (req.body === undefined ? undefined : JSON.stringify(req.body)),
   });
+  if (res.headers.get("content-type")?.startsWith("application/connect+json")) {
+    // A stream that can't be read says nothing about how its command went.
+    const messages = await res.arrayBuffer().then((b) => connectMessages(new Uint8Array(b))).catch(() => null);
+    return messages ? { status: res.status, body: messages } : { status: 502, body: null };
+  }
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
@@ -189,6 +214,8 @@ export async function providerSend(env: Env, userId: string, provider: Provider,
   // Read by the provider's driver as a refused key.
   if (!row || !key) return { status: 401, body: null };
   const res = await sendWith(env, provider, key, req);
+  // A machine's own endpoint says nothing about the key.
+  if (req.url) return res;
   const problem = problemAfter(row, req, drivers[provider].done(res));
   if (problem !== row.problem) {
     if (problem) console.log(JSON.stringify({ msg: "cloud key refused", provider: row.provider, hint: row.hint, code: problem }));

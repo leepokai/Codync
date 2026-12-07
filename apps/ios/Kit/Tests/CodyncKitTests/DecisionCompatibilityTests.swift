@@ -24,3 +24,11 @@ import Testing
     #expect(data.decision == nil)
     #expect(data.choices == nil)
 }
+
+@Test func aCardAnsweredForTheUserSaysSo() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(EntryData.self, from: Data(json.utf8)) }
+    let forUser = try decode(#"{"decision":true,"status":"answered","selected":"B","forUser":{"message":"m1"}}"#)
+    #expect(forUser.decisionOutcome == "B · \(L10n.tr("Answered for you"))")
+    let pressed = try decode(#"{"decision":true,"status":"answered","selected":"B"}"#)
+    #expect(pressed.decisionOutcome == "B")
+}

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.CloudOffer
 import com.codync.android.core.CloudProvider
+import com.codync.android.core.ImportableMachine
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
@@ -98,7 +100,8 @@ private sealed interface CloudStep {
 
 /** A cloud action runs: a computer being made, or a key being saved or removed. One at a time, as on iOS. */
 private fun AccountContext.cloudBusy(offer: CloudOffer) =
-    CLOUD_CREATE in busy || offer.providers.any { cloudKeyAction(it.provider) in busy }
+    CLOUD_CREATE in busy || offer.providers.any { cloudKeyAction(it.provider) in busy } ||
+        cloudImportable.values.flatten().any { cloudImportAction(it.providerId) in busy }
 
 /** A later step's title, after the way back to the providers ([canGoBack]: off while a key saves or the computer is made). */
 @Composable private fun StepTitle(title: String, canGoBack: Boolean, back: () -> Unit) {
@@ -182,7 +185,28 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
                     actions = KeyboardActions(onDone = { create() }))
             }
         }
+        ExistingMachines(provider, state, store, enabled = !state.cloudBusy(offer) && limit == null) { created(); dismiss() }
         // The cloud's own words for a create it refused.
         (state.cloudErrorAt(CloudErrorPlace.Create) ?: limit)?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
+    }
+}
+
+/** The machines already in the user's account with [provider] that Codync doesn't run yet, each added with one tap under
+ * its own name (iOS `NewCloudComputerSheet.existing`); none for a provider whose machines can't be listed. */
+@Composable private fun ExistingMachines(provider: CloudProvider, state: AccountContext, store: AccountStore, enabled: Boolean, added: () -> Unit) {
+    LaunchedEffect(provider.provider) { store.loadImportable(provider.provider) }
+    val machines = state.cloudImportable[provider.provider].orEmpty()
+    if (machines.isEmpty()) return
+    CardSection(tr("Existing on {provider}").replace("{provider}", provider.name), footer = "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.") {
+        for (machine in machines) row {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(machine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr(cloudStateLabel(machine.state)), style = Type.caption, color = Palette.secondary)
+                }
+                if (cloudImportAction(machine.providerId) in state.busy) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
+                else IconButton("Add to Codync", "plus", enabled = enabled) { store.importCloudComputer(provider.provider, machine, added) }
+            }
+        }
     }
 }

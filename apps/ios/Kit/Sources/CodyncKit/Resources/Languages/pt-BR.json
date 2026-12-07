@@ -58,6 +58,7 @@
   "Connecting": "Conectando",
   "Connecting…": "Conectando…",
   "If Codync saves you trips to your desk, a star on GitHub helps other people find it.": "Se o Codync economiza idas até a mesa de trabalho, uma estrela no GitHub ajuda outras pessoas a encontrá-lo.",
+  "Answered for you": "Respondido em seu nome",
   "No answer — the bot moved on": "Sem resposta: o bot seguiu em frente",
   "Shared folders": "Pastas compartilhadas",
   "Suggested": "Sugerido",
@@ -2930,5 +2931,11 @@
   "Same as the bot": "Igual ao bot",
   "Cheapest": "O mais barato",
   "Per agent": "Por agente",
-  "Dreaming's agent": "Agente dos sonhos"
+  "Dreaming's agent": "Agente dos sonhos",
+  "Create an API key named codync.": "Crie uma chave de API chamada codync.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "O plano gratuito da E2B inclui US$ 100 de uso. Um sandbox dorme após uma hora ativo (um dia no Pro) e acorda quando você envia uma mensagem.",
+  "Existing on {provider}": "Já na {provider}",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Adiciona como está: um Codync que já esteja nele transfere seus bots. Se ele estava na sua conta, remova depois o computador antigo.",
+  "Add to Codync": "Adicionar ao Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Remove do Codync. A máquina e o que há nela continuam na sua conta do provedor."
 }

@@ -58,6 +58,7 @@
   "Connecting": "正在連線",
   "Connecting…": "正在連線…",
   "If Codync saves you trips to your desk, a star on GitHub helps other people find it.": "如果 Codync 幫你省下了來回走動的時間，在 GitHub 上點個星標，能幫助更多人找到它。",
+  "Answered for you": "已代你回答",
   "No answer — the bot moved on": "沒有回答，機器人已繼續",
   "Shared folders": "共用資料夾",
   "Suggested": "建議",
@@ -2930,5 +2931,11 @@
   "Same as the bot": "跟 bot 相同",
   "Cheapest": "最便宜",
   "Per agent": "依 agent 指定",
-  "Dreaming's agent": "夢境的 agent"
+  "Dreaming's agent": "夢境的 agent",
+  "Create an API key named codync.": "建立一把名為 codync 的 API 金鑰。",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "E2B 的免費方案包含 $100 的用量。沙盒醒著一小時後會進入睡眠（Pro 方案為一天），傳訊息時會再喚醒。",
+  "Existing on {provider}": "{provider} 上現有的",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "照原樣加入：上面已有的 Codync 會把它的 bot 搬過來。如果那個 Codync 原本在你的帳號裡，之後再把它的舊電腦移除。",
+  "Add to Codync": "加入 Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它從 Codync 移除。機器和上面的東西都會留在你的供應商帳號裡。"
 }

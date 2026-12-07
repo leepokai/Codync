@@ -299,6 +299,11 @@ pub enum Reported {
     SkillChipRemoved {
         place: ChipPlace,
     },
+    /// A sent message that starts with a `/command` found no bot to read its commands from: its bubble drew them as
+    /// plain text. Where the bubble was (`chat` | `thread`); never the text.
+    CommandBubbleUnresolved {
+        r#where: BubblePlace,
+    },
     DesktopNotificationOpened {
         kind: AlertKind,
     },
@@ -333,6 +338,16 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a message's bubble was drawn (`Reported::CommandBubbleUnresolved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BubblePlace {
+    Chat,
+    Thread,
     #[serde(other)]
     Other,
 }
@@ -1069,6 +1084,10 @@ mod tests {
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
+                Event::CommandBubbleUnresolved,
+            ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,

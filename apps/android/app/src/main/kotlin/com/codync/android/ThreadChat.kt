@@ -278,7 +278,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -309,7 +309,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.
             entry.planContext?.let { FoldedText("From the chat", it) }
-            PlainMessageRow(entry, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
+            PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
         else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
             connect = connect, addFallback = addFallback, openArtifact = openArtifact)

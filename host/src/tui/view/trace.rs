@@ -205,6 +205,17 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
     }
 }
 
+/// A message of the user's in one of `bot`'s threads: a step's line, the commands it named standing out as the apps'
+/// capsules do in a thread's bubble.
+pub(super) fn thread_user_step(app: &App, bot: &Bot, e: &Entry, width: usize) -> Line<'static> {
+    let t = theme();
+    let text = truncate(&user_line(e), text_rest(width));
+    let pieces = app.thread_capsule_pieces(bot, &text, crate::market::Words::of(&e.data));
+    let words =
+        pieces.into_iter().map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }));
+    Line::from([Span::styled(" › ", t.dim), label("you")].into_iter().chain(words).collect::<Vec<_>>())
+}
+
 /// A step's kind, padded to the text column.
 fn label(s: &str) -> Span<'static> {
     Span::styled(format!("{s}{} ", " ".repeat(8_usize.saturating_sub(w(s)))), theme().secondary)

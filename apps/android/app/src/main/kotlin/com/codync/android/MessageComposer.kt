@@ -236,24 +236,55 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
  * What is typed and added is saved under [draftKey], as a chat's draft is. The messages waiting behind the thread's turn
  * show on top as a chat's do ([queued], with [steer] and [remove]). [accessory]: what the thread runs on, in the box's row;
  * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
- * empties the box when it calls its second argument.
+ * empties the box when it calls its second argument. [bot]: the thread's bot, whose skills and agent commands a `/` lists and
+ * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's); a new thread's box has none.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, send: (String, clear: () -> Unit) -> Unit) {
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
-    LaunchedEffect(text, draftKey) { snapshotFlow { text.text.toString() }.collect { store.editDraft(draftKey, it) } }
+    val hostVersion = state.hello?.text("version")
+    val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
+    val later = SlashCommands.readsMidText(hostVersion)
+    val capsulesNow by rememberUpdatedState(capsuleCommands to later)
+    LaunchedEffect(text, draftKey) {
+        var before = text.text.toString()
+        snapshotFlow { text.text.toString() }.collect { value ->
+            val old = before.also { before = value }
+            // Backspace at a capsule's end takes the whole command, as in the chat's box.
+            val (commands, later) = capsulesNow
+            SlashCommands.wholeCommandDeleted(old, value, commands, later)?.let { (rest, caret) ->
+                text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
+                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
+                return@collect
+            }
+            store.editDraft(draftKey, value)
+        }
+    }
+    val slash = if (bot != null) text.slashTrigger() else null
+    val commands = if (bot != null && slash != null) {
+        SlashCommands.list(bot, slash.query, state.plugins?.skills.orEmpty(), hostVersion = hostVersion, place = slash.place, inThread = true)
+    } else emptyList()
+    // Starting a command: list the computer's skills again, once each time a `/` opens the list.
+    val startingCommand = slash?.query?.isEmpty() == true
+    LaunchedEffect(startingCommand) { if (startingCommand && state.actualConnection is LinkState.Ready) store.refreshPlugins() }
+    /** `/<name> ` in place of the `/partial` at the caret (the whole draft, when the caret moved off it). */
+    fun pick(command: SlashCommand) = text.slashTrigger()?.let { text.fill(it, command.name) } ?: text.setTextAndPlaceCursorAtEnd("/${command.name} ")
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove)
+        AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+            exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
+            CommandList(commands, { backendName(state, it) }, { agentRegistry(state, it) }, ::pick, Modifier.padding(horizontal = 16.dp))
+        }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
             .animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
-            ComposerInput(text, placeholder, trailing, canSend,
+            ComposerInput(text, placeholder, trailing, canSend, capsules = { SlashCommands.capsuleWords(it, capsuleCommands, later) },
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }, accessory = accessory) {
                 if (trailing == Trailing.Stop) stop()

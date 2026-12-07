@@ -71,6 +71,15 @@ private func trigger(_ marked: String) -> SlashTrigger? {
             "an older host reads a skill only at the start")
 }
 
+@Test func aThreadListsTheSkillsAndAgentCommandsButNotCodyncsOwn() throws {
+    // A thread's box and its sent bubbles: `/side`, `/new` and `/plan` are the bot's own chat's.
+    let commands = #"[{"name":"ego-browser","skill":true},{"name":"review"}]"#
+    let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)
+    #expect(SlashCommands.list(for: claude, query: "", skills: installed, plans: true, inThread: true).map(\.name) == ["pdf", "ego-browser", "review"])
+    let thread = SlashCommands.list(for: claude, query: "", skills: installed, inThread: true)
+    #expect(SlashCommands.leading("/ego-browser 看我的 e2b", commands: thread)?.command.name == "ego-browser")
+}
+
 @Test func midTextListsTheAgentsOwnSkillsButNotItsCommands() throws {
     let commands = #"[{"name":"tidy","description":"Tidy up the text","skill":true},{"name":"review"},{"name":"compact"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)

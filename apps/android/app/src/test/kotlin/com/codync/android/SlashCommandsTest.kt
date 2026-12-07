@@ -41,6 +41,15 @@ class SlashCommandsTest {
         assertTrue("no skill mid-text", SlashCommands.list(bot, "pl", emptyList(), place = SlashPlace.MidText, planThreads = true).isEmpty())
     }
 
+    @Test fun `a thread lists the skills and the agent's commands, not Codync's own, and its bubbles draw them`() {
+        val commands = listOf(AgentCommand("ego-browser", skill = true), AgentCommand("review"))
+        val skills = listOf(InstalledSkill("pdf", "PDF", "", "src", "/p"))
+        val claude = Bot("b", "Bot", backend = "claude", skills = listOf("pdf"), agentCommands = commands)
+        val thread = SlashCommands.list(claude, "", skills, planThreads = true, inThread = true)
+        assertEquals("/side, /new and /plan are the bot's own chat's", listOf("pdf", "ego-browser", "review"), thread.map { it.name })
+        assertEquals("ego-browser", SlashCommands.leading("/ego-browser 看我的 e2b", thread)?.command?.name)
+    }
+
     /** The trigger in [marked], whose `|` is the caret. */
     private fun trigger(marked: String) = SlashTrigger.at(marked.replace("|", ""), marked.indexOf('|'))
 

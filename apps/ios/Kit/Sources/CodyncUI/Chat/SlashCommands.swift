@@ -94,9 +94,10 @@ enum SlashCommands {
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
     /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
-    /// message's start.
+    /// message's start. `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
+    /// chat's) don't run, so only the skills and the agent's commands are there (the desktop's `chatCommands`).
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false) -> [SlashCommand] {
+                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
@@ -114,7 +115,7 @@ enum SlashCommands {
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
         }
-        return (builtIn(bot, hostVersion: hostVersion, plans: plans) + own).filter(matches) + agent
+        return ((inThread ? [] : builtIn(bot, hostVersion: hostVersion, plans: plans)) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -185,10 +186,10 @@ enum SlashCommands {
     }
 
     /// Every command that can start a message to `botId` (its chat's `/` list, unfiltered): what a capsule may stand for.
-    @MainActor static func all(for botId: String, in model: BotStore) -> [SlashCommand] {
+    @MainActor static func all(for botId: String, in model: BotStore, inThread: Bool = false) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version, plans: model.startsPlans)
+                    hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: inThread)
     }
 
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.

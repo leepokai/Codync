@@ -264,6 +264,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }
+    /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text (iOS
+     *  `commandBubbleUnresolved`; once a thread's, whose entry carries the thread's id). [inThread]: `where: thread`, else `chat`. */
+    data class CommandBubbleUnresolved(val inThread: Boolean) : AnalyticsEvent("command_bubble_unresolved") {
+        override val properties get() = mapOf("where" to JsonPrimitive(if (inThread) "thread" else "chat"))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))

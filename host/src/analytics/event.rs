@@ -85,6 +85,9 @@ pub enum Event {
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
+    /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
+    CommandBubbleUnresolved,
     /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
@@ -539,6 +542,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::CommandBubbleUnresolved => "command_bubble_unresolved",
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",

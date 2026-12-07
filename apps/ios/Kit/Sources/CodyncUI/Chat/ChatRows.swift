@@ -215,7 +215,7 @@ struct UserBubble: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
-                    let commands = SlashCommands.all(for: entry.botId, in: model)
+                    let commands = SlashCommands.all(for: commandsBotId, in: model, inThread: thread != nil)
                     let marks = SlashCommands.capsuleWords(text, commands: commands,
                                                            later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
                     if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
@@ -233,6 +233,18 @@ struct UserBubble: View {
                 .padding(.vertical, 10)
                 .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) { menu.textItems() }
+                .task(id: entry.id) { reportUnresolved() }
+    }
+
+    /// The bot whose commands the text's capsules stand for: a thread's entry carries the thread's id, so in a thread
+    /// its bot's, as the thread's box offers them.
+    private var commandsBotId: String { thread?.botId ?? entry.botId }
+
+    /// A command with no bot to read it from shows as text: what this bubble once did in a thread. Counted once per
+    /// message, so a later version shows whether it still happens.
+    private func reportUnresolved() {
+        guard entry.data.text?.hasPrefix("/") == true, model.bots[commandsBotId] == nil else { return }
+        Analytics.shared.capture(.commandBubbleUnresolved(thread == nil ? .chat : .thread))
     }
 
     /// The text, a skill it names later on (`marks`, character offsets) set off on the capsule's fill.

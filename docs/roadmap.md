@@ -111,7 +111,7 @@ without exposing unrelated project knowledge. Storage and harness details remain
 
 Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
 was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)); Codync's memory
-can go off beside the harness's own, remembering the person is a switch, and dreaming's model, quiet time and batch
+can go off beside the harness's own, remembering the person is a switch, and dreaming's agent, model rule, quiet time and batch
 are the user's (2.58.3, [harness memory](plans/harness-memory.md)).
 Next: the repeatable memory fixtures.
 

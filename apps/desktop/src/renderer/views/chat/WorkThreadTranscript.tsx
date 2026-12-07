@@ -11,6 +11,7 @@ import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
 import { Bubble } from './ChatRows'
+import { SentText } from './CommandText'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { textCopyItem } from './use-image-actions'
 import './work.css'
@@ -84,7 +85,7 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} /> : null}
       {entry.data.text ? (
         <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : [])]}>
-          {entry.data.text}
+          <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
       <MineStatus entry={entry} thread={thread} />

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -358,12 +360,15 @@ private object HeadingMarkReport {
     val named = { row: ThreadRow<WorkingBot> ->
         if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
     }
-    for (row in group.threads) line(row, named(row), 26.dp, true)
-    // Its plans, apart below its other threads under a small Plans heading; their rows unmarked there.
+    // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans
-    if (plans.isEmpty()) return
-    Text(tr("Plans"), Modifier.fillMaxWidth().padding(start = 26.dp, top = 8.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
-    for (row in plans) line(row, named(row), 26.dp, false)
+    if (plans.isNotEmpty()) {
+        Text(tr("Plans"), Modifier.fillMaxWidth().padding(start = 26.dp, top = 2.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
+        for (row in plans) line(row, named(row), 26.dp, false)
+        // A small gap sets its other threads apart below.
+        if (group.threads.isNotEmpty()) Spacer(Modifier.height(8.dp))
+    }
+    for (row in group.threads) line(row, named(row), 26.dp, true)
 }
 
 /**

@@ -123,12 +123,12 @@ struct MemoryCard: View {
         let shared = section == .yours
         let layer = shared ? view.yours : view.bot
         if shared, let bot {
+            MemoryPersonSwitch(bot: bot)
             Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
                 Text(L10n.tr("Use what your bots share"))
             }
                 .toggleStyle(.codync)
         }
-        if !shared, let bot { MemoryPersonSwitch(bot: bot) }
         // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
         if !shared, let bot, bot.harnessMemory != nil || bot.harnessMemoryShared == true {
             let name = host.backendName(bot.backend)
@@ -155,7 +155,7 @@ struct MemoryCard: View {
         HStack(alignment: .top, spacing: 4) {
             Text(L10n.tr(shared
                          ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
-                         : "What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.")
+                         : "What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.")
                 .replacingOccurrences(of: "{used}", with: "\(layer.used)")
                 .replacingOccurrences(of: "{cap}", with: "\(layer.cap)"))
                 .font(.footnote).foregroundStyle(Palette.secondary)
@@ -163,7 +163,7 @@ struct MemoryCard: View {
             if host.editsMemory { MemoryMoreMenu { MemoryMenus.layer(shared: shared, open: show) } }
         }
         if layer.entries.isEmpty {
-            empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about you shows up here.")
+            empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about the work shows up here.")
         }
         let notes = ((shared ? view.files?.yours : view.files?.bot)?.files ?? []).filter { !$0.deleted }.map(\.name)
         ForEach(layer.entries) { entry in

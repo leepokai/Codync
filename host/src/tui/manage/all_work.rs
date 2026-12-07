@@ -1,10 +1,10 @@
-//! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task, in the roster's
-//! order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows and their
-//! keys are the Details page's (`work.rs`).
+//! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task or an open plan, in the
+//! roster's order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows
+//! and their keys are the Details page's (`work.rs`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::super::app::{App, Bot, Overlay, Sections, WorkTask};
+use super::super::app::{App, Bot, Overlay, Sections};
 use super::{DetailRow, Offers, WorkAct};
 
 /// The page of every bot's work.
@@ -33,9 +33,10 @@ impl AllWorkRow<'_> {
     }
 }
 
-/// Whether `bot` has a task a thread has or that waits for one: the bots the page lists.
+/// Whether `bot` has a task a thread has, one that waits for one, or a plan not started yet (`planOpen`, which the
+/// page shows as Planning): the bots the page lists.
 fn has_work(bot: &Bot) -> bool {
-    bot.work.iter().any(WorkTask::open)
+    bot.work.iter().any(|task| task.open() || task.plan_open)
 }
 
 impl AllWork {
@@ -62,7 +63,7 @@ impl AllWork {
 }
 
 impl App {
-    /// Whether any bot of the roster has a live or waiting task: while one does, `E` is offered.
+    /// Whether any bot of the roster has a live or waiting task or an open plan: while one does, `E` is offered.
     pub(in crate::tui) fn any_work(&self) -> bool {
         self.bots.values().any(|b| !b.hidden && has_work(b))
     }
@@ -76,7 +77,7 @@ impl App {
         }
     }
 
-    /// Nothing is live or waiting any more: the page of every bot's work closes.
+    /// Nothing is live, waiting or planning any more: the page of every bot's work closes.
     pub(in crate::tui) fn close_idle_work_page(&mut self) {
         if !self.any_work() {
             self.overlays.retain(|o| !matches!(o, Overlay::AllWork(_)));
@@ -193,6 +194,30 @@ mod tests {
         assert_eq!(listed(&app), ["A", "w", "p"]);
         let rows = AllWork::rows(&app.roster());
         assert!(matches!(rows[2], AllWorkRow::Task(_, DetailRow::Plan(_))));
+    }
+
+    #[tokio::test]
+    async fn a_bot_whose_only_work_is_an_open_plan_lists_it_as_planning() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "o", "title": "o", "status": "done", "thread": "thread-o", "kind": "plan", "seat": false,
+                "planOpen": true},
+            {"id": "d", "title": "d", "status": "done", "thread": "thread-d"},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        assert!(app.any_work(), "an open plan is work: `E` is offered");
+        assert_eq!(listed(&app), ["A", "o"], "the plan, not the ended task");
+        let rows = AllWork::rows(&app.roster());
+        let AllWorkRow::Task(_, DetailRow::Plan(task)) = &rows[1] else { panic!("a plan row") };
+        assert_eq!(task.line(), "Planning");
+
+        // Work started from it: the plan ended, and the page closes.
+        key(&mut app, 'E');
+        let work = json!([{"id": "o", "title": "o", "status": "done", "thread": "thread-o", "kind": "plan"}]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        assert!(app.overlays.is_empty());
     }
 
     #[tokio::test]

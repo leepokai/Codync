@@ -607,6 +607,14 @@ mod tests {
         assert!(render_bot(&store, &bot, OWN_CHAT).contains("Memory: what you have learned"));
         bot.remember_person = false;
         assert!(render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"));
+        bot.remember_person = true;
+        bot.shared_memory = Some(false);
+        assert!(
+            render_bot(&store, &bot, OWN_CHAT).contains("save nothing about them as a person"),
+            "what is about the user lives only in the shared memory, which this bot doesn't use"
+        );
+        bot.shared_memory = None;
+        bot.remember_person = false;
         bot.harness_memory = true;
         bot.codync_memory = false;
         let text = render_bot(&store, &bot, OWN_CHAT);

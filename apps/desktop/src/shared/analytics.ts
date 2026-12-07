@@ -154,6 +154,8 @@ export type AnalyticsEvent =
   | { event: 'desktop_notifications_set'; on: boolean }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
+  /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
+  | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }

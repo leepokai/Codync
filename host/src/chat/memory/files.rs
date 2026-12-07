@@ -234,7 +234,7 @@ fn found(hub: &Hub, layer: Option<&str>, name: &str, after: Option<&OnDisk>) -> 
         return Ok(());
     };
     let asked = turn.message.is_some();
-    if let Err(error) = admit(hub, layer, name, before.as_deref(), content, asked) {
+    if let Err(error) = admit(hub, layer, name, before.as_deref(), content, asked, super::person(&cfg)) {
         // Put back what was there, as it was recorded, and tell the bot why.
         let path = path_of(layer, name)?;
         put(&path, before.as_deref())?;
@@ -252,7 +252,8 @@ fn found(hub: &Hub, layer: Option<&str>, name: &str, after: Option<&OnDisk>) -> 
 }
 
 /// Whether a bot's change to a file may stand: what it brings in may be memory, and a bot may change it outside a
-/// turn the user started in its own chat (`asked`).
+/// turn the user started in its own chat (`asked`); a bot that keeps nothing about the user (`person` false) adds
+/// nothing to the shared layer.
 fn admit(
     hub: &Hub,
     layer: Option<&str>,
@@ -260,9 +261,10 @@ fn admit(
     before: Option<&str>,
     after: Option<&str>,
     asked: bool,
+    person: bool,
 ) -> Result<()> {
     if let Some(content) = after {
-        mf::check_change(layer, name, before, content, asked)?;
+        mf::check_change(layer, name, before, content, asked, person)?;
     }
     hub.store.memory_read(|c| mf::admit(c, layer, before, after, asked))?;
     Ok(())
@@ -339,7 +341,7 @@ pub fn write(
     }
     let asked = writer.message.is_some();
     if writer.author == Author::Bot {
-        admit(hub, layer, name, now.as_deref(), content, asked)?;
+        admit(hub, layer, name, now.as_deref(), content, asked, writer.bot.is_none_or(super::person))?;
     }
     if now.as_deref() == content {
         return hub
@@ -441,9 +443,24 @@ mod tests {
         let note = "---\ndescription: What the Crew group settled\n---\n- Alice ships the release on Friday\n";
         let name = "groups/crew.md";
         assert!(mf::valid_name(name));
-        assert!(admit(&hub, Some("a"), name, None, Some(note), false).is_ok(), "a new note");
+        assert!(admit(&hub, Some("a"), name, None, Some(note), false, true).is_ok(), "a new note");
         let changed = note.replace("Friday", "Monday");
-        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false).is_err(), "not a change");
-        assert!(admit(&hub, Some("a"), name, Some(note), None, false).is_err(), "nor a delete");
+        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false, true).is_err(), "not a change");
+        assert!(admit(&hub, Some("a"), name, Some(note), None, false, true).is_err(), "nor a delete");
+    }
+
+    /// What is about the user lives only in the shared layer, and only from a bot that remembers them: the checks
+    /// every bot write passes (`edit_memory` and its own file tools alike). The user's own edits and imports aren't
+    /// held to it.
+    #[test]
+    fn a_bot_writes_about_the_user_only_to_the_shared_memory() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: The user's family\n---\n- Mei: daughter, 6\n";
+        let refused = |layer, person| admit(&hub, layer, "people.md", None, Some(note), true, person).err();
+        let message = |e: Option<anyhow::Error>| e.map(|e| e.to_string()).unwrap_or_default();
+        assert!(message(refused(Some("a"), true)).contains("goes only in the memory all their bots share"));
+        assert!(message(refused(None, false)).contains("keeps only the work"));
+        assert!(refused(None, true).is_none());
+        assert!(mf::check_users("people.md", Some("a"), None, note).is_ok(), "the user may put it anywhere");
     }
 }

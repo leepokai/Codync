@@ -138,6 +138,22 @@ pub fn valid_name(name: &str) -> bool {
             })
 }
 
+/// What a note about the user as a person is named after, its top folder or its name: such notes sit only in the
+/// shared layer, as a bot's own keeps the work.
+const ABOUT_YOU: [&str; 3] = ["about-you", "people", "health"];
+
+/// Whether a note is about the user as a person (`people/family.md`, `health.md`).
+pub fn about_you(name: &str) -> bool {
+    let top = name.split('/').next().unwrap_or(name);
+    ABOUT_YOU.contains(&top.trim_end_matches(".md"))
+}
+
+/// Whether a bot may add to a layer: the shared one, the only place for the user as a person, takes nothing from a
+/// bot that keeps only the work (`person` false).
+pub fn person_allows(person: bool, shared: bool) -> std::result::Result<(), Refusal> {
+    if shared && !person { Err(Refusal::WorkOnly) } else { Ok(()) }
+}
+
 /// A topic folder a note may sit in (`health`, `health/food`): up to [`DEPTH_MAX`] slugs, one inside the other.
 pub fn valid_folder(path: &str) -> bool {
     path.split('/').count() <= DEPTH_MAX && path.split('/').all(slug)
@@ -194,18 +210,28 @@ fn frontmatter(content: &str) -> Option<&str> {
 /// note needs the description its index line comes from.
 /// In a turn the user started in the bot's own chat (`asked`), `MEMORY.md` may grow to twice its cap, so what the
 /// user asks to remember is never turned away for space: dreaming then moves its detail out into notes.
+/// A bot that keeps only the work (`person` false) adds nothing to the shared layer ([`person_allows`]); dreaming
+/// holds its plan to that in its audit and passes `true`.
 pub fn check_change(
     bot: Option<&str>,
     name: &str,
     before: Option<&str>,
     after: &str,
     asked: bool,
+    person: bool,
 ) -> std::result::Result<(), Refusal> {
     let new = facts::gained(before, Some(after));
     // A note's description reaches every session through the index, which checks it fully (`Index::render`).
     let line_check = if name == MAIN { check::content } else { check::note_line };
     for line in &new {
         line_check(line)?;
+    }
+    // What a bot's own memory already holds there may still be edited away; it gains nothing more.
+    if !new.is_empty() {
+        if bot.is_some() && about_you(name) {
+            return Err(Refusal::AboutYou);
+        }
+        person_allows(person, bot.is_none())?;
     }
     let size = tokens::estimate(after);
     let grows = size > before.map_or(0, tokens::estimate);

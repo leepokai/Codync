@@ -68,6 +68,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The message box took a command out whole: Backspace at the end of its capsule (a skill's, or any command leading the
     /// box). Where it stood; never which command.
     case skillChipRemoved(ChipPlace)
+    /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
+    /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
+    case commandBubbleUnresolved(BubblePlace)
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -165,6 +168,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
+    public enum BubblePlace: String, Sendable { case chat, thread }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -376,6 +380,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .hiddenSectionToggled: "hidden_section_toggled"
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
+        case .commandBubbleUnresolved: "command_bubble_unresolved"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -471,6 +476,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]
         case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
+        case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

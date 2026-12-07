@@ -125,7 +125,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   ([ceilings](codync-network.md#ceilings-auto-and-ask)): its work would run without it.
 - `steer_task {task, how, brief?, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `now` (it cuts in),
   `replace` (a new brief), `stop`. The user's own words of the running turn are added to the task's `notes`.
-  Refused under a ceiling, as `add_task` is.
+  Refused under a ceiling, as `add_task` is. A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)
+  can only be stopped (an open one too); any other `how` is refused.
 - `tell_thread {thread, text, now?, reply?}` → `{taskId, status, note}`: passes words on to a thread without starting its
   task over (what the user adds about work under way, a fact it needs, the go-ahead to go on). `thread` is the id of
   the task it works or worked on ([naming](#naming-the-tools)). The task keeps them in `relayed`, which a session that
@@ -145,7 +146,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   [archive](#older-threads) whose thread works on a task that followed it is told there the same way: it stays in
   the archive and takes no seat or hop check. One with no follower comes back to go on once it may and there is room;
   refused, it stays archived. Refused for a
-  stopped task (`stopped`: add a new one), a thread that is gone (`gone`), a thread the user started (`users`), for a
+  stopped task (`stopped`: add a new one), a thread that is gone (`gone`), a thread the user started (`users`; a
+  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat aside), for a
   routine's run and another bot's request (read only, as [their thread](#talking-to-a-thread) is), and under a
   ceiling, as `add_task` is. `answer_thread`'s late answer goes the same way but never reopens an ended task
   (`ended`: that answer came too late). Each report the bot reads names its
@@ -165,7 +167,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   (`busy` until it answers); one it never answers goes when its task ends or is set aside, or when it is taken out
   of the thread's queue unheard (unqueued, or Stop), and is lost with the host process. Stop in the bot's chat keeps
   a queued answer, as it keeps a report. A task that waits or ended has no running turn to answer from: `reply` is ignored there, the words are
-  told as usual and the note says the answer is in its report. Counted in `work_told` (`reply`) and
+  told as usual and the note says the answer is in its report. A plan thread never reports: an ended one is reopened
+  and asked as a working one is, and one that waits refuses the question (`not_started`). Counted in `work_told` (`reply`) and
   `thread_replied`. To see what a thread is doing without asking, `work_status` and `recall_task` show its
   [phase](#phases-and-whose-move-it-is).
 - `answer_thread {thread, answer}` (`work/ask_chat.rs`) answers a thread's `ask_chat {question}`, the thread's own tool
@@ -183,6 +186,8 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   and `chat_answered`.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
+  A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
+  from it) ([plan threads](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)).
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `usersNotes`, `chatPassedOn`, whole result,
   `after`, `followedBy`, local times, while it works its [phase](#phases-and-whose-move-it-is) as `work_status` gives it, and a page of 30 of its thread's steps (user, agent, notice, tool and card lines,
@@ -712,7 +717,9 @@ on a card is never taken for lost by the hourly look: it needs the user.
 may get a worktree like the bot's own work. It is the user's, not the bot's queue: it takes no seat under
 `maxThreads` and doesn't wait for the bot's own turn (only near the usage limit, on a bot that slows down there, does it wait, one thread at a time),
 and the bot doesn't see it (its box summary, `work_status` and `recall_task` leave it out) or steer it (`steer_task`
-and `tell_thread` refuse it, `users`). Its thread opens with that message as the
+and `tell_thread` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
+the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
+(`Task::seen_by_bot`). Its thread opens with that message as the
 user's own (no `from: "host"`), in a new session that is told it is a thread the user opened and who the bot is, and
 gets nothing of the chat. It is the bot's own work for the user everywhere else: it takes messages ([talking to a
 thread](#talking-to-a-thread)), can be steered, stopped and tried again, and on the wire it has no `source`. **Its
@@ -721,9 +728,10 @@ thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host t
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
-a place in its group of the threads list after the group's other threads, under a small Plans label,
+a place in its group of the threads list before the group's other threads, under a small Plans label,
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
-([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`
+([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
+open, in Threads, never done)
 ([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.
 
 **Its files** (`attachments`: upload ids, `hello.threadFiles`): the app uploads them to the bot first (`upload` without
@@ -1241,7 +1249,8 @@ absent on an older host, where the feature doesn't show.
 host's one rule: `Source::seated`, everything but a thread the user or an outside app started; a client that gets no
 `seat` counts every live task) and the free seats. A small gap below, under the same heading and with no title or
 rule of its own (the desktop and phones draw a second card with a **dashed** outline, what runs there not being
-counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, as the
+counted, the heading's own card being the dashed one when there are no seats to list; the terminal a blank line), come what works beside the seats: the live tasks with `seat: false`, needs-you first, then the open plans
+(`planOpen`, a plan whose turn ended with no work started from it, its line **Planning**, never under Recent), as the
 seated rows (same actions, the row opens its thread or its card), then the bot's `groupChats`, each the group's
 name, what it does (else *Replying in the group*; *Needs you* while a card waits) and its time, opening the group's
 chat. Each of these rows ends with an icon-only info button (`info.circle`, label *Outside the thread limit*; the
@@ -1340,8 +1349,9 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
 
 - A thread never changes or takes out a line of memory, the bot's own tasks included, also in a turn the user's
   message to the thread started. What the user asks the bot to forget, the bot does in the chat.
-- A thread takes text and files, but no quoted message, voice or command. A message sent right as a host restart
-  comes is marked failed and has to be sent again.
+- A thread takes text, files, its bot's skills and its agent's commands, but no quoted message, voice or Codync's
+  own commands (`/side`, `/new`, `/plan`: [in a thread](marketplace.md#commands)). A message sent right as a host
+  restart comes is marked failed and has to be sent again.
 - A waiting message's files stay with the thread a task leaves (it gave way, or got a new brief): the task starts
   again with the message's words and the names of its files, not the files.
 - A turn that ended with a message of the user's still waiting reports nothing of its own: its last message stays

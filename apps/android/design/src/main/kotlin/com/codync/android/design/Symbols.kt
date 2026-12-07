@@ -94,6 +94,7 @@ import androidx.annotation.DrawableRes
     "exclamationmark.triangle.fill" -> R.drawable.sf_exclamationmark_triangle_fill
     "eye" -> R.drawable.sf_eye
     "eye.slash" -> R.drawable.sf_eye_slash
+    "face.smiling" -> R.drawable.sf_face_smiling
     "figure.run" -> R.drawable.sf_figure_run
     "film" -> R.drawable.sf_film
     "folder" -> R.drawable.sf_folder
@@ -175,6 +176,7 @@ import androidx.annotation.DrawableRes
     "return" -> R.drawable.sf_return
     "rotate.right" -> R.drawable.sf_rotate_right
     "safari" -> R.drawable.sf_safari
+    "server.rack" -> R.drawable.sf_server_rack
     "shield" -> R.drawable.sf_shield
     "shift" -> R.drawable.sf_shift
     "shippingbox" -> R.drawable.sf_shippingbox

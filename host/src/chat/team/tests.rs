@@ -1044,6 +1044,89 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
     });
 }
 
+fn queue_lead_notice_for_stop(f: &Fixture, letter: &str) -> (String, u64) {
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { lead: true, ..lead }).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+    let sender = f.hub.store.bot("b").unwrap().unwrap().config;
+    f.hub.team.start_turn("b", Turn::Chat(8));
+    review_or_refuse(&f.hub, &sender, "b", "peer", letter, 8, "to").unwrap_err();
+    let refusal = f.hub.team.refusal_for("b").expect("the sender's review");
+    let notice = f
+        .hub
+        .store
+        .history("a", i64::MAX, 200)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.data["hopLift"] == true && e.data["botMessage"]["text"] == letter)
+        .expect("the lead's notice for this letter");
+    assert!(notice.data["heading"].as_str().unwrap().contains(&format!("Refusal {refusal} ")));
+    (notice.id, refusal)
+}
+
+async fn stop_lead_notice(f: &Fixture, entry_id: &str, detail: &str) {
+    crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "stop", json!({"botId": "a"})).await.unwrap();
+    f.until(|| f.idle("a") && f.hub.store.entry(entry_id).unwrap().data["status"] == "cancelled").await;
+    assert_eq!(f.hub.store.entry(entry_id).unwrap().data["botMessage"]["detail"], detail);
+}
+
+async fn assert_no_lift_reply(f: &Fixture) {
+    // A later prompt drains the sender's mailbox after Stop without opening a new user turn.
+    f.hub.send_cmd("b", Cmd::Prompt { text: "sender marker".into(), call: None }).unwrap();
+    f.until(|| f.idle("b") && f.prompts_of("b").iter().any(|p| p == "sender marker")).await;
+    assert_eq!(f.prompts_of("b"), ["sender marker"]);
+}
+
+#[tokio::test]
+async fn stopping_a_queued_lead_notice_releases_its_review_without_a_prompt() {
+    let f = Fixture::new();
+    f.send_to("a", "BLOCK current turn").await;
+    f.until(|| f.prompts_of("a") == ["BLOCK current turn"]).await;
+    let (entry, refusal) = queue_lead_notice_for_stop(&f, "queued letter");
+    let other = f.hub.team.open_review_if_on("c", 8, "other letter", "to").unwrap();
+
+    // A reply from this actor puts the preceding notice in its FIFO before Stop.
+    let (reply, acknowledged) = tokio::sync::oneshot::channel();
+    f.hub.send_cmd("a", Cmd::SendToUser { text: "queue marker".into(), quote: None, reply }).unwrap();
+    let handled = tokio::time::timeout(Duration::from_secs(30), acknowledged).await.expect("actor queue marker");
+    handled.unwrap().unwrap();
+    assert_eq!(f.hub.store.entry(&entry).unwrap().data["status"], "queued");
+    assert!(f.hub.team.refusal_open(refusal));
+
+    stop_lead_notice(&f, &entry, "Cancelled before execution.").await;
+    assert!(!f.hub.team.refusal_open(refusal));
+    let replacement = f.hub.team.open_review_if_on("b", 8, "queued letter", "to").expect("the same slot is free");
+    assert_ne!(replacement, refusal);
+    assert_eq!(f.hub.team.refusal_for("c"), Some(other));
+    assert!(f.hub.team.refusal_open(other));
+    f.send_to("a", "after Stop").await;
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(|p| p == "after Stop")).await;
+    assert_eq!(f.prompts_of("a"), ["BLOCK current turn", "after Stop"]);
+    assert_no_lift_reply(&f).await;
+    println!("queued notice {entry}, refusal {refusal}, replacement {replacement}, other review {other}");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn stopping_a_started_lead_notice_keeps_its_review() {
+    let f = Fixture::new();
+    let (entry, refusal) = queue_lead_notice_for_stop(&f, "BLOCK started letter");
+    let marker = format!("Refusal {refusal}.");
+    f.until(|| {
+        f.prompts_of("a").iter().any(|p| p.contains(&marker) && p.ends_with("BLOCK started letter"))
+            && f.hub.store.entry(&entry).unwrap().data["status"] == "sent"
+    })
+    .await;
+
+    stop_lead_notice(&f, &entry, "Recipient stopped. Partial work may have happened.").await;
+    assert_eq!(f.hub.team.refusal_for("b"), Some(refusal));
+    assert!(f.hub.team.refusal_open(refusal));
+    assert!(f.hub.team.open_review_if_on("b", 8, "another letter", "to").is_none());
+    assert_no_lift_reply(&f).await;
+    println!("started notice {entry}, retained refusal {refusal}");
+    f.shutdown().await;
+}
+
 /// A same-computer send is not a hop lift. Hop review on, and even an already approved outbound
 /// permit, still leaves the local chain on its real hop count.
 #[test]

@@ -427,6 +427,14 @@ impl Actor {
                     let Some(Queued::BotRequest(request)) = self.queue.pop_front() else {
                         unreachable!("front is a hop-review notice")
                     };
+                    // The review closed while this notice waited (the user wrote, or another notice was answered):
+                    // nothing here is this turn's to do, and dropping it rolls back only its own unstarted part.
+                    if let Some(refusal) = request.refusal()
+                        && !self.hub.team.refusal_open(refusal)
+                    {
+                        drop(request);
+                        continue;
+                    }
                     self.hub.ceilings.set(&self.cfg.id, request.access());
                     self.active_request = Some(request);
                     let prompt = self.active_request.as_ref().map(|r| r.prompt.clone()).unwrap_or_default();

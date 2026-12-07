@@ -228,6 +228,15 @@ impl BotRequest {
         matches!(self.lifetime.back, Back::Lift(_))
     }
 
+    /// The refusal its review is about, when it is a lead's notice (`hop_notice`): a notice that waited in the queue
+    /// while that review closed has nothing left to act on.
+    pub fn refusal(&self) -> Option<u64> {
+        match &self.lifetime.back {
+            Back::Lift(roll) => Some(roll.refusal),
+            _ => None,
+        }
+    }
+
     /// The start of the request, as it was written.
     pub fn quote(&self) -> &str {
         &self.lifetime.quote
@@ -247,7 +256,7 @@ impl BotRequest {
         match result {
             Ok(text) => {
                 let reply = truncate(&text, NOTICE_REPLY_BYTES);
-                let detail = format!("Reply from {}:\n{reply}", message.target_name);
+                let detail = completed_detail(&message.back, &message.target_name, &reply);
                 message.end(RequestStatus::Completed, &detail, Some(&reply), Ok(truncate(&text, MAX_MESSAGE_BYTES)));
             }
             Err(error) => {
@@ -255,6 +264,16 @@ impl BotRequest {
                 message.end(RequestStatus::Failed, &detail, None, Err(detail.clone()));
             }
         }
+    }
+}
+
+/// How a completed request's notice reads. A lead's hop-review notice sits in the lead's own chat, where "Reply
+/// from <its own name>" reads as a self-reply: the review tools did the work, and any text is the lead's own words.
+fn completed_detail(back: &Back, target_name: &str, reply: &str) -> String {
+    match back {
+        Back::Lift(_) if reply.trim().is_empty() => "Reviewed.".to_owned(),
+        Back::Lift(_) => format!("Reviewed. The lead wrote:\n{reply}"),
+        _ => format!("Reply from {target_name}:\n{reply}"),
     }
 }
 

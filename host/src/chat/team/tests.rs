@@ -1066,6 +1066,33 @@ fn a_local_send_past_eight_hops_is_not_a_hop_lift() {
     });
 }
 
+/// A lead's notice is answered in its own chat, not by a request's reply: it reads as a review, and a notice whose
+/// review closed while it waited is not started at all.
+#[test]
+fn a_lead_notice_reads_as_a_review_and_stops_when_its_review_closed() {
+    let lift = Back::Lift(LiftRoll { actor: "a".into(), refusal: 7, kind: LiftKind::Notice });
+    assert_eq!(completed_detail(&lift, "b", ""), "Reviewed.", "a notice the tools answered says so");
+    assert_eq!(
+        completed_detail(&lift, "b", "approved it"),
+        "Reviewed. The lead wrote:\napproved it",
+        "the lead's own words, not 'Reply from b' in b's own chat"
+    );
+    assert_eq!(
+        completed_detail(&Back::Local { sender: "a".into() }, "b", "done"),
+        "Reply from b:\ndone",
+        "an ordinary request still reads as a reply"
+    );
+    let lead: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "lead": true})).unwrap();
+    analytics::tests::queued(|hub| {
+        hub.store.save_bot(&lead).unwrap();
+        let refusal = hub.team.open_review("a", 8, "the request", "to").unwrap();
+        assert!(hub.team.refusal_open(refusal), "a queued notice's review must still be the one to act on");
+        hub.team.deny(refusal).unwrap();
+        assert!(!hub.team.refusal_open(refusal), "a denied review takes no more queued notices");
+    });
+}
+
 /// The brake is off unless the user turns it on: past 90% (or any percent), a chain of bots that have it off goes on.
 #[test]
 fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {

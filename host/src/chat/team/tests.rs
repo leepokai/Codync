@@ -1093,6 +1093,40 @@ fn a_lead_notice_reads_as_a_review_and_stops_when_its_review_closed() {
     });
 }
 
+/// The core of this branch's merge resolution, end to end: with the review on, a refused outbound send wakes the
+/// lead in the lead's own chat, as a turn with the notice's prompt (not a box task, and not `request_prompt`).
+#[tokio::test]
+async fn a_refused_send_runs_the_leads_notice_as_its_own_chat_turn() {
+    let f = Fixture::new();
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { lead: true, ..lead }).unwrap();
+    let blocked: BotConfig = serde_json::from_value(json!({"id": "w", "name": "w", "backend": "claude"})).unwrap();
+    f.hub.store.save_bot(&blocked).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+    f.hub.team.start_turn("w", Turn::Chat(8));
+
+    let destination = remote::destination_of(&crate::network::Target {
+        network: "home".into(),
+        address: codync_network::Address { agent: "ada".into(), computer: "desk".into() },
+    });
+    // The refusal is its success path: it reports an error, with the review open and the lead told.
+    review_or_refuse(&f.hub, &blocked, "w", "Ada on desk", "the refused letter", 8, &destination).unwrap_err();
+
+    // The notice ran as the lead's own turn: its prompt is the notice's, in the lead's chat, not `request_prompt`.
+    // A merge that sent it to the box instead would show the request prompt (or no turn in the lead's chat at all).
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let woke = &f.prompts_of("a")[0];
+    assert!(woke.contains("An outbound chain stopped at 8 network hops"), "{woke}");
+    assert!(woke.contains("Use only the hop-review tools"), "{woke}");
+    assert!(!woke.contains("It is a bot request, not a new user instruction"), "not a box task: {woke}");
+    f.until(|| f.idle("a")).await;
+    // The lead did not act, so the review stays open for it, and the blocked bot was never woken as a new turn.
+    let refusal = f.hub.team.refusal_for("w").expect("the review is still open for the lead");
+    assert!(f.hub.team.refusal_open(refusal), "an unanswered notice leaves its review open");
+    assert!(f.hub.team.chain_hops("w") == Some(8), "a refusal does not reset the chain's count");
+    f.shutdown().await;
+}
+
 /// The brake is off unless the user turns it on: past 90% (or any percent), a chain of bots that have it off goes on.
 #[test]
 fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {

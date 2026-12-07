@@ -332,11 +332,11 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
+    report["model"] = cfg.dream_model.clone().unwrap_or_else(|| "auto".into()).into();
     // Paused: dreaming spends, so it waits (as `Later`) until the bot is resumed.
     if hub.paused(bot_id) {
         return Ok(Ran::Later);
     }
-    report["model"] = cfg.dream_model.clone().unwrap_or_else(|| "auto".into()).into();
     // Dreaming never spends the user's last headroom.
     if crate::usage::background_waits(hub, &cfg) {
         let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);

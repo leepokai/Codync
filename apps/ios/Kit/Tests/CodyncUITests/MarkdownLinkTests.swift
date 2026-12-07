@@ -147,6 +147,8 @@ import Testing
     let range = try #require(ranges.first)
     #expect(ranges.count == 1)
     #expect(String(source[range]) == "https://a.dev/")
+}
+
 @MainActor @Test func titledMarkdownLinksKeepTheirBoundary() {
     for source in [
         "[https://a.dev](https://b.dev \"title\")",
@@ -154,8 +156,8 @@ import Testing
         "[https://a.dev](https://b.dev (title))",
     ] {
         let links = links(of: source)
-        #expect(links.map(\.0) == ["https://a.dev"], source)
-        #expect(links.map(\.1) == ["https://b.dev"], source)
+        #expect(links.map(\.0) == ["https://a.dev"], "\(source)")
+        #expect(links.map(\.1) == ["https://b.dev"], "\(source)")
     }
 }
 
@@ -165,6 +167,4 @@ import Testing
     let ranges = MarkdownBareLinks.sourceLinks(in: source)
     #expect(ranges.isEmpty)
     #expect(Date().timeIntervalSince(started) < 1)
-}
-
 }

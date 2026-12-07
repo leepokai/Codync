@@ -6,6 +6,14 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.59.0
+### zh-Hant
+- 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
+- 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
+### en-US
+- Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
+- Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
+
 ## 2.58.3
 ### zh-Hant
 - Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。

@@ -1,7 +1,7 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
 In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `ANSWER title|answer[|for]` (`answer_thread`; `for`: on its card, for the user), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
@@ -504,7 +504,7 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if "sent you this request" in text:
         return elsewhere("Request", text)
-    command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+    command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # A user message can hold this turn open (`HOLD:<name>`), the way a routine brief does,
         # so a test can queue more work behind it. No `HOLD:` and this returns at once.
@@ -548,6 +548,10 @@ def answer(text, session):
         title, words, *flags = rest.split("|")
         arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
         return said(chat_tool("tell_thread", arguments), "Told: ")
+    if name == "ANSWER":
+        title, words, *flags = rest.split("|")
+        arguments = {"thread": task_id(title), "answer": words, "forUser": "for" in flags}
+        return said(chat_tool("answer_thread", arguments), "Answered thread: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:

@@ -633,6 +633,8 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
+  forUser?: { message?: string }
   command?: string
   detail?: string
   cwd?: string

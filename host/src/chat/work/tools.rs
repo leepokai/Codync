@@ -176,6 +176,10 @@ pub fn tools() -> Vec<Value> {
 /// A work tool's call from `chat` (a bot's own chat, or its chat in a group), on a blocking thread. None waits for a
 /// thread: what a thread answers comes back later as a turn of its own. Both chats work on the bot's one box.
 pub async fn call(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
+    // `forUser` hands its answer to the thread's actor, and waits for it to take it.
+    if name == super::ask_chat::ANSWER {
+        return super::ask_chat::answer(hub, chat, args).await;
+    }
     let (hub, chat, name, args) = (hub.clone(), chat.to_owned(), name.to_owned(), args.clone());
     tokio::task::spawn_blocking(move || call_now(&hub, &chat, &name, &args)).await?
 }
@@ -186,7 +190,6 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
         ADD => add(hub, chat, args),
         "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
         TELL => tell(hub, bot, args),
-        super::ask_chat::ANSWER => super::ask_chat::answer(hub, bot, args),
         "work_status" => status(hub, bot),
         "recall_task" => recall::call(hub, bot, args),
         _ => bail!("unknown work tool: {name}"),
@@ -495,7 +498,20 @@ fn tell(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
             " It has no turn running to answer from: its answer is in its report."
         }
     };
-    Ok(json!({"taskId": id, "status": to.status(), "note": format!("{note}{answer}")}))
+    let on_card = tasks::thread_of_task(&hub.store, bot, &id).is_some_and(|thread| awaits_card(hub, bot, &thread));
+    let waits = if matches!(to, Told::Working { queued: true }) && on_card {
+        " Its thread waits for the user on a card first: these words don't answer it. If the user gave you their \
+         answer, answer_thread with forUser answers the card for them."
+    } else {
+        ""
+    };
+    Ok(json!({"taskId": id, "status": to.status(), "note": format!("{note}{answer}{waits}")}))
+}
+
+/// Whether `bot`'s thread `thread` waits on the user's choice card in `bot`'s chat: words passed on don't answer it,
+/// `answer_thread`'s `forUser` does. A usage limit, a sign-in or the network the thread waits out takes the words.
+pub(super) fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
+    hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
 }
 
 /// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `kind`: the

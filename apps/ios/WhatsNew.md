@@ -43,6 +43,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 記憶現在可以在 app 裡直接改：MEMORY.md 每一行右邊的 ⋯ 可以編輯、刪除、看它從哪則訊息學來，或移到一則筆記裡；筆記可以新增、改名、刪除、改說明和內容，也能還原成之前的版本。你在 app 刪掉的內容就是忘記：bot、整理（dreaming）和例行任務都不會再寫回來；你改過的行，只有你之後說了更新的話，整理才會再改它。密碼、金鑰和偽裝成指令的文字仍會被擋下，超過容量只提醒不擋。
 - 記憶頁新增「從 Claude Code 匯入」：列出 Claude Code 為這個 bot 的資料夾和專案記下的筆記，依類型分組勾選，匯入成 Codync 的筆記（關於你的、feedback、reference、專案各放到對的資料夾），一樣經過安全檢查；已匯入過的會標示出來。
 - 在 thread（計劃 thread 也一樣）裡送出的技能或指令（例如 /ego-browser），現在和聊天一樣顯示成膠囊；thread 的輸入框打 / 也會列出 bot 的技能和 agent 的指令。
+- Thread 的選擇卡片在等你時，可以直接在聊天裡告訴 bot 你的答案（例如「照建議」「1 照建議，2 改成…」）或請它代答：bot 會替你回答那張卡片，thread 在原本的 session 繼續做，卡片顯示你的選擇並標示「已代你回答」。只有你的訊息這樣說時它才會代答，核准和登入卡片仍要你自己按。
 
 ### en-US
 - Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.
@@ -81,6 +82,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Memory can now be edited in the app: the ⋯ at the end of each MEMORY.md line edits it, deletes it, shows the message it was learned from, or moves it into a note; notes can be created, renamed, deleted, given a new description and body, or brought back to an earlier version. What you delete in the app is forgotten: no bot, dreaming or routine writes it back, and a line you changed is changed again by dreaming only on something newer you said. Passwords, keys and planted instructions are still refused; going over the size only warns.
 - Import from Claude Code on the memory page lists the notes Claude Code keeps for the bot's folder and projects, grouped by type with checkboxes, and brings the ones you pick in as Codync notes (about you, feedback, reference and project notes each in their folder), through the same checks; ones already imported are marked.
 - A skill or command you send in a thread (plan threads too), such as /ego-browser, now shows as a capsule, as in the chat; typing / in a thread's message box lists the bot's skills and the agent's commands.
+- When a thread's choice card waits for you, you can tell the bot your answer in the chat ("pick the suggested one", "1 as suggested, 2 changed to ...") or ask it to answer for you: the bot answers the card, the thread goes on in the same session, and the card shows your choice marked Answered for you. It only does this when your message says so; approval and sign-in cards still wait for your tap.
 
 ## 2.57.2
 ### zh-Hant

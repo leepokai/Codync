@@ -1,5 +1,6 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::decisions::Picked;
 use super::{
     Actor, Admitted, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, PAUSED_NOTICE, Queued, RESUME_PROMPT,
     StartedBy,
@@ -141,9 +142,28 @@ impl Actor {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
-                        self.answer_open_card(&entry_id, &choice, by.as_ref())
+                        self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
+                    };
+                    let _ = reply.send(answer);
+                }
+                drop(admitted);
+            }
+            Cmd::AnswerForUser { answer, message, reply } => {
+                // A bot answering its thread's card for the user belongs to the generation the card was raised in, as
+                // a press does (`card_epoch`): a pause since then ended the offer, and the thread's task must not go on
+                // from the paused period. Without this the new `answer_thread(forUser:)` path was the one card answer
+                // the pause rule did not cover.
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                let open = self.open_card.as_ref().map(|card| card.epoch);
+                let admitted = card_epoch(open, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
+                if !reply.is_closed() {
+                    let answer = match &admitted {
+                        Some(_ticket) => self.answer_for_user(&answer, &message),
+                        None => Err(anyhow!("this bot is paused")),
                     };
                     let _ = reply.send(answer);
                 }

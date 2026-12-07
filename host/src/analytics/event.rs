@@ -307,11 +307,19 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
     /// first.
     ChatAnswered,
+    /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
+    /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
+    /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
+    ThreadAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
-    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
-    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
+    /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
+    /// #743).
     WorktreeRemoveFailed,
+    /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
+    /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
+    OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -452,6 +460,8 @@ pub enum Event {
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
+    /// A desktop reply showed a `**` as it is: a bold that failed to pair up.
+    MarkdownMarkerShown,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -644,8 +654,10 @@ impl Event {
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
+            Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
@@ -725,6 +737,7 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
+            Self::MarkdownMarkerShown => "markdown_marker_shown",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

@@ -216,6 +216,18 @@ test('Italian resolves regional tags and keeps its native menu name', () => {
   assert.equal(resolvedLanguage('it', 'pt-BR'), 'it')
 })
 
+test('Italian workflow copy is localized', () => {
+  assert.equal(translate('Workflows', 'it'), 'Workflow')
+  assert.equal(translate('New workflow', 'it'), 'Nuovo workflow')
+  assert.equal(translate('Never run', 'it'), 'Mai eseguito')
+  assert.equal(translate('Run {number}', 'it'), 'Esecuzione {number}')
+  assert.equal(translate('From step {number}', 'it').replace('{number}', '2'), 'Dal passaggio 2')
+  assert.equal(translate('Show input', 'it'), 'Mostra input')
+  assert.equal(translate('Hide output', 'it'), 'Nascondi output')
+  assert.equal(translate('A yes or no that splits into two paths.', 'it'), 'Una domanda con risposta sì o no che si divide in due percorsi.')
+  assert.equal(translate('Make a copy', 'it'), 'Crea una copia')
+})
+
 test('bot, routine and message slots keep what the user wrote; other slots still translate', () => {
   // "connected", "Reviewer" and "Settings" are catalog phrases, but as a name or a message they stay as written.
   assert.equal(translate('Created bot connected', 'ru', false), 'Создан бот connected')

@@ -186,10 +186,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
 
   const trailing: Trailing = onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
   const [symbol, label] = ({
-    interrupt: ['stop.fill', 'Interrupt'],
+    interrupt: ['stop.fill', tr('Interrupt')],
     stop: ['stop.fill', tr('Stop')],
     call: ['waveform', tr('Call')],
-    send: ['arrow.up', 'Send'],
+    send: ['arrow.up', tr('Send')],
   } as const)[trailing]
   const enabled = trailing !== 'send' || canSend
 

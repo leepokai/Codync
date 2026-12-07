@@ -200,10 +200,10 @@ struct Composer: View {
         let state = trailing
         let enabled = state != .send || canSend
         let (symbol, label, size): (String, String, CGFloat) = switch state {
-        case .interrupt: ("stop.fill", "Interrupt", 12)
-        case .stop: ("stop.fill", "Stop", 12)
-        case .call: ("waveform", "Call", 15)
-        case .send: ("arrow.up", "Send", 14)
+        case .interrupt: ("stop.fill", L10n.tr("Interrupt"), 12)
+        case .stop: ("stop.fill", L10n.tr("Stop"), 12)
+        case .call: ("waveform", L10n.tr("Call"), 15)
+        case .send: ("arrow.up", L10n.tr("Send"), 14)
         }
         let fill: Color = switch state {
         case .interrupt: Palette.danger
@@ -264,8 +264,8 @@ struct Composer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(PressScale())
-                    .accessibilityLabel("Dictate")
-                    .help("Dictate")
+                    .accessibilityLabel(L10n.tr("Dictate"))
+                    .help(L10n.tr("Dictate"))
                     DictationEngineMenu(height: buttonSize)
                 }
                 // The mic and its engine menu share one light capsule.
@@ -369,7 +369,7 @@ struct Composer: View {
                 }
                 return items
             } label: { addLabel }
-                .accessibilityLabel("Add files")
+                .accessibilityLabel(L10n.tr("Add files"))
     }
 
     /// A light circle, as the mic's capsule.

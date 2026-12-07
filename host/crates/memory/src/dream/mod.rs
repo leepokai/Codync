@@ -17,7 +17,7 @@ pub use notes::{Append, MoveOut, NOTE_CAP};
 
 use crate::check;
 use crate::evidence;
-use crate::files::{self, FILE_CAP, Fact, KINDS, MAIN};
+use crate::files::{self, Author, FILE_CAP, Fact, KINDS, MAIN};
 use crate::store::{self, fingerprint};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -35,6 +35,8 @@ pub struct Message {
     pub text: Vec<String>,
     /// `YYYY-MM-DD`.
     pub date: String,
+    /// When it was sent, Unix milliseconds.
+    pub at: i64,
 }
 
 /// One layer's `MEMORY.md` as a run saw it.
@@ -334,7 +336,9 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         }
     }
     for mut remove in plan.remove {
-        match changeable(remove.shared, &remove.line).and_then(|_| cited(&remove.quote, &remove.message)) {
+        match changeable(remove.shared, &remove.line)
+            .and_then(|fact| newer(fact, cited(&remove.quote, &remove.message)?))
+        {
             Ok(_) => {
                 remove.shared &= snapshot.shared;
                 kept.remove.push(remove);
@@ -344,6 +348,9 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
     }
     for mut review in plan.review {
         let verdict = changeable(review.shared, &review.line).and_then(|fact| {
+            if fact.author == Author::App {
+                return Err("the user edited the line in an app");
+            }
             if !fact.text.chars().any(|c| c.is_ascii_digit() || "年月日號号週周".contains(c)) {
                 return Err("the line holds no date");
             }
@@ -379,6 +386,14 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         return (Plan::default(), rejected);
     }
     (kept, rejected)
+}
+
+/// A line the user edited in an app changes only on words of theirs that came after the edit.
+fn newer<'a>(fact: &Fact, message: &'a Message) -> Result<&'a Message, &'static str> {
+    if fact.author == Author::App && message.at <= fact.at {
+        return Err("the user edited the line after saying it");
+    }
+    Ok(message)
 }
 
 /// The user's message a change cites, when the quote is in their own words.

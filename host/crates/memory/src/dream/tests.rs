@@ -10,11 +10,11 @@ fn db() -> Connection {
 }
 
 fn user(id: &str, text: &str) -> Message {
-    Message { id: id.into(), from_user: true, text: vec![text.into()], date: "2026-10-17".into() }
+    Message { id: id.into(), from_user: true, text: vec![text.into()], date: "2026-10-17".into(), at: 1_000 }
 }
 
 fn bot_reply(id: &str, text: &str) -> Message {
-    Message { id: id.into(), from_user: false, text: vec![text.into()], date: "2026-10-17".into() }
+    Message { id: id.into(), from_user: false, text: vec![text.into()], date: "2026-10-17".into(), at: 1_000 }
 }
 
 fn add(text: &str, quote: &str, message: &str) -> Add {
@@ -136,6 +136,25 @@ fn a_forgotten_line_stays_out_of_notes_too() {
     let (edits, rejected) = edits(&conn, &snapshot, &kept, &messages).unwrap();
     assert!(edits.files.is_empty(), "{edits:?}");
     assert_eq!(rejected.iter().filter(|r| r.contains("forgotten")).count(), 2, "{rejected:?}");
+}
+
+#[test]
+fn a_line_edited_in_an_app_changes_only_on_newer_words() {
+    let conn = db();
+    let filler = lines((0..7).map(|i| format!("Filler {i}")));
+    seed(&conn, Author::App, &format!("- Vegetarian since 2020\n{filler}"));
+    let snapshot = snapshot(&conn, "a", false, "2026-10-17").unwrap();
+    let plan = || Plan { remove: vec![remove("Vegetarian since 2020", "I eat meat again", "m1")], ..Plan::default() };
+    let older = [Message { at: 0, ..user("u1", "I eat meat again these days") }];
+    let (kept, rejected) = audit(&snapshot, &older, plan());
+    assert!(kept.is_empty() && rejected[0].contains("edited the line after"), "{rejected:?}");
+    let (kept, _) = audit(&snapshot, &[user("u1", "I eat meat again these days")], plan());
+    assert_eq!(kept.remove.len(), 1, "words after the edit may change it");
+    let review =
+        Review { line: "Vegetarian since 2020".into(), shared: false, text: "Was vegetarian from 2020".into() };
+    let review = Plan { review: vec![review], ..Plan::default() };
+    let (kept, rejected) = audit(&snapshot, &older, review);
+    assert!(kept.is_empty() && rejected[0].contains("in an app"), "{rejected:?}");
 }
 
 #[test]

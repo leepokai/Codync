@@ -99,7 +99,8 @@ pub(super) fn point(
         };
         let Some(text) = summary.map(|s| pointer(s, note)) else { continue };
         let old = unmarked(&lines[at]);
-        if old == text || snapshot.fact(layer.shared, old).is_some_and(|f| f.author.is_users()) || forgotten(&text)? {
+        if old == text || snapshot.fact(layer.shared, old).is_some_and(|f| f.author.wants_quote()) || forgotten(&text)?
+        {
             continue;
         }
         let was = std::mem::replace(&mut lines[at], format!("- {text}"));

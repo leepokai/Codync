@@ -242,17 +242,60 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   them, Codync can't show them, and a harness setting, where there is one (Hermes Agent's `memory.*` flags; Gemini CLI has none), turns them off for every session at once.
   The terminal UI says it in the section's note. Kilo Code and Kiro aren't marked: how far their memory is shared
   isn't confirmed.
-- **The apps** (iPhone, desktop, terminal) show "About you", "This bot", the dream log and Claude Code's notes,
-  read-only: the user changes memory by telling the bot in the chat. Each layer shows its `MEMORY.md` facts with
-  who wrote them (the `memory` method keeps the shape of the earlier entries: one per fact, `state` active), then
-  its notes (the terminal: a Notes section) with description, size and date, marked past a cap; a note opens to
-  read. The dream log shows added lines green and taken-out ones red, beside an info button (the terminal: a short
-  paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing, "Dreaming failed"
-  with when, how many runs in a row and the error. The switches stay: "Use what your bots share", the harness's
-  own memory, "Codync's memory" beside it and "Remember things about you"; the dream log starts with dreaming's
-  settings (above). They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev` moves. The
-  apps' edit methods of 2.18 to 2.20 are gone, so the host's `minApp` is 2.21.0
-  ([floor history](../reference/compatibility.md#floor-history)).
+- **The apps** (iPhone, Android, desktop, terminal) show "About you", "This bot", the dream log and Claude Code's
+  notes. Each layer shows its `MEMORY.md` facts with who wrote them (the `memory` method keeps the shape of the
+  earlier entries: one per fact, `state` active; `source`: the message it was learned from, `{text, at, botId,
+  entryId}`, while the chat still has it), then its notes (the terminal: a Notes section) with description, size and
+  date; a note opens to read. The dream log shows added lines green and taken-out ones red, beside an info button
+  (the terminal: a short paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing,
+  "Dreaming failed" with when, how many runs in a row and the error. The switches: "Use what your bots share", the
+  harness's own memory, "Codync's memory" beside it and "Remember things about you"; the dream log starts with
+  dreaming's settings (above). They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev`
+  moves.
+- **The user's own edits** (`chat/memory/edit_api.rs`, rules in `codync_mem::files::edit`; since 2.58.3, after the
+  read-only screens of 2.21.0 to 2.58.2). Each fact's row ends in one `⋯` (*More*): *Edit*, *Forget* (confirmed),
+  *Source message* (when it has a `source`) and *Move to a note*; each layer's heading has *Add a line*, *New note*
+  and *Edit MEMORY.md*, and "This bot" *Import from Claude Code* (below); each note's `⋯`: *Edit*, *Rename*,
+  *Delete*, *History* (a version to bring back). The terminal has them as keys: on a fact `a`, `e`, `x`, `o`, `v` and
+  `E` (the layer's whole `MEMORY.md`), `I` import; on a note `n`/`N` new, `e`, `R`, `x`, `h` history. A note's editor has its name (new notes), description, body and its
+  size against 2,000 tokens. The text under a layer reads "Edit it here or tell the bot."; the bot's instructions
+  say the user can edit memory in the app too. The methods, all additive (no `minApp` raise):
+  - `editMemoryLine {botId, shared, old?, new?, to?}`: `new` adds a line, `old` + `new` change it (its list marker
+    kept), `old` alone takes it out, `old` + `to` moves it word for word to the end of note `to` (made when missing,
+    the fact as its description).
+  - `saveMemoryFile {botId, shared, file, base, description, body}` for a note, or `{…, content}` as it is (also
+    `MEMORY.md` whole); `base` is the hash the app read, `null` for a new note (refused when one exists).
+  - `renameMemoryFile {botId, shared, file, to, base}`, `deleteMemoryFile {botId, shared, file, base}` (not
+    `MEMORY.md`), `restoreMemoryFile {botId, shared, file, version}`.
+  - Each answers `{saved: true, file, hash, warnings}` or, when the file changed since the app read it (a bot,
+    dreaming, another device), `{conflict: {file, content, hash}}` with nothing written: the app keeps the user's
+    draft, shows the file as it is now, and saves again over the new `hash`. `memoryFile` adds `description` and
+    `body` (a note without its frontmatter) for the editor.
+  - The user may change anything, but what they bring in passes the checks: hidden characters, prompt links, planted
+    instructions and secrets are refused with the reason; past a cap it saves with `warnings` (`full`: `MEMORY.md`
+    over its layer's cap, dreaming moves detail out; `too_long`: a line past 150 tokens; `file_too_long`: a note past
+    2,000), which the apps show.
+  - Written as author `app` (shown as the user's, "You wrote it"). What an app edit takes out is **forgotten**
+    (`codync_mem::files::settle`, as for what a bot forgets when asked): no bot outside the user's own turn, no
+    routine and no dreaming writes it back; adding it again in the app, or asking a bot in its own chat, brings it
+    back. Unlike a line the user wrote on the computer, a line edited in an app isn't fixed: dreaming may change or
+    take it out later, but only on a quote of the user's from after the edit (`codync_mem::dream::audit`).
+  - Each write is compare-and-swap on the content's hash under the scan lock (`files::write`), so an edit and a
+    bot's or dreaming's write never lose each other; it moves `memoryRev`, the apps fetch again, and each session
+    hears the changed file on its next message. PostHog `memory_edited`.
+- **Import from Claude Code** (`chat/memory/claude_import.rs`): `memoryImportSources {botId}` lists the notes Claude
+  Code keeps for the bot's folder and each of its projects (`~/.claude/projects/<folder with every non-alphanumeric
+  character a dash>/memory/*.md`, its `MEMORY.md` index left out): `{sources: [{folder, topic, memory, notes:
+  [{file, type, description, tokens, as, shared, imported}]}]}`. The apps' sheet groups them by `type` (Feedback,
+  Project, Reference, About you), each checked unless `imported` (came in before) or, with "Remember things about
+  you" off, about the user. `importMemory {botId, files: [{folder, file}]}` writes each as a note in Codync's layout:
+  `feedback` → `<topic>/feedback/<name>.md`, `reference` → `<topic>/reference/<name>.md`, `project` →
+  `<topic>/<name>.md` (the bot's own folder: at the top), `user` → `about-you/<name>.md` in "yours" when the bot uses
+  it, else its own; the name without Claude Code's `feedback_` prefix, `-2`… when taken; the description kept, the
+  rest of the frontmatter dropped; author `imported`. It answers `{imported: [{file, as, shared}], skipped: [{file,
+  reason}]}` (`secret`, `instruction`, `hidden`, `prompt_link`, `exists`, `unreadable`, `failed`, `not_found`); the
+  hashes brought in are kept in kv `memory.claudeImported.<bot>`, only for the sheet's `imported`: a note picked again
+  comes in again (a note deleted since can be brought back). PostHog `memory_imported`.
 - **Moving the old memory**, once, on the first start of a host that has it: the memory entries of 2.18 to 2.20
   (`codync_mem::legacy`). Each layer's active entries go into its `MEMORY.md` as far as the cap allows (pinned
   first, then the newest), each with who wrote it and its source message; the rest, the archived ones and any too

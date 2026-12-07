@@ -291,7 +291,7 @@ fn review_due(store: &Store, bot: &str) -> bool {
     }
     store
         .memory_read(|c| mf::facts_of(c, Some(bot)))
-        .is_ok_and(|facts| facts.iter().any(|f| !f.author.is_users() && dated(&f.text)))
+        .is_ok_and(|facts| facts.iter().any(|f| !f.author.wants_quote() && dated(&f.text)))
 }
 
 /// When a MEMORY.md the bot sees is nearly full, and changed since a run last saw it so.
@@ -510,6 +510,7 @@ fn messages(e: &Entry) -> Vec<Message> {
                 from_user,
                 text,
                 date: super::dates::ymd(e.created_at),
+                at: e.created_at,
             })
         })
         .collect()

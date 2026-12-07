@@ -3,16 +3,17 @@
 Status (2026-10-21): the whole [rollout](#rollout) is built on 2.18.0. That is the cards, the move from
 Engram, writes by permission, the checks, dreaming and all three apps (M0); instructions for every harness (M1);
 the cache-safe opening with host-run compaction and the handoff (M2); long-form memory files (M3); and the
-evaluation, run once (M4). The public mirror (M5) is live at `leepokai/codync-mem`. Since 2.21.0 the apps are
-read-only and [memory is files](#memory-is-files): the cards became each layer's `MEMORY.md`, and the bot edits
-memory like any file, through one set of tools in every harness. How it works today is in
+evaluation, run once (M4). The public mirror (M5) is live at `leepokai/codync-mem`. Since 2.21.0
+[memory is files](#memory-is-files): the cards became each layer's `MEMORY.md`, and the bot edits memory like any
+file, through one set of tools in every harness. The apps were read-only from 2.21.0 to 2.58.2; since 2.58.3 the
+user edits memory in them again, and what they take out there is forgotten. How it works today is in
 [context and memory](../features/context-and-memory.md); the research behind it is in
 [bot memory research](bot-memory-research.md). The numbers are starting values, tuned against the
 [evaluation](#evaluation).
 
 Left before release, found 2026-10-18 and put off by the owner for now:
 
-- ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same read-only screen as the iPhone's
+- ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same screen as the iPhone's
   ([the Android plan](../plans/android-app.md#coverage)).
 - **Full e2e on Linux and Windows** hasn't run; only macOS has.
 - **Bots inherit the owner's own Claude Code setup** (`~/.claude/CLAUDE.md`, permission mode, claude.ai
@@ -566,17 +567,20 @@ build.
 
 ### UI (all three clients)
 
-- **Two sections**, "About you" and the bot's own: each `MEMORY.md` as facts with who wrote them, read-only.
+- **Two sections**, "About you" and the bot's own: each `MEMORY.md` as facts with who wrote them, each ending in
+  one `⋯` (edit, forget, source message, move to a note); the heading's `⋯` adds a line or a note, edits the whole
+  `MEMORY.md`, and (the bot's own) imports Claude Code's memory ([the user's own edits](../features/context-and-memory.md)).
 - **A per-bot switch** for "yours".
 - **Bot writes:** nothing in the chat (changed 2026-10-18 at the owner's request: memory lines and cards cluttered the
-  chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, which are
-  read-only since 2.21.0 (the owner's call: the user changes memory by telling the bot).
+  chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, and changes it there or by telling the bot (read-only from 2.21.0 to
+  2.58.2).
 - **The dream log** (added green, archived red) with an info button saying what dreaming does.
 - **The harness's own memory switch** in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
 - **"Codync's memory"** beside it, only while the harness's is on, and **"Remember things about you"** (`rememberPerson`), both on by default.
 - **Dreaming's settings** above the dream log: Model, Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).
-- **Notes** under each layer's facts: name, description, size and date, an over-cap mark, and a view to read one.
+- **Notes** under each layer's facts: name, description, size and date, an over-cap mark, a view to read one, and a
+  `⋯` to edit, rename, delete or bring back a version.
 - **In the chat**, only an editable handoff draft at rollover, folding to one line once sent; compactions and a
   kept handoff leave no line (2026-10-18, at the owner's request).
 

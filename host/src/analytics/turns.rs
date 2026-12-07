@@ -420,6 +420,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         };
         return (kind, None);
     }
+    // A routine run's or workflow step's session setup ran past its time limit.
+    if e.is::<crate::chat::work::SetupTimedOut>() {
+        return ("setup_timeout", None);
+    }
     // The same two tests that put a sign-in card in the chat (`invite_sign_in`, `fall_back`).
     if codync_agent::acp::needs_sign_in(e) || reason::of(e) == Some(Reason::SignedOut) {
         return ("sign_in", None);

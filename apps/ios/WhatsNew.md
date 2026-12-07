@@ -8,6 +8,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.59.0
 ### zh-Hant
+- 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
+- 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
 - Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
 - Bot 回覆中指向電腦上檔案（或網頁、email 以外位址）的連結，現在顯示為一般文字，不再是點了沒反應的底線連結。
@@ -47,6 +49,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Codync Cloud 新增 E2B 供應商。每個供應商的「新雲端電腦」的命名步驟會列出你帳號裡已有的機器，按 + 就照原樣加進 Codync；上面已有的 Codync 會把 bot 搬過來。這樣加入的電腦刪除時只會移出 Codync，機器留在你的供應商帳號。
 
 ### en-US
+- Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
+- Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
 - Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
 - Links in bot replies that point to a file on the computer (or any address other than a web page or email) now show as plain text instead of an underlined link that did nothing when tapped.

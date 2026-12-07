@@ -267,8 +267,7 @@ public struct CharacterShape: Shape {
     }
 }
 
-/// A group chat's face, clustered like iMessage: two bots tucked diagonally,
-/// three in a triangle, four in a 2×2 grid; past four the last cell counts the rest.
+/// A group chat's face: its members' characters in an `AvatarCluster`.
 public struct GroupAvatar: View {
     let members: [Bot]
     let size: CGFloat
@@ -281,29 +280,49 @@ public struct GroupAvatar: View {
     }
 
     public var body: some View {
+        AvatarCluster(count: members.count, size: size) { index, side in
+            CharacterAvatar(bot: members[index], size: side, animated: animated)
+        }
+    }
+}
+
+/// `count` faces clustered like iMessage: two tucked diagonally, three in a triangle, four in a 2×2 grid; past four
+/// the last cell counts the rest. `cell` draws face `index` at a side length.
+public struct AvatarCluster<Cell: View>: View {
+    let count: Int
+    let size: CGFloat
+    let cell: (Int, CGFloat) -> Cell
+
+    public init(count: Int, size: CGFloat, @ViewBuilder cell: @escaping (Int, CGFloat) -> Cell) {
+        self.count = count
+        self.size = size
+        self.cell = cell
+    }
+
+    public var body: some View {
         ZStack {
-            switch members.count {
+            switch count {
             case 0:
                 Image(systemName: "person.2")
                     .font(.system(size: size * 0.4))
                     .foregroundStyle(.secondary)
             case 1:
-                CharacterAvatar(bot: members[0], size: size, animated: animated)
+                cell(0, size)
             case 2:
-                place(members[1], size * 0.66, .topTrailing)
-                place(members[0], size * 0.66, .bottomLeading)
+                place(1, size * 0.66, .topTrailing)
+                place(0, size * 0.66, .bottomLeading)
             case 3:
-                place(members[0], size * 0.55, .top)
-                place(members[1], size * 0.55, .bottomLeading)
-                place(members[2], size * 0.55, .bottomTrailing)
+                place(0, size * 0.55, .top)
+                place(1, size * 0.55, .bottomLeading)
+                place(2, size * 0.55, .bottomTrailing)
             default:
-                place(members[0], size * 0.5, .topLeading)
-                place(members[1], size * 0.5, .topTrailing)
-                place(members[2], size * 0.5, .bottomLeading)
-                if members.count == 4 {
-                    place(members[3], size * 0.5, .bottomTrailing)
+                place(0, size * 0.5, .topLeading)
+                place(1, size * 0.5, .topTrailing)
+                place(2, size * 0.5, .bottomLeading)
+                if count == 4 {
+                    place(3, size * 0.5, .bottomTrailing)
                 } else {
-                    Text(L10n.tr("+\(members.count - 3)"))
+                    Text(L10n.tr("+\(count - 3)"))
                         .font(.system(size: size * 0.24, weight: .bold, design: .rounded))
                         .foregroundStyle(.secondary)
                         .frame(width: size * 0.5, height: size * 0.5)
@@ -315,8 +334,8 @@ public struct GroupAvatar: View {
         .accessibilityHidden(true)
     }
 
-    private func place(_ bot: Bot, _ side: CGFloat, _ corner: Alignment) -> some View {
-        CharacterAvatar(bot: bot, size: side, animated: animated)
+    private func place(_ index: Int, _ side: CGFloat, _ corner: Alignment) -> some View {
+        cell(index, side)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
     }
 }
@@ -362,21 +381,21 @@ public struct BotAvatar: View {
     }
 }
 
-/// Avatar with the roster's needs-you badge (the row's `NotificationDotView` says what is unread).
-/// A group shows its `members`.
-public struct AvatarWithStatus: View {
+/// Avatar with the roster's needs-you badge (the row's `NotificationDotView` says what is unread) over its `face`:
+/// the bot's character (a group's `members`) by default.
+public struct AvatarWithStatus<Face: View>: View {
     let bot: Bot
-    let members: [Bot]
     let size: CGFloat
+    let face: Face
 
-    public init(bot: Bot, members: [Bot] = [], size: CGFloat = 44) {
+    public init(bot: Bot, size: CGFloat = 44, @ViewBuilder face: () -> Face) {
         self.bot = bot
-        self.members = members
         self.size = size
+        self.face = face()
     }
 
     public var body: some View {
-        BotAvatar(bot: bot, members: members, size: size)
+        face
             .overlay(alignment: bot.lead ? .topTrailing : .bottomTrailing) {
                 if bot.needsYouOutside {
                     Image(systemName: "exclamationmark")
@@ -390,5 +409,11 @@ public struct AvatarWithStatus: View {
             .overlay(alignment: .bottomTrailing) {
                 if bot.lead { LeadAgentBadge(size: max(12, size * 0.34)) }
             }
+    }
+}
+
+public extension AvatarWithStatus where Face == BotAvatar {
+    init(bot: Bot, members: [Bot] = [], size: CGFloat = 44) {
+        self.init(bot: bot, size: size) { BotAvatar(bot: bot, members: members, size: size) }
     }
 }

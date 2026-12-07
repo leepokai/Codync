@@ -150,6 +150,9 @@ pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     let t = theme();
     let question = e.data["question"].as_str().unwrap_or_default();
     let (g, gs, what) = match (Status::of(&e.data), e.data["selected"].as_str()) {
+        (Some(Status::Answered), Some(chosen)) if e.data["forUser"].is_object() => {
+            ("✓", t.green, format!("{chosen} · {}", tr("Answered for you")))
+        }
         (Some(Status::Answered), Some(chosen)) => ("✓", t.green, chosen.to_owned()),
         _ => ("·", t.dim, tr("No answer — the bot moved on").into_owned()),
     };
@@ -291,6 +294,22 @@ mod tests {
         let o = |k: &str| (String::new(), String::new(), k.to_owned());
         let keys = option_keys(&[o("allow_once"), o("allow_always"), o("reject_once"), o("reject_always")]);
         assert_eq!(keys, ["y", "a", "n", "4"]);
+    }
+
+    #[test]
+    fn a_card_answered_for_the_user_says_so() {
+        use serde_json::json;
+        let line = |more: serde_json::Value| {
+            let mut data = json!({"decision": true, "status": "answered", "question": "Pick one", "selected": "B"});
+            data.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            let entry = json!({"id": "d", "botId": "a", "seq": 1, "kind": "notice", "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built::default();
+            chosen_line(&mut out, &e);
+            out.lines[0].to_string()
+        };
+        assert!(line(json!({"forUser": {"message": "m1"}})).contains("B · Answered for you"));
+        assert!(!line(json!({})).contains("Answered for you"));
     }
 
     #[tokio::test]

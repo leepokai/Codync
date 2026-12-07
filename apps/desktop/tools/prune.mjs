@@ -1,6 +1,10 @@
 // `npm run dev -- --prune`: a sandbox is only cleaned up once its Clerk test account is gone, so anything that can't
 // be deleted keeps the sandbox folder (how a later --prune finds the account and the simulator again) and fails the run.
+import { join } from 'node:path'
 import { orphanTestAccounts } from '../src/shared/dev-sandbox.ts'
+
+/** Whether a sandbox's worktree is gone: its folder, or its `.git` (what a removal cut short leaves; `exists` checks a path). */
+export const worktreeGone = (worktree, exists) => !exists(join(worktree, '.git'))
 
 /** Deletes each sandbox's Clerk test account and simulators, then its folder; false when any sandbox stayed. */
 export async function pruneSandboxes(sandboxes, { deleteAccount, deleteSimulators, remove, log, error }) {

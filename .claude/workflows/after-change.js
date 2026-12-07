@@ -203,7 +203,7 @@ const e2eMinutes = e2e.wholeSuite ? Math.max(LIMITS.e2e[tier], LIMITS.wholeSuite
 // Each command ends well inside the step's limit, so the step reports instead of being left behind.
 const commandSeconds = (e2eMinutes - 10) * 60
 const platformsText = e2e.platforms === 'all'
-  ? 'This computer\'s platform, then Lima Linux (`codync-linux`) and the UTM Windows VM (docs/guides/windows-testing.md), skipping and reporting a VM that isn\'t installed.'
+  ? 'This computer\'s platform, then Lima Linux (`codync-linux`, holding its lock while it runs: docs/guides/dev-app.md#worktree-sandboxes) and the UTM Windows VM (docs/guides/windows-testing.md), skipping and reporting a VM that isn\'t installed.'
   : 'Only this computer\'s platform.'
 const desktopText = e2e.wholeSuite
   ? `Desktop: the whole Playwright suite, \`timeout ${commandSeconds} npm run e2e\` in apps/desktop.`

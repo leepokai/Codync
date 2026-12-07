@@ -22,6 +22,7 @@ class MarkdownStrongTest {
             Triple("**标签:**正文", "标签:正文", "标签:"),
             Triple("**word **tail", "word tail", "word "),
             Triple("**`code` 标签：**正文", "code 标签：正文", "code 标签："),
+            Triple("**`.env` 裡的 key 逐一判斷**", ".env 裡的 key 逐一判斷", ".env 裡的 key 逐一判斷"),
             Triple("第一行\n**标签：**正文", "第一行\n标签：正文", "标签："),
             Triple("**运行 `npm test`**即可", "运行 npm test即可", "运行 npm test"),
             Triple("**C++**是语言", "C++是语言", "C++"),

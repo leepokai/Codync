@@ -21,7 +21,7 @@ import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
 import type { BotRef } from '../../lib/bot-ref'
 import type { RosterItem } from '../../store/app-model'
-import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion, nodeKindLabel, stepStatusLabel } from './workflow'
+import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion, stepStatusLabel, stepTitleLabel } from './workflow'
 import './workflows.css'
 
 /** What the canvas keeps beside the chat. */
@@ -411,7 +411,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <div className="workflow-calls">
           {calls.map((step) => (
             <VStack key={step.id} gap={4}>
-              <Text weight="semibold">{tr(step.title || nodeKindLabel(step.kind))}</Text>
+              <Text weight="semibold">{tr(stepTitleLabel(step.title, step.kind))}</Text>
               {step.status === 'approval' ? (
                 <HStack gap={8}>
                   <Button onClick={() => void decide(step.id, true)}>Approve</Button>

@@ -248,6 +248,12 @@ export function stepStatusLabel(status: string | null | undefined) {
   return runStatusLabel(status) || (status ?? '')
 }
 
+/** The title of a run step: the host writes the raw lowercase kind for a scripted call with no canvas node,
+ * and that machine value must become the kind label before translation. A custom title stays as written. */
+export function stepTitleLabel(title: string, kind: string) {
+  return title && title !== kind ? title : nodeKindLabel(kind)
+}
+
 export function nodeKindLabel(kind: string) {
   switch (kind) {
     case 'trigger': return 'Trigger'

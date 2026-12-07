@@ -116,7 +116,9 @@ pub(super) fn waiting(recent: &[Entry]) -> Option<Waiting<'_>> {
 
 /// What an approval card asks and its options' names.
 pub(super) fn approval(data: &Value) -> (&str, Vec<&str>) {
-    let request = data["title"].as_str().or_else(|| data["command"].as_str()).unwrap_or_default();
+    let request = (data["tool"]["title"].as_str().or_else(|| data["title"].as_str()))
+        .or_else(|| data["command"].as_str())
+        .unwrap_or_default();
     (request, data["options"].as_array().into_iter().flatten().map(option_word).filter(|w| !w.is_empty()).collect())
 }
 
@@ -218,6 +220,9 @@ mod tests {
         assert_eq!(picked("maybe"), None, "a blank name is in no answer");
         assert_eq!(picked("odd").as_deref(), Some("odd"), "an option with no words, by its id");
         assert_eq!(approval(&json!({"title": "Start", "options": options})).1, ["Allow once", "Deny"]);
+        let labeled =
+            json!({"title": "mcp__github__create_pull_request", "tool": {"title": "GitHub · Create pull request"}});
+        assert_eq!(approval(&labeled).0, "GitHub · Create pull request");
     }
 
     #[test]

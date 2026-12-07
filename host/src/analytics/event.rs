@@ -280,6 +280,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
+    ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
@@ -626,6 +628,7 @@ impl Event {
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",

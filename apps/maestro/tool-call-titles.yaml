@@ -1,0 +1,45 @@
+# MCP tool calls on the phones: the approval reads the host's sentence ("GitHub · Create pull request") with its
+# arguments and the token hidden, and Full conversation reads every call in words, never as `mcp__…`; a call opens to
+# its arguments. The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tool-titles \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e MCP_AGENT="$PWD/host/tests/fixtures/mcp_tools_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tool-titles
+onFlowComplete:
+  - runScript:
+      file: tool-call-titles.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tool-call-titles.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- runScript:
+    file: tool-call-titles.js
+    env:
+      SEND: "true"
+- extendedWaitUntil:
+    visible: "GitHub · Create pull request"
+    timeout: 30000
+- assertVisible: ".*fix/login.*"
+- assertVisible: ".*••••.*"
+- assertNotVisible: ".*ghp_secret123.*"
+- assertNotVisible: ".*github-create_pull_request.*"
+- takeScreenshot: tool-titles-approval-${maestro.platform}
+- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible: "Opened the pull request."
+    timeout: 30000
+- waitForAnimationToEnd
+- longPressOn: "Opened the pull request."
+- tapOn: "Show what it did"
+- extendedWaitUntil:
+    visible: "Add task: Fix login redirect"
+    timeout: 10000
+- assertVisible: "Linear · Create issue"
+- assertNotVisible: ".*mcp__.*"
+- tapOn: "Add task: Fix login redirect"
+- assertVisible: ".*Keep the return URL across sign-in.*"
+- takeScreenshot: tool-titles-trace-${maestro.platform}

@@ -579,6 +579,11 @@ pub fn thread_of_task(store: &Store, bot: &str, task: &str) -> Option<String> {
     load(store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread)
 }
 
+/// The title of `bot`'s task `task`, for a line that names it.
+pub fn task_title(store: &Store, bot: &str, task: &str) -> Option<String> {
+    load(store, bot).into_iter().find(|t| t.id == task).map(|t| t.title)
+}
+
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
 }

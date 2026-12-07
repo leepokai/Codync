@@ -835,11 +835,12 @@ public struct TaskRef: Codable, Hashable, Sendable {
 }
 
 public extension Entry {
-    /// What a card asks: an approval's title, a choice's question, the agent a sign-in waits on.
+    /// What a card asks: an approval's tool sentence or title, a choice's question, the agent a sign-in waits on.
     var ask: String? {
         if let request = data.connectionRequest {
             return L10n.fill(L10n.tr("Needs {agent} sign-in"), ["agent": request.title])
         }
+        if let tool = data.tool, !tool.title.isEmpty { return L10n.tr(tool.title) }
         return data.title ?? data.question
     }
 

@@ -73,6 +73,54 @@ fn tool_label(kind: &str) -> &str {
     }
 }
 
+/// Where a labeled call comes from, in the label column: the outside server's name, or the feature a Codync tool
+/// acts on (the terminal's stand-in for the apps' symbol). An icon this build doesn't know reads as its server.
+fn source_label(tool: &serde_json::Value) -> String {
+    use crate::agent::bot::tool_label::ToolIcon as I;
+    let server = || tool["server"].as_str().unwrap_or("mcp").to_owned();
+    let Ok(icon) = serde_json::from_value::<I>(tool["icon"].clone()) else { return server() };
+    let word = match icon {
+        I::Mcp => return server(),
+        I::Task => "task",
+        I::Thread => "thread",
+        I::Bot => "bot",
+        I::Network => "network",
+        I::Memory => "memory",
+        I::Routine => "routine",
+        I::Workflow => "workflow",
+        I::Connector => "connector",
+        I::Login => "login",
+        I::Computer => "computer",
+        I::DevServer => "server",
+        I::Extensions => "apps",
+        I::Fallbacks
+        | I::Decision
+        | I::Question
+        | I::Rename
+        | I::React
+        | I::Message
+        | I::File
+        | I::Artifact
+        | I::Plan
+        | I::Skill => "chat",
+    };
+    word.to_owned()
+}
+
+/// A labeled call's arguments (secrets already hidden by the host), dim under its line: one `name: value` line each
+/// in full, else all on one line. Another call's title already says what it does, so its arguments show only in full.
+fn push_params(out: &mut Vec<Line<'static>>, input: &serde_json::Value, width: usize, full: bool) {
+    let Some(map) = input.as_object().filter(|m| !m.is_empty()) else { return };
+    let rows: Vec<String> =
+        map.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect();
+    let pad = " ".repeat(12);
+    let lines = if full { rows } else { vec![rows.join(" · ")] };
+    for row in lines {
+        let row = row.replace('\n', " ");
+        out.push(Line::from(Span::styled(format!("{pad}{}", truncate(&row, text_rest(width))), theme().dim)));
+    }
+}
+
 fn build_trace(app: &App, b: &Bot, turn: i64, width: usize, full: bool) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = vec![];
     let Some(map) = app.entries.get(&b.id) else { return out };
@@ -140,7 +188,10 @@ pub(super) fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, widt
                 Span::styled(" ◆ ", t.amber),
                 label("asked"),
                 Span::styled(
-                    truncate(e.data["title"].as_str().unwrap_or_default(), text_rest(width).saturating_sub(12)),
+                    truncate(
+                        &tr(super::permission::tool_title(&e.data).unwrap_or_default()),
+                        text_rest(width).saturating_sub(12),
+                    ),
                     t.text,
                 ),
                 Span::styled(format!("  {st}"), t.dim),
@@ -196,14 +247,20 @@ fn push_tool(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         Some("failed") => ("×".to_owned(), t.red),
         _ => (spin(app).to_owned(), t.secondary),
     };
-    let kind = tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned();
-    let title = e.data["title"].as_str().unwrap_or("Tool");
-    let title = if title == "Tool" { tr("Tool") } else { title.into() };
+    let tool = &e.data["tool"];
+    let kind = match tool["title"].as_str() {
+        Some(_) => source_label(tool),
+        None => tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned(),
+    };
+    let title = tr(super::permission::tool_title(&e.data).unwrap_or("Tool"));
     out.push(Line::from(vec![
         Span::styled(format!(" {g} "), gs),
         label(&kind),
         Span::styled(truncate(&title, text_rest(width)), t.text),
     ]));
+    if full || tool.is_object() {
+        push_params(out, &e.data["input"], width, full);
+    }
     if let Some(line) = subagent_line(&e.data) {
         out.push(Line::from(Span::styled(format!("{}{}", " ".repeat(12), truncate(&line, text_rest(width))), t.dim)));
     }

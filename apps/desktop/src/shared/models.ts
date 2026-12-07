@@ -534,6 +534,24 @@ export interface ModelFallback {
 /** A choice card's (`request_decision`) lifecycle, as the host writes it in `status`. */
 export type DecisionStatus = 'pending' | 'answered' | 'expired'
 
+/** What a labeled tool call's symbol stands for: the app feature a Codync tool acts on, or `mcp` for an outside one. */
+export type ToolIconKind =
+  | 'task' | 'thread' | 'bot' | 'network' | 'memory' | 'routine' | 'workflow' | 'connector' | 'login' | 'extensions'
+  | 'computer' | 'plan' | 'skill' | 'artifact' | 'file' | 'devServer' | 'fallbacks' | 'decision' | 'question' | 'rename'
+  | 'react' | 'message' | 'mcp'
+
+/** A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool. */
+export interface ToolLabel {
+  /** The server as Codync names it (`chat`), or the outside one's. */
+  server: string
+  name: string
+  /** An English sentence the apps translate through their `{token}` phrases ("Add task: Fix login"). */
+  title: string
+  icon: ToolIconKind
+  /** An outside service's domain, for its logo. */
+  site?: string
+}
+
 export interface EntryData {
   /** Structured conversation data added to the existing team-tool notice. */
   botMessage?: BotMessage
@@ -577,6 +595,11 @@ export interface EntryData {
   clientNonce?: string
   title?: string
   toolKind?: string
+  /** tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); missing for a command or
+   * file, which keep `title`: docs/features/chat-messages.md, "Tool calls". */
+  tool?: ToolLabel
+  /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
+  input?: Record<string, unknown>
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the

@@ -799,11 +799,12 @@ export function pendingCards(entries: Entry[]): Map<string, Entry> {
 }
 
 /** What each task that needs the user is asked, by task id: what its card waiting in the chat (`pendingCards`) says
- * (an approval's title, a choice's question, which agent to sign in to). */
+ * (an approval's tool sentence or title, a choice's question, which agent to sign in to). */
 export function pendingAsks(entries: Entry[], tr: Translate): Map<string, string> {
   const ask = (e: Entry) => {
     const request = e.data.connectionRequest
-    return request ? fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') }) : (e.data.title ?? e.data.question ?? '')
+    if (request) return fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') })
+    return e.data.tool ? tr(e.data.tool.title) : (e.data.title ?? e.data.question ?? '')
   }
   return new Map([...pendingCards(entries)].map(([task, e]) => [task, ask(e)]))
 }

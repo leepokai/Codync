@@ -108,7 +108,45 @@ enum MarkdownBareLinks {
         var star = false
         var underscore = false
         var index = 0
+        var codeDelimiter = 0
         while index < start {
+            // Backtick runs are code, not emphasis. A closing run has the same length in CommonMark.
+            if chars[index] == "`", !escaped(in: chars, at: index) {
+                var end = index + 1
+                while end < start, chars[end] == "`" { end += 1 }
+                let length = end - index
+                if codeDelimiter == 0 { codeDelimiter = length }
+                else if codeDelimiter == length { codeDelimiter = 0 }
+                index = end
+                continue
+            }
+            guard codeDelimiter == 0 else {
+                index += 1
+                continue
+            }
+            // Destinations and earlier bare URLs can carry `*` or `_` as ordinary address text.
+            if schemeLength(chars, at: index) != nil {
+                var end = index + (schemeLength(chars, at: index) ?? 0)
+                while end < start, !stops(chars[end]), !linkBoundary(chars, at: end) { end += 1 }
+                index = max(end, index + 1)
+                continue
+            }
+            if chars[index] == "<" {
+                var end = index + 1
+                while end < start, chars[end] != ">", !chars[end].isWhitespace { end += 1 }
+                if end < start, chars[end] == ">" {
+                    index = end + 1
+                    continue
+                }
+            }
+            if chars[index] == "]", index + 1 < start, chars[index + 1] == "(" {
+                var end = index + 2
+                while end < start, chars[end] != ")" { end += 1 }
+                if end < start {
+                    index = end + 1
+                    continue
+                }
+            }
             let marker = chars[index]
             guard marker == "*" || marker == "_", !escaped(in: chars, at: index) else {
                 index += 1

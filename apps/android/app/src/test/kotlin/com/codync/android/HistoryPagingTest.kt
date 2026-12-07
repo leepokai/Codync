@@ -88,6 +88,40 @@ class HistoryPagingTest {
         assertEquals(STORED_STUB_ID, kept.entry.text)
     }
 
+    @Test fun `an oversized reply past the window edge keeps the quote it answers`() {
+        val filler = "F".repeat(PER_MESSAGE_CHARS + 1)
+        // Longer than the 128-character tail: only the projection from the whole row can reach it.
+        val quoted = "q".repeat(300)
+        val quote = buildJsonObject { put("id", "e-42"); put("author", "user"); put("text", quoted) }
+        // The host writes `replyTo` after the body, so neither the head nor the tail of an oversized row holds it.
+        val payload = WireJson.encodeToString(row(10, "agent").copy(data = buildJsonObject {
+            put("text", filler)
+            put("final", true)
+            put("replyTo", quote)
+        }))
+        val mirror = storedRow(payload)
+        assertFalse("replyTo" in mirror.text)
+        val kept = windowRows(sequenceOf(mirror), 10, PER_MESSAGE_CHARS.toLong() + 1_000).single().entry
+        assertTrue(kept.isStoredStub)
+        assertEquals("e-42", kept.replyTo?.id)
+        assertEquals("user", kept.replyTo?.author)
+        assertEquals(quoted, kept.replyTo?.text)
+    }
+
+    @Test fun `a quote cut off inside its text still gives the id it answered`() {
+        val fragment = "\"replyTo\":{\"id\":\"e-7\",\"author\":\"bot-b\",\"text\":\"" +
+            "x".repeat(REPLY_TO_FRAGMENT_CHARS)
+        val quote = stubReplyTo(fragment)
+        assertEquals("e-7", quote?.get("id")?.jsonPrimitive?.content)
+        assertEquals("bot-b", quote?.get("author")?.jsonPrimitive?.content)
+        assertNull("the text value never finished", quote?.get("text"))
+    }
+
+    @Test fun `a quote with no id is not kept`() {
+        assertNull(stubReplyTo("\"replyTo\":{\"author\":\"u\",\"text\":\"hi\"}"))
+        assertNull(stubReplyTo("\"replyTo\":{\"id\":\"\",\"text\":\"hi\"}"))
+    }
+
     @Test fun `a normal row is not a stub and a tool row shows its output`() {
         val hello = row(1, "user").copy(data = buildJsonObject { put("text", "hello") })
         assertFalse(hello.isStoredStub)
@@ -1562,6 +1596,13 @@ class HistoryPagingTest {
         if (payload.length > PER_MESSAGE_CHARS) {
             StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(), payload.takeLast(PAYLOAD_TAIL_CHARS),
                 controlFlags = controlFlagsOf(payload), author = authorOf(payload), resolvedStatus = statusOf(payload),
-                mediaSuffix = payload.takeLast(STUB_MEDIA_CHARS))
+                mediaSuffix = payload.takeLast(STUB_MEDIA_CHARS), replyTo = replyOf(payload))
         } else StoredRow(payload, payload.length.toLong())
+
+    /** The quote the mirror projects from wherever the row holds it, as its SQL reads it: bounded, from its name. */
+    private fun replyOf(payload: String): JsonObject? {
+        val at = payload.indexOf("\"replyTo\"")
+        if (at < 0) return null
+        return stubReplyTo(payload.substring(at, minOf(payload.length, at + REPLY_TO_FRAGMENT_CHARS)))
+    }
 }

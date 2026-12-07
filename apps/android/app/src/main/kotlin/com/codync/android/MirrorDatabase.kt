@@ -434,6 +434,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 // After status, so FLAG_COLUMN and the status index stay put. Only an oversized row has a suffix:
                 // the voice-note file sits ahead of the 128-character tail.
                 ", CASE WHEN length(payload) > $PER_MESSAGE_CHARS THEN substr(payload, -$STUB_MEDIA_CHARS) ELSE NULL END " +
+                // The quote a reply answers is written after its body too, so an oversized reply never holds it in the
+                // head or the tail: read from where the row keeps it, bounded, so a stub past the window still shows
+                // the quote line and can open the original. Last, so the columns before it keep their indexes.
+                ", CASE WHEN instr(payload, '\"replyTo\"') > 0 " +
+                "THEN substr(payload, instr(payload, '\"replyTo\"'), $REPLY_TO_FRAGMENT_CHARS) END " +
                 " FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit",
             arrayOf(bot),
         ).use { cursor ->
@@ -451,8 +456,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 val author = cursor.getString(FLAG_COLUMN + STUB_FLAG_KEYS.size)?.let(::stubAuthor)
                 val status = cursor.getString(statusColumn)?.let(::stubStatus)
                 val mediaSuffix = if (chars > PER_MESSAGE_CHARS) cursor.getString(statusColumn + 1) else null
+                val replyTo = cursor.getString(statusColumn + 2)?.let(::stubReplyTo)
                 // Every row is written with its route beside it, so a missing one is the row's answer, not a gap to fill.
-                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author, status, mediaSuffix)
+                StoredRow(head, chars, tail, if (ambiguous) null else stored, ambiguous, flags, author, status, mediaSuffix, replyTo)
             })
         }
 

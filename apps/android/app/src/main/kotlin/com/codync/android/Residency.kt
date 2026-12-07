@@ -98,6 +98,11 @@ internal class StoredRow(
      * The short [tail] is still only the times. Null when the row was not stubbed.
      */
     val mediaSuffix: String? = null,
+    /**
+     * The quote the row answers ([stubReplyTo]), read from wherever the row keeps it: the host writes `replyTo` after
+     * the body, so an oversized row's head and tail never hold it. Null when the row holds no quote.
+     */
+    val replyTo: JsonObject? = null,
 )
 
 /** A row the window kept, and the characters it counted toward the budget. [routingThread] is the route the structural
@@ -205,6 +210,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             controlFlags = row.controlFlags,
             author = row.author,
             mediaSuffix = row.mediaSuffix,
+            replyTo = row.replyTo,
         ) ?: return false
         decoded += KeptRow(
             entry.outsideTranscriptWindow(), retainedStubChars(entry), entry.routingThreadId(), row.routingAmbiguous,
@@ -229,7 +235,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             } catch (_: Exception) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
                     offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
-                    mediaSuffix = row.mediaSuffix) ?: continue
+                    mediaSuffix = row.mediaSuffix, replyTo = row.replyTo) ?: continue
             }
             // The decoder accepts duplicate object keys and other routing evidence beside the stored route. An approval
             // whose decoded route disagrees keeps a non-actionable stub in the owner chat instead of offering answers
@@ -237,7 +243,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             val entry = if (read.isApproval && read.routingThreadId() != row.routingThread) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
                     offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
-                    mediaSuffix = row.mediaSuffix) ?: continue
+                    mediaSuffix = row.mediaSuffix, replyTo = row.replyTo) ?: continue
             } else read.withCheckedThread(row.routingThread)
             decoded += KeptRow(entry, row.chars.toInt(), entry.routingThreadId())
             bytes += row.chars
@@ -266,6 +272,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
                 controlFlags = row.controlFlags,
                 author = row.author,
                 mediaSuffix = row.mediaSuffix,
+                replyTo = row.replyTo,
             ) ?: continue
             keepFromReserve(row, entry)
             continue
@@ -279,6 +286,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             controlFlags = row.controlFlags,
             author = row.author,
             mediaSuffix = row.mediaSuffix,
+            replyTo = row.replyTo,
         ) ?: continue
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
@@ -606,6 +614,8 @@ private fun boundedEntry(
     author: String? = null,
     /** Last [STUB_MEDIA_CHARS] of an oversized row. The voice-note file is copied from here, not from the short tail. */
     mediaSuffix: String? = null,
+    /** The quote the row answers, read from wherever the row holds it; kept as a bounded record like the rest. */
+    replyTo: JsonObject? = null,
 ): Entry? {
     val fields = headFields(head)
     val seq = fields["seq"]?.toLongOrNull() ?: return null
@@ -617,7 +627,7 @@ private fun boundedEntry(
         rev = fields["rev"]?.toLongOrNull() ?: 0L,
         kind = fields["kind"].orEmpty(),
         turn = fields["turn"]?.toLongOrNull() ?: 0L,
-        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags, author, mediaSuffix),
+        data = stubData(head, tail, fullLength, storedThread, offerAnswers, controlFlags, author, mediaSuffix, replyTo),
         createdAt = times["createdAt"] ?: 0L,
         updatedAt = times["updatedAt"] ?: 0L,
     )
@@ -638,11 +648,14 @@ private fun boundedEntry(
  * caption pushes them out of the head and the 128-character tail, so they are read from the last [STUB_MEDIA_CHARS].
  * `attachments` are the user's uploads, the cards and the image viewer, and a long message pushes them out the same
  * way. `decision` marks a notice as a choice card, so a stub kept past the window is still one when its row is read
- * back. Their text counts in [retainedStubChars].
+ * back. `replyTo` is the message a reply answers: the host writes it after the body, so a long reply never holds it in
+ * the head or the tail, and it is rebuilt from the bounded slice the mirror projects ([stubReplyTo]). Dropped, the
+ * quote line and the tap to the original message disappear from an oversized reply, which is the one thing a quote is
+ * for. Their text counts in [retainedStubChars].
  */
 private val STUB_KEPT_KEYS = setOf(
     "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
-    "files", "voiceNote", "attachments", "decision",
+    "files", "voiceNote", "attachments", "decision", "replyTo",
 )
 
 /** Copied from the long media suffix only. Everything else still comes from the head or the 128-character tail. */
@@ -692,6 +705,72 @@ private fun stubField(text: String, name: String): String? {
 
 /** The value of a row's `author` when [text] starts at its name (`"author":"bot-b"`), else null. */
 internal fun stubAuthor(text: String): String? = stubField(text, "author")
+
+/**
+ * Characters of a payload a quote's fields use. The host keeps at most 4,000 characters of a selected part (500 of a
+ * whole message), so a bounded slice from the field reaches the end of a quote; a row that cuts it short still gives
+ * the id, which is written first.
+ */
+internal const val REPLY_TO_FRAGMENT_CHARS = 5_000
+
+/** How much of a quoted message a stub keeps. The host keeps 500 characters, or 4,000 of a part the user selected. */
+private const val REPLY_TO_TEXT_CHARS = 4_096
+
+/** The quote's string fields a stub rebuilds: the id opens the original, the author and text stand in the quote line. */
+private val REPLY_TO_KEYS = setOf("id", "author", "text", "artifact")
+
+/**
+ * The quote a row holds, rebuilt from [text] starting at its name (`"replyTo":{"id":...}`), else null. The host writes
+ * `replyTo` after the body, so an oversized row never holds it whole in the head or the tail: this reads the bounded
+ * slice the mirror projects from wherever the row keeps it. A slice that ends inside the quote still gives every field
+ * before the cut, and the id comes first. Text is cut to [REPLY_TO_TEXT_CHARS]. A quote with no id is left out: there
+ * is nothing to open, and a quote line that cannot be tapped is worse than the placeholder.
+ */
+internal fun stubReplyTo(text: String): JsonObject? {
+    if (!text.startsWith("\"replyTo\"")) return null
+    var i = "\"replyTo\"".length
+    while (i < text.length && text[i].isWhitespace()) i++
+    if (i >= text.length || text[i] != ':') return null
+    i++
+    while (i < text.length && text[i].isWhitespace()) i++
+    if (i >= text.length || text[i] != '{') return null
+    i++
+    val found = LinkedHashMap<String, String>()
+    var part = false
+    while (i < text.length) {
+        while (i < text.length && (text[i].isWhitespace() || text[i] == ',')) i++
+        if (i >= text.length || text[i] == '}') break
+        if (text[i] != '"') break
+        val key = readJsonString(text, i) ?: break
+        i = key.next
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i >= text.length || text[i] != ':') break
+        i++
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i >= text.length) break
+        when {
+            text[i] == '"' -> {
+                val value = readJsonString(text, i) ?: break
+                i = value.next
+                if (key.text in REPLY_TO_KEYS) {
+                    found[key.text] = if (key.text == "text") value.text.take(REPLY_TO_TEXT_CHARS)
+                    else value.text.take(MAX_ROUTING_ID_CHARS)
+                }
+            }
+            text.startsWith("true", i) -> { if (key.text == "part") part = true; i += 4 }
+            text.startsWith("false", i) -> i += 5
+            else -> break
+        }
+    }
+    val id = found["id"]?.takeIf { it.isNotBlank() } ?: return null
+    return buildJsonObject {
+        put("id", id)
+        found["author"]?.let { put("author", it) }
+        found["text"]?.let { put("text", it) }
+        found["artifact"]?.let { put("artifact", it) }
+        if (part) put("part", true)
+    }
+}
 
 /** Characters of a payload a status's name and value use, read from where the row holds it. */
 internal const val STATUS_FRAGMENT_CHARS = 64
@@ -755,7 +834,8 @@ private fun retainedThreadIdChars(data: JsonObject): Int {
  * still supplies every other field it holds whole.
  */
 private fun stubData(head: String, tail: String, fullLength: Long, thread: String?, offerAnswers: Boolean,
-    controlFlags: Map<String, Boolean>, author: String? = null, mediaSuffix: String? = null): JsonObject {
+    controlFlags: Map<String, Boolean>, author: String? = null, mediaSuffix: String? = null,
+    replyTo: JsonObject? = null): JsonObject {
     // `author` is left to the row's projection (the mirror's query): a head or a tail
     // cannot tell the row's own name from the one inside its `replyTo`, and a user's message carries only the quote's.
     val copyable = STUB_KEPT_KEYS - "author"
@@ -778,6 +858,9 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     // quoted reply's own `author` follows it, so neither the head nor the tail can be trusted to hold it. This is the
     // only source for it: a name found inside `replyTo` is the quoted bot's.
     author?.let { kept["author"] = JsonPrimitive(it) }
+    // The quote is written after the body too, so it comes from its own projection wherever the row keeps it. It is
+    // rebuilt bounded: the quote line and its tap open the original, and neither is reachable once the stub drops it.
+    replyTo?.let { kept["replyTo"] = it }
     return buildJsonObject {
         for ((key, value) in kept) put(key, value)
         put("text", storedStubText(fullLength))

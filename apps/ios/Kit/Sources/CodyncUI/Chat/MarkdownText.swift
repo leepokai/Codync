@@ -53,7 +53,7 @@ public struct MarkdownText: View, Equatable {
         // it would otherwise glue itself to the bare address (`**https://a.dev**正文`).
         for run in text.runs {
             let piece = String(text[run.range].characters)
-            for range in MarkdownBareLinks.links(in: piece) {
+            for range in MarkdownBareLinks.renderedLinks(in: piece) {
                 let lowerOffset = piece.distance(from: piece.startIndex, to: range.lowerBound)
                 let upperOffset = piece.distance(from: piece.startIndex, to: range.upperBound)
                 guard let plainLower = plain.index(plainCursor, offsetBy: lowerOffset, limitedBy: plain.endIndex),

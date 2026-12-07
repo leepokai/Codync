@@ -151,31 +151,6 @@
   padding: 8px 16px 16px;
 }
 
-.side-ask-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* Clear is a secondary action: light, at the weight of the text it acts on. */
-.side-ask-clear {
-  height: var(--control-height);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-body);
-  font-weight: 500;
-  color: var(--tertiary);
-}
-
-.side-ask-clear:hover {
-  color: var(--text);
-}
-
-.side-ask-clear:disabled {
-  opacity: 0.4;
-}
-
 .side-ask-composer {
   display: flex;
   align-items: center;

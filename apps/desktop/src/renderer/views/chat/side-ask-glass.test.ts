@@ -76,7 +76,7 @@ test('side-ask CSS aligns spacing to the 4px grid with zero negative margins and
   assert.match(sideCss, /\.side-ask-turns\s*\{[^}]*gap:\s*12px;/s)
   assert.match(sideCss, /\.side-ask-bubble\s*\{[^}]*padding:\s*8px\s+12px;/s)
   assert.match(sideCss, /\.side-ask-bubble\.asking\s*\{[^}]*gap:\s*8px;/s)
-  assert.match(sideCss, /\.side-ask-clear\s*\{[^}]*padding:\s*0\s+12px;/s)
+  assert.doesNotMatch(sideCss, /\.side-ask-clear\b|\.side-ask-actions\b/)
   assert.match(
     sideCss,
     /\.side-ask-composer\s*\{[^}]*padding:\s*8px\s+8px\s+8px\s+12px;[^}]*background:\s*color-mix\(in\s+srgb,\s*var\(--composer-fill\)\s+88%,\s*transparent\);[^}]*box-shadow:\s*var\(--shadow-s\);[^}]*outline:\s*1px\s+solid\s+var\(--outline\);/s,

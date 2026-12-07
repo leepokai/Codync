@@ -2938,7 +2938,6 @@
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
   "Add to Codync": "Codync に追加",
   "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。",
-  "Needs approval: {title}": "承認が必要です: {title}",
   "What this bot learned about you.": "このボットがあなたについて学んだこと。",
   "What this bot learned about you": "このボットがあなたについて学んだこと",
   "Nothing yet. What this bot learns about you shows up here.": "まだ何もありません。このボットがあなたについて学習した内容がここに表示されます。",

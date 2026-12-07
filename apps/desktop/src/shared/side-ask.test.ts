@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import {
   EMPTY_SIDE_ASK,
   latestConclusion,
-  sideActionsShown,
   sideAskBody,
   sideAskReducer,
   sideContext,
@@ -141,9 +140,4 @@ test('sideQuoteOf and sideQuoteParam keep long multi-line error quotes intact fo
   assert.deepEqual(sideQuoteParam({ id: 'u1', author: 'user', text: '  ' }), null)
   const body = sideAskBody('b1', 'what failed?', [], [], param)
   assert.deepEqual(body.quote, { id: '9', author: 'Xingchi', text: longError.trim() })
-})
-
-test('the side conversation acts only once it has answered something', () => {
-  assert.equal(sideActionsShown(0), false)
-  assert.equal(sideActionsShown(1), true)
 })

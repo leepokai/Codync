@@ -2938,7 +2938,6 @@
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "L'ajoute tel quel : un Codync déjà présent y transfère ses bots. S'il était dans votre compte, supprimez ensuite son ancien ordinateur.",
   "Add to Codync": "Ajouter à Codync",
   "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur.",
-  "Needs approval: {title}": "Approbation requise : {title}",
   "What this bot learned about you.": "Ce que ce bot a appris sur vous.",
   "What this bot learned about you": "Ce que ce bot a appris sur vous",
   "Nothing yet. What this bot learns about you shows up here.": "Rien pour le moment. Ce que ce bot apprend sur vous apparaît ici.",

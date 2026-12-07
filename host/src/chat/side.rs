@@ -97,12 +97,12 @@ fn snapshot_of(store: &Store, bot_id: &str, limit: i64) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-/// What the side agent is told it is doing, as its system prompt.
+/// What the side agent is told it is doing, as its standalone instructions.
 const SYSTEM: &str = "\
 Answer from the conversation so far, based on progress up to this snapshot. Do not call any tool. If the answer \
 needs information that is not in the conversation, say so. Never claim to have done anything.";
 
-/// System prompt when the user opened a side question on a specific quoted message.
+/// Standalone instructions when the user opened a side question on a specific quoted message.
 const SYSTEM_WITH_QUOTE: &str = "\
 Answer the user's question about the quoted message above. Focus primarily on explaining or answering that quoted \
 message, using the main conversation background only when needed. Do not call any tool. If the answer needs \

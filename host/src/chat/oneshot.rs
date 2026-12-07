@@ -42,7 +42,7 @@ pub(crate) fn can_suppress_tools(cfg: &BotConfig) -> bool {
 }
 
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
-/// Claude gets a real system prompt, no tools, no settings and no saved session; an agent with ACP
+/// Claude gets real standalone instructions, no tools, no settings and no saved session; an agent with ACP
 /// `systemPrompt` gets the instructions there, other harnesses inline. None of them may remember the job: an agent
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).

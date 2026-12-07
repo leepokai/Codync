@@ -2938,7 +2938,6 @@
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "照原樣加入：上面已有的 Codync 會把它的 bot 搬過來。如果那個 Codync 原本在你的帳號裡，之後再把它的舊電腦移除。",
   "Add to Codync": "加入 Codync",
   "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它從 Codync 移除。機器和上面的東西都會留在你的供應商帳號裡。",
-  "Needs approval: {title}": "需要批准：{title}",
   "What this bot learned about you.": "這個 Bot 瞭解到的關於你的事。",
   "What this bot learned about you": "這個 Bot 瞭解到的關於你的事",
   "Nothing yet. What this bot learns about you shows up here.": "還沒有。這個 Bot 瞭解到的關於你會顯示在這裡。",

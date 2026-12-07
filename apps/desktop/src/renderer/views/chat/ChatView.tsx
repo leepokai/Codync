@@ -306,7 +306,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           quote={sideQuote}
           onClearQuote={() => setSideQuote(null)}
           focusRequest={sideFocus}
-          onClear={sideAsk.clear}
         />
       </FloatingSideAskWindow>
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
@@ -423,7 +422,6 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact:
           quote={sideQuote}
           onClearQuote={() => setSideQuote(null)}
           focusRequest={sideFocus}
-          onClear={sideAsk.clear}
         />
       </FloatingSideAskWindow>
       <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>

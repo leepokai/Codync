@@ -2938,7 +2938,6 @@
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Добавляет как есть: уже установленный Codync переносит своих ботов. Если он был в вашем аккаунте, потом удалите его старый компьютер.",
   "Add to Codync": "Добавить в Codync",
   "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Убирает её из Codync. Машина и всё на ней остаются в вашем аккаунте провайдера.",
-  "Needs approval: {title}": "Нужно подтверждение: {title}",
   "What this bot learned about you.": "Что этот бот узнал о вас.",
   "What this bot learned about you": "Что этот бот узнал о вас",
   "Nothing yet. What this bot learns about you shows up here.": "Пока пусто. Здесь появится то, что этот бот узнает о вас.",

@@ -265,8 +265,11 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     await expect(transcript).not.toContainText('TRY_ECHO')
     expect(await mainMessages.count()).toBe(beforeMessages)
 
-    // No second bring-back control in the footer; the top-left button carries that action.
+    // No second bring-back control or manual Clear button in the footer; the top-left button carries bring-back.
     await expect(panel.getByRole('button', { name: 'Bring conclusion to chat' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0)
+    await expect(panel.locator('.side-ask-clear')).toHaveCount(0)
+    await expect(panel.locator('.side-ask-actions')).toHaveCount(0)
 
     await panel.locator('.side-ask-input').fill('draft cleared on close')
     await back.click()
@@ -294,10 +297,11 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
     await expect(panel.locator('.side-ask-input')).toHaveValue('')
 
-    // Ask, close with ×, and verify history is cleared on next open.
+    // Ask, verify history stays while open without a Clear button, close with ×, and verify history clears on next open.
     await panel.locator('.side-ask-input').fill('TRY_ECHO close-x?')
     await panel.locator('.side-ask-send').click()
     await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question: TRY_ECHO close-x?')
+    await expect(panel.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0)
     await panel.getByRole('button', { name: 'Close side question' }).click()
     await expect(panel).toHaveCount(0)
     await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
@@ -319,16 +323,13 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     await expect(panel).toHaveCount(0)
     await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
 
-    // Reopen, test Clear and top-left Back with no answer (closes cleanly with no quote or transcript change).
+    // Reopen after Escape (history cleared automatically), verify no Clear button, and confirm top-left Back with no answer closes cleanly.
     await draft.fill('/side')
     await draft.press('Enter')
     await expect(panel).toBeVisible()
     await expect(panel.locator('.side-ask-turn')).toHaveCount(0)
-    await panel.locator('.side-ask-input').fill('TRY_ECHO clear-me?')
-    await panel.locator('.side-ask-send').click()
-    await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question: TRY_ECHO clear-me?')
-    await panel.getByRole('button', { name: 'Clear', exact: true }).click()
-    await expect(panel.locator('.side-ask-bubble')).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0)
+    await expect(panel.locator('.side-ask-clear')).toHaveCount(0)
     await back.click()
     await expect(panel).toHaveCount(0)
     await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
@@ -355,10 +356,13 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
       await drag(page, wHandle, { x: Math.min(openBox.x + openBox.width - 340, 680), y: wHandle.y })
     }
     await expect(panel.locator('.side-ask-quote')).toContainText('TOPIC_ALPHA build question')
+    await expect(panel.locator('.side-ask-quote').getByRole('button', { name: 'Clear' })).toBeVisible()
+    await expect(panel.locator('.side-ask-clear')).toHaveCount(0)
     await panel.locator('.side-ask-input').fill('TRY_ECHO about A?')
     await panel.locator('.side-ask-send').click()
     await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('PRIMARY FOCUS — QUOTED MESSAGE')
     await expect(panel.locator('.side-ask-bubble.answer').first()).toContainText('Question (about the quoted message above): TRY_ECHO about A?')
+    await expect(panel.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0)
 
     const msgBBubble = page.locator('.message.agent .bubble', { hasText: 'TAIL_MARKER' }).last()
     await msgBBubble.scrollIntoViewIfNeeded()

@@ -141,11 +141,6 @@ export function sideQuoteParam(
   }
 }
 
-/** Whether the side conversation has anything to act on yet: its actions wait for the first answer. */
-export function sideActionsShown(turnCount: number): boolean {
-  return turnCount > 0
-}
-
 export function sideHistory(turns: readonly SideAskTurn[]): SideHistoryTurn[] {
   return turns
     .flatMap((turn) => (turn.status === 'done' && turn.answer.trim() ? [{ question: turn.question, answer: turn.answer }] : []))

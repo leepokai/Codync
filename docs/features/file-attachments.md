@@ -15,7 +15,8 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   its host says so (`work[].talkFiles`).
   Other apps' share sheets send files to a bot too, on iPhone and Android ([share to a bot](share-to-bot.md)).
   HEIC/TIFF/BMP become JPEG (`OutgoingFile.prepared`, CodyncKit). Picked files show as chips above
-  the text and can be removed; a message can be files only. Group chats take files too: they're
+  the text and can be removed; a message can be files only. Unsent, they stay with the chat's draft, across switching
+  chats and reopening the app ([draft lifetime](../guides/composer.md#draft-lifetime)). Group chats take files too: they're
   kept in the group's uploads folder and listed to each member under the message. Up to 100 MB per file.
 - Upload: `upload {botId?, taskId?, uploadId, name, offset, data (base64), done}`, 384 KiB per call so each
   stays under the channel's 1 MiB message limit. A repeated chunk is accepted (retry); anything out
@@ -56,7 +57,7 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   JPEG or GIF, made off the main thread, upright, and scaled down past 4096 pixels on its long side
   like the viewer (`ImageData.largestPixels`), so a small compressed HEIC or TIFF can't run the phone
   out of memory; Android clips the original file as a FileProvider `content://` link) and, for a
-  bot-shared file, its Download button by the close button. Holding a picture, in the chat or the
+  bot-shared file, its Download button by the close button (Android: Share, then Download). Holding a picture, in the chat or the
   viewer, opens that same message menu; in the Library it offers only Copy image and Copy name.
 - Terminal UI: has no full-size viewer, zoom or Copy image: a terminal can't draw a picture, and the
   clipboard it reaches is text only. A picture shows as a file line like any other file, and `f` saves a
@@ -67,14 +68,16 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
 
 ## Files from a bot
 
-In its own chat, a bot calls the built-in chat MCP tool
+In its own chat or its chat in a group, a bot calls the built-in chat MCP tool
 `send_file {path, name?, text?, reply_to?}`. Paths may be absolute or relative to its working directory.
 The optional name is a display filename without folders; `text` makes the file
 [a voice note inside its message](#a-voice-note-inside-its-message), and `reply_to` quotes a message above the card
 ([bots quote too](groups-and-replies.md#bots-quote-too)). Any regular file type is
 accepted, including binary, hidden, extensionless and empty files, up to 100 MiB.
-Directories and special files are refused. Group, routine and delegated turns cannot
-publish files.
+Directories and special files are refused. In a group the file posts in the room as the bot's
+message, saved with the bot's files like one from its own chat. Routine and delegated turns cannot
+publish files. Analytics: `file_shared {source: chat | group | thread, voiceNote, outcome, error?}` from the bot's actor,
+the refusal's category in `error` (`not_here`, `no_turn`, `busy`, `cancelled`, `unreadable`, `not_voice`).
 
 The host streams a snapshot into `~/.codync/bots/<bot>/files/<fileId>` and records
 its byte size and SHA-256 before publishing a final agent entry with
@@ -91,14 +94,17 @@ the entry's filename/size text fallback. No version or compatibility floor chang
 
 The authenticated `readFile {entryId, fileId, offset}` API requires a nonnegative
 integer offset within the saved size and a file belonging to that final agent entry
-in an undeleted bot's own chat. Existing caller permissions apply: paired
+in an undeleted bot's own chat, or in a group it posted there. Existing caller permissions apply: paired
 clients need Control access. It returns `{data: <base64>, size}` in chunks of at most
 384 KiB over loopback, SSH, direct encrypted and relay transports.
 
 Updated clients show a filename, size, file icon and download action. File extension
 only selects the icon; it never restricts saving or changes bytes. Desktop uses its
 native Save dialog, iPhone hands the verified temporary file to the native share
-sheet (including Save to Files), and the terminal's selected-message `f` action saves
+sheet (including Save to Files), Android saves it to Downloads/Codync through MediaStore
+(no storage permission from Android 10, its minimum; a name already there gets a number) and offers
+Share (the system share sheet, which holds no save of its own) as a separate action in the card's
+menu, the Library row's menu and the picture viewer, and the terminal's selected-message `f` action saves
 to Downloads without replacing existing files. Progress and errors appear alongside
 the action; cancel stops further reads, discards late responses and removes partial
 files. Retry starts from zero. Account/computer retirement cancels its transfers.

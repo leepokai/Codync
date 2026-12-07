@@ -50,9 +50,10 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
     }
     let lost = tasks::change(hub, bot, |tasks| {
         let kept = worktree::kept(tasks);
+        // A report the host asked for has its own deadline (`watch`), whatever runs.
         let threads: Vec<String> = tasks
             .iter()
-            .filter(|i| i.status == Status::Working)
+            .filter(|i| i.status == Status::Working && i.settling.is_none())
             .filter_map(|i| i.thread.clone())
             .filter(|thread| is_lost(hub, thread))
             .collect();
@@ -60,6 +61,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .iter()
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
+                super::phase::invalid(hub, thread, "sweep");
                 end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
             })
             .collect::<Vec<_>>();
@@ -72,7 +74,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             }
             for (task, worktree) in kept {
                 let owner = bot.to_owned();
-                worktree::settle_then(hub, bot, &task, worktree, move |hub| dispatch::dispatch(hub, &owner));
+                worktree::settle_then(hub, bot, &task, worktree, None, move |hub| dispatch::dispatch(hub, &owner));
             }
         }
         Err(error) => host_error!(hub, "couldn't look a bot's work over", bot, error = format!("{error:#}")),
@@ -115,6 +117,18 @@ mod tests {
         // Nothing left to look at: no next look is set.
         arm(&hub, "b1");
         assert!(hub.work.sweeps.locked().is_empty());
+    }
+
+    #[test]
+    fn a_thread_asked_for_its_report_is_not_lost() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
+        let asked = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1", "settling": {"at": 0, "why": "no_text"}});
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([asked]).to_string()).expect("saved");
+        sweep(&hub, "b1");
+        assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Working, "its deadline is the watchdog's");
     }
 
     #[tokio::test]

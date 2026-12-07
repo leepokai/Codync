@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { Dialog as BaseDialog } from '@base-ui/react/dialog'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
-import { stackModals } from '../lib/modal-stack'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
+import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
 import { VStack } from './Stack'
 import { Text } from './Text'
 import './overlay.css'
@@ -34,127 +34,19 @@ export function usePresence(open: boolean, exitMs = 300, animateOnMount = true) 
   return { mounted, shown }
 }
 
-/**
- * A sheet is portaled onto `document.body`, so it is not inside the title-bar drag strips.
- * Electron treats those strips as window drags and ignores whatever is painted on top.
- * While a sheet, dialog, or menu is open, every drag strip stands down.
- */
-let overlayDepth = 0
-export function useSuspendWindowDrag(active: boolean) {
-  useLayoutEffect(() => {
-    if (!active) return
-    overlayDepth += 1
-    document.documentElement.classList.add('overlay-open')
-    return () => {
-      overlayDepth -= 1
-      if (overlayDepth <= 0) {
-        overlayDepth = 0
-        document.documentElement.classList.remove('overlay-open')
-      }
-    }
-  }, [active])
-}
-
 /** Closes the modal the view is in (kit's `\.dismissModal`). */
 export const DismissContext = createContext<() => void>(() => {})
 export const useDismiss = () => useContext(DismissContext)
 
-/** Typing in a field that takes every key for something else (the remote screen's keyboard while you control it):
- * Escape and Tab are that field's, not the modal's. */
-const capturesKeys = (e: KeyboardEvent) => e.target instanceof Element && e.target.closest('[data-captures-keys]') !== null
-
-/** Layers in the order they opened: Escape goes to the newest one still live (not inert under the modal on top). */
-const stack: { id: number; layer: RefObject<HTMLElement | null> }[] = []
-let nextLayer = 0
-export function useEscape(active: boolean, onEscape: () => void, layer: RefObject<HTMLElement | null>) {
-  const handler = useRef(onEscape)
-  handler.current = onEscape
-  useEffect(() => {
-    if (!active) return
-    const id = ++nextLayer
-    stack.push({ id, layer })
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !capturesKeys(e) && stack.findLast((entry) => !entry.layer.current?.inert)?.id === id) {
-        e.preventDefault()
-        e.stopPropagation()
-        handler.current()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      stack.splice(stack.findIndex((entry) => entry.id === id), 1)
-    }
-  }, [active, layer])
-}
-
-const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
-
 /** The open modal's title id, so its `ModalHeader` names the dialog. */
 const ModalTitleContext = createContext<string | undefined>(undefined)
 
-/** The open modals with where focus returns when each closes, and the page layers they made inert. */
-const openModals = new Map<HTMLElement, HTMLElement | null>()
-const mutedByModals = new WeakSet<HTMLElement>()
+/** Focus goes to the modal's `data-autofocus` control (one on a page a thread slid over can't take it), else the card. */
+const autofocusTarget = (card: RefObject<HTMLElement | null>) => () =>
+  [...(card.current?.querySelectorAll<HTMLElement>('[data-autofocus]') ?? [])].find((el) => !el.closest('[inert]')) ?? card.current
 
-/** Applies `stackModals` to the page and moves focus into the modal on top. */
-function syncModals() {
-  const layers = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement)
-  const { top, mute, unmute } = stackModals(layers.map((el) => ({ el, z: Number(getComputedStyle(el).zIndex) || 0, modal: openModals.has(el), inert: el.inert, muted: mutedByModals.has(el) })))
-  for (const el of mute) {
-    el.inert = true
-    mutedByModals.add(el)
-  }
-  for (const el of unmute) {
-    el.inert = false
-    mutedByModals.delete(el)
-  }
-  if (!top || top.contains(document.activeElement)) return
-  // A target on an inert page (one a thread slid over) can't take the focus, so it is passed over.
-  const target = [...top.querySelectorAll<HTMLElement>('[data-autofocus]')].find((el) => !el.closest('[inert]')) ?? top.querySelector<HTMLElement>('[data-modal-card]')
-  target?.focus({ preventScroll: true })
-}
-
-/**
- * An open modal holds focus: everything behind it goes inert, focus moves in (to a
- * `data-autofocus` control, else the card itself), and returns to where it was on close.
- */
-function useModalFocus(open: boolean, mounted: boolean, layer: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const node = layer.current
-    if (!open || !node) return
-    openModals.set(node, document.activeElement instanceof HTMLElement ? document.activeElement : null)
-    syncModals()
-    // Tab cycles inside the top modal instead of leaving the page.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || node.inert || capturesKeys(e)) return
-      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]'))
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (!first || !last) return
-      const active = document.activeElement
-      const wrap = e.shiftKey ? active === first || !node.contains(active) : active === last
-      if (!wrap) return
-      e.preventDefault()
-      ;(e.shiftKey ? last : first).focus()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      const previous = openModals.get(node)
-      openModals.delete(node)
-      syncModals()
-      if (previous?.isConnected && !previous.closest('[inert]')) {
-        previous.focus({ preventScroll: true })
-        return
-      }
-      // Its opener is under a modal still open: the modal opened from this one returns there instead.
-      for (const [other, theirs] of openModals) if (theirs && node.contains(theirs)) openModals.set(other, previous ?? null)
-    }
-  }, [open, mounted, layer])
-}
-
-/** The Mac modal (`.codyncSheet`): a centered card over a dim; the content sizes it. */
+/** The Mac modal (`.codyncSheet`): a centered card over a dim; the content sizes it. Base UI's Dialog keeps focus in
+ * it, makes the page behind inert, closes it on Escape and returns focus when it closes. */
 export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = false, children }: {
   open: boolean
   onClose: () => void
@@ -166,27 +58,26 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
   maxHeight?: number | string
   children: ReactNode
 }) {
-  const { mounted, shown } = usePresence(open)
-  useSuspendWindowDrag(mounted)
   const last = useRef(children)
-  const layer = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
   const titleId = useId()
   if (open) last.current = children
-  useEscape(open, onClose, layer)
-  useModalFocus(open, mounted, layer)
-  if (!mounted) return null
-  return createPortal(
-    <DismissContext.Provider value={onClose}>
-      <ModalTitleContext.Provider value={titleId}>
-        <div ref={layer} className={`modal-card ${shown ? 'shown' : ''}`} role="dialog" aria-modal aria-labelledby={titleId} onContextMenu={(e) => e.stopPropagation()}>
-          <div className="modal-dim" onClick={dismissOnDim ? onClose : undefined} />
-          <div className="modal-content" data-modal-card tabIndex={-1} style={{ width, height, maxHeight }}>
-            {open ? children : last.current}
-          </div>
-        </div>
-      </ModalTitleContext.Provider>
-    </DismissContext.Provider>,
-    document.body,
+  return (
+    <BaseDialog.Root open={open} onOpenChange={closeRequest(onClose)} disablePointerDismissal={!dismissOnDim}>
+      <BaseDialog.Portal>
+        <SuspendWindowDrag />
+        <BaseDialog.Backdrop className="modal-dim" />
+        <BaseDialog.Viewport className="modal-card" onContextMenu={(e) => e.stopPropagation()}>
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
+            <DismissContext.Provider value={onClose}>
+              <ModalTitleContext.Provider value={titleId}>
+                {open ? children : last.current}
+              </ModalTitleContext.Provider>
+            </DismissContext.Provider>
+          </BaseDialog.Popup>
+        </BaseDialog.Viewport>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
   )
 }
 
@@ -212,55 +103,68 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
   /** A field between the text and the buttons (a name to type); `data-autofocus` on it takes the focus. */
   children?: ReactNode
 }) {
-  const { mounted, shown } = usePresence(open, 120)
-  useSuspendWindowDrag(mounted)
   const tr = useTr()
   const last = useRef({ title, message, actions, children })
-  const layer = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
   const id = useId()
   if (open) last.current = { title, message, actions, children }
   const dismiss = () => {
     onCancel?.()
     onClose()
   }
-  useEscape(open && cancel !== null, dismiss, layer)
-  useModalFocus(open, mounted, layer)
-  if (!mounted) return null
   const shownContent = last.current
-  return createPortal(
-    <div ref={layer} className={`dialog ${shown ? 'shown' : ''}`} role="alertdialog" aria-modal aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
-      <div className="dialog-dim" onClick={() => cancel !== null && dismiss()} />
-      <div className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} data-modal-card tabIndex={-1}>
-        <div className="dialog-text">
-          {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
-          <Text as="h2" id={`${id}-title`} size="title3" weight="semibold">{shownContent.title}</Text>
-          {shownContent.message ? <Text as="div" id={`${id}-message`} size="body" tone="secondary">{shownContent.message}</Text> : null}
-        </div>
-        {shownContent.children}
-        <div className="dialog-buttons">
-          {cancel !== null ? (
-            <button className="dialog-button" data-autofocus onClick={dismiss}>
-              {tr(cancel)}
-            </button>
-          ) : null}
-          {shownContent.actions.map((a) => (
-            <button
-              key={a.title}
-              className={`dialog-button ${a.destructive ? 'destructive' : 'prominent'}`}
-              disabled={a.disabled}
-              onClick={() => {
-                onClose()
-                a.action()
-              }}
-            >
-              {tr(a.title)}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>,
-    document.body,
+  // Without Cancel only an action closes it: neither Escape nor a click on the dim does.
+  return (
+    <BaseDialog.Root open={open} onOpenChange={closeRequest(dismiss, () => cancel !== null)} disablePointerDismissal={cancel === null}>
+      <BaseDialog.Portal>
+        <SuspendWindowDrag />
+        <BaseDialog.Backdrop className="dialog-dim" />
+        <BaseDialog.Viewport className="dialog">
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
+            aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
+            <div className="dialog-text">
+              {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
+              <Text as="h2" id={`${id}-title`} size="title3" weight="semibold">{shownContent.title}</Text>
+              {shownContent.message ? <Text as="div" id={`${id}-message`} size="body" tone="secondary">{shownContent.message}</Text> : null}
+            </div>
+            {shownContent.children}
+            <div className="dialog-buttons">
+              {cancel !== null ? (
+                <DialogButton autofocus onClick={dismiss}>
+                  {tr(cancel)}
+                </DialogButton>
+              ) : null}
+              {shownContent.actions.map((a) => (
+                <DialogButton
+                  key={a.title}
+                  kind={a.destructive ? 'destructive' : 'prominent'}
+                  disabled={a.disabled}
+                  onClick={() => {
+                    onClose()
+                    a.action()
+                  }}
+                >
+                  {tr(a.title)}
+                </DialogButton>
+              ))}
+            </div>
+          </BaseDialog.Popup>
+        </BaseDialog.Viewport>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
   )
+}
+
+/** A `Dialog`'s button, each on its own fill: neutral (Cancel), `prominent` (the answer) or `destructive`. Also for a
+    sheet's footer that answers like a dialog. */
+export function DialogButton({ kind, autofocus, disabled, onClick, children }: {
+  kind?: 'prominent' | 'destructive'
+  autofocus?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return <button className={`dialog-button${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 /** A `Dialog`'s text box, focused as it opens: Return, once the IME has finished composing, runs `onSubmit`. */
@@ -282,8 +186,6 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
       }} />
   )
 }
-
-export { AnchoredMenu, type MenuItem } from './Menu'
 
 /** A sheet's content: a full-height column on the page color, usually a ModalHeader and a body. */
 export function SheetPage({ className, children }: { className?: string; children: ReactNode }) {

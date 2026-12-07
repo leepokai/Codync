@@ -141,25 +141,7 @@ fn resolve(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option
 }
 
 /// A login profile that couldn't be added, changed or removed, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// The login profiles agent processes run on now, one entry per process (`Running`).
 static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -316,7 +298,7 @@ pub async fn remove(hub: &Hub, id: &str) -> Result<()> {
     if RUNNING.locked().iter().any(|running| running == id) || hub.terms.signing_in(id) {
         let why = "An agent is still running on this login profile, its usage is being checked, or its sign-in is \
                    open. Try again once it's done.";
-        return Err(Refused::error("in_use", why.into()));
+        return Err(Refused::error("in_use", why));
     }
     match profile.kind {
         Kind::Account => account::remove(&profile.account).await?,
@@ -436,11 +418,18 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
 
 /// Before an agent starts on a profile: an account's slot is brought up to date with the user's own setup
 /// (skills, rules, MCP servers, sessions). The process keeps what this returns for as long as it runs.
-pub async fn prepare(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
-    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+pub async fn prepare(hub: &Hub, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
+    let Some(profile) = resolve(&hub.store, backend, profile)? else { return Ok(None) };
     let running = Running::on(&profile.account.id);
-    share(&profile).await?;
+    share(&profile).await.inspect_err(|e| setup_failed(hub, backend, e))?;
     Ok(Some(running))
+}
+
+fn setup_failed(hub: &Hub, backend: &str, error: &anyhow::Error) {
+    let reason = crate::analytics::LinkFailure::of(error);
+    let properties =
+        serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("reason".to_owned(), json!(reason))]);
+    crate::analytics::capture(hub, crate::analytics::Event::LoginProfileSetupFailed, properties);
 }
 
 /// Before a usage check runs the agent's CLI on a profile: only kept from being removed meanwhile ([`prepare`] without

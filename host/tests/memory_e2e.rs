@@ -48,7 +48,7 @@ async fn moves_old_memory_into_files_once() {
 
     let view = host.memory(&a).await;
     assert_eq!(texts(&view["bot"]), Vec::<String>::new());
-    assert_eq!(view["shared"], true, "a bot in its own workspace uses the shared layer");
+    assert_eq!(view["shared"], true, "a bot uses the shared layer unless the user turned it off");
     assert_eq!(texts(&view["yours"]), ["Time zone is Asia/Taipei"]);
     assert_eq!(view["yours"]["entries"][0]["author"], "user");
 
@@ -201,7 +201,12 @@ async fn dreaming_keeps_only_what_the_user_typed() {
     let entry = &view["bot"]["entries"][0];
     assert_eq!(entry["author"], "dream");
     assert_eq!(entry["evidence"], json!([message]), "it cites the message it learned from");
-    assert!(!view.to_string().contains("durian"), "pasted text isn't the user's own words");
+    // The message's own text is shown as the fact's source; nothing remembered may hold the paste.
+    let mut remembered = view.clone();
+    for entry in remembered["bot"]["entries"].as_array_mut().expect("entries") {
+        entry["source"] = Value::Null;
+    }
+    assert!(!remembered.to_string().contains("durian"), "pasted text isn't the user's own words");
     assert_eq!(view["dreams"][0]["added"][0]["text"], "Prefers concise Traditional Chinese explanations");
     // The review's session is deleted, or it would show in the harness's own history (Codex, ChatGPT: #346).
     let log = std::fs::read_to_string(host.home.join("background/dreams.log")).unwrap();
@@ -244,6 +249,16 @@ async fn a_failed_dream_still_deletes_its_session() {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&log).unwrap_or_default().contains("dream\ndeleted ") {
         assert!(Instant::now() < deadline, "the failed dream's session wasn't deleted");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // The memory view tells the failure, with its error, until a run succeeds (#772).
+    loop {
+        let failure = host.memory(&bot).await["dreamFailure"].clone();
+        if failure["failures"].as_u64() >= Some(1) {
+            assert!(failure["error"].as_str().is_some_and(|e| !e.is_empty()), "{failure}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the memory view shows no failure: {failure}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -320,7 +335,8 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>") && prompts[1].contains("Plays the piano"), "{}", prompts[1]);
+    assert!(prompts[1].starts_with("<memory_update>\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
     assert!(!prompts[2].contains("<memory_update>"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 
@@ -347,6 +363,32 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     let prompts = host.prompts(&silent);
     assert!(!prompts[2].contains("<bot-profile>"), "a small fall isn't a compaction");
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
+}
+
+/// An agent stopped while idle takes its session up again with the instructions it had then: what the session heard
+/// since (a memory change, a new name) isn't told again each time.
+#[tokio::test]
+async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Reopens", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    host.write_memory(Some(&bot), "MEMORY.md", "- Plays the piano\n");
+    host.call("updateBot", json!({"id": bot, "name": "Reopens Again"})).await;
+    host.reply(&bot, "again").await;
+    let loads = host.requests(&bot, "session/load").len();
+    for _ in 0..2 {
+        host.restart(|_| {}).await;
+        host.reply(&bot, "after").await;
+    }
+    assert!(host.requests(&bot, "session/load").len() >= loads + 2, "each restart took the session up again");
+    let prompts = host.prompts(&bot);
+    let told = |what: &str| prompts.iter().filter(|p| p.contains(what)).count();
+    assert!(
+        prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
+        "{prompts:?}"
+    );
+    assert_eq!(told("<memory_update>"), 1, "{prompts:?}");
+    assert_eq!(told("<agent_profile_update>"), 1, "{prompts:?}");
 }
 
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still

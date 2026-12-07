@@ -16,8 +16,9 @@ final class LiftItem: NSItemProvider {
 }
 
 /// One row in the roster: a computer's heading or a bot, which the user can drag, or a section's
-/// heading, the "Bots" label or a Group by status heading on a computer, or on the merged list
-/// (`MergedRoster.scope`): its id carried along, as `id` can't read the main-actor store.
+/// heading, the "Bots" label, a Group by status heading or the Hidden section's heading and rows (`HiddenRoster`, which
+/// never move) on a computer, or on the merged list (`MergedRoster.scope`): its id carried along, as `id` can't read the
+/// main-actor store.
 enum RosterLine: Identifiable {
     case computer(ComputerID, BotStore)
     case section(RosterSection, ComputerID, BotStore)
@@ -25,6 +26,8 @@ enum RosterLine: Identifiable {
     case status(StatusGroup, Int, ComputerID)
     case bot(RosterItem, BotStore)
     case workflow(String, ComputerID, BotStore)
+    case hidden(RosterSection, ComputerID)
+    case hiddenBot(RosterItem, BotStore)
 
     var id: String {
         switch self {
@@ -34,6 +37,8 @@ enum RosterLine: Identifiable {
         case let .status(group, _, computerId): "status:\(computerId):\(group.rawValue)"
         case let .bot(item, _): "bot:\(item.ref.computerId):\(item.bot.id)"
         case let .workflow(id, computerId, _): "workflow:\(computerId):\(id)"
+        case let .hidden(_, computerId): "hidden:\(computerId)"
+        case let .hiddenBot(item, _): "hidden-bot:\(item.ref.computerId):\(item.bot.id)"
         }
     }
 

@@ -1,0 +1,118 @@
+# A bot's memory settings on the phones (details > Memory): About you's Remember things about you switch (this bot's,
+# its note says so), off shows the work-only note and the host keeps it; turning on Claude Code's own memory asks first (Cancel keeps it off, Turn on
+# turns it on and the both-on note shows); the Dreams tab's Agent and Model pickers (Per agent, then Pick one, which shows
+# dreaming's own agent row) and its quiet time and messages a run pickers, which the host keeps. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: memory-settings.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: memory-settings.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Memory"
+- tapOn: "About you"
+- assertVisible: "This bot keeps what you tell it about yourself."
+# Without what the bots share the switch stays on, but the bot keeps only the work.
+- tapOn: "Use what your bots share"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: sharedMemory
+      STORED: "false"
+- assertVisible: "Off: this bot remembers only the work, nothing about you as a person."
+- tapOn: "Use what your bots share"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: sharedMemory
+      STORED: "true"
+- assertVisible: "This bot keeps what you tell it about yourself."
+- tapOn: "Remember things about you"
+- assertVisible: "Off: this bot remembers only the work, nothing about you as a person."
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: rememberPerson
+      STORED: "false"
+- tapOn: "This bot"
+- assertNotVisible: "Remember things about you"
+# The switch itself: the row's name is a label beside it, not part of it.
+- tapOn:
+    rightOf: "About Claude Code's own memory"
+    below: "This bot"
+    above: "What this bot learned about the work.*"
+- assertVisible: "Turn on Claude Code's own memory?"
+- tapOn: "Cancel"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: harnessMemory
+      STORED: "false"
+# The switch itself: the row's name is a label beside it, not part of it.
+- tapOn:
+    rightOf: "About Claude Code's own memory"
+    below: "This bot"
+    above: "What this bot learned about the work.*"
+- tapOn: "Turn on"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: harnessMemory
+      STORED: "true"
+- assertVisible: "Both memories are on: things may be remembered twice, and edits here don't reach Claude Code's own memory."
+- tapOn: "Dreams"
+# Dreaming follows the bot's agent on its cheapest model until the user picks.
+- assertVisible: "Same as this bot"
+- tapOn: "Cheapest · .*"
+- tapOn: "Per agent"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamModelRule
+      STORED: perAgent
+- tapOn: "Same as this bot"
+- tapOn: "Pick one"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamAgent.backend
+      STORED: claude
+- assertVisible: "Dreaming's agent"
+# The host's defaults show until the user picks.
+- tapOn: "20 min"
+- tapOn: "5 min"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamIdleMinutes
+      STORED: "5"
+- tapOn: "15"
+- tapOn: "40"
+- runScript:
+    file: memory-settings.js
+    env:
+      FIELD: dreamBatch
+      STORED: "40"

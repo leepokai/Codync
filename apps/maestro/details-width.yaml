@@ -1,0 +1,44 @@
+# The bot's details stay within the screen, and Projects + opens the folder picker (2.57.2 on the iPhone: a dev server
+# on many ports widened the Details page past both edges, and the picker's loading orb froze the app in a relayout).
+# Both phones, signed in and paired with a `--cdp` sandbox (docs/guides/dev-app.md#worktree-sandboxes), so run it apart
+# from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags dev-servers \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - dev-servers
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: details-width.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: details-width.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- scrollUntilVisible:
+    element: "More actions for ${output.server}"
+    centerElement: true
+# The ports give way, not the page: the row keeps its name and ⋯, and the Routines heading its + at the right edge.
+- extendedWaitUntil:
+    visible: ".*:${output.port}.*"
+    timeout: 20000
+- assertVisible: "${output.server}.*"
+- assertVisible: "Set up a routine"
+- takeScreenshot: details-width
+- scrollUntilVisible:
+    element: "Settings"
+    direction: UP
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Add project"
+    centerElement: true
+- tapOn: "Add project"
+- extendedWaitUntil:
+    visible: "Choose workspace"
+    timeout: 10000
+- takeScreenshot: details-folder-picker
+- tapOn: "Cancel"
+- assertVisible: "Add project"

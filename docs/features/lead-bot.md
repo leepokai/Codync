@@ -13,7 +13,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   `hub/lead.rs`: checked and saved under the emit lock, so there is never more than one): the old lead becomes an
   ordinary bot again (back in its pin and section). Both get `Cmd::Reconfigure`, and the role is part of the identity
   a session's snapshot remembers (`context::Identity::lead`), so each hears of its new role in an
-  `<agent_profile_update>` on its next message (`BRIEF`, or that it no longer leads). Groups and hidden bots can't
+  `<agent_profile_update>` on its next message (`BRIEF`, or that it no longer leads; the block holds only what changed). Groups and hidden bots can't
   lead. Nothing else sets `lead`: `createBot`, `updateBot` and a managing bot's `create_bot` / `update_bot` can't make
   or unmake one (`new_bot::with_defaults` clears it, `hub::patch` ignores it). The *Check in* routine stays with the
   bot it was made for; `setLead` rewords one made before 2.33.0, which said it ran as the lead.
@@ -23,7 +23,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
 - **Placed like any bot.** The lead has no place of its own in the roster: the user drags, pins and moves it to a
   section like any other bot (a host-made lead starts where any new bot does). Its row shows a gold `star.fill` badge
   at the avatar’s bottom-right, with unread/approval badges at the top-right. The larger badge in details opens the
-  lead agent role explanation. TUI shows a gold `★` below the avatar; click it or press `I` on the lead to read the
+  lead agent role explanation. TUI shows a gold `★` in the bottom-right corner of the roster avatar (below the avatar in the compact strip); click it or press `I` on the lead to read the
   same explanation, scroll with arrow keys, and close with `Esc`. Its menus have no Hide. Every other bot's menu has
   **Make lead agent** (`star`; TUI: `*`), groups excepted.
 
@@ -37,13 +37,19 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   pays for or posts nothing the user didn't ask for in the chat. The check-in says the same, since it runs
   unattended under the bot's own approval setting (the agent's Auto mode by default, like any new bot, so what the
   agent won't decide waits on a card).
+- **It may suggest a plan thread.** Only the lead's `chat` server lists `open_plan` (started with `--lead`,
+  `host/src/mcp.rs`): it posts a card in the lead's own chat, **Open plan thread** or **Not now**, and only the user's
+  yes opens a [plan thread](../plans/plan-threads.md) (`chat::work::plan::start`). Another bot asking gets told to
+  suggest `/plan <topic>` instead.
 - **Check in.** The lead Codync makes comes with a routine named *Check in*, at 09:00 and 18:00 in the computer's time zone
   (`0 9,18 * * *`, `routines::local_zone`). Each run looks at memory, recent conversations (`search_history`) and
   connected services, tells the user what deserves their attention or takes a step for them, asks for access it
   lacks (once), and otherwise returns `(pass)`, which is silent. It is an ordinary routine: the user changes its
   times, pauses or deletes it in the bot's routines. Its id is kept in kv `lead.checkIn`; a scheduled run of it is
-  cancelled while the agent is near its usage limit (`usage::near_limit`, the same headroom dreaming keeps; what
-  counts: [the usage guard](work.md#the-usage-guard)), so it never spends the user's last usage. Test runs still run.
+  cancelled while the lead has **Hold background work near usage limit** on and its agent is past that percent
+  (`usage::background_waits`, 75% unless moved, read as [the usage guard](work.md#the-usage-guard) reads it; one of the
+  bot's [usage brakes](usage-limits.md#usage-brakes), off by default; `background_waited` `work: check_in`), so it
+  needn't spend the user's last usage. Test runs still run.
 - **It speaks first on a call.** When a call's audio is first live (the moment `voice_call_started` is counted),
   the iPhone, Android and desktop apps send `callStarted {botId, callId}` once per call (an engine switch doesn't send it
   again), only for a bot marked lead. Unless a turn is under way (working, or waiting on an approval), the host starts

@@ -44,6 +44,7 @@
   bottom: 0;
   display: grid;
   place-items: center;
+  overflow: hidden;
   border-radius: 50%;
   background: var(--background);
 }

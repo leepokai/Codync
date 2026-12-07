@@ -1,17 +1,20 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, standIn, steerBot, withPrefs } from './sandbox.ts'
+import { standIn } from './app-model.ts'
+import { animationsDone, api, attach, dragRow, openPage, steerBot, withPrefs } from './sandbox.ts'
 
 /** The roster rows' titles ("<bot> · <computer>"), top to bottom. */
 const rows = (page: Page) => page.locator('[data-roster-row]').evaluateAll((all) => all.map((row) => row.getAttribute('title') ?? ''))
 
-/** Drags row `held` onto row `target` with the pointer, as a person would. */
-async function drag(page: Page, held: string, target: string) {
-  const from = (await page.locator(`[data-roster-row][title="${held}"]`).boundingBox())!
-  const to = (await page.locator(`[data-roster-row][title="${target}"]`).boundingBox())!
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
-  await page.mouse.up()
+/**
+ * Selects the row `label` as a click does. A reorder slides the rows into place (`useSlide`, 420 ms): clicked
+ * mid-slide, the pointer can land on the row sliding past it, and Alt+↑/↓ then moves that one. So the click waits
+ * for the list to hold still, and the row must read selected before any key.
+ */
+async function select(page: Page, label: string) {
+  const row = page.locator(`[data-roster-row][title="${label}"]`)
+  await animationsDone(page.locator('[data-roster-row]'))
+  await row.click()
+  await expect(row).toHaveAttribute('aria-current', 'true')
 }
 
 test('with Group by computer off, a bot drags between another computer\'s bots and stays there', async () => {
@@ -37,16 +40,16 @@ test('with Group by computer off, a bot drags between another computer\'s bots a
     const order = async () => (await rows(page)).filter((label) => merged.includes(label))
     await expect.poll(order).toEqual(merged)
 
-    await drag(page, otherSecond, localSecond)
+    await dragRow(page, otherSecond, localSecond)
     merged.splice(2, 2, otherSecond, localSecond)
     await expect.poll(order).toEqual(merged)
 
     // Alt+↓ and Alt+↑ move the selected bot one place among the merged list's bots, past the other computer's.
-    await page.locator(`[data-roster-row][title="${otherSecond}"]`).click()
+    await select(page, otherSecond)
     await page.keyboard.press('Alt+ArrowDown')
     await expect.poll(order).toEqual([localFirst, otherFirst, localSecond, otherSecond])
     // The moved row lost focus with its place: select it again.
-    await page.locator(`[data-roster-row][title="${otherSecond}"]`).click()
+    await select(page, otherSecond)
     await page.keyboard.press('Alt+ArrowUp')
     await expect.poll(order).toEqual(merged)
 

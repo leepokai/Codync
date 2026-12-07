@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 /** The logo for a cloud provider by the cloud's id for it (`boat`), or null. */
 @DrawableRes internal fun providerIconRes(provider: String?): Int? = when (provider) {
     "boat" -> R.drawable.provider_boat
+    "e2b" -> R.drawable.provider_e2b
     "instabox" -> R.drawable.provider_instabox
     else -> null
 }

@@ -6,10 +6,11 @@ import { NotificationDot } from '../components/NotificationDot'
 import type { Dot } from '@shared/dot'
 import { AnchoredMenu, type MenuItem } from '../components/Menu'
 import { useModel } from '../lib/observable'
+import type { BotRef } from '../lib/bot-ref'
 import { useTr } from '../lib/use-language'
 import { useAccount } from '../store/account'
 import { useApp } from '../store/context'
-import { ProfileAvatar } from './PanelMenus'
+import { ProfileAvatar } from './ProfileAvatar'
 import { UpdateBadge } from './UpdateButton'
 import type { ExtensionFocus } from './marketplace/market-models'
 import './nav-rail.css'
@@ -18,6 +19,12 @@ import './nav-rail.css'
 /** Opens Extensions on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
  * optionally on one tab and agent. */
 export const OpenExtensions = createContext<((computerId: string, focus?: ExtensionFocus) => void) | null>(null)
+
+/** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group chat's row). */
+export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
+/** Opens a task's thread on the Threads page, from deep in a view (a plan's links, a `Planning · …` notice whose thread
+ * the chat's panel can't show). */
+export const OpenThread = createContext<((ref: BotRef, taskId: string) => void) | null>(null)
 
 export type AppPage = 'bots' | 'threads' | 'workflows' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'
 

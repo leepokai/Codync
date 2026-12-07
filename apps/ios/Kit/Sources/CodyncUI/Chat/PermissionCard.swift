@@ -32,17 +32,21 @@ struct PermissionCard: View {
     var body: some View {
         // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
         if !pending {
-            let n = Request.name(d.title ?? "")
+            let n = Request.words(d)
             VStack(alignment: .leading, spacing: 0) {
-                RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), name: n.name, source: n.source, literal: n.literal,
-                            ending: showsEnding ? Self.outcome(d) : nil, expanded: open) {
+                RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), data: d, name: n.name, source: n.source, literal: n.literal,
+                            ending: showsEnding ? Request.outcome(d) : nil, expanded: open) {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
                 }
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
-                        if let detail = Request.detail(d.detail) { CodeBox(text: String(detail.prefix(2000))) }
+                        if let params = d.toolParams {
+                            ToolParams(params: params)
+                        } else if let detail = Request.detail(d.detail) {
+                            CodeBox(text: String(detail.prefix(2000)))
+                        }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
                     .padding(.leading, 24)
@@ -86,15 +90,25 @@ struct PermissionCard: View {
                         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     }
                 }
-                Text(d.title ?? "")
-                    .font(.subheadline.monospaced())
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(expanded ? nil : 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if let title = ToolLabels.title(d) {
+                    // A labeled tool: its mark and sentence, then its arguments in the well.
+                    HStack(spacing: 8) {
+                        ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
+                        Text(title).font(.body).foregroundStyle(Palette.text).lineLimit(2)
+                    }
                     .padding(.top, 4)
+                    if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, 4) }
+                } else {
+                    Text(d.title ?? "")
+                        .font(.subheadline.monospaced())
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(expanded ? nil : 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.top, 4)
+                }
             }
             WorkThreadLine(data: d)
 
@@ -103,7 +117,7 @@ struct PermissionCard: View {
                     if let command = d.command, !command.isEmpty {
                         CodeBox(text: command)
                     }
-                    if let detail = Request.detail(d.detail) {
+                    if !showsParams, let detail = Request.detail(d.detail) {
                         CodeBox(text: String(detail.prefix(2000)))
                     }
                     ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
@@ -118,24 +132,18 @@ struct PermissionCard: View {
         .padding(.trailing, 40)
     }
 
+    /// The card draws a labeled tool's arguments in place of the request's raw detail.
+    private var showsParams: Bool { ToolLabels.title(d) != nil && d.toolParams != nil }
+
     private var hasDetail: Bool {
-        !(d.command ?? "").isEmpty || Request.detail(d.detail) != nil || !(d.diffs ?? []).isEmpty
+        !(d.command ?? "").isEmpty || (!showsParams && Request.detail(d.detail) != nil) || !(d.diffs ?? []).isEmpty
+            || (showsParams && (d.toolParams?.count ?? 0) > 4)
     }
 
     /// Ordered like Grok Bot: Allow once, Always allow, then Deny.
     private var ordered: [PermissionOption] {
         let rank = ["allow_once": 0, "allow_always": 1, "reject_once": 2, "reject_always": 3]
         return (d.options ?? []).sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
-    }
-
-    private func label(_ o: PermissionOption) -> String {
-        switch o.kind {
-        case "allow_once": L10n.tr("Allow once")
-        case "allow_always": L10n.tr("Always allow")
-        case "reject_once": L10n.tr("Deny")
-        case "reject_always": L10n.tr("Never")
-        default: o.name
-        }
     }
 
     private var buttons: some View {
@@ -147,7 +155,7 @@ struct PermissionCard: View {
                         RowNumber {
                             if answering == o.optionId { Spinner(size: 12) } else { Text(verbatim: "\(i + 1)") }
                         }
-                        Text(label(o)).font(.body).foregroundStyle(Palette.text)
+                        Text(Request.optionLabel(o)).font(.body).foregroundStyle(Palette.text)
                         Spacer(minLength: 0)
                     }
                     .decisionRow()
@@ -158,22 +166,6 @@ struct PermissionCard: View {
             }
         }
         .padding(.horizontal, -8)
-    }
-
-    static func outcome(_ d: EntryData) -> String {
-        switch d.status {
-        case "answered":
-            let chosen = d.options?.first { $0.optionId == d.selected }
-            return switch chosen?.kind {
-            case "allow_once": L10n.tr("Allowed once")
-            case "allow_always": L10n.tr("Always allowed")
-            case "reject_once": L10n.tr("Denied")
-            case "reject_always": L10n.tr("Never allowed")
-            default: chosen?.name ?? L10n.tr("Answered")
-            }
-        case "cancelled": return L10n.tr("Cancelled")
-        default: return L10n.tr("Expired — the agent moved on")
-        }
     }
 }
 

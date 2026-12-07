@@ -9,11 +9,9 @@ import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.params.KeyParameter
-import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
-import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 
-/** Protocol-v1 primitives. The algorithms come from BC; labels/framing belong to Codync. */
+/** Channel v2 primitives (X-Wing key agreement). The algorithms come from BC; labels/framing belong to Codync. */
 object RelayCrypto {
     const val CHUNK_SIZE = 256 * 1024
     const val MAX_OUTBOUND = 1024 * 1024
@@ -58,7 +56,6 @@ object RelayCrypto {
 
     internal fun offerId(code: ByteArray): String = sha256(label("codync/offer/v1"), code).copyOf(16).base64Url()
     internal fun signingPublic(seed: ByteArray): ByteArray = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
-    internal fun agreementPublic(seed: ByteArray): ByteArray = X25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
 
     internal fun sign(seed: ByteArray, input: ByteArray): ByteArray {
         require(seed.size == 32)
@@ -76,18 +73,6 @@ object RelayCrypto {
         return verifier.verifySignature(signature)
     }
 
-    internal fun sharedSecret(privateKey: ByteArray, publicKey: ByteArray): ByteArray {
-        require(privateKey.size == 32 && publicKey.size == 32) { "Invalid agreement key" }
-        val result = ByteArray(32)
-        try {
-            X25519PrivateKeyParameters(privateKey, 0).generateSecret(X25519PublicKeyParameters(publicKey, 0), result, 0)
-        } catch (error: IllegalStateException) {
-            throw SecurityException("Invalid zero shared secret", error)
-        }
-        if (result.all { it == 0.toByte() }) throw SecurityException("Invalid zero shared secret")
-        return result
-    }
-
     internal fun hmac(key: ByteArray, input: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
@@ -100,14 +85,15 @@ object RelayCrypto {
 
     internal fun channelKeys(secret: ByteArray, transcript: ByteArray): ChannelKeys {
         val prk = extract(transcript, secret)
-        return ChannelKeys(prk, expand(prk, "codync/d2h/v1"), expand(prk, "codync/h2d/v1"))
+        return ChannelKeys(prk, expand(prk, "codync/d2h/v2"), expand(prk, "codync/h2d/v2"))
     }
 
     internal fun hs1Input(cid: ByteArray, dk: ByteArray, ekD: ByteArray, nonce: ByteArray): ByteArray =
-        label("codync/hs1/v1") + cid + dk + ekD + nonce
+        label("codync/hs1/v2") + cid + dk + ekD + nonce
 
-    internal fun transcriptHash(cid: ByteArray, dk: ByteArray, ekD: ByteArray, nonce: ByteArray, ekH: ByteArray): ByteArray =
-        sha256(label("codync/hs2/v1"), cid, dk, ekD, nonce, ekH)
+    /** TH binds the device key, its X-Wing key, the nonce and the host's ciphertext ([ct]) into the host's signature. */
+    internal fun transcriptHash(cid: ByteArray, dk: ByteArray, ekD: ByteArray, nonce: ByteArray, ct: ByteArray): ByteArray =
+        sha256(label("codync/hs2/v2"), cid, dk, ekD, nonce, ct)
 
     internal fun crypt(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray {
         val cipher = ChaCha20Poly1305()
@@ -135,25 +121,32 @@ object RelayCrypto {
         return (plain[0] == 0.toByte()) to plain.copyOfRange(1, plain.size)
     }
 
-    internal fun openPush(sealed: String, computerId: String, pushPrivate: ByteArray): ByteArray {
+    /** §6.7: `b64url(kct ‖ ct)` from the host, opened with this context's X-Wing push seed. */
+    internal fun openPush(sealed: String, computerId: String, pushSeed: ByteArray): ByteArray {
         val raw = sealed.decodeBase64Url()
-        require(raw.size > 48) { "Malformed sealed push" }
+        require(raw.size > XWing.CIPHERTEXT_SIZE + 16) { "Malformed sealed push" }
         val cid = computerId.decodeBase64Url(16)
-        val ephemeral = raw.copyOf(32)
-        val secret = sharedSecret(pushPrivate, ephemeral)
-        val prk = extract(label("codync/push/v1") + cid + agreementPublic(pushPrivate) + ephemeral, secret)
-        return crypt(false, expand(prk, "codync/push-key/v1"), ByteArray(12), cid, raw.copyOfRange(32, raw.size))
+        val kct = raw.copyOf(XWing.CIPHERTEXT_SIZE)
+        val secret = XWing.decapsulate(pushSeed, kct)
+        val prk = extract(sha256(label("codync/push/v2"), cid, XWing.publicKey(pushSeed), kct), secret)
+        return crypt(false, expand(prk, "codync/push-key/v2"), ByteArray(12), cid, raw.copyOfRange(XWing.CIPHERTEXT_SIZE, raw.size))
     }
 
-    internal fun sealMailbox(plain: ByteArray, computer: Computer, identity: DeviceIdentity, nonce: String,
-        ephemeral: ByteArray = randomBytes(32)): String {
-        require(plain.size <= 64 * 1024 - 112 && nonce.isNotEmpty()) { "Message is too large for the offline mailbox." }
-        val cid = computer.id.decodeBase64Url(16)
-        val public = agreementPublic(ephemeral)
-        val secret = sharedSecret(ephemeral, requireNotNull(computer.boxKey).decodeBase64Url(32))
-        val prk = extract(label("codync/mbox/v1") + cid + identity.deviceKey + public, secret)
-        val cipher = crypt(true, expand(prk, "codync/mbox-key/v1"), ByteArray(12), identity.deviceKey + label(nonce), plain)
-        val signature = identity.sign(label("codync/mbox/v1") + cid + public + cipher)
-        return (public + signature + cipher).base64Url()
+    /**
+     * §6.4: a fresh X-Wing encapsulation to the computer's pinned [boxKey] every seal (the AEAD nonce is fixed), so a
+     * retry reseals instead of reusing `kct`. [random] is fixed only to reproduce the shared vectors.
+     */
+    internal fun sealMailbox(plain: ByteArray, computerId: String, boxKey: ByteArray, identity: DeviceIdentity, nonce: String,
+        random: SecureRandom = SecureRandom()): String {
+        require(plain.size <= 64 * 1024 - (XWing.CIPHERTEXT_SIZE + 64 + 16) && nonce.isNotEmpty()) {
+            "Message is too large for the offline mailbox."
+        }
+        val cid = computerId.decodeBase64Url(16)
+        val sealed = XWing.encapsulate(boxKey, random)
+        val kct = sealed.ciphertext
+        val prk = extract(sha256(label("codync/mbox/v2"), cid, identity.deviceKey, boxKey, kct), sealed.secret)
+        val cipher = crypt(true, expand(prk, "codync/mbox-key/v2"), ByteArray(12), identity.deviceKey + label(nonce), plain)
+        val signature = identity.sign(label("codync/mbox/v2") + cid + kct + cipher)
+        return (kct + signature + cipher).base64Url()
     }
 }

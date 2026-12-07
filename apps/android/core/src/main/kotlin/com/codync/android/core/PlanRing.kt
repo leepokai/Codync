@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`, iOS
  * `PlanRing`). The host picks the window (`usage::ring`): the week, unless another window that holds the thread back is
- * past the usage guard's 75% and fuller, which is what stops the thread first.
+ * past the host's fixed 75% (`HEADROOM_PERCENT`) and fuller, which is what stops the thread first.
  */
 @Serializable data class PlanRing(
     /** The window's id (`seven_day`, `five_hour`…). */
@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
         @SerialName("exhausted") Exhausted;
 
         companion object {
-            /** Where the usage guard slows a bot to one thread at a time (the host's `HEADROOM_PERCENT`). */
+            /** The host's fixed `HEADROOM_PERCENT`, where background work waits. */
             const val HEADROOM = 75.0
 
             /** A plan window's level by how much of it is used, as the host says the ring's. */

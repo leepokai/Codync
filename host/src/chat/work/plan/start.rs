@@ -1,0 +1,350 @@
+//! Turning a plan into work, and the host's own cards for plans: the start card in a plan thread
+//! (`propose_start_work`), and the card in the bot's chat that asks before the bot's `open_plan` opens one. Both are
+//! answered here, never by a waiting tool call: only the user's press (or `/start`, or the option typed) starts work.
+//! The agent can't.
+
+use super::super::tasks::FromPlan;
+use super::{Opening, Setup, Task, Via, tasks};
+use crate::agent::bot::NoticeStyle;
+use crate::analytics::{self, Event};
+use crate::chat::decision::{self, Answers};
+use crate::hub::Hub;
+use crate::remote::push::{self, AlertKind};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
+use anyhow::{Result, anyhow, bail, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const START: &str = "Start working";
+const AS_ONE: &str = "Start as one thread";
+const NOT_YET: &str = "Not yet";
+const OPEN: &str = "Open plan thread";
+const NOT_NOW: &str = "Not now";
+
+/// One of several working threads a plan starts as.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub title: String,
+    pub brief: String,
+    /// The title of the part it follows, in that part's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+/// The part `parts[i]` follows (`after`), by position; a part named after itself follows none.
+fn follows(parts: &[Part], i: usize) -> Option<usize> {
+    let title = parts[i].after.as_deref()?;
+    parts.iter().position(|p| p.title == title).filter(|at| *at != i)
+}
+
+/// Whether some parts follow each other round in a loop (A after B, B after A): each would wait on the other forever.
+pub(super) fn parts_loop(parts: &[Part]) -> bool {
+    (0..parts.len()).any(|start| {
+        std::iter::successors(follows(parts, start), |at| follows(parts, *at)).take(parts.len()).any(|at| at == start)
+    })
+}
+
+/// How a start card ended (`plan_work_answered`'s `outcome`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Answer {
+    Started,
+    NotYet,
+    /// The user wrote something else to the thread.
+    Changes,
+    /// The plan was saved again: the card named an older version.
+    Superseded,
+    /// The plan thread was stopped.
+    Stopped,
+}
+
+/// How work started (`plan_work_started`'s `via`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum StartedBy {
+    Card,
+    Command,
+}
+
+/// The start card for `plan` (its latest version) in plan `task`'s thread, which then needs the user.
+pub(super) fn post_card(
+    hub: &Arc<Hub>,
+    bot: &str,
+    task: &Task,
+    plan: &Plan,
+    note: Option<&str>,
+    parts: &[Part],
+) -> Result<()> {
+    let thread = task.thread.clone().ok_or_else(|| anyhow!("the plan thread hasn't started"))?;
+    let owner = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let folder = task.copy_of.clone().unwrap_or_else(|| task.folder(&owner));
+    let mut question = format!("Start working on this plan?\n{} · v{}\nIn {folder}", plan.title, plan.version);
+    if let Some(note) = note {
+        question = format!("{question}\n\n{note}");
+    }
+    let choices: Vec<String> = if parts.is_empty() {
+        vec![START.into(), NOT_YET.into()]
+    } else {
+        vec![format!("Start {} threads", parts.len()), AS_ONE.into(), NOT_YET.into()]
+    };
+    let mut data = decision::card(&question, &choices, Some(0), Answers::OptionsOnly);
+    data["planStart"] = json!({"version": plan.version, "parts": parts});
+    let card = hub
+        .add_entry(&Lane::main(&thread), EntryKind::Notice, hub.store.live_turn(&thread), &data)
+        .ok_or_else(|| anyhow!("couldn't save the card"))?;
+    tasks::change(hub, bot, |tasks| {
+        tasks::find(tasks, &task.id)?.start_card = Some(card.id.clone());
+        Ok(())
+    })?;
+    let properties = json!({"version": plan.version, "parts": parts.len()});
+    analytics::capture(hub, Event::PlanWorkProposed, properties.as_object().cloned().unwrap_or_default());
+    // Tapping it opens the plan thread (it is the user's).
+    if let Some(row) = hub.store.bot(&thread)? {
+        push::notify(hub, &row.config, None, &owner.name, "Start working on this plan?", AlertKind::NeedsInput, None);
+    }
+    hub.emit_bot(bot);
+    Ok(())
+}
+
+/// The card in `cfg`'s chat that asks whether to open the plan thread the bot suggests (`open_plan`).
+pub(super) fn ask_open(hub: &Arc<Hub>, cfg: &BotConfig, title: &str, brief: &str, folder: Option<&str>) -> Result<()> {
+    let question = format!("Open a plan thread for “{title}”?\n\n{brief}");
+    let question: String = question.chars().take(decision::MAX_QUESTION).collect();
+    let mut data = decision::card(&question, &[OPEN.into(), NOT_NOW.into()], None, Answers::OptionsOnly);
+    data["planOpen"] = json!({"title": title, "brief": brief, "folder": folder});
+    hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data)
+        .ok_or_else(|| anyhow!("couldn't save the card"))?;
+    Ok(())
+}
+
+/// Whether `card` is one of the host's plan cards, answered by [`answer`] rather than a waiting call.
+pub fn is_plan_card(card: &Entry) -> bool {
+    !card.data["planStart"].is_null() || !card.data["planOpen"].is_null()
+}
+
+/// A press on plan card `card` (`respondDecision`): `option` as one of its choices.
+pub fn answer(hub: &Arc<Hub>, card: &Entry, option: &str) -> Result<Value> {
+    let choice = decision::pick(&decision::choices(card), option, false)
+        .ok_or_else(|| anyhow!("no such option on that card"))?;
+    if card.data["planOpen"].is_object() {
+        return answer_open(hub, card, &choice);
+    }
+    let (bot, task) = plan_of_card(hub, card)?;
+    answer_start(hub, &bot, &task, card, &choice)
+}
+
+/// The bot and plan task whose thread `card` is in.
+fn plan_of_card(hub: &Hub, card: &Entry) -> Result<(String, Task)> {
+    let thread = hub.store.bot(&card.bot_id)?.ok_or_else(|| anyhow!("the plan thread is gone"))?.config;
+    let task = super::task_of(&hub.store, &thread).ok_or_else(|| anyhow!("the plan is gone"))?;
+    Ok((thread.owner().to_owned(), task))
+}
+
+/// The start card answered with `choice`: work starts from the version it names, or it ends as not yet. The card
+/// closes only once the work started: if it can't, it stays open and the error says why.
+fn answer_start(hub: &Arc<Hub>, bot: &str, task: &Task, card: &Entry, choice: &str) -> Result<Value> {
+    claim(hub, bot, &task.id, Some(&card.id), None)?;
+    if choice == NOT_YET {
+        close(hub, bot, &task.id, card, Some(choice));
+        captured(hub, Answer::NotYet);
+        return Ok(json!({"choice": choice}));
+    }
+    let version = card.data["planStart"]["version"].as_i64();
+    let parts: Vec<Part> = if choice == AS_ONE {
+        Vec::new()
+    } else {
+        serde_json::from_value(card.data["planStart"]["parts"].clone()).unwrap_or_default()
+    };
+    if let Err(error) = start_work(hub, bot, task, version, &parts, StartedBy::Card) {
+        if let Err(restore) = claim(hub, bot, &task.id, None, Some(&card.id)) {
+            tracing::warn!(task = task.id, error = format!("{restore:#}"), "couldn't reopen a plan's start card");
+        }
+        return Err(error);
+    }
+    close(hub, bot, &task.id, card, Some(choice));
+    captured(hub, Answer::Started);
+    Ok(json!({"choice": choice}))
+}
+
+/// Moves plan `task_id`'s open start card from `from` to `to` in one change, so of two answers at once only the
+/// first goes on (`to: None` takes the card; a failed start puts it back).
+fn claim(hub: &Hub, bot: &str, task_id: &str, from: Option<&str>, to: Option<&str>) -> Result<()> {
+    tasks::change(hub, bot, |tasks| {
+        let task = tasks::find(tasks, task_id)?;
+        ensure!(task.start_card.as_deref() == from, "that card is no longer open");
+        task.start_card = to.map(str::to_owned);
+        Ok(())
+    })
+}
+
+/// The bot's open card answered: the plan thread opens on a yes, with the chat's last messages and the bot's brief.
+fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
+    let cfg = hub.store.bot(&card.bot_id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let mut data = card.data.clone();
+    decision::mark_answered(&mut data, choice, None);
+    hub.set_entry(&card.id, &data);
+    if choice != OPEN {
+        return Ok(json!({"choice": choice}));
+    }
+    let open = &card.data["planOpen"];
+    let title = open["title"].as_str().unwrap_or("Plan").to_owned();
+    let brief = open["brief"].as_str().unwrap_or_default().to_owned();
+    let setup = Setup { cwd: open["folder"].as_str().map(str::to_owned), ..Setup::default() };
+    let (hub, owned) = (hub.clone(), cfg.clone());
+    tokio::task::spawn_blocking(move || {
+        let context = crate::chat::side::snapshot(&hub.store, &owned.id).ok();
+        let opening = Opening { title, brief, context, setup, via: Via::Bot };
+        super::opened(&hub, &owned, super::open(&hub, &owned.id, opening));
+    });
+    Ok(json!({"choice": choice}))
+}
+
+/// The start card `card` of plan `task_id` ends: answered with `choice`, or (none) because something else came.
+fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>) {
+    let mut data = card.data.clone();
+    match choice {
+        Some(choice) => decision::mark_answered(&mut data, choice, None),
+        None => decision::mark_expired(&mut data, "the plan moved on"),
+    }
+    hub.set_entry(&card.id, &data);
+    let cleared = tasks::change(hub, bot, |tasks| {
+        if let Ok(task) = tasks::find(tasks, task_id)
+            && task.start_card.as_deref() == Some(card.id.as_str())
+        {
+            task.start_card = None;
+        }
+        Ok(())
+    });
+    if let Err(error) = cleared {
+        tracing::warn!(task = task_id, error = format!("{error:#}"), "couldn't clear a plan's start card");
+    }
+    hub.emit_bot(bot);
+}
+
+/// `plan_work_answered`.
+fn captured(hub: &Hub, outcome: Answer) {
+    let properties = json!({"outcome": outcome});
+    analytics::capture(hub, Event::PlanWorkAnswered, properties.as_object().cloned().unwrap_or_default());
+}
+
+/// A new save of plan `task_id` ends its open start card `card`, which named the version before.
+pub(super) fn supersede(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Superseded);
+}
+
+/// Plan `task_id` was stopped: its open start card `card` ends, so no work starts from it.
+pub fn stopped(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Stopped);
+}
+
+/// Plan `task_id`'s start card `card` ends unanswered, if it is still open (`outcome`: why).
+fn expire(hub: &Hub, bot: &str, task_id: &str, card: &str, outcome: Answer) {
+    if let Some(card) =
+        hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
+    {
+        close(hub, bot, task_id, &card, None);
+        captured(hub, outcome);
+    }
+}
+
+/// The user wrote `text` to plan `task_id` while its start card `card` was open: the option it names answers the card;
+/// anything else ends it (the user wants changes, and their message goes to the agent).
+pub(super) fn typed(hub: &Arc<Hub>, bot: &str, task_id: &str, card: &str, text: &str) {
+    let Some(card) = hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
+    else {
+        return;
+    };
+    if let Some(choice) = decision::pick(&decision::choices(&card), text, true) {
+        if let Some(task) = super::plan_task(&hub.store, bot, task_id)
+            && let Err(error) = answer_start(hub, bot, &task, &card, &choice)
+        {
+            not_started(hub, &task, &error);
+        }
+        return;
+    }
+    close(hub, bot, task_id, &card, None);
+    captured(hub, Answer::Changes);
+}
+
+/// `/start` in plan `task`'s thread: work starts from its latest saved plan now (an open start card closes as
+/// answered), or a notice says why not.
+pub(super) fn by_command(hub: &Arc<Hub>, bot: &str, task: &Task) {
+    if let Err(error) = start_work(hub, bot, task, None, &[], StartedBy::Command) {
+        not_started(hub, task, &error);
+        return;
+    }
+    if let Some(card) = task.start_card.as_deref().and_then(|c| hub.store.entry(c)) {
+        close(hub, bot, &task.id, &card, Some(START));
+        captured(hub, Answer::Started);
+    }
+}
+
+/// A notice in plan `task`'s thread: work the user asked for didn't start, and why.
+fn not_started(hub: &Hub, task: &Task, error: &anyhow::Error) {
+    tracing::warn!(task = %task.id, error = format!("{error:#}"), "plan work didn't start");
+    if let Some(thread) = task.thread.as_deref() {
+        let data = json!({"text": format!("Work didn't start: {error:#}"), "style": NoticeStyle::Error});
+        hub.add_entry(&Lane::main(thread), EntryKind::Notice, hub.store.live_turn(thread), &data);
+    }
+}
+
+/// Starts the bot's work from plan `plan_task` at `version` (none: its latest): one working task told the plan alone,
+/// or one per part, each first in line for a seat. It is the bot's work: it reports back in the bot's chat. The plan
+/// thread and the chat say so.
+fn start_work(
+    hub: &Arc<Hub>,
+    bot: &str,
+    plan_task: &Task,
+    version: Option<i64>,
+    parts: &[Part],
+    via: StartedBy,
+) -> Result<Vec<String>> {
+    let owner = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let task_id = plan_task.id.as_str();
+    let thread = plan_task.thread.clone().ok_or_else(|| anyhow!("the plan thread hasn't started"))?;
+    let Some(plan) = hub.store.plan(&thread, version)? else { bail!("no plan is saved yet: ask for one first") };
+    let folder = plan_task.copy_of.clone().unwrap_or_else(|| plan_task.folder(&owner));
+    let from = FromPlan { task: task_id.to_owned(), version: plan.version };
+    let mut made: Vec<Task> = if parts.is_empty() {
+        vec![working(&plan.title, &super::prompts::work_brief(&plan.text, None))]
+    } else {
+        parts.iter().map(|p| working(&p.title, &super::prompts::work_brief(&plan.text, Some(&p.brief)))).collect()
+    };
+    for i in 0..parts.len() {
+        made[i].after = follows(parts, i).map(|at| made[at].id.clone());
+    }
+    for task in &mut made {
+        task.from_plan = Some(from.clone());
+        task.setup.cwd = Some(folder.clone());
+    }
+    let ids: Vec<String> = made.iter().map(|t| t.id.clone()).collect();
+    tasks::change(hub, bot, |tasks| {
+        // First in line: the user's press started it.
+        let front = tasks::front(tasks);
+        for (i, mut task) in made.into_iter().enumerate() {
+            task.order = front - i64::try_from(parts.len().saturating_sub(i)).unwrap_or(0);
+            tasks.push(task);
+        }
+        tasks::find(tasks, task_id)?.started.extend(ids.iter().cloned());
+        Ok(())
+    })?;
+    let properties = json!({"via": via, "threads": ids.len(), "version": plan.version});
+    analytics::capture(hub, Event::PlanWorkStarted, properties.as_object().cloned().unwrap_or_default());
+    let added = json!({"outcome": "added", "after": false, "source": "bot", "kind": "work", "fromPlan": true});
+    for _ in &ids {
+        analytics::capture(hub, Event::WorkAdded, added.as_object().cloned().unwrap_or_default());
+    }
+    let link = json!({"id": task_id, "title": plan_task.title});
+    super::notice(hub, &owner, &format!("Working from plan · {}", plan.title), NoticeStyle::Info, Some(link));
+    let data = json!({"text": format!("Working · {} started", plan.title), "planWork": ids});
+    hub.add_entry(&Lane::main(&thread), EntryKind::Notice, hub.store.live_turn(&thread), &data);
+    super::super::dispatch(hub, bot);
+    Ok(ids)
+}
+
+/// A working task waiting in the box, titled `title` with brief `brief`: the bot's own work.
+fn working(title: &str, brief: &str) -> Task {
+    let title: String = title.chars().take(super::MAX_TITLE).collect();
+    Task::waiting(&title, brief, None, None, 0)
+}

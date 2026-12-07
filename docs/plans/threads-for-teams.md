@@ -32,14 +32,13 @@ Threads plugged in where quote replies live now: host `store/model.rs` `Lane` an
   (`thread_intro`). Nothing said in a thread reached the main session.
 - **Groups:** a thread was its own room. Room epochs were keyed by lane (`group/root`), members saw
   `[Group chat: "…", in a thread - …]` and the root line, and Stop ended every room of the group.
-- **Read state:** the main chat and each thread were read separately (kv `read.<root>`); a bot's
+- **Read state:** the chat and each thread were read separately (kv `read.<root>`); a bot's
   badge was the sum, and `markRead` took `threadId` or `all`.
 - **Summaries:** the host kept `data.thread = {count, lastAt, authors, unread}` on each root, which
   clients showed under it ("3 replies · 1 new").
 - **Routines** ran in a thread of their own (`routine-<run>`, the run's notice as root); the result
-  was copied into the main chat as `routine-result-<run>`. Runs are now tasks a thread of the bot takes
-  ([other sources](../features/work.md#other-sources)), or, on a bot with computer use or Manage the
-  team, turns in the chat from a session of their own (`routines::session_slot`).
+  was copied into the chat as `routine-result-<run>`. Runs are now tasks a thread of the bot takes
+  ([other sources](../features/work.md#other-sources)), on every bot.
 - **Wire:** `send.threadId`, `thread {botId, rootId}`, `markRead.threadId`, entry `threadId`, bot
   `workingThread`, analytics `message_sent.in_thread` and the `thread` screen.
 
@@ -58,7 +57,7 @@ branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 - **When it forked.** `ensure_session(slot)` for a slot (a thread root) with no session of its own yet,
   while the bot had a main session and the agent could fork. Routine runs went through the same path
   (their slot was the `routine-<run>` thread), so with a forking agent every run started as a copy of
-  the main chat and got the thread intro quoting its "Routine · …" notice. That was a side effect, not a
+  the chat and got the thread intro quoting its "Routine · …" notice. That was a side effect, not a
   design; runs now start fresh.
 - **The request.** `session/fork` with the usual session params (`cwd`, `mcpServers`, `sessionId` = the
   main session, `additionalDirectories` for the memory folders) plus the **main session's** frozen
@@ -83,7 +82,7 @@ branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 - **Verified** (docs/design/bot-memory.md, 2026-10-18 run): a thread forked from a chat knew a memory card
   saved just before it and one saved earlier. The same doc had found that a fork carried no `_meta` (Codync
   sent none and the adapter forwarded none); that is why the fork sends the parent's instructions. The same doc planned starting a thread from a handoff instead
-  of a fork when the main chat is nearly full; the fork branch never checked that.
+  of a fork when the chat is nearly full; the fork branch never checked that.
 
 ## Where it lived (at `ecc955018da2`)
 

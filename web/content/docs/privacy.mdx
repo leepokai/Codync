@@ -9,7 +9,7 @@ Codync keeps your work on your computer. The phone and desktop apps are windows 
 
 ## Codync Cloud
 
-If you start a [cloud computer](/docs/codync-cloud), your bots, conversations, agent sign-ins and code live on a machine in your own account with the provider (Boat or InstaBox), not on your computer.
+If you start a [cloud computer](/docs/codync-cloud), your bots, conversations, agent sign-ins and code live on a machine in your own account with the provider (Boat, InstaBox or E2B), not on your computer.
 
 - **Your provider key** is kept by Codync's account service, encrypted, and shown back only by its last four characters. The service opens it to create your cloud computers, put them to sleep, wake them, back them up and delete them. A Boat key reaches only its `codync` environment; an InstaBox key reaches every machine in its workspace and can run commands on them.
 - **The cloud computer's vault key**, which unlocks the secrets you save there, is kept by the same service, encrypted. With the access above, whoever controls that service could open those secrets.
@@ -46,7 +46,7 @@ The relay can't add a device to your computer. A new device needs either a pairi
 
 ## Push notifications
 
-On your phone, a bot can notify you when it needs you, when it's done, or when it failed. Your computer encrypts each notification's text (the bot's name and a short preview) to a key that only your phone holds. Codync's push service, a separate Cloudflare Worker, forwards it to Apple Push Notification service (iPhone) or Firebase Cloud Messaging (Android) with only a generic text such as "Your task is complete. Open Codync to read the result." Your phone decrypts the real text on the device. If it can't (for example before you first unlock the phone after a restart), you see the generic text.
+On your phone, a bot can notify you when it needs you, when it's done, or when it failed. Your computer encrypts each notification's text (the bot's name and a short preview) to a post-quantum key that only your phone holds. Codync's push service, a separate Cloudflare Worker, forwards it to Apple Push Notification service (iPhone) or Firebase Cloud Messaging (Android) with only a generic text such as "Your task is complete. Open Codync to read the result." Your phone decrypts the real text on the device. If it can't (for example before you first unlock the phone after a restart), you see the generic text.
 
 - The push service and Apple or Google see the generic text, the encrypted text, and identifiers that say which computer and bot the alert is for (not their names).
 - Your phone's push token is wrapped in a ticket that only the push service can open. Your computer never sees the raw token. The push service doesn't store notifications.

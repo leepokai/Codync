@@ -145,14 +145,14 @@ fn layer(hub: &Hub, bot: Option<&str>, owner: &str, shared: bool) -> String {
 }
 
 fn user(hub: &Hub, cfg: &BotConfig) -> String {
-    if cfg.is_group() || !crate::chat::memory::shared(cfg) {
+    if cfg.is_group() || !crate::chat::memory::on(cfg) || !crate::chat::memory::shared(cfg) {
         return String::new();
     }
     layer(hub, None, &cfg.id, true)
 }
 
 fn remembers(hub: &Hub, cfg: &BotConfig) -> String {
-    if cfg.is_group() {
+    if cfg.is_group() || !crate::chat::memory::on(cfg) {
         return String::new();
     }
     layer(hub, Some(&cfg.id), &cfg.id, false)
@@ -353,6 +353,7 @@ pub(crate) mod tests {
             position: 0,
             hidden: false,
             plain: false,
+            plan: false,
             workflow: None,
             section: None,
             notify: None,
@@ -368,12 +369,23 @@ pub(crate) mod tests {
             created_by: None,
             shared_memory: Some(true),
             harness_memory: false,
+            codync_memory: true,
+            remember_person: true,
+            dream_agent: None,
+            dream_model_rule: crate::store::DreamModelRule::Cheapest,
+            dream_models: std::collections::BTreeMap::new(),
+            dream_idle_minutes: None,
+            dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             lead: false,
             created_at: 0,
         }

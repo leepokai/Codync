@@ -70,7 +70,7 @@ onFlowComplete:
       - tapOn: ${output.bots[0].name}
       # Its chat is open on the card (the turn waits on it, so the composer queues).
       - extendedWaitUntil:
-          visible: "Allow once"
+          visible: "Allow"
           timeout: 15000
       # Read, but its card still waits: the count stays.
       - pressKey: Home

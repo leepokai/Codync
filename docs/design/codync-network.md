@@ -82,6 +82,14 @@ rustls has no default provider and the relay connection panicked (found in end-t
 also installs the aws-lc-rs provider, so a `--workspace` build (where the crate's default `tls-ring` comes back)
 works too. The crate keeps ring as its own default (`tls-ring`, `tls-aws-lc-rs` features).
 
+`tls-aws-lc-rs` also turns on rustls' `prefer-post-quantum` (the host's own rustls has it too), and `node/endpoint.rs`
+passes `aws_lc_rs::default_provider()` directly to `Endpoint::builder()`, so the first ClientHello carries an
+`X25519MLKEM768` key share and two computers agree on it even when both TLS features are compiled in; without it rustls
+lists ML-KEM last and two rustls peers settled on classical X25519, which a recorder on the path (an iroh relay
+included) could open once quantum computers can. `computers_agree_on_ml_kem` in `node/endpoint.rs` checks the negotiated
+group. ring has no ML-KEM, so the crate's `tls-ring` default stays classical. A newer and an older computer still
+connect, on X25519.
+
 The host builds a patched `noq-udp` (iroh's UDP layer, `host/vendor/noq-udp`, through `[patch.crates-io]`): macOS
 ignored the IPv4 source address noq-udp 1.4 set, so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on
 one network, a VM's gateway) answered a handshake from the wrong one, noq dropped the dialer's next packets and no
@@ -100,7 +108,7 @@ optional.
 | Codync-run relays (chosen) | cheap, no rate limits, under Codync's control | two servers to run and update with iroh |
 | n0's dedicated relays (Iroh Services) | no operations | monthly cost, another dependency |
 | Letters over Codync's Cloudflare relay when iroh fails | reuses the relay | networks aren't tied to accounts, so it needs its own authorization; the most work |
-| iroh's relay protocol on Workers | one platform | must track iroh's protocol; relay traffic keeps Durable Objects awake |
+| iroh's relay protocol on Cloudflare Workers | one platform | must track iroh's protocol; relay traffic keeps Durable Objects awake |
 
 ## Membership and trust
 
@@ -153,7 +161,7 @@ A VPS can be a member (the host or the standalone daemon, with its own bots or a
 
 ## Cloud assistants
 
-- **In the existing cloud Worker** at `mcp.codync.dev`, with **Clerk as the authorization server**: assistants sign in
+- **In the existing `cloud/` Cloudflare Worker** at `mcp.codync.dev`, with **Clerk as the authorization server**: assistants sign in
   with the Codync account (Google, Apple). Clients register with Client ID Metadata Documents (dynamic client
   registration is deprecated in MCP and stays off), and access tokens are JWTs bound to the connector's URL.
 - **Through the computer's relay socket**, like public routine webhooks; the computer is the authority: off until
@@ -162,7 +170,7 @@ A VPS can be a member (the host or the standalone daemon, with its own bots or a
   cloud reads these calls. That is why the computer has to opt in, and the manual says so.
 - **A mailbox instead of a callback**: MCP can't wake a hosted assistant; bots' replies and letters to it wait on
   each computer's disk until it reads them with `check_inbox` ([mailboxes](../features/cloud-assistants.md#mailboxes)).
-- **The Worker defines the tool list** so adding the connector works while every computer is off; the host does the
+- **The Cloudflare Worker defines the tool list** so adding the connector works while every computer is off; the host does the
   work behind each tool.
 
 ## Who sees what

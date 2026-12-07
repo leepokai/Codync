@@ -7,7 +7,7 @@ use ratatui::style::{Modifier, Style};
 
 use super::super::app::{App, Editor, Overlay, tilde};
 use super::super::md::{truncate, width as w};
-use super::buffer::{centered, dim_all, frame_box, put, restyle, rput, u};
+use super::buffer::{centered, dim_all, frame_box, put, restyle, rput, u, window};
 use super::forms::{form_view, group_view};
 use super::goto::goto;
 use super::help::help;
@@ -87,8 +87,6 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             if !no_recent {
                 field_line(buf, Rect::new(x, inner.y, inner.right().saturating_sub(x), 1), inner.y, &p.query, "", true);
             }
-            let list_h = usize::from(inner.height.saturating_sub(5));
-            let off = p.cursor.saturating_sub(list_h.saturating_sub(1));
             let mut y = inner.y + 2;
             if let Some(e) = &p.error {
                 put(buf, inner.x, y, inner.width, e, t.red.patch(t.panel));
@@ -98,7 +96,9 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
                 y += 1;
             }
-            for (i, d) in matches.iter().enumerate().skip(off).take(list_h) {
+            // The rows fill what the error and loading lines leave above the footer, never past it.
+            let list_h = usize::from(inner.bottom().saturating_sub(3).saturating_sub(y));
+            for (i, d) in matches.iter().enumerate().skip(window(p.cursor, list_h)).take(list_h) {
                 let sel = i == p.cursor;
                 let base = if sel { t.sel } else { t.panel };
                 if sel {
@@ -145,6 +145,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),
         Overlay::BotChat(c) => super::bot_chat::bot_chat(buf, area, app, c),
         Overlay::Thread(s) => super::thread::thread_details(buf, area, app, s),
+        Overlay::Plan(p) => super::plan::plan(buf, area, app, p),
         Overlay::CutIn(c) => super::work::cut_in(buf, area, app, c),
         Overlay::AllWork(p) => super::super::sheets::all_work(buf, area, app, p),
         Overlay::DevServers(sheet) => super::dev_servers::dev_servers(buf, area, app, sheet),
@@ -200,5 +201,38 @@ pub(in crate::tui) fn input_line(
         if active {
             set_cursor(Position::new(x + u(before - skip), y));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::{Dir, FolderMode, FolderPicker, screen, test_app};
+
+    #[test]
+    fn folder_rows_stop_above_the_footer_with_the_error_and_loading_lines() {
+        let mut app = test_app();
+        let dirs = (0..30)
+            .map(|i| Dir { name: format!("project-{i:02}"), path: format!("/p/project-{i:02}"), git: false })
+            .collect();
+        let picker = Overlay::Folder(FolderPicker {
+            request_id: String::new(),
+            mode: FolderMode::Browse,
+            recent: vec![],
+            remembers: false,
+            busy: true,
+            path: "/p".to_owned(),
+            parent: None,
+            dirs,
+            query: Editor::default(),
+            cursor: 0,
+            error: Some("Could not read the folder".to_owned()),
+        });
+        let area = Rect::new(0, 0, 100, 30);
+        let lines = screen(area, |buf| overlay(buf, area, &mut app, &picker));
+        let footer = lines.iter().position(|l| l.contains("↵ use")).expect("the footer is drawn");
+        assert!(lines[footer + 1].contains("→ open"), "the key line stays intact");
+        let last_row = lines.iter().rposition(|l| l.contains("▸ project-")).expect("rows are drawn");
+        assert!(last_row < footer - 1, "the rows end a line above the footer");
     }
 }

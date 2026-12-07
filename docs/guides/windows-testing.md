@@ -9,7 +9,9 @@ check and stop it as soon as the check is done.
 Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
-reported as FLAKY instead of failing the run: fix it rather than lean on the retry.
+reported as FLAKY instead of failing the run: fix it rather than lean on the retry. The tests the
+`ci-deadline` profile's filter names (the open choice card's) run in a nextest run of their own beside the rest
+(`ci-rest`); no choice card waits out a deadline any more, so that split no longer saves a core's slot.
 
 Desktop release CI builds x64 on `windows-latest` and ARM64 on `windows-11-arm`, then smoke-tests
 each installed host after running the installer and checking the native app/host executable headers.
@@ -32,7 +34,7 @@ Windows architectures without requiring Mac signing secrets or running Linux pac
   (`stop … by force` only when a normal stop hangs; `query ip of …` works). `utmctl` fails with
   OSStatus -10004. Pressing UTM's Run button through accessibility crashed UTM once; if UTM is in a
   bad state, quit it and reopen it in the background with `open -g -a UTM`. After stopping, end
-  leftover sessions with `pkill -f "ssh codync-win"`.
+  leftover sessions with `pkill -f "[s]sh codync-win"` (the bracket keeps the pattern from matching the shell running it).
 - **Shell**: `ssh codync-win` (PowerShell). The `~/.ssh/config` alias points at `192.168.64.4` with
   the key `~/.ssh/codync_windows_vm`. SSH is up a minute or two after start:
   `until ssh -o ConnectTimeout=5 -o BatchMode=yes codync-win 'echo up'; do sleep 10; done`.

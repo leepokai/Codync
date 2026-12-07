@@ -55,7 +55,8 @@ data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? =
 @Serializable
 data class ThreadFallback(val step: Int = 0, val agent: String = "", val loginProfile: String? = null, val model: String? = null,
     val head: Head = Head(), val headRest: Rest? = null, val headBack: Boolean = false) {
-    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null) {
+    /** The login it fell back from, and its model (null from an older host). */
+    @Serializable data class Head(val agent: String = "", val loginProfile: String? = null, val model: String? = null) {
         val login: Login get() = Login(agent, loginProfile)
     }
     @Serializable data class Rest(val until: Long = 0, val reason: String = "")
@@ -76,6 +77,10 @@ data class WorkSource(val kind: SourceKind, val id: String? = null)
 /** The outside app that started a thread over MCP (docs/features/mcp-access.md); only its name shows. */
 @Serializable
 data class StartedBy(val label: String = "")
+
+/** The group chat a member bot started a task from (`add_task` in its reply there); only its [name] shows. */
+@Serializable
+data class FromGroup(val id: String = "", val name: String = "")
 
 /** The git worktree a thread works in, when it started while another thread of the bot worked in the same repository. */
 @Serializable
@@ -149,6 +154,8 @@ data class WorkTask(
     val runsOnLogin: String? = null,
     /** The outside app that started it over MCP; null for the user's own, and from an older host. */
     val startedBy: StartedBy? = null,
+    /** The group chat its bot started it from; null for any other, and from an older host. */
+    val group: FromGroup? = null,
     /** The model its thread runs on with its settings, or the one it will start on (`setThreadModel` switches it); null from a host before `threadModel`. */
     val model: ThreadSetup.Model? = null,
     /** The login of the agent its thread runs on (a fallback's while on one); null for that agent's default login. */
@@ -172,6 +179,24 @@ data class WorkTask(
     /** Its row's dot as the host says, which the tab and headings over it count; null for none, and always for a
      *  thread a bot started (the decoding drops one). */
     val dot: NotificationDot? = null,
+    /** What its thread does while the task works, as its host decides ([ThreadPhase]); null otherwise, and from an older host. */
+    val phase: ThreadPhase? = null,
+    /** Whom its thread waits on while [phase] is [ThreadPhase.Awaiting]. */
+    val awaiting: ThreadAwaiting? = null,
+    /** Work, or a plan thread's plan ([TaskKind]); work from an older host. */
+    val kind: TaskKind = TaskKind.Work,
+    /** A plan's latest saved version; null before its first save, and for work. */
+    val planDoc: PlanDoc? = null,
+    /** A plan's working threads started from it (task ids), in the order they started. */
+    val started: List<String> = emptyList(),
+    /** The plan a working thread was started from; null for any other. */
+    val fromPlan: FromPlan? = null,
+    /** What keeps a plan thread read only; null for work, and before its thread started. */
+    val hold: PlanHold? = null,
+    /** A plan's start card is open in its thread (its status then reads Needs you). */
+    val startCard: Boolean = false,
+    /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
+    val planOpen: Boolean = false,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -185,6 +210,9 @@ data class WorkTask(
     /** The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
      *  bot's request, whose owner named it. */
     val canRename: Boolean get() = source == null
+
+    /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
+    val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset
 }
 
 /** The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that. */
@@ -195,80 +223,11 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
-/** An ended thread from `olderThreads`: its bot ([botId], which may be the box of threads without a bot) and its task. */
-data class OlderThread(val botId: String, val task: WorkTask)
-
-/**
- * A computer's older threads (`olderThreads`, the ones past the day a bot's `work` keeps), newest first, page by page;
- * [more] while it holds older ones still.
- */
-data class OlderThreads(
-    val threads: List<OlderThread> = emptyList(),
-    val more: Boolean = true,
-    /** Ended threads that left their bot's `work` (past its last day) while connected, as they last read. */
-    val kept: List<OlderThread> = emptyList(),
-    /** Threads dropped here: their bot's next `work` without them doesn't keep them. */
-    val dropped: Set<Pair<String, String>> = emptySet(),
-) {
-    /** Where the next page starts: the end of the oldest paged; null before the first. */
-    val before: Long? get() = threads.mapNotNull { it.task.endedAt }.minOrNull()
-
-    /** [botId]'s tasks among them: a kept one over its paged row. */
-    fun of(botId: String): List<WorkTask> = (kept + threads).filter { it.botId == botId }.map { it.task }.distinctBy { it.id }
-
-    /** [page] after these, without a thread already held, and whether the computer has more. */
-    operator fun plus(page: OlderThreads): OlderThreads {
-        val held = threads.mapTo(HashSet()) { it.botId to it.task.id }
-        return copy(threads = threads + page.threads.filter { (it.botId to it.task.id) !in held }, more = page.more)
-    }
-
-    /** [botId]'s `work` went from [was] to [now]: an ended thread it no longer carries stays listed, as it last read. */
-    fun keep(botId: String, was: List<WorkTask>, now: List<WorkTask>): OlderThreads {
-        val carried = now.mapTo(HashSet()) { it.id }
-        val left = was.filter { it.endedAt != null && it.id !in carried && (botId to it.id) !in dropped }
-        if (left.isEmpty()) return this
-        val ids = left.mapTo(HashSet()) { it.id }
-        return copy(kept = kept.filterNot { it.botId == botId && it.task.id in ids } + left.map { OlderThread(botId, it) })
-    }
-
-    /** [taskId] of [botId] dropped (`dropWork`): out of the list, and not kept once it leaves its bot's `work`. */
-    fun drop(botId: String, taskId: String): OlderThreads = copy(
-        threads = threads.filterNot { it.botId == botId && it.task.id == taskId },
-        kept = kept.filterNot { it.botId == botId && it.task.id == taskId },
-        dropped = dropped + (botId to taskId),
-    )
-
-    /**
-     * [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it.
-     * It reads as the computer saved it, on one line with single spaces.
-     */
-    fun retitle(botId: String, taskId: String, title: String): OlderThreads {
-        val saved = title.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
-        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = saved)) else it }
-        return copy(threads = threads.named(), kept = kept.named())
-    }
-
-    companion object {
-        /** A page as the computer answers it; each row is read on its own, so one this app can't read is left out alone. */
-        fun decode(value: JsonObject): OlderThreads = OlderThreads(
-            (value["threads"] as? JsonArray).orEmpty().mapNotNull { row ->
-                val botId = ((row as? JsonObject)?.get("botId") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
-                WireJson.decodeFromJsonElement(WorkSerializer, JsonArray(listOf(row))).firstOrNull()?.let { OlderThread(botId, it) }
-            },
-            (value["more"] as? JsonPrimitive)?.booleanOrNull == true,
-        )
-    }
-}
-
-/** A bot's [work] with the [older] tasks it doesn't hold after it: the bot's own row of a task wins. */
-fun mergedWork(work: List<WorkTask>, older: List<WorkTask>): List<WorkTask> {
-    if (older.isEmpty()) return work
-    val held = work.mapTo(HashSet()) { it.id }
-    return work + older.filter { it.id !in held }
-}
-
 /** The most threads a bot may run at once. */
 const val MAX_THREADS = 6
+/** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
+val BRAKE_PERCENTS = 50..95
+const val BRAKE_STEP = 5
 
 /** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
 const val DEFAULT_MAX_THREADS = 3
@@ -291,14 +250,16 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
     override fun deserialize(decoder: Decoder): List<WorkTask> {
         val json = decoder as? JsonDecoder ?: return list.deserialize(decoder)
         return (json.decodeJsonElement() as? JsonArray).orEmpty().mapNotNull { task ->
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-            val fields = task.present()?.oldWorkRow() ?: return@mapNotNull null
+            val fields = task.present() ?: return@mapNotNull null
             val wait = fields["wait"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkWait.serializer(), JsonObject(it)) }.getOrNull() }
             val source = fields["source"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkSource.serializer(), JsonObject(it)) }.getOrNull() }
             val worktree = fields["worktree"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(Worktree.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.branch.isNotEmpty() }
             val background = (fields["background"] as? JsonArray).orEmpty().mapNotNull { backgroundTask(it) }
             val model = ThreadSetup.Model.decode(fields["model"])
+            // One without a name (or that doesn't read) says nothing rather than failing the row.
+            val group = fields["group"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(FromGroup.serializer(), JsonObject(it)) }.getOrNull() }
+                ?.takeIf { it.name.isNotEmpty() }
             val loginProfile = (fields["loginProfile"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val pr = pullRequest(fields["pr"])
             val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
@@ -313,15 +274,29 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val fallback = fields["fallback"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(ThreadFallback.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.agent.isNotEmpty() }
             val pinned = (fields["pinned"] as? JsonPrimitive)?.booleanOrNull == true
+            // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
+            val phase = ThreadPhase.of((fields["phase"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val awaiting = ThreadAwaiting.of((fields["awaiting"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            // A plan's fields, each read on its own: one this app can't read is none, never a lost row.
+            val kind = TaskKind.of((fields["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
+            val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
+            val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
-                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned")) }.getOrNull()
+                JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
+                    - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
-                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, loginProfile = loginProfile, pr = pr,
-                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned)
+                ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
+                    origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
+                    awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen)
         }
     }
 }
+
+/** A plan's row fields, which [WorkSerializer] reads leniently on their own. */
+private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "hold", "startCard", "planOpen")
 
 /** One of a task's `background` items; one without an id is unreadable. */
 private fun backgroundTask(item: JsonElement): BackgroundTask? {
@@ -415,6 +390,8 @@ val Bot.statusGroup: StatusGroup get() = when {
 /** A thread's place in Group by status below Needs you (desktop `threadStatusGroup`): a status that doesn't show counts as done. */
 private fun ThreadRow<*>.statusGroup(): StatusGroup = when {
     task.dot == NotificationDot.Unread || task.dot == NotificationDot.Failed -> StatusGroup.Unread
+    // An open plan waits for the user to start it: never done.
+    task.planOpen -> StatusGroup.Waiting
     !shown -> StatusGroup.Rest
     task.status == WorkStatus.Working -> StatusGroup.Working
     task.status == WorkStatus.Waiting -> StatusGroup.Waiting
@@ -430,8 +407,14 @@ const val OWN_FOLDER_GROUP = "folder:own"
 /** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot", a phrase the view looks up. */
 const val NO_BOT_GROUP = "bot:plain"
 
-/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
-data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
+/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
+ *  its [plans], then its [threads]. */
+data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Its threads that aren't plans. */
+    val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
+    /** Its plan threads, which it lists first, apart above its other threads under a small Plans heading. */
+    val plans: List<ThreadRow<T>> get() = rows.filter { it.task.kind == TaskKind.Plan }
+}
 
 /** The Threads list's parts; [byStatus], grouped by status: each [StatusGroup] below Needs you that has rows, in order. */
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
@@ -448,7 +431,8 @@ private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
  * [byActivity], else by when it was added): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group; by status: [ThreadSections.byStatus]), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
- * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. A plan
+ * thread lists where its group puts it; inside a group its plans come first, above its other threads ([ThreadGroup.plans]).
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
@@ -485,7 +469,7 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         ThreadGrouping.Bot -> roster.map(botKey).distinct().mapNotNull(groups::get)
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
-    }
+    }.map { it.copy(rows = it.plans + it.threads) }
     return ThreadSections(needsYou.sortedWith(order), ordered, recent)
 }
 
@@ -502,8 +486,11 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 data class WorkSections(
-    /** The threads that run now: tasks that need the user, then the working ones. */
+    /** The threads that run now in the bot's seats: tasks that need the user, then the working ones (Threads' first card, with its free seats). */
     val threads: List<WorkTask>,
+    /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
+     *  started), in the same order: Threads' second card, rows outside the limit, with the bot's [GroupChat]s. */
+    val outside: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
     /** The most the bot runs at once: the Threads heading's `3` of `2 / 3` (`2 / 1` right after it was lowered); null with
@@ -516,12 +503,19 @@ data class WorkSections(
 ) {
     /** The threads the bot could still start: the ceiling less the seats taken. */
     val free: Int get() = atOnce?.let { maxOf(0, it - inUse) } ?: 0
+
+    /** Whether the details show Threads: while the bot has work or a group chat ([replying]), and only with a row
+     *  to show; threads that take no seat alone leave an unlimited bot no free row. */
+    fun showsThreads(replying: Boolean): Boolean =
+        (threads.isNotEmpty() || outside.isNotEmpty() || box.isNotEmpty() || replying) && (threads.isNotEmpty() || outside.isNotEmpty() || replying || free > 0)
 }
 
 fun workSections(work: List<WorkTask>, maxThreads: Int?): WorkSections {
-    val threads = work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }
-    return WorkSections(threads, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
-        box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended })
+    val (threads, live) = (work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }).partition { it.takesSeat }
+    // Open plans after them: a plan not started yet stays in Threads, never in Recent.
+    val outside = live + work.filter { it.planOpen }
+    return WorkSections(threads, outside, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
+        box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended && !it.planOpen })
 }
 
 /** A stopped or failed task can go back to waiting: not another bot's request, which that bot asks again. A routine's runs the routine again. */
@@ -660,6 +654,33 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
+@Serializable
+enum class ThreadPhase(val wire: String) {
+    /** A turn runs. */
+    @SerialName("turn") Turn("turn"),
+    /** Work its turn left runs in the background (a build, CI): never taken for stuck. */
+    @SerialName("background") Background("background"),
+    /** It waits on someone ([WorkTask.awaiting]). */
+    @SerialName("awaiting") Awaiting("awaiting"),
+    /** Nothing runs: the host asked it for its report. */
+    @SerialName("settling") Settling("settling");
+
+    companion object {
+        fun of(wire: String?): ThreadPhase? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** Whom a thread in [ThreadPhase.Awaiting] waits on. */
+@Serializable
+enum class ThreadAwaiting(val wire: String) {
+    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("resend") Resend("resend");
+
+    companion object {
+        fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }
+    }
+}
 
 /** Who started a task: the user (a thread started with a bot or without one), or its bot (its own task, a routine's
  *  run, another bot's request). Only the user's notify. */

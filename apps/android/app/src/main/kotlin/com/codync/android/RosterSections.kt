@@ -150,6 +150,25 @@ internal object FoldedSections {
     fun save(context: Context, names: Set<String>) { rosterPrefs(context).edit { putStringSet(KEY, names) } }
 }
 
+/**
+ * The Bots list's Hidden section (iOS `HiddenRoster`): [owners]' hidden bots (never the plain box), each with its owner, by
+ * name. Never a section the user made: one may be named "Hidden" too.
+ */
+internal fun <T> hiddenRoster(owners: List<T>, bots: (T) -> List<Bot>): List<Pair<T, Bot>> =
+    owners.flatMap { owner -> hiddenBots(bots(owner)).map { owner to it } }
+        .sortedWith(compareBy(Collator.getInstance()) { it.second.name })
+
+/** The bots of the Hidden section, unsorted (iOS `BotStore.hiddenBots`). */
+internal fun hiddenBots(bots: List<Bot>): List<Bot> = bots.filter { it.hidden && !it.plain && !it.deleted }
+
+/** Where the Hidden section is unfolded on this device, by computer id or [MERGED] (iOS `@AppStorage("openHiddenSections")`):
+ *  folded until then. */
+internal object OpenHiddenSections {
+    private const val KEY = "openHiddenSections"
+    fun load(context: Context): Set<String> = rosterPrefs(context).getStringSet(KEY, null).orEmpty().toSet()
+    fun save(context: Context, scopes: Set<String>) { rosterPrefs(context).edit { putStringSet(KEY, scopes) } }
+}
+
 /** How the Bots list lays out on this device (the desktop's `botsByComputer`, `botsByStatus` prefs, same defaults): `botsByStatus`, once
  *  Sort by status, is Group by status. */
 internal object BotListLayout {

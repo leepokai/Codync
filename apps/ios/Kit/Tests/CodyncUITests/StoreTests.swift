@@ -351,6 +351,39 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
     #expect(store.hostVersion == HostVersion(version: VersionMismatch.minHost, minApp: "2.3.0"))
 }
 
+/// A computer that refused this app's handshake shows the update notice, not a connection problem, and syncs once
+/// it's updated.
+@MainActor @Test func aRefusedHandshakeShowsTheUpdateNoticeUntilTheComputerConnects() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let refused = VersionMismatch.updateHost(version: nil, minimum: VersionMismatch.minHost)
+    let fake = FakeRemote(.refused(refused))
+    await fake.setHello(helloJSON(version: VersionMismatch.minHost))
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { store.mismatch == refused })
+    #expect(!store.isUnreachable && !store.canReconnect)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(await !fake.subscribed)
+    // Updated, it lets this app in.
+    await fake.set(.ready(.relay))
+    #expect(await until { store.mismatch == nil })
+    #expect(await until { await fake.subscribed })
+}
+
+/// This app too old for a computer: the notice asks to update this app.
+@MainActor @Test func aHandshakeRefusedForThisAppAsksToUpdateIt() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.refused(.updateApp(minimum: "3.0.0")))
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { store.mismatch == .updateApp(minimum: "3.0.0") })
+    #expect(await until { if case .offline = store.connection { true } else { false } })
+}
+
 @MainActor @Test func unreadableHelloStillSaysWhichSideToUpdate() async throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

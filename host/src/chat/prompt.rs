@@ -7,9 +7,9 @@ use crate::store::{BotConfig, Entry, Store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// `skills`: the asked bot's skills on. `root`: the chat's uploads (`uploads::root`; a group's
+/// `skills`: what the asked bot's message may ask for (`market::Askable`). `root`: the chat's uploads (`uploads::root`; a group's
 /// own in a group). `data`: the message as saved in the chat (its text, who wrote it, its `{id, name}` attachments).
-pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -> String {
+pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path, data: &Value) -> String {
     let text = data["text"].as_str().unwrap_or_default();
     let attachments = data["attachments"].as_array().map_or(&[][..], Vec::as_slice);
     let asked = crate::market::expand_command(store, skills, text, crate::market::Words::of(data));
@@ -24,17 +24,21 @@ pub fn of_message(store: &Store, skills: &[String], root: &Path, data: &Value) -
 /// (`BotConfig::plain`) has no `send_message`: it hears the words alone.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
-    let asked = of_message(&hub.store, &bot.skills, &uploads::root(bot), data);
+    // The agent's own skills count later in the user's message too: it reads their files first.
+    let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
+    let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills.found };
+    let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
     let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
     if bot.plain {
         return asked;
     }
     // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
-    // (`ask_thread`), which the thread's next message answers.
+    // (`tell_thread`'s `reply`), which the thread's next message answers.
+    let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };
     let asked = match crate::chat::work::Passed::of(data) {
-        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked),
-        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked),
+        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked, kind),
+        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked, kind),
         None => asked,
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
@@ -46,6 +50,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::work::Kind;
     use crate::store::{EntryKind, Lane};
     use serde_json::json;
 
@@ -79,9 +84,16 @@ mod tests {
         hub.store.save_bot(&bot).unwrap();
         let data = json!({"text": "Also the API page.", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 1, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page."));
+        assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page.", Kind::Work));
         let data = json!({"text": "How far?", "from": "host", "relay": true, "ask": true});
         let asked = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 2, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?"));
+        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?", Kind::Work));
+        // A plan thread is told it plans on, not that it reports.
+        let plan = BotConfig { plan: true, ..bot.clone() };
+        let told = of_entry(&hub, &plan, &relayed);
+        assert!(told.contains("go on planning") && !told.contains("report"), "{told}");
+        let asked = of_entry(&hub, &plan, &asked);
+        assert_eq!(asked, crate::chat::work::asked("How far?", Kind::Plan));
+        assert!(asked.contains("goes back to that chat") && !asked.contains("report"), "{asked}");
     }
 }

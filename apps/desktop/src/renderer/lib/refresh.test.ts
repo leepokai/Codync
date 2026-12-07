@@ -21,10 +21,12 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 const storage = new Map<string, string>()
 Object.assign(globalThis, {
   localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
-  window: { addEventListener() {}, codync: { appVersion: '2.29.0' } },
+  window: { addEventListener() {}, codync: { appVersion: '2.58.1' } },
 })
 const { AppModel } = await import('../store/app-model.ts')
 const { BotSync } = await import('../store/bot-sync.ts')
+const { HostError } = await import('../client/host-client.ts')
+const { MIN_HOST } = await import('../../shared/compat.ts')
 
 function deferred() {
   let resolve!: () => void
@@ -72,7 +74,7 @@ test('an already-online computer stays refreshing until the replacement stream a
   let receive!: (line: string) => void
   const ready = deferred()
   const store = sync({
-    call: async () => ({ version: '2.29.0', name: 'Test', backends: [] }),
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [] }),
     stream: (_path, onData) => { receive = onData; ready.resolve(); return () => {} },
   })
   store.connection = { kind: 'online' }
@@ -110,7 +112,7 @@ test("another device's auto order switch shows here", async () => {
   let send!: (event: object) => void
   const ready = deferred()
   const store = sync({
-    call: async () => ({ version: '2.29.0', name: 'Test', backends: [], autoOrder: false }),
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], autoOrder: false }),
     stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
   })
   store.start()
@@ -121,11 +123,11 @@ test("another device's auto order switch shows here", async () => {
   store.retire()
 })
 
-test("Show bot threads' status switched on another device shows here; an older host hides nothing", async () => {
+test("Show bot threads' status switched on another device shows here; a host without the switch hides nothing", async () => {
   let send!: (event: object) => void
   const ready = deferred()
   const store = sync({
-    call: async () => ({ version: '2.57.0', name: 'Test', backends: [], botThreadStatus: false }),
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: false }),
     stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
   })
   store.start()
@@ -138,7 +140,7 @@ test("Show bot threads' status switched on another device shows here; an older h
   assert.equal(store.showsBotThreadStatus, false)
   store.retire()
   const opened = deferred()
-  const older = sync({ call: async () => ({ version: '2.56.0', name: 'Old', backends: [] }), stream: () => { opened.resolve(); return () => {} } })
+  const older = sync({ call: async () => ({ version: '2.58.1', name: 'Old', backends: [] }), stream: () => { opened.resolve(); return () => {} } })
   assert.equal(older.showsBotThreadStatus, false, 'hidden until its hello says')
   older.start()
   await opened.promise
@@ -151,7 +153,7 @@ test("another device's choice of when old threads are deleted shows here", async
   let send!: (event: object) => void
   const ready = deferred()
   const store = sync({
-    call: async () => ({ version: '2.55.0', name: 'Test', backends: [], threadKeepDays: 0 }),
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], threadKeepDays: 0 }),
     stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
   })
   store.start()
@@ -160,13 +162,65 @@ test("another device's choice of when old threads are deleted shows here", async
   store.olderThreads.rows = [{ id: 'a', botId: 'b1' } as (typeof store.olderThreads.rows)[number]]
   send({ type: 'threadKeepDays', days: 30 })
   assert.equal(store.hello?.threadKeepDays, 30)
-  // What the new choice no longer keeps is gone on the computer: the older list loads again.
-  assert.deepEqual(store.olderThreads.rows, [])
+  // What the new choice no longer keeps is gone on the computer: the older list loads again, its rows listed meanwhile.
+  assert.deepEqual([store.olderThreads.stale, store.olderThreads.started], [true, false])
   // The daily look deleted some under the same choice: listed again too.
-  store.olderThreads.rows = [{ id: 'a', botId: 'b1' } as (typeof store.olderThreads.rows)[number]]
+  store.olderThreads.stale = false
+  store.olderThreads.started = true
   send({ type: 'threadKeepDays', days: 30 })
-  assert.deepEqual(store.olderThreads.rows, [])
+  assert.deepEqual([store.olderThreads.stale, store.olderThreads.started], [true, false])
   store.retire()
+})
+
+test('a relaunch lists the threads as they last read until the hello and first page come; another computer drops them', async () => {
+  storage.delete('codync-mirror-local-test')
+  let send!: (event: object) => void
+  const ready = deferred()
+  const store = sync({
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
+    stream: (_path, onData) => { send = (event) => onData(JSON.stringify(event)); ready.resolve(); return () => {} },
+  })
+  store.start()
+  await ready.promise
+  send({ type: 'hello', hostId: 'h1', rev: 1 })
+  const older = { botId: 'b1', id: 'old', title: 'Old', status: 'done', thread: 'th-old', createdAt: 1, startedAt: 1, endedAt: 5, startedBy: { label: 'Claude' } }
+  await store.olderThreads.loadNext(async () => ({ threads: [older], more: false }))
+  store.saveCache()
+  store.retire()
+
+  let relaunched!: (event: object) => void
+  const opened = deferred()
+  const again = sync({
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
+    stream: (_path, onData) => { relaunched = (event) => onData(JSON.stringify(event)); opened.resolve(); return () => {} },
+  })
+  assert.equal(again.showsBotThreadStatus, true, 'sorted by the switch as it last read, before any hello')
+  assert.deepEqual(again.olderThreads.shown.map((t) => [t.id, t.startedBy]), [['old', 'Claude']])
+  assert.equal(again.olderThreads.stale, true)
+  again.start()
+  await opened.promise
+  relaunched({ type: 'hello', hostId: 'h2', rev: 1 })
+  assert.deepEqual(again.olderThreads.shown, [], "another computer's database: its older threads go at once")
+  again.retire()
+})
+
+test('a computer that turns the channel handshake down shows which side to update', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const cases = [
+    // A host from 2.58.1 says its version and the oldest app it takes.
+    [{ version: '2.70.0', minApp: '2.70.0' }, { kind: 'updateApp', minimum: '2.70.0' }],
+    // One before it says neither: it has no X-Wing channel.
+    [{ version: null, minApp: null }, { kind: 'updateHost', version: null, minimum: MIN_HOST }],
+  ] as const
+  for (const [refusal, mismatch] of cases) {
+    const store = sync({ call: async () => { throw new HostError(426, 'Update Codync to keep using this computer.', null, refusal) }, stream: () => () => {} })
+    store.start()
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(store.mismatch, mismatch)
+    // The notice stands in for the computer's bots, not an offline banner.
+    assert.equal(store.connection.kind, 'online')
+    store.retire()
+  }
 })
 
 /**
@@ -180,7 +234,7 @@ function syncOverStaleCache(stamp = 'older/2.0.0', hello: object = {}) {
   const streams: { path: string; send: (event: object) => void }[] = []
   let opened = deferred()
   const store = sync({
-    call: async () => ({ version: '2.29.0', name: 'Test', backends: [], ...hello }),
+    call: async () => ({ version: '2.58.1', name: 'Test', backends: [], ...hello }),
     stream: (path, onData) => { streams.push({ path, send: (event) => onData(JSON.stringify(event)) }); opened.resolve(); return () => {} },
   })
   const nextStream = async () => { await opened.promise; opened = deferred(); return streams[streams.length - 1] }
@@ -188,14 +242,14 @@ function syncOverStaleCache(stamp = 'older/2.0.0', hello: object = {}) {
 }
 
 test('an app update keeps the cursor of a copy synced under the same host schema', async () => {
-  const { store, nextStream } = syncOverStaleCache('4:schema 8', { version: '2.30.0', schema: 8 })
+  const { store, nextStream } = syncOverStaleCache('4:schema 8', { version: '2.59.0', schema: 8 })
   store.start()
   assert.match((await nextStream()).path, /since=77&/)
   store.retire()
 })
 
 test('a host that sends no schema keeps the cursor only within its version', async () => {
-  for (const [stamp, since] of [['4:2.29.0', 77], ['4:2.28.0', 0]] as const) {
+  for (const [stamp, since] of [['4:2.58.1', 77], ['4:2.58.0', 0]] as const) {
     const { store, nextStream } = syncOverStaleCache(stamp)
     store.start()
     assert.match((await nextStream()).path, new RegExp(`since=${since}&`), stamp)
@@ -240,7 +294,7 @@ test('a refetch the link cut short starts over', async () => {
   assert.deepEqual(ids(), ['gone', 'kept', 'local-x'])
   second.send({ type: 'hello', hostId: 'h1', rev: 80 })
   assert.deepEqual(ids(), ['local-x'], "a host that doesn't say how long its catch-up is: the held entries go at its hello")
-  assert.equal(savedStamp(), '4:2.29.0')
+  assert.equal(savedStamp(), '4:2.58.1')
   store.retire()
 })
 

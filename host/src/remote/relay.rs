@@ -124,10 +124,35 @@ impl Backoff {
     }
 }
 
+/// Since when the relay connection has been down, and how many connections ended or failed since: one
+/// `warn`/`info` line when it goes down, `debug` for each retry, and `relay ready` says how long it was down.
+#[derive(Clone, Copy, Debug)]
+struct Outage {
+    since: Instant,
+    attempts: u32,
+}
+
+impl Outage {
+    /// Counts a connection that ended; `stable` when it had lasted [`STABLE`] (a new outage, not a retry; one that
+    /// got ready has cleared `outage` already).
+    /// Whether it starts an outage, so its line goes in the production log.
+    fn note(outage: &mut Option<Self>, stable: bool) -> bool {
+        let first = stable || outage.is_none();
+        if first {
+            *outage = Some(Self { since: Instant::now(), attempts: 0 });
+        }
+        if let Some(o) = outage {
+            o.attempts += 1;
+        }
+        first
+    }
+}
+
 async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
     let mut register_wait = Backoff::new(Duration::from_mins(30));
     let mut wait = Backoff::new(Duration::from_mins(1));
     let mut registered = false;
+    let mut outage = None;
     loop {
         if !registered {
             if let Err(e) = cloud::register(hub, address).await {
@@ -148,11 +173,14 @@ async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
             continue;
         }
         let started = Instant::now();
-        let outcome = Box::pin(session(hub, address)).await;
+        let outcome = Box::pin(session(hub, address, &mut outage)).await;
         cloud::update_status(hub, |s| s.connected = false);
         if !owner::wants_relay(hub, address) {
+            outage = None;
             continue;
         }
+        let stable = started.elapsed() >= STABLE;
+        let first = Outage::note(&mut outage, stable);
         match outcome {
             Ok(Some(REPLACED)) => {
                 tracing::error!(
@@ -163,17 +191,22 @@ async fn supervise(hub: &Arc<Hub>, address: &cloud::Address) {
                 sleep(REPLACED_WAIT).await;
                 continue;
             }
-            Ok(code) => tracing::info!(code, "relay connection closed"),
+            Ok(code) if first => tracing::info!(code, "relay connection closed"),
+            Ok(code) => tracing::debug!(code, "relay connection closed"),
             Err(e) => {
                 // The relay refused the upgrade: maybe the cloud forgot us; register again.
                 if let Some(tungstenite::Error::Http(res)) = e.downcast_ref::<tungstenite::Error>() {
                     registered = !res.status().is_client_error();
                 }
-                tracing::warn!(error = format!("{e:#}"), "relay connection failed");
+                if first {
+                    tracing::warn!(error = format!("{e:#}"), "relay connection failed");
+                } else {
+                    tracing::debug!(error = format!("{e:#}"), "relay connection failed");
+                }
                 cloud::update_status(hub, |s| s.last_error = Some(format!("{e:#}")));
             }
         }
-        if started.elapsed() >= STABLE {
+        if stable {
             wait.reset();
         }
         sleep(wait.wait()).await;
@@ -210,8 +243,9 @@ type Sink = futures::stream::SplitSink<
     Message,
 >;
 
-/// One relay connection; returns the close code the relay sent, if any.
-async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>> {
+/// One relay connection, `outage` the one it ends (none for the first), cleared once the connection is ready;
+/// returns the close code the relay sent, if any.
+async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<Outage>) -> Result<Option<u16>> {
     let mut req = relay_url(&address.url)?.into_client_request()?;
     let sig = hub.identity.sign_request("GET", &cloud::authority(&address.url)?, PATH, b"");
     req.headers_mut().insert("Codync-Sig", sig.parse()?);
@@ -224,7 +258,7 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>
         s.connected = true;
         s.last_error = None;
     });
-    tracing::info!(computer_id = hub.identity.computer_id(), "connected to the relay");
+    tracing::debug!(computer_id = hub.identity.computer_id(), "connected to the relay");
     let (sink, mut stream) = ws.split();
     let mut s = Session {
         hub: hub.clone(),
@@ -237,78 +271,91 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address) -> Result<Option<u16>
         held: None,
         ready: false,
         retried: false,
+        outage: *outage,
     };
     if timeout(STATE_WAIT, pull_state(hub.clone(), address.clone())).await.is_err() {
         tracing::warn!("the cloud state didn't arrive in time; account devices wait for it");
     }
-    let mut auth = hub.auth.subscribe();
-    auth.mark_unchanged();
-    let mut hooks = hub.routines.subscribe_hooks();
-    hooks.mark_unchanged();
-    let mut workflow_hooks = hub.workflows.subscribe_hooks();
-    workflow_hooks.mark_unchanged();
-    s.publish_acl().await?;
-    let mut ping = tokio::time::interval(PING_EVERY);
-    ping.reset();
-    let mut poll = tokio::time::interval(STATE_EVERY);
-    poll.reset();
-    let mut heard = Instant::now();
-    loop {
-        tokio::select! {
-            // Links first: a pairing answer and its `4100` go out before the ACL that ends the offer.
-            biased;
-            Some((link, out)) = s.outs.next() => s.link_out(link, out).await?,
-            msg = stream.next() => {
-                heard = Instant::now();
-                match msg {
-                    None => return Ok(None),
-                    Some(Err(e)) => return Err(e).context("relay socket"),
-                    Some(Ok(Message::Text(t))) => s.on_message(t.as_str()).await?,
-                    Some(Ok(Message::Close(frame))) => return Ok(frame.map(|f| u16::from(f.code))),
-                    Some(Ok(_)) => {}
+    // The connection is served in a block so whatever ends it, `supervise` learns whether it got ready.
+    let ended: Result<Option<u16>> = async {
+        let mut auth = hub.auth.subscribe();
+        auth.mark_unchanged();
+        let mut hooks = hub.routines.subscribe_hooks();
+        hooks.mark_unchanged();
+        let mut workflow_hooks = hub.workflows.subscribe_hooks();
+        workflow_hooks.mark_unchanged();
+        // What this computer pushes for the cloud's task streams (§7.9): lost while no connection is up, which the
+        // cloud's renewal makes up for.
+        let mut task_pushes = hub.control.listens.pushes.subscribe();
+        s.publish_acl().await?;
+        let mut ping = tokio::time::interval(PING_EVERY);
+        ping.reset();
+        let mut poll = tokio::time::interval(STATE_EVERY);
+        poll.reset();
+        let mut heard = Instant::now();
+        loop {
+            tokio::select! {
+                // Links first: a pairing answer and its `4100` go out before the ACL that ends the offer.
+                biased;
+                Some((link, out)) = s.outs.next() => s.link_out(link, out).await?,
+                msg = stream.next() => {
+                    heard = Instant::now();
+                    match msg {
+                        None => return Ok(None),
+                        Some(Err(e)) => return Err(e).context("relay socket"),
+                        Some(Ok(Message::Text(t))) => s.on_message(t.as_str()).await?,
+                        Some(Ok(Message::Close(frame))) => return Ok(frame.map(|f| u16::from(f.code))),
+                        Some(Ok(_)) => {}
+                    }
                 }
+                changed = auth.changed() => {
+                    if changed.is_err() {
+                        return Ok(None);
+                    }
+                    s.publish_acl().await?;
+                }
+                changed = hooks.changed() => {
+                    if changed.is_err() {
+                        return Ok(None);
+                    }
+                    if s.ready {
+                        s.publish_hooks().await?;
+                    }
+                }
+                changed = workflow_hooks.changed() => {
+                    if changed.is_err() {
+                        return Ok(None);
+                    }
+                    if s.ready {
+                        s.publish_hooks().await?;
+                    }
+                }
+                _ = ping.tick() => {
+                    if !owner::wants_relay(hub, address) {
+                        return Ok(None);
+                    }
+                    if heard.elapsed() > SILENT {
+                        bail!("the relay stopped answering");
+                    }
+                    s.sink.send(Message::Text(PING.into())).await?;
+                    // The state pull failed on this connection: account devices stay out until one works.
+                    if !hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
+                        s.pull();
+                    }
+                }
+                // Also without an owner: a claim whose `cloud.changed` never arrived is picked up here.
+                _ = poll.tick() => s.pull(),
+                Some(_) = s.pulls.join_next() => s.deliver_held().await?,
+                Some(Ok(result)) = s.assistant.join_next() => s.send(&result).await?,
+                Ok(frame) = task_pushes.recv(), if s.ready => s.send(&frame).await?,
             }
-            changed = auth.changed() => {
-                if changed.is_err() {
-                    return Ok(None);
-                }
-                s.publish_acl().await?;
-            }
-            changed = hooks.changed() => {
-                if changed.is_err() {
-                    return Ok(None);
-                }
-                if s.ready {
-                    s.publish_hooks().await?;
-                }
-            }
-            changed = workflow_hooks.changed() => {
-                if changed.is_err() {
-                    return Ok(None);
-                }
-                if s.ready {
-                    s.publish_hooks().await?;
-                }
-            }
-            _ = ping.tick() => {
-                if !owner::wants_relay(hub, address) {
-                    return Ok(None);
-                }
-                if heard.elapsed() > SILENT {
-                    bail!("the relay stopped answering");
-                }
-                s.sink.send(Message::Text(PING.into())).await?;
-                // The state pull failed on this connection: account devices stay out until one works.
-                if !hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
-                    s.pull();
-                }
-            }
-            // Also without an owner: a claim whose `cloud.changed` never arrived is picked up here.
-            _ = poll.tick() => s.pull(),
-            Some(_) = s.pulls.join_next() => s.deliver_held().await?,
-            Some(Ok(result)) = s.assistant.join_next() => s.send(&result).await?,
         }
     }
+    .await;
+    if s.ready {
+        *outage = None;
+    }
+    ended
 }
 
 /// A state pull on the current connection; success lets account devices in. A private relay
@@ -346,6 +393,7 @@ struct Session {
     ready: bool,
     /// The last ACL was refused once already.
     retried: bool,
+    outage: Option<Outage>,
 }
 
 impl Session {
@@ -498,7 +546,11 @@ impl Session {
                     self.ready = true;
                     self.send(&json!({"t": "ready"})).await?;
                     self.publish_hooks().await?;
-                    tracing::info!(computer_id = self.hub.identity.computer_id(), "relay ready");
+                    if let Some(o) = self.outage {
+                        tracing::info!(attempts = o.attempts, down_secs = o.since.elapsed().as_secs(), "relay ready");
+                    } else {
+                        tracing::info!(computer_id = self.hub.identity.computer_id(), "relay ready");
+                    }
                 }
             }
             "error" => {

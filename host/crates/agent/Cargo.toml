@@ -1,6 +1,6 @@
 [package]
 name = "codync-agent"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Coding agents on one computer: find, install and start each, drive it over ACP, give it more than one login, and read its plan usage"
@@ -29,6 +29,7 @@ sha2 = "0.11.0"
 tokio = { version = "1.53.1", features = ["full"] }
 toml_edit = { version = "0.25.15", default-features = false, features = ["parse"] }
 tracing = "0.1.44"
+url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4"] }
 
 [package.metadata.docs.rs]

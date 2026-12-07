@@ -1,4 +1,4 @@
-# State > Usage limits lists each login of an agent with login profiles under its name, with its own limits
+# Settings > Usage limits lists each login of an agent with login profiles under its name, with its own limits
 # (docs/features/usage-limits.md#login-profiles). The phone must already be signed in and paired with the host (a
 # worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), Claude Code must show in usage, and LOGIN_PROFILE is
 # the id of a signed-in account login profile of Claude Code there. Nothing here signs in: a test marks a made-up
@@ -8,6 +8,8 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags usage \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e LOGIN_PROFILE=<login profile id> apps/maestro
+# maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
+# would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - usage
@@ -29,8 +31,8 @@ tags:
           commands:
             - launchApp:
                 appId: com.pokai.Codync.android.dev
-      - tapOn: "State"
-      - tapOn: "Usage limits"
+      - tapOn: "Settings"
+      - tapOn: "Usage limits.*"
       - assertVisible: "Work"
       - assertVisible: "91%.*"
       - assertVisible: "40%.*"

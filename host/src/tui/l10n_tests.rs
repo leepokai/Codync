@@ -1,5 +1,4 @@
-use super::{AppLanguage, HANS, PREFERENCE, fill, language_title, resolved_language, tr, translate, translate_with};
-use crate::LockExt;
+use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
 
 #[test]
 fn what_fill_puts_in_stays_as_written() {
@@ -52,18 +51,13 @@ fn the_language_cycle_appends_portuguese_after_spanish() {
 
 #[test]
 fn portuguese_selection_shows_its_native_title_and_loads_its_catalog() {
-    let previous = {
-        let mut choice = PREFERENCE.locked();
-        let previous = *choice;
-        *choice = AppLanguage::parse("pt-BR");
-        previous
-    };
+    let previous = set_language("pt-BR");
     let title = language_title();
     let uses_portuguese_catalog =
         super::active_phrases().is_some_and(|table| std::ptr::eq(table, &raw const *super::PT_BR));
     let settings = tr("Settings");
     let unknown = tr("Unknown phrase");
-    *PREFERENCE.locked() = previous;
+    set_language(previous);
     assert_eq!(title, "Português (Brasil)");
     assert!(uses_portuguese_catalog);
     assert_ne!(settings, "Settings");
@@ -155,6 +149,10 @@ fn chinese_replaces_a_known_phrase_and_leaves_the_rest() {
     assert_eq!(translate("Writing a reply…", true).as_ref(), "正在写回复…");
     assert_eq!(translate("Downloading Codebuddy Code…", true).as_ref(), "正在下载 Codebuddy Code…");
     assert_eq!(translate("Needs approval: Bash", true).as_ref(), "需要批准：Bash");
+    assert_eq!(translate("Add task: Fix login", true).as_ref(), "开 task：Fix login");
+    assert_eq!(translate("Needs approval: Ask Scout for help", true).as_ref(), "需要批准：请 Scout 帮忙");
+    assert_eq!(translate("Open app: Safari", true).as_ref(), "打开 App：Safari");
+    assert_eq!(translate("GitHub · Create pull request", true).as_ref(), "GitHub · Create pull request");
     assert_eq!(translate("Storage", true).as_ref(), "存储");
     assert_eq!(translate("New skill", true).as_ref(), "新建技能");
     assert_eq!(translate("Not connected", true).as_ref(), "未连接");

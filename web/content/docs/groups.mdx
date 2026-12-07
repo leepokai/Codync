@@ -33,10 +33,22 @@ When you send a message, the group runs a round of answers:
 1. **Who's asked.** The members you @-mentioned, or whose message you replied to, since your last message. If you mention nobody, or write `@all` or `@everyone`, every member is asked.
 2. **One at a time.** Members answer in order, each after the previous one finished, so each can read the replies before its own. Each round starts with a different member, so the same bot doesn't always go first.
 3. **Passing.** A member with nothing new to add passes, and nothing appears in the chat. A member can also react to a message and pass, to agree without writing.
-4. **More rounds.** If anyone spoke, another round follows, so members can answer each other. A member that @-mentions another brings it into the next round.
-5. **The end.** The exchange stops after three rounds, ten replies in all, or a round where every member passes.
+4. **More rounds.** A member brings another into the conversation by @-mentioning it: the next round asks only the members another member @-mentioned that haven't answered or passed since that mention (a member's `@all` or `@everyone` names all the others).
+5. **The end.** The exchange stops after a round in which nobody mentions another member. To stop it sooner, turn on **Limit rounds** (3 unless you change it, 1 to 10) or **Limit replies** (10, 2 to 50) in the group's settings under **Limits**; both are off unless you turn them on. When one stops the exchange, the group shows a note saying so.
 
-Each member's reply is the one message the room sees. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. In a group a member has the tools a bot's thread has, computer use and Manage the team included when the bot has them; it can't message other bots or set follow-ups there, so it @-mentions other members instead. Open **Full conversation** to see its steps.
+The room sees the messages a member sends, or its final reply. Its tool calls, thoughts and approval cards for that turn appear in the group. The member's own chat doesn't show them. In a group a member has the same tools, rules and instructions as in its own chat, with one exception: it can't message other bots privately there, so it @-mentions other members instead and they answer in the room. Files and artifacts it shares go in the room as its messages, and its artifacts are also in its own **Library**. Open **Full conversation** to see its steps.
+
+## Starting work from a group
+
+Once the group settles on something a member should do, that member can start it as one of its own tasks, the same kind it starts from its own chat. Ask it in the group ("Alice, go ahead and fix it") or let it offer.
+
+- **In the group**, the member posts a short line, "Started: Fix the login redirect". Tap or click it to open the task's thread. The line doesn't start a new round of answers.
+- **When the task ends**, its report comes back to the group, and the member tells the room how it went, on its own, without you writing first. The members it @-mentions then answer once each. If you send a message or press **Stop** before it speaks, the report goes to the member's own chat instead, so nothing is lost.
+- **A "Finished" line** ("Finished: …", or "Couldn't finish: …" / "Stopped: …") appears in the group only when the member said nothing about the result: it passed or failed, its report went to its own chat, or the task ended without a report.
+- **In the member's own chat**, the task appears with its other work, marked **From group** with the group's name.
+- **The task** runs on the member's own agent, settings and folder, and counts toward the threads it runs at once. You can open it, write to it, stop it or try it again like any of its tasks.
+
+A member writes the task's brief itself from what the group decided, so the task stands on its own. It can also check on, change or stop its tasks from the group, as from its own chat. If the member has left the group, or the group was deleted, the report goes to the member's own chat.
 
 ### @-mentions
 
@@ -52,7 +64,7 @@ Files you attach in a group are available to every member.
 
 ## Members never wait on their own chats
 
-Each member answers the group from a session of its own for that group, apart from its one-on-one chat. A member busy in its own chat, or with its own work, still answers the group right away, and a long answer in the group never holds up the member's own chat. A group's answers don't take one of the bot's threads either.
+Each member answers the group from its own chat in that group, with a session of its own, apart from its one-on-one chat. A member busy in its own chat, or with its own work, still answers the group right away, and a long answer in the group never holds up the member's own chat. A group's answers don't take one of the bot's threads either.
 
 A member that takes longer than 10 minutes counts as a pass and the room moves on; its answer still appears in the group when it's done. If that answer @-mentions another member, that member is asked next, unless you send a new message first. Up to three of these follow-ups come after one message of yours, and none after you press Stop.
 
@@ -66,14 +78,14 @@ Sending a new message also ends the running exchange before the next member is a
 
 ## What each member remembers
 
-- **A session per group.** A member answers in each group from a session of its own for that group, which keeps going across your messages, so it remembers the group conversation. After many exchanges it starts a fresh one, reading the group's recent messages again. Removing the member from the group, or deleting the bot or the group, ends it.
+- **A session per group.** A member answers in each group from a session of its own for that group, which keeps going across your messages, so it remembers the group conversation. After many exchanges it starts a fresh one, reading the group's recent messages again. Removing the member from the group, or deleting the bot or the group, ends it. While a member writes a reply, its **Details** list it under **Threads**, below the threads that count, with an ⓘ button: it doesn't count toward the threads the bot runs at once, and tapping or clicking it opens the group.
 - **What it's shown.** On each turn, a member reads the room's messages since it last spoke there, the most recent ones if there are many, plus who's in the room and what the group is for. It also reads a short summary of its own chat with you since then and the work it has under way, so it knows what you've been doing together. It's told to keep that private.
-- **Its instructions and memory.** A member brings its instructions and [memory](/docs/memory) into the group. What you say in a group reaches its memory through dreaming, as your words in its own chat do. A bot answers a group from a session of its own for that group, so its own chat doesn't see what was said there: it knows only what dreaming has saved to memory. In a group, a bot can add to its memory but can't change or remove what's there, and its history search covers only its own chat.
-- **No follow-ups.** A member can't set a [follow-up](/docs/conversations#follow-ups) from a group: it would come back in the bot's own chat, where the group wouldn't see it. The member says so; ask it in its own chat to check back later.
+- **Its instructions and memory.** A member brings its instructions and [memory](/docs/memory) into the group. When the room settles something worth keeping (a decision, who does what, a preference), the member writes it to its memory, in a note for that group when it's more than a line. What you say in a group also reaches its memory through dreaming, as your words in its own chat do. A bot's own chat doesn't see what was said in the group: it knows what memory holds, and the tasks it [started from the group](#starting-work-from-a-group). In a group, a bot can add to its memory but can't change or remove what's there, and its history search covers only its own chat.
+- **Follow-ups.** A member can set a [follow-up](/docs/conversations#follow-ups) in a group, and it comes back in the group: when it's due, the member speaks up there on its own. A message from you or **Stop** before then cancels it. If the member has left the group, it comes back in the bot's own chat.
 
 ## Notifications
 
-You get one "done" notification per exchange, from the last member that replied ("Alice in Ship room"), and one for each follow-up a late answer's @-mentions start. A member that took longer than 10 minutes answers without a notification of its own. When a member needs your approval, its card appears in the group and you get a "needs you" notification that opens the group.
+You get one "done" notification per exchange, from the last member that replied ("Alice in Ship room"), one for each extra exchange a late answer's @-mentions start, and one when a member speaks up on its own about a task's result or a follow-up. A member that took longer than 10 minutes answers without a notification of its own. When a member needs your approval, its card appears in the group and you get a "needs you" notification that opens the group.
 
 Voice calls work in groups too: each reply is read with its speaker's name. See [Voice](/docs/voice).
 

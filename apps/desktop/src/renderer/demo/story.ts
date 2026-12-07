@@ -96,6 +96,7 @@ const entries: SeedEntry[] = [
   tool('s3', 'scout', 57, 'Read src/pace.js', 'read'),
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
+  { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__team__message_bot', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'team', name: 'message_bot', title: 'Ask Pacer for help', icon: 'bot' }, input: { botId: 'pacer', message: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.
@@ -129,9 +130,9 @@ const entries: SeedEntry[] = [
       title: 'Edit src/pace.js', toolKind: 'edit', cwd: CWD, status: 'pending', selected: undefined, author: 'pacer',
       diffs: [{ path: 'src/pace.js', added: 2, removed: 1, isNew: false, startLine: 4, patch: isoWeekPatch }],
       options: [
-        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
-        { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
-        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        { optionId: 'allow', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'always', name: 'Yes, allow all edits during this session', kind: 'allow_always' },
+        { optionId: 'deny', name: 'No', kind: 'reject_once' },
       ],
     },
   },
@@ -175,6 +176,8 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: { kind: 'user' | 'agent'; text: string }[]
+  /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
+  plan?: { title: string; text: string }
 }
 
 const threads: SeedThread[] = [
@@ -188,6 +191,17 @@ const threads: SeedThread[] = [
   {
     id: 'thread-nightly', botId: 'scout', title: 'Nightly test run', status: 'failed', at: 300, ran: 7, origin: 'bot', routine: 'nightly', result: '1 test failed: sync › uploads a run recorded offline',
     said: [{ kind: 'agent', text: '212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.' }],
+  },
+  {
+    id: 'thread-plan-sync', botId: 'scout', title: 'Offline sync', status: 'done', at: 18, ran: 4, origin: 'user',
+    said: [
+      { kind: 'user', text: 'Plan how runs recorded offline should sync once the phone is back online.' },
+      { kind: 'agent', text: 'I read `sync/queue.js` and the upload tests and saved a first plan beside this thread. One question: should a run edited on two devices keep the newer edit, or ask?' },
+    ],
+    plan: {
+      title: 'Offline sync',
+      text: '# Offline sync\n\n## Goal\nRuns recorded offline upload once the phone is back online, in order, without duplicates.\n\n## Steps\n1. Keep unsent runs in `sync/queue.js` with a stable id.\n2. Retry with backoff when the network returns.\n3. Skip a run the server already has (match on id).\n\n## Tests\n- `sync › uploads a run recorded offline` passes reliably.\n- A run queued twice uploads once.\n\n## Out of scope\nConflicts between devices (waiting on your answer).',
+    },
   },
   {
     id: 'thread-readme', botId: 'relay', title: 'Update the README for weekly totals', status: 'done', at: 120, ran: 3, origin: 'user',
@@ -268,4 +282,27 @@ export function usage(now: number): Usage {
       { id: 'codex', name: 'Codex', shown: true },
     ],
   }
+}
+
+/** Where each agent comes from on the demo Mac (`agentInstall`): Claude Code through its ACP build, Codex's own CLI. */
+export function agentInstall(backend: string) {
+  switch (backend) {
+    case 'claude':
+      return { cli: { path: '/opt/homebrew/bin/claude', version: '2.1.4', addedBy: 'computer' }, build: { id: 'claude-acp', version: '0.18.0', launch: 'download', downloaded: true }, runs: 'build' }
+    case 'codex':
+      return { cli: { path: '/opt/homebrew/bin/codex', version: '0.98.0', addedBy: 'computer' }, build: null, runs: 'cli' }
+    default:
+      return { cli: null, build: null, runs: null }
+  }
+}
+
+/** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
+export const screenStatus = {
+  permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
+}
+
+/** The paired devices (`devices`): the user's iPhone, paired with the QR code, on the MacBook Pro only. */
+export function devices(computer: DemoComputer, now: number) {
+  return computer === macBook ? [{ key: 'demo-iphone', name: 'iPhone', platform: 'ios', source: 'local', createdAt: now - 20 * 86_400_000, lastSeenAt: now - 5 * 60_000, connected: true }] : []
 }

@@ -127,7 +127,8 @@ impl std::fmt::Debug for Request {
 pub struct Permission {
     pub session: Option<String>,
     pub tool: ToolCall,
-    /// The command line the call runs, when it runs one (`rawInput.command`, a string or its words).
+    /// The command line the call runs, when it runs one (`rawInput.command`, a string or its words; Antigravity's
+    /// `rawInput.CommandLine`).
     pub command: Option<String>,
     pub options: Vec<PermissionOption>,
 }
@@ -136,7 +137,9 @@ impl Permission {
     /// The request in a `session/request_permission`'s `params`.
     pub fn parse(params: &Value) -> Self {
         let tool = &params["toolCall"];
-        let raw = &tool["rawInput"]["command"];
+        // Antigravity names it `CommandLine`.
+        let input = &tool["rawInput"];
+        let raw = if input["command"].is_null() { &input["CommandLine"] } else { &input["command"] };
         let command = raw.as_str().map(str::to_owned).or_else(|| {
             raw.as_array().map(|words| words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
         });

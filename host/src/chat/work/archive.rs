@@ -1,8 +1,8 @@
 //! Older threads ([older threads](../../../../docs/features/work.md#older-threads)): a box is read whole on every
 //! change, so a task leaves it a week after it ended ([`super::KEEP_MS`]) for the archive, and its thread bot, once no
 //! task in the box names it, is parked out of `bots`: the transcript, session and folder stay, so the thread still
-//! opens, and a message reopens it as before. Nothing is deleted until the user says so: `threadKeepDays` (kv, none
-//! for forever, the default) deletes a thread that many days after it last ended, with its transcript and own folder.
+//! opens, and a message reopens it as before. `threadKeepDays` (kv, the user's choice; none: [`DEFAULT_DAYS`]) deletes a
+//! thread that many days after it last ended, with its transcript and own folder; a stored 0 keeps threads for good.
 
 use super::tasks::{self, Task};
 use crate::analytics::errors::host_error;
@@ -15,8 +15,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The kv key of how many days after it last ended a thread is deleted; none: never.
+/// The kv key of how many days after it last ended a thread is deleted, 0 never; none: the user never chose.
 const KEEP_DAYS: &str = "threadKeepDays";
+/// How many days a computer whose user never chose keeps a thread after it last ended.
+const DEFAULT_DAYS: u32 = 30;
 /// The most days the user may pick: about ten years.
 const MOST_DAYS: u32 = 3650;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -29,14 +31,20 @@ const OLD_PAST: &str = "work-past.";
 
 /// How many days after it last ended a thread is deleted; 0: never.
 pub fn keep_days(store: &Store) -> u32 {
-    store.kv_get(KEEP_DAYS).and_then(|days| days.parse().ok()).unwrap_or(0)
+    chosen_days(store).unwrap_or(DEFAULT_DAYS)
+}
+
+/// The days the user chose, 0 included; none while they never chose ([`DEFAULT_DAYS`] applies).
+fn chosen_days(store: &Store) -> Option<u32> {
+    store.kv_get(KEEP_DAYS).and_then(|days| days.parse().ok())
 }
 
 /// The user's choice: 0 keeps threads for good, else a week to [`MOST_DAYS`] (a thread is in its box its first week).
 /// What is older goes now; then apps connected hear a `threadKeepDays` event, the others in their next `hello`.
 pub fn set_keep_days(hub: &Arc<Hub>, days: u32) -> Result<()> {
     ensure!(days == 0 || (7..=MOST_DAYS).contains(&days), "keep threads for good (0) or 7 to {MOST_DAYS} days");
-    if days == 0 { hub.store.kv_delete(KEEP_DAYS) } else { hub.store.kv_set(KEEP_DAYS, &days.to_string()) }?;
+    // Kept even when 0 or the default: a choice stays the user's, whatever the default becomes.
+    hub.store.kv_set(KEEP_DAYS, &days.to_string())?;
     delete_old(hub);
     announce(hub);
     Ok(())
@@ -153,6 +161,7 @@ pub(super) fn forget(hub: &Hub, bot: &str) {
         }
     };
     super::plain::forget_folders(&old);
+    super::plan::forget(&old);
     for thread in hub.store.parked_of(bot).unwrap_or_default() {
         delete_parked(hub, &thread);
     }
@@ -167,7 +176,7 @@ fn delete_parked(hub: &Hub, id: &str) {
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
-pub fn prune(hub: &Hub) {
+pub fn prune(hub: &Arc<Hub>) {
     if delete_old(hub) {
         announce(hub);
     }
@@ -175,8 +184,9 @@ pub fn prune(hub: &Hub) {
 
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
-fn delete_old(hub: &Hub) -> bool {
-    let days = keep_days(&hub.store);
+fn delete_old(hub: &Arc<Hub>) -> bool {
+    let chosen = chosen_days(&hub.store);
+    let days = chosen.unwrap_or(DEFAULT_DAYS);
     if days == 0 {
         return false;
     }
@@ -191,9 +201,14 @@ fn delete_old(hub: &Hub) -> bool {
     if old.is_empty() {
         return false;
     }
+    let old = keep_plans_for_work(hub, old);
+    if old.is_empty() {
+        return false;
+    }
     let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
     super::plain::forget_folders(&tasks);
-    super::worktree::leave(&tasks);
+    super::plan::forget(&tasks);
+    super::worktree::leave(Some(hub), &tasks);
     let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
     for thread in threads {
         // A thread that worked a later task stays with it.
@@ -203,9 +218,34 @@ fn delete_old(hub: &Hub) -> bool {
     }
     let count = tasks.len();
     tracing::info!(count, days, "deleted old threads");
-    let properties = json!({"count": count, "days": days});
+    let properties = json!({"count": count, "days": days, "default": chosen.is_none()});
     analytics::capture(hub, Event::ThreadsDeleted, properties.as_object().cloned().unwrap_or_default());
     true
+}
+
+/// Of `old`, the tasks to delete: a plan whose work still exists (in its bot's box or archive) goes back to the
+/// archive, kept as long as that work is.
+fn keep_plans_for_work(hub: &Hub, old: Vec<Archived>) -> Vec<Archived> {
+    let mut gone = Vec::new();
+    for archived in old {
+        let plan = read(&archived.data);
+        let exists = |id: &str| {
+            tasks::load(&hub.store, &archived.bot).iter().any(|t| t.id == id)
+                || task(&hub.store, &archived.bot, id).is_some()
+        };
+        match plan.filter(|t| super::plan::kept_for_work(t, exists)) {
+            Some(plan) => {
+                let row =
+                    (plan.id.clone(), plan.thread.clone(), plan.ended_at.unwrap_or_else(now_ms), archived.data.clone());
+                if let Err(error) = hub.store.archive_tasks(&archived.bot, &[row]) {
+                    tracing::warn!(task = plan.id, error = format!("{error:#}"), "couldn't keep a plan for its work");
+                    gone.push(archived);
+                }
+            }
+            None => gone.push(archived),
+        }
+    }
+    gone
 }
 
 /// `olderThreads`: the ended threads of `only` bot, or of every bot on the computer, that ended before `before` (none:
@@ -261,7 +301,11 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let runs_on = on.as_ref().map(|on| on.agent.clone());
+            let plan = super::plan::row_fields(&hub.store, &task);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            if let Some(fields) = row.as_object_mut() {
+                fields.extend(plan);
+            }
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
             // once it works again, back in its bot's `work`.
             if let Some(on) = on {
@@ -293,7 +337,7 @@ pub fn look_daily(hub: &Arc<Hub>) {
                 prune(&hub);
             });
             if let Err(error) = looked.await {
-                tracing::warn!(error = %error, "the daily look at old threads failed");
+                tracing::warn!(error = format!("{error:#}"), "the daily look at old threads failed");
             }
         }
     });
@@ -333,6 +377,48 @@ mod tests {
             "createdAt": 0, "endedAt": now_ms() - days * DAY_MS, "thread": THREAD, "source": {"kind": "user"}}]);
         hub.store.kv_set("work.b1", &task.to_string()).expect("a box");
         hub
+    }
+
+    /// A plan whose turn ended long ago with no work started from it: `started` names the work, if any.
+    fn ended_plan(started: &[&str]) -> Arc<Hub> {
+        let hub = ended_thread(10);
+        let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+        box_[0]["kind"] = "plan".into();
+        box_[0]["started"] = json!(started);
+        hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+        hub
+    }
+
+    #[test]
+    fn a_plan_not_started_yet_stays_open_in_the_box_not_done() {
+        let hub = ended_plan(&[]);
+        super::super::age(&hub, "b1");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 1, "an open plan stays in the box");
+        let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!((row["kind"].as_str(), row["planOpen"].as_bool()), (Some("plan"), Some(true)), "listed as open");
+    }
+
+    #[test]
+    fn a_plan_whose_start_card_waits_needs_you_and_is_not_marked_open() {
+        let hub = ended_plan(&[]);
+        let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+        box_[0]["startCard"] = "c1".into();
+        hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+        let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!(
+            (row["status"].as_str(), row.get("planOpen")),
+            (Some("needsYou"), None),
+            "listed once, as needing you"
+        );
+    }
+
+    #[test]
+    fn a_plan_work_started_from_ends_like_a_thread() {
+        let hub = ended_plan(&["w1"]);
+        super::super::age(&hub, "b1");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 0, "a plan that became work is a record, archived as usual");
     }
 
     #[test]
@@ -402,21 +488,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn old_threads_stay_for_good_unless_the_user_picks_days() {
-        let hub = ended_thread(40);
+    async fn old_threads_go_after_thirty_days_unless_the_user_picks_otherwise() {
+        let hub = ended_thread(20);
         super::super::age(&hub, "b1");
         prune(&hub);
-        assert_eq!(keep_days(&hub.store), 0);
-        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_ok(), "kept for good by default");
+        assert_eq!(keep_days(&hub.store), 30, "30 days when the user never chose");
+        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_ok(), "20 days is within the default");
         assert!(set_keep_days(&hub, 3).is_err() && set_keep_days(&hub, 4000).is_err(), "a week to ten years");
-        set_keep_days(&hub, 60).expect("set");
-        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_ok(), "40 days is within 60");
-        set_keep_days(&hub, 30).expect("set");
+        set_keep_days(&hub, 7).expect("set");
         assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "gone");
         assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 0, "with its transcript");
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
-        set_keep_days(&hub, 0).expect("forever again");
-        assert_eq!(keep_days(&hub.store), 0);
+    }
+
+    /// Whether each `threads_deleted` event `hub` queued so far came from the default.
+    fn deleted_by_default(hub: &Hub) -> Vec<Value> {
+        let sent = analytics::tests::drained(hub);
+        sent.into_iter()
+            .filter(|e| e["event"] == "threads_deleted")
+            .map(|e| e["properties"]["default"].clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_never_chose_deletes_threads_past_thirty_days() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        prune(&hub);
+        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "40 days is past the default");
+        assert_eq!(deleted_by_default(&hub), [json!(true)]);
+    }
+
+    #[tokio::test]
+    async fn a_chosen_thirty_days_deletes_at_once_and_says_it_was_chosen() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        set_keep_days(&hub, 30).expect("set");
+        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "no wait for a choice");
+        assert_eq!(deleted_by_default(&hub), [json!(false)]);
+    }
+
+    #[tokio::test]
+    async fn keep_forever_is_a_choice_the_default_never_overrides() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        set_keep_days(&hub, 0).expect("forever");
+        assert_eq!((keep_days(&hub.store), chosen_days(&hub.store)), (0, Some(0)), "stored, not the default");
+        prune(&hub);
+        assert!(super::super::entries(&hub, "b1", THREAD, 500).is_ok(), "kept for good");
+        set_keep_days(&hub, 30).expect("set");
+        assert_eq!(chosen_days(&hub.store), Some(30), "picking the default is a choice too");
     }
 
     #[tokio::test]

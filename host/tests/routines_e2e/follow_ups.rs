@@ -98,22 +98,25 @@ async fn a_follow_up_with_nothing_to_say_is_silent_and_one_set_in_its_turn_conti
 }
 
 #[tokio::test]
-async fn a_follow_up_is_refused_in_a_room_and_taken_in_the_bots_own_chat() {
+async fn a_follow_up_set_in_a_group_is_told_there_not_in_the_bots_own_chat() {
     let host = Host::start().await;
     let member = host.stable_bot("member").await;
     let room = host.call("createBot", json!({"name":"Room","kind":"group","members":[member]})).await["bot"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    // The room would see neither the line nor the later turn: the member's reply thread there has no follow_up.
+    // The member's chat in the group has follow_up too: the line goes to the room, where the follow-up comes back.
     host.send(&room, "FOLLOW_UP_HERE[Check CI]").await;
-    host.wait_event("member", "follow_up_refused", "only in your own chat").await;
-    assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"], json!([]));
-
-    host.send(&member, "FOLLOW_UP_HERE[Check CI]").await;
     host.wait_event("member", "follow_up_set", "Check CI").await;
-    assert!(notices(&entries(&host, &member).await).contains(&"Follow-up in 30 minutes: Check CI"));
-    assert!(notices(&entries(&host, &room).await).iter().all(|text| !text.starts_with("Follow-up")));
+    assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"].as_array().map(Vec::len), Some(1));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !notices(&entries(&host, &room).await).contains(&"Follow-up in 30 minutes: Check CI") {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the room hears the follow-up was set");
+    assert!(notices(&entries(&host, &member).await).iter().all(|text| !text.starts_with("Follow-up")));
 }
 
 #[tokio::test]

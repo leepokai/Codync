@@ -32,6 +32,14 @@
 .thread-group-rows .thread-row {
   padding-left: 30px;
 }
+/* A group's plan threads, first and apart above its other threads under a small Plans label (ThreadsPage's groupRows). */
+.thread-plans {
+  margin-bottom: 6px;
+}
+.thread-plans-label {
+  display: block;
+  padding: 2px 10px 2px 30px;
+}
 /* A bot's group: a `+` beside its heading shows while the heading is hovered or has the keyboard. */
 .thread-section-heading {
   padding-right: 4px;

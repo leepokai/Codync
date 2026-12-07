@@ -36,6 +36,7 @@ import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from 
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
 import { resolvedLanguage } from '../shared/l10n'
+import { isWebLink } from '../shared/links'
 
 /** macOS's user-facing computer name, else the host name. */
 function computerName() {
@@ -48,6 +49,10 @@ function computerName() {
   }
   return hostname()
 }
+
+// Remote screen and voice calls offer hybrid ML-KEM over DTLS 1.3, as the phones and the screen helper do. Pinned here
+// instead of left to Chromium's default, so an Electron upgrade can't quietly turn it off.
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-EnableDtlsPqc/Enabled/')
 
 // UI checks drive the renderer over the DevTools protocol (development builds only).
 if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
@@ -169,7 +174,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
   ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (/^(https?|mailto|x-apple\.systempreferences):/.test(url)) void shell.openExternal(url)
+    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
@@ -262,7 +267,7 @@ if (yieldsToInstall()) {
     if (isMac && !app.isPackaged) app.dock?.setIcon(join(__dirname, '../../resources/icon.png'))
     applyDockVisibility()
     updateLoginItem()
-    const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, changed: () => tray.hostChanged() })
+    const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
     const tray = new Tray({ openChat, openPairing, send, host, updates, island })
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
@@ -277,7 +282,7 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows(), () => track(host, { event: 'ssh_step_after_disconnect' }))
+    registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))

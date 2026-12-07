@@ -27,6 +27,7 @@ export type Screen =
   | 'artifact'
   | 'remote_screen'
   | 'thread'
+  | 'thread_usage'
   | 'all_work'
   | 'workflows'
   | 'workflow'
@@ -34,7 +35,7 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
-export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request'
+export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
 
 /** What was done in the full-size picture viewer. */
 export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
@@ -42,6 +43,8 @@ export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
 export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
+/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
@@ -72,6 +75,8 @@ export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
   | { event: 'composer_pageup_scrolled_chat' }
+  /** A draft came back without `files` of its files (0: none of the kept files could be read). */
+  | { event: 'draft_files_restore_failed'; files: number }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
@@ -97,6 +102,12 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
+  | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  | { event: 'group_task_opened'; found: boolean }
+  /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
+  | { event: 'plan_notice_opened'; panel: boolean }
+  | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
@@ -104,11 +115,17 @@ export type AnalyticsEvent =
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }
+  /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */
+  | { event: 'computer_heading_tapped'; target: 'reconnect' }
+  | { event: 'memory_both_on_answered'; confirmed: boolean }
+  /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
+  | { event: 'ssh_connect_problem'; problem: SSHProblem }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }
   | { event: 'cloud_key_saved'; outcome: 'saved' | 'refused' | 'failed'; provider: string }
   | { event: 'cloud_computer_created'; outcome: 'created' | 'refused' | 'failed'; provider: string }
+  | { event: 'cloud_computer_imported'; outcome: 'imported' | 'refused' | 'failed'; provider: string }
   | { event: 'cloud_offer_opened'; provider: string }
   | { event: 'cloud_computer_renamed'; outcome: 'renamed' | 'failed' }
   | { event: 'cloud_computer_deleted'; outcome: 'deleted' | 'refused' | 'failed'; provider: string }
@@ -117,19 +134,37 @@ export type AnalyticsEvent =
   | { event: 'kofi_invite_shown'; ask: number }
   | { event: 'kofi_invite_answered'; ask: number; opened: boolean }
   | { event: 'whats_new_shown' }
+  /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
+  | { event: 'island_composition_reset' }
+  /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
+  | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }
+  /** A plan thread's plan shown in its panel tab: the version shown. */
+  | { event: 'plan_viewed'; version: number }
+  /** A plan thread's `v<n>` button or `Plan saved` row, in that thread's tab of a bot's panel: its plan opened as a tab
+   * beside it, or `no_tab` when the panel had no tab for it (it showed the empty chooser before 2.59.0). */
+  | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
+  | { event: 'markdown_marker_shown' }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
+  /** The Bots list's Hidden section was unfolded (`open`) or folded. */
+  | { event: 'hidden_section_toggled'; open: boolean }
+  /** A hidden bot was shown again from its row's menu in the Hidden section. */
+  | { event: 'bot_unhidden'; source: 'list' }
   | { event: 'desktop_notifications_set'; on: boolean }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
+  /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
+  | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
+  | { event: 'channel_version_refused'; needs: 'host' | 'app' }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

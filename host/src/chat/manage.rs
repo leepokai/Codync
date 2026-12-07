@@ -10,7 +10,7 @@ use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, appr
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
-use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane};
+use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -19,11 +19,6 @@ use tokio::time::Instant;
 
 mod writes;
 pub use writes::Writes;
-
-const MAX_ROUTINES: usize = 20;
-/// Most bots created by bots at once: each manages the team too, so a manager (or a routine it wrote) can't multiply
-/// them without end.
-const MAX_CREATED: usize = 20;
 
 pub const INSTRUCTIONS: &str = "You manage the user's team of Codync bots. list_team shows every bot's setup and \
 routines, yours and hidden bots included. create_bot adds a bot, which can manage the team too; update_bot changes a \
@@ -66,25 +61,7 @@ pub fn arguments() -> &'static BTreeSet<String> {
 
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
 /// list), `catalog` (its model list didn't load) or `denied` (the approval card wasn't allowed in time).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub(crate) fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {
     let mut setup = json!({
@@ -92,10 +69,10 @@ pub fn tools() -> Value {
         "instructions": {"type": "string", "description": format!("Standing instructions: what the bot is for and rules that always apply, at most {MAX_INSTRUCTIONS_CHARS} characters. When the user approves your changes, their card shows at most {MAX_CARD_DETAIL} characters of the whole change, routines included.")},
         "model": {"type": "string", "description": "The agent's model id, as list_team shows bots using it; empty for the agent's default."},
         "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's settings by id, as list_team shows them (Claude's effort, Codex's reasoning_effort…), each one of the values the agent lists for that model. Replaces them all; empty for the model's defaults."},
-        "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string"}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); each a different agent, not the bot's own. Replaces the list; empty removes it."},
+        "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string"}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); an agent comes again, the bot's own included, only on another model. Replaces the list; empty removes it."},
         "avatarColor": {"type": "string", "enum": AVATAR_COLORS},
         "avatarShape": {"type": "string", "enum": AVATAR_SHAPES},
-        "routines": {"type": "array", "items": {"type": "object"}, "description": format!("Up to {MAX_ROUTINES} routines to save for the bot, each as save_routine takes it (name, instruction, triggers, optionally enabled and timeoutSeconds). One with an id from list_team replaces that routine.")},
+        "routines": {"type": "array", "items": {"type": "object"}, "description": "Routines to save for the bot, each as save_routine takes it (name, instruction, triggers, optionally enabled and timeoutSeconds). One with an id from list_team replaces that routine."},
     });
     let mut create = setup.clone();
     create["agent"] = json!({"type": "string", "description": "The agent that runs it (claude, codex…), as list_team shows; leave out for this computer's default."});
@@ -160,13 +137,38 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
     }
 }
 
-/// Refuses another bot once bots created [`MAX_CREATED`].
-fn check_created(store: &crate::store::Store) -> Result<()> {
-    let made = store.bots()?.iter().filter(|b| !b.deleted && b.config.created_by.is_some()).count();
-    if made >= MAX_CREATED {
-        bail!(
-            "bots already created {MAX_CREATED} of the user's bots: ask the user to delete some or to create this one"
-        );
+/// Refuses another bot of `manager`'s once it, or a bot up its `createdBy` line, has as many bots under it (the bots it
+/// made, the bots those made, and so on) as its `limits.createdBots` allows (off by default). A bot's bots manage the
+/// team too, so a limit bounds the whole tree under it, not only the bots it made itself.
+fn check_created(store: &crate::store::Store, manager: &BotConfig) -> Result<()> {
+    let rows = store.bots()?;
+    let live: std::collections::HashMap<&str, &BotConfig> =
+        rows.iter().filter(|b| !b.deleted).map(|b| (b.config.id.as_str(), &b.config)).collect();
+    // The makers above `id`, nearest first; a `createdBy` loop ends after every bot has been passed once.
+    let makers = |id: &str| {
+        let mut line = vec![];
+        let mut at = live.get(id).and_then(|c| c.created_by.as_deref());
+        while let Some(maker) = at.filter(|_| line.len() < live.len()) {
+            line.push(maker);
+            at = live.get(maker).and_then(|c| c.created_by.as_deref());
+        }
+        line
+    };
+    let mut above = vec![manager];
+    above.extend(makers(&manager.id).into_iter().filter_map(|id| live.get(id).copied()));
+    for bot in above {
+        let Some(max) = bot.limits.count(LimitKey::CreatedBots) else { continue };
+        let made = live.keys().filter(|id| makers(id).contains(&bot.id.as_str())).count();
+        if made >= max {
+            let under = if bot.id == manager.id { "you".to_owned() } else { bot.name.clone() };
+            return Err(Refused::error(
+                "limit",
+                format!(
+                    "{max} bots were already created under {under} (its bots and theirs), the limit the user set: \
+                     ask the user to delete some or to create this one"
+                ),
+            ));
+        }
     }
     Ok(())
 }
@@ -174,7 +176,7 @@ fn check_created(store: &crate::store::Store) -> Result<()> {
 async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let source = &manager.bot;
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
-    check_created(&hub.store)?;
+    check_created(&hub.store, &manager.bot)?;
     let mut fields = setup_patch(args, &[])?;
     if !fields.contains_key("name") {
         bail!("name is required");
@@ -194,7 +196,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         }
         fields.insert("cwd".into(), folder.into());
     }
-    let (routines, lines) = routines(hub, "", args)?;
+    let (routines, lines) = routines(hub, "", args, &manager.bot)?;
     // A bot's bots act as freely as it does, no more: they manage the team too, in its mode, and they reach only the
     // connectors and skills it does.
     fields.insert("mode".into(), json!(source.mode));
@@ -225,12 +227,12 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let (created, saved) = {
-        let (hub, bot) = (hub.clone(), source.id.clone());
+        let (hub, bot, manager) = (hub.clone(), source.id.clone(), manager.bot.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let created = hub.create_bot_if(cfg, || {
                 writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
-                check_created(&hub.store)
+                check_created(&hub.store, &manager)
             })?;
             let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
             let saved = save_routines(&hub, &id, &routines);
@@ -254,7 +256,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     if !args["hidden"].is_null() {
         fields.insert("hidden".into(), args["hidden"].as_bool().context("hidden must be true or false")?.into());
     }
-    let (routines, lines) = routines(hub, &id, args)?;
+    let (routines, lines) = routines(hub, &id, args, &manager.bot)?;
     if fields.is_empty() && routines.is_empty() {
         bail!("nothing to change");
     }
@@ -404,12 +406,18 @@ async fn check_model_options(
 
 /// `routines` for `bot` (empty for a new one), checked the way `save_routine` checks them, with a line for each on the
 /// approval card.
-fn routines(hub: &Hub, bot: &str, args: &Value) -> Result<(Vec<Value>, Vec<String>)> {
+fn routines(hub: &Hub, bot: &str, args: &Value, manager: &BotConfig) -> Result<(Vec<Value>, Vec<String>)> {
     let list = match &args["routines"] {
         Value::Null => return Ok((vec![], vec![])),
-        Value::Array(list) if list.len() <= MAX_ROUTINES => list.clone(),
-        _ => bail!("routines must be a list of at most {MAX_ROUTINES}"),
+        Value::Array(list) => list.clone(),
+        _ => bail!("routines must be a list"),
     };
+    if let Some(max) = manager.limits.count(LimitKey::CreatedRoutines).filter(|max| list.len() > *max) {
+        return Err(Refused::error(
+            "limit",
+            format!("at most {max} routines at once, the limit the user set in your settings"),
+        ));
+    }
     let lines = list
         .iter()
         .map(|r| {

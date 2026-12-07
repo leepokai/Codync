@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Button, IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredMenu, type MenuItem } from '../../components/Overlay'
+import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'

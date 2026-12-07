@@ -1,0 +1,144 @@
+# Plan threads on the phones (docs/plans/plan-threads.md): a plan the user opened lists on the Threads tab with its group
+# (grouped by bot: under its bot, above its other threads under a small Plans label);
+# its page says `Planning · read only` (a tap explains what holds the agent: the test agent works on a throwaway copy),
+# has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
+# working makes a working thread, which the plan links (`Working · …`) and which links back (`From plan · … · v1`).
+# In the bot's chat, + → Plan fills in `/plan `, and the `Planning · …` notice the host answers with opens the new plan
+# thread, the chat's messages it opened with folded as "From the chat". The phone must already be signed in and paired
+# with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose
+# clearState undoes that; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags plans \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - plans
+onFlowComplete:
+  - runScript:
+      file: plan-thread.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: plan-thread.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+# Its start card is open, so it needs the user: under Needs you first.
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.bot.topic}.*"
+    timeout: 20000
+- assertVisible: "Needs you.*"
+- tapOn: ".*${output.bot.topic}.*"
+# Read only, and why: the test agent is none Codync checked, so it plans on a throwaway copy of the folder.
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
+- tapOn: "Planning · read only"
+- assertVisible: "This agent can't be held read only, so it works on a throwaway copy of the folder.*"
+- tapOn: "OK"
+# The plan in the bar opens the latest version, rendered.
+- tapOn: "Plan"
+- extendedWaitUntil:
+    visible: "Fix the login"
+    timeout: 10000
+- assertVisible: ".*Read the form.*"
+- takeScreenshot: plan-sheet
+- tapOn: "Close"
+# A row says the plan was saved; the start card is the chat's decision card, in the plan thread.
+- assertVisible: "Plan saved · v1 · Fix the login"
+- assertVisible: "Not yet"
+- tapOn: "Start working"
+- extendedWaitUntil:
+    visible: "Working · Fix the login"
+    timeout: 20000
+- takeScreenshot: plan-thread
+- tapOn: "Working · Fix the login"
+- extendedWaitUntil:
+    visible: "From plan · ${output.bot.topic} · v1"
+    timeout: 10000
+# Back from the working thread lands on the plan it opened from, and Back again on the Threads list.
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: ".*${output.bot.topic}.*"
+    timeout: 10000
+- assertNotVisible: "Planning · read only"
+# Outside a group (here Recent), the plan says so on its row (its clipboard, labelled Plan): on iOS in the row's one
+# label, on Android in the row's description beside its title.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: ".*Plan, ${output.bot.topic}.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Plan(, .*)?"
+# Grouped by bot, the plan is under its bot, above its working thread under the bot's small Plans label; then back to
+# the default grouping, by folder.
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Group by bot"
+- runFlow:
+    when:
+      visible: "Group by folder"
+    file: subflows/close-menu.yaml
+- extendedWaitUntil:
+    visible: "Plans"
+    timeout: 10000
+- assertVisible: ".*${output.bot.topic}.*"
+- assertVisible: ".*Fix the login.*"
+# Under the Plans label its row has no mark of its own.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: ".*Plan, ${output.bot.topic}.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: "Plan(, .*)?"
+- takeScreenshot: plans-under-their-bot
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Group by folder"
+- runFlow:
+    when:
+      visible: "Group by bot"
+    file: subflows/close-menu.yaml
+# In the bot's chat: + → Plan fills in `/plan `, and the notice opens the plan thread it opened.
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- tapOn: "Add files"
+- tapOn: "Plan"
+- inputText: "Tidy the docs PLAN:save"
+- tapOn: "/plan Tidy the docs PLAN:save"
+- waitForAnimationToEnd
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Planning · Tidy the docs PLAN:save"
+    timeout: 20000
+- tapOn: "Planning · Tidy the docs PLAN:save"
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
+- assertVisible: "From the chat"
+- takeScreenshot: plan-from-chat

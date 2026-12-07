@@ -2,12 +2,13 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, startedByLine, isLive, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, groupLine, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Sheet } from '../../components/Overlay'
-import { HStack, VStack } from '../../components/Stack'
+import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
@@ -15,6 +16,7 @@ import { useScreenViewed } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { BotTemplateView } from '../bots/BotTemplateView'
+import { InThread } from './CommandText'
 import { ArtifactView } from '../library/ArtifactView'
 import { WindowBarSlots } from '../WindowBar'
 import { closeView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
@@ -22,7 +24,7 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { SideChat } from './ChatView'
-import { DetailsPanel } from './DetailsPanel'
+import { DetailsPanel, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -35,6 +37,9 @@ import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
 import { StopWorkDialog } from './WorkDialogs'
+import { useDoubleEsc } from './double-esc'
+import { canRewind, rewindable } from '@shared/rewind'
+import { RewindDialog, type RewindTarget } from './RewindDialog'
 import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
 import { WorkingTransition } from './WorkingTransition'
@@ -42,7 +47,12 @@ import { WhereCopy } from './WorkWhere'
 import { UsageRing } from './UsageRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
-import { Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
+import { Folded, Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
+import { PLAN_VIEW, PlanPanel } from './PlanPanel'
+import { PlanLines } from './PlanLines'
+import { PlanNotice } from './PlanNotice'
+import { OpenThread } from '../NavRail'
+import { Icon } from '../../components/Icon'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
@@ -52,6 +62,8 @@ import './details-panel.css'
 /** What the panel of a thread without a bot can show: a web page and a terminal in its folder (a bot's thread shows its
  * bot's whole panel). */
 const THREAD_VIEWS = PANEL_VIEWS.filter((v) => v.id === 'browser' || v.id === 'terminal')
+/** A plan thread without a bot's panel: its plan too. */
+const PLAN_THREAD_VIEWS = [PLAN_VIEW, ...THREAD_VIEWS]
 const NEW_PANE: Pane = { tabs: [], shown: null }
 
 /**
@@ -61,6 +73,9 @@ const NEW_PANE: Pane = { tabs: [], shown: null }
  * row. Its title, status and the panel's toggle are in the window's bar (as a tab of a bot's panel, with no bar, the
  * status sits on top and the tab names it); the panel beside it is its bot's own (Details, Computer, Library, Memory, Settings, Browser, Terminal in the thread's
  * folder, Side chat with the bot, its other threads), a thread without a bot's a Browser and a Terminal; what the panel shows in the chat opens the bot's chat; where it works sits over the box. A routine's run or another bot's request says it is read only.
+ * A plan thread (`plans.ts`) also has its plan: a Plan tab of the panel, opened beside it once a plan exists, which the
+ * header's `v3` button and each `Plan saved` row open; its read-only line and links sit under the title (`PlanLines`),
+ * and its start card is the chat's choice card, answered here.
  */
 export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; openChat: () => void }) {
   const tr = useTr()
@@ -77,8 +92,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: task.activity, startedAt: task.startedAt ?? undefined }),
-    [bot, task.status, task.activity, task.startedAt],
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.startedAt ?? undefined }),
+    [bot, task.status, task.activity, task.phase, task.awaiting, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
@@ -102,11 +117,42 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
   useReading(store, threadId, !covered)
   const [stopping, setStopping] = useState(false)
+  const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
+  const threadDraftKey = `${bot.id}/thread/${task.id}`
+  // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
+  const rewinds = task.talk && !store.mismatch && canRewind(store.hostVersion?.version)
+  // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
+  useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   useDockHeight(root, dock)
   const readOnly = readOnlyReason(task)
+  const plan = isPlan(task)
+  // The plan's version the Plan tab shows: null for the latest.
+  const [planVersion, setPlanVersion] = useState<number | null>(null)
+  // Shown as a tab of a bot's panel, the thread opens its plan as a tab of that panel, which has no Plan view of its own.
+  const openPanelPlan = useContext(OpenPanelPlan)
+  const openPlan = (version: number | null) => {
+    if (openPanelPlan) {
+      openPanelPlan(task.id, version)
+      return
+    }
+    setPlanVersion(version)
+    setPanelOpen(true)
+    if (bot.plain) setPane((p) => showView([p], PLAN_VIEW.id)[0] ?? p)
+    else showPanelView('plan')
+  }
+  // Once a plan exists the panel opens on it beside the thread, once each time the thread is shown in the window.
+  const planShown = useRef(false)
+  const hasPlan = plan && !!task.planDoc && bar.end !== null
+  useEffect(() => {
+    if (!hasPlan || planShown.current) return
+    planShown.current = true
+    openPlan(null)
+  }, [hasPlan])
+  const openThread = useContext(OpenThread)
+  const openTask = openThread ? (taskId: string) => openThread({ computerId: store.computer.id, botId: bot.id }, taskId) : undefined
   // An artifact opens over the conversation, so the panel stops covering it.
   const openArtifact = (id: string) => {
     setArtifactId(id)
@@ -125,10 +171,20 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <div className="chat-row group-start"><Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{e.data.text ?? ''}</Text></div>
+    if (e.data.planDoc) {
+      const version = e.data.planDoc.version
+      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+    }
+    if (e.data.planWork?.length) {
+      const [first] = e.data.planWork
+      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first && openTask ? () => openTask(first) : undefined} /></div>
+    }
     if (e.kind === 'user') {
       return (
         <VStack align="flex-end" gap={4} className={cls}>
-          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} /></div></div>
+          {/* A plan opened from the chat: the chat's messages it opened with, folded above its topic. */}
+          {e.data.planContext ? <div className="work-thread-from-chat"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -138,22 +194,34 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
-  const status = (
-    <HStack as="span" gap={6} className="window-bar-status">
-      <WorkDot mark={WORK_MARK[task.status]} />
-      <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
-      {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
-      {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
-      {pr ? <PullChip pr={pr} /> : null}
-      {task.plan ? <UsageRing plan={task.plan} context={task.context} /> : null}
-    </HStack>
-  )
+  const fromGroup = groupLine(task, tr)
+  // What the thread is (its state, since when, who started it) leads; what a click reaches (its pull request, the plan
+  // usage ring, the plan) ends the row, as at the phones' top right.
+  const lead = <>
+    <WorkDot mark={WORK_MARK[task.status]} />
+    <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
+    {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
+    {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
+    {fromGroup ? <Text size="caption" tone="tertiary">{fromGroup}</Text> : null}
+  </>
+  const trail = <>
+    {pr ? <PullChip pr={pr} /> : null}
+    {task.plan ? <UsageRing bot={bot} task={task} plan={task.plan} /> : null}
+    {plan && task.planDoc ? (
+      <button className="thread-option" title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
+        <Icon name="doc.text" size={11} />
+        <Text size="caption" tone="secondary" tabular>{`v${task.planDoc.version}`}</Text>
+      </button>
+    ) : null}
+  </>
+  const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation" ref={root} inert={covered}>
         <div className="top-chrome">
-          <div className="top-fade" />
+          <div className="scroll-edge top top-fade" />
           {bar.title ? createPortal(<>
             <div className="title-pill" title={task.title}>
               <HStack as="span" gap={7} className="thread-title">
@@ -161,8 +229,15 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                 <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
               </HStack>
             </div>
-            {status}
-          </>, bar.title) : <div className="thread-chat-status">{status}</div>}
+            <HStack as="span" gap={6} className="window-bar-status">{lead}{trail}</HStack>
+          </>, bar.title) : (
+            <HStack gap={6} className="thread-chat-status">
+              {lead}
+              <Spacer />
+              {trail}
+            </HStack>
+          )}
+          <PlanLines task={task} work={bot.work} open={openTask} />
           {/* The bot's chat's buttons, in its order; a thread without a bot has no template and one pane, so only Maximize. */}
           {bar.end ? createPortal(<PanelBarButtons
             open={panelOpen}
@@ -185,7 +260,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           </>}
         />
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />
@@ -194,7 +269,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: `${bot.id}/thread/${task.id}`,
+                    draftKey: threadDraftKey,
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
@@ -223,9 +298,9 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane
             pane={pane}
-            views={[...THREAD_VIEWS, ...multiTabViews(pane.tabs, THREAD_VIEWS, tr)]}
+            views={[...(plan ? PLAN_THREAD_VIEWS : THREAD_VIEWS), ...multiTabViews(pane.tabs, THREAD_VIEWS, tr)]}
             first
-            flush={pane.shown !== null}
+            flush={pane.shown !== null && pane.shown !== PLAN_VIEW.id}
             show={(id) => setPane((p) => showView([p], id)[0] ?? p)}
             close={(id) => {
               closeTerminal(store.client, id)
@@ -233,7 +308,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
             }}
             choose={() => setPane((p) => ({ ...p, shown: null }))}
           >
-            {pane.shown ? <MultiTab bot={bot} thread={threadId} tab={pane.shown} /> : null}
+            {pane.shown === PLAN_VIEW.id ? planPanel : pane.shown ? <MultiTab bot={bot} thread={threadId} tab={pane.shown} /> : null}
           </PanelPane>
         </div></div></div> : (
           <DetailsPanel
@@ -242,6 +317,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
             docked={bar.end !== null}
             thread={task}
             sideChat={<SideChat botId={bot.id} openArtifact={openArtifact} />}
+            plan={plan ? planPanel : undefined}
             editGroup={() => {}}
             openArtifact={openArtifact}
             openCard={openChat}
@@ -254,6 +330,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
+    </InThread.Provider>
   )
 }

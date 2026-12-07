@@ -58,7 +58,7 @@ pub async fn refresh_loop() {
         match fetch().await {
             Ok(v) => {
                 if let Err(error) = tokio::fs::write(cache_file(), v.to_string()).await {
-                    tracing::warn!(%error, "couldn't cache the ACP registry");
+                    tracing::warn!(error = format!("{error:#}"), "couldn't cache the ACP registry");
                 }
                 *CACHE.locked() = Some(v);
             }
@@ -353,23 +353,15 @@ async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &im
         bail!("refusing a non-HTTPS download for {id}");
     }
     progress(&format!("Downloading {}…", agent["name"].as_str().unwrap_or(id)));
-    let bytes = (super::setup::get().http)()
-        .get(url)
-        .timeout(Duration::from_mins(10))
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await
-        .with_context(|| format!("downloading {id}"))?;
+    let file_name = asset_name(url);
+    let bytes =
+        download(url, Duration::from_mins(10)).await.with_context(|| format!("downloading {file_name} for {id}"))?;
     if let Some(want) = target["sha256"].as_str()
         && !sha256_hex(&bytes).eq_ignore_ascii_case(want)
     {
         bail!("download checksum mismatch for {id}");
     }
     progress("Installing…");
-    let file_name =
-        url.rsplit('/').next().and_then(|f| f.split('?').next()).and_then(safe_component).unwrap_or("download");
     let (dir2, file_name, cmd) = (dir.clone(), file_name.to_owned(), cmd.to_owned());
     tokio::task::spawn_blocking(move || -> Result<()> {
         let _ = std::fs::remove_dir_all(&dir2);
@@ -386,8 +378,22 @@ async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &im
     Ok(dir)
 }
 
-/// The builds this host run has started agents from. One may still run: claude-agent-acp opens each new session with
-/// the `claude` beside it (#500), so its folder stays until the host restarts and a later update removes it.
+/// The file name at the end of `url`, without its query.
+fn asset_name(url: &str) -> &str {
+    url.rsplit('/').next().and_then(|f| f.split('?').next()).and_then(safe_component).unwrap_or("download")
+}
+
+/// GETs `url` whole. Errors leave the URL out: a release asset redirects to a signed, temporary URL, and the error is
+/// shown in the chat (#783).
+async fn download(url: &str, timeout: Duration) -> Result<Vec<u8>> {
+    async { (super::setup::get().http)().get(url).timeout(timeout).send().await?.error_for_status()?.bytes().await }
+        .await
+        .map(Vec::from)
+        .map_err(|e: reqwest::Error| e.without_url().into())
+}
+
+/// The builds this host run has started agents from. One may still run, and an adapter can open each new session with
+/// a CLI shipped beside it (#500), so its folder stays until the host restarts and a later update removes it.
 // ponytail: grows by one build per update while the host runs; count live processes per folder if disk use hurts.
 static STARTED_FROM: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
@@ -484,7 +490,7 @@ mod tests {
         assert!(root.join("1.1.0").exists());
     }
 
-    /// #500: claude-agent-acp opens each new session with the `claude` beside it. Another start that installed the
+    /// #500: an adapter (then Claude's) opened each new session with the CLI beside it. Another start that installed the
     /// next build removed the folder a running bot's agent came from, and every new session of that bot (each
     /// routine run) failed with "The Claude CLI is missing" until the host restarted.
     #[tokio::test]
@@ -546,5 +552,29 @@ mod tests {
         assert!(contained("./dist-package/cursor-agent").is_some());
         assert!(contained("../../bin/sh").is_none());
         assert!(contained("/bin/sh").is_none());
+    }
+
+    /// #783: an agent download that breaks off (here: a body shorter than its `Content-Length`) is shown in the chat
+    /// as "Couldn't start the agent: {e:#}". GitHub release assets redirect to a signed, temporary URL; the error
+    /// must name the asset, not that URL with its query (signature, JWT).
+    #[tokio::test]
+    async fn a_broken_download_does_not_show_the_signed_url() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut request = [0u8; 4096];
+            let _ = socket.read(&mut request).await;
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nshort").await;
+        });
+        let url = format!("http://127.0.0.1:{port}/claude-agent-acp-darwin-arm64.zip?sig=SECRET&jwt=eyJTOKEN");
+        let error = download(&url, Duration::from_secs(10))
+            .await
+            .with_context(|| format!("downloading {} for claude-acp", asset_name(&url)))
+            .expect_err("the body breaks off");
+        let shown = format!("{error:#}");
+        assert!(shown.contains("downloading claude-agent-acp-darwin-arm64.zip for claude-acp"), "{shown}");
+        assert!(!shown.contains("SECRET") && !shown.contains("eyJTOKEN"), "the chat shows the signed URL: {shown}");
     }
 }

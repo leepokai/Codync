@@ -26,11 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -43,10 +45,11 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
 
 /**
  * A centered card over a dimmed screen with the actions and Cancel: the replacement for
- * `confirmationDialog` and `alert`. `field`: what the user types for the actions (an alert's text field).
+ * `confirmationDialog` and `alert`. `field`: what the user types for the actions (an alert's text field). [onCancel]
+ * runs when it closes without an action (Cancel, Back, or a tap on the dim), after [onDismiss].
  */
 @Composable fun CodyncDialog(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
-    cancel: String? = "Cancel", field: (@Composable () -> Unit)? = null, actions: () -> List<DialogAction>) {
+    cancel: String? = "Cancel", field: (@Composable () -> Unit)? = null, onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction>) {
     val shown = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(isPresented) }
     val focus = LocalFocusManager.current
@@ -57,10 +60,13 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
     if (!mounted) return
     val spokenTitle = tr(title)
     val dismiss by rememberUpdatedState(onDismiss)
-    BackHandler(isPresented && cancel != null) { dismiss() }
+    val cancelled by rememberUpdatedState(onCancel)
+    // Still on screen while it fades out: a second Cancel then runs nothing.
+    val cancelNow = { if (isPresented) { dismiss(); cancelled?.invoke() } }
+    BackHandler(isPresented && cancel != null) { cancelNow() }
     Overlay {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color.Black.copy(alpha = 0.35f))
-            .clickable(remember { MutableInteractionSource() }, null) { if (cancel != null) dismiss() }
+            .clickable(remember { MutableInteractionSource() }, null) { if (cancel != null) cancelNow() }
             .imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
                 .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }
@@ -72,23 +78,67 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
                     if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
                 }
                 field?.invoke()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DialogButtons(cancelFirst = cancel != null) {
+                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { cancelNow() }
                     for (action in actions()) DialogButton(if (action.verbatim) action.title else tr(action.title), action.destructive, prominent = true, enabled = action.enabled) {
                         // Still on screen while it fades out: a tap then (after Cancel or Back) runs nothing.
                         if (isPresented) { dismiss(); action.action() }
                     }
-                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { dismiss() }
                 }
             }
         }
     }
 }
 
+/**
+ * A dialog's answers in one row, Cancel first ([DialogRow.widths]); only when the labels don't fit side by side do
+ * they stack full width, the actions on top and Cancel ([cancelFirst], the first child) last.
+ */
+@Composable private fun DialogButtons(cancelFirst: Boolean, content: @Composable () -> Unit) =
+    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val widths = DialogRow.widths(measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }, width, gap)
+        if (widths != null) {
+            val placeables = measurables.zip(widths) { measurable, share -> measurable.measure(Constraints.fixedWidth(share)) }
+            layout(width, placeables.maxOfOrNull { it.height } ?: 0) {
+                var x = 0
+                for (placeable in placeables) { placeable.placeRelative(x, 0); x += placeable.width + gap }
+            }
+        } else {
+            val placeables = DialogRow.stackOrder(measurables.size, cancelFirst).map { measurables[it].measure(Constraints.fixedWidth(width)) }
+            layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1).coerceAtLeast(0)) {
+                var y = 0
+                for (placeable in placeables) { placeable.place(0, y); y += placeable.height + gap }
+            }
+        }
+    }
+
+/** Where a dialog's answers go, apart from Compose so it can be tested. */
+internal object DialogRow {
+    /**
+     * Each button's width in one row of [width]: equal shares when every label ([natural] widths) fits one, else each
+     * label's own width plus an equal part of what's left; null when they don't fit side by side.
+     */
+    fun widths(natural: List<Int>, width: Int, gap: Int): List<Int>? {
+        if (natural.isEmpty()) return null
+        val room = width - gap * (natural.size - 1)
+        val share = room / natural.size
+        if (natural.all { it <= share }) return List(natural.size) { share }
+        val left = room - natural.sum()
+        return if (left >= 0) natural.map { it + left / natural.size } else null
+    }
+
+    /** The order the buttons stack in: Cancel (the first, when there is one) moves to the bottom. */
+    fun stackOrder(count: Int, cancelFirst: Boolean): List<Int> =
+        if (cancelFirst && count > 0) (1 until count) + 0 else (0 until count).toList()
+}
+
 @Composable private fun DialogButton(title: String, destructive: Boolean, prominent: Boolean, enabled: Boolean = true, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     Box(Modifier.fillMaxWidth().pressScale(pressed).graphicsLayer { alpha = if (enabled) (if (pressed) 0.85f else 1f) else 0.4f }.clip(Capsule())
         .background(if (destructive) Palette.danger else if (prominent) Palette.accentFill else Palette.bubbleUser)
-        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Text(title, style = Type.body.medium, color = if (destructive) Color.White else if (prominent) Palette.onAccent else Palette.text)
     }
 }

@@ -4,11 +4,11 @@ import com.codync.android.core.CloudComputer
 import com.codync.android.core.CloudPlacement
 import com.codync.android.core.Computer
 import com.codync.android.core.ConnectionRoute
-import com.codync.android.core.HostError
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.Pairing
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.isTerminal
 import java.io.IOException
 
 // What the roster header, Computer management and the chat header say about the computer's link
@@ -44,7 +44,7 @@ internal val AppState.isWaking: Boolean get() = connection.waking
  * cloud computer, is waited out; a computer that's offline or turning this app away isn't. */
 internal fun cantWait(link: LinkState?): IOException? = when {
     link is LinkState.ComputerOffline && !link.waking -> IOException("The computer is offline.")
-    link is LinkState.Failed && link.status in listOf(403, 426) -> HostError(requireNotNull(link.status), link.message)
+    link is LinkState.Failed && link.isTerminal -> link.error
     else -> null
 }
 
@@ -59,6 +59,10 @@ internal val AppState.isAsleep: Boolean get() = connection is LinkState.Computer
 /** Can't be reached, and not because it's updating or asleep: a sleeping cloud computer is fine, messaging it wakes it. */
 internal val AppState.unreachable: Boolean get() =
     (connection is LinkState.ComputerOffline || connection is LinkState.Failed) && !isUpdating && cloud?.asleep != true && !isWaking
+
+/** Its heading offers Reconnect (iOS `BotStore.canReconnect`): unreachable, but not turned away (no access, or a version
+ * refusal), which a retry can't fix. */
+internal val AppState.canReconnect: Boolean get() = unreachable && !connection.unauthorized && (connection as? LinkState.Failed)?.refusal == null
 
 /** One short line for the computer's connection, next to its name (iOS `BotStore.statusText`). */
 internal fun statusText(state: AppState): String = if (state.isUpdating) "Updating…" else when (val link = state.connection) {

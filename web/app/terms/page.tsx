@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EMAIL, GITHUB } from "../links";
+import { canonical } from "../site";
 
-export const metadata: Metadata = { title: "Terms of Use", alternates: { canonical: "/terms" } };
+export const metadata: Metadata = { title: "Terms of Use", description: "The terms for using Codync, the free, open-source (Apache 2.0) app for messaging the AI agents on your own computer, and its free services.", ...canonical("/terms") };
 
 export default function Terms() {
   return (
@@ -37,7 +38,7 @@ export default function Terms() {
 
         <Section title="5. Codync Cloud (cloud computers)">
           <ul className="list-disc pl-5 space-y-2">
-            <li>Codync Cloud is a beta feature. It runs a computer for your bots in your own account with a cloud provider (Boat or InstaBox), billed by that provider under its own terms. Codync charges nothing for it.</li>
+            <li>Codync Cloud is a beta feature. It runs a computer for your bots in your own account with a cloud provider (Boat, InstaBox or E2B), billed by that provider under its own terms. Codync charges nothing for it.</li>
             <li>By saving a provider key, you let Codync use it to create, put to sleep, wake, back up and delete your cloud computers, and to install and update Codync on them.</li>
             <li>You are responsible for what you and your bots run there, and for following your provider&apos;s terms and acceptable use. Don&apos;t use a cloud computer for crypto mining, attacks on other systems, spam or anything unlawful.</li>
             <li>We may stop, suspend or change Codync Cloud, or a cloud computer that breaks these terms. The machines and their data stay in your provider account, where you can delete them.</li>

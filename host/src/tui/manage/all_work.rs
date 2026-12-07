@@ -1,10 +1,10 @@
-//! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task, in the roster's
-//! order, with its Threads rows and its numbered Event box rows under its name. The rows and their keys are the
-//! Details page's (`work.rs`).
+//! Every bot's work on one page (`E` from the roster): each bot that has a live or waiting task or an open plan, in the
+//! roster's order, with its live Plans rows, its Threads rows and its numbered Event box rows under its name. The rows
+//! and their keys are the Details page's (`work.rs`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::super::app::{App, Bot, Overlay, Sections, WorkTask};
+use super::super::app::{App, Bot, Overlay, Sections};
 use super::{DetailRow, Offers, WorkAct};
 
 /// The page of every bot's work.
@@ -33,19 +33,22 @@ impl AllWorkRow<'_> {
     }
 }
 
-/// Whether `bot` has a task a thread has or that waits for one: the bots the page lists.
+/// Whether `bot` has a task a thread has, one that waits for one, or a plan not started yet (`planOpen`, which the
+/// page shows as Planning): the bots the page lists.
 fn has_work(bot: &Bot) -> bool {
-    bot.work.iter().any(WorkTask::open)
+    bot.work.iter().any(|task| task.open() || task.plan_open)
 }
 
 impl AllWork {
-    /// The page top to bottom: each of `roster`'s bots with work, then its threads and what waits, numbered.
+    /// The page top to bottom: each of `roster`'s bots with work, then its live threads (plans among them) and what waits,
+    /// numbered.
     pub fn rows<'a>(roster: &[&'a Bot]) -> Vec<AllWorkRow<'a>> {
         let mut out = vec![];
         for &bot in roster.iter().filter(|b| has_work(b)) {
-            let Sections { threads, waiting, .. } = Sections::of(&bot.work);
+            let Sections { threads, outside, waiting, .. } = Sections::of(&bot.work);
             out.push(AllWorkRow::Bot(bot));
-            out.extend(threads.into_iter().map(|task| AllWorkRow::Task(bot, DetailRow::Thread(task))));
+            let live = threads.into_iter().chain(outside);
+            out.extend(live.map(|task| AllWorkRow::Task(bot, DetailRow::of(task))));
             let numbered = waiting.into_iter().enumerate();
             out.extend(numbered.map(|(i, task)| AllWorkRow::Task(bot, DetailRow::Waiting(i + 1, task))));
         }
@@ -60,7 +63,7 @@ impl AllWork {
 }
 
 impl App {
-    /// Whether any bot of the roster has a live or waiting task: while one does, `E` is offered.
+    /// Whether any bot of the roster has a live or waiting task or an open plan: while one does, `E` is offered.
     pub(in crate::tui) fn any_work(&self) -> bool {
         self.bots.values().any(|b| !b.hidden && has_work(b))
     }
@@ -74,7 +77,7 @@ impl App {
         }
     }
 
-    /// Nothing is live or waiting any more: the page of every bot's work closes.
+    /// Nothing is live, waiting or planning any more: the page of every bot's work closes.
     pub(in crate::tui) fn close_idle_work_page(&mut self) {
         if !self.any_work() {
             self.overlays.retain(|o| !matches!(o, Overlay::AllWork(_)));
@@ -118,7 +121,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Confirm, ConfirmAct, Focus, Msg, test_app};
+    use super::super::super::app::{Confirm, ConfirmAct, Msg, test_app};
     use super::super::work::tests::key;
     use super::*;
     use serde_json::{Value, json};
@@ -178,6 +181,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_bots_live_plans_list_with_its_threads_and_an_ended_one_is_left_out() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "w", "title": "w", "status": "working", "thread": "thread-w"},
+            {"id": "p", "title": "p", "status": "working", "thread": "thread-p", "kind": "plan"},
+            {"id": "e", "title": "e", "status": "done", "thread": "thread-e", "kind": "plan"},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        // A plan takes no seat: it follows the threads in the seats, as on the Details page's Threads.
+        assert_eq!(listed(&app), ["A", "w", "p"]);
+        let rows = AllWork::rows(&app.roster());
+        assert!(matches!(rows[2], AllWorkRow::Task(_, DetailRow::Plan(_))));
+    }
+
+    #[tokio::test]
+    async fn a_bot_whose_only_work_is_an_open_plan_lists_it_as_planning() {
+        let mut app = test_app();
+        let work = json!([
+            {"id": "o", "title": "o", "status": "done", "thread": "thread-o", "kind": "plan", "seat": false,
+                "planOpen": true},
+            {"id": "d", "title": "d", "status": "done", "thread": "thread-d"},
+        ]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        assert!(app.any_work(), "an open plan is work: `E` is offered");
+        assert_eq!(listed(&app), ["A", "o"], "the plan, not the ended task");
+        let rows = AllWork::rows(&app.roster());
+        let AllWorkRow::Task(_, DetailRow::Plan(task)) = &rows[1] else { panic!("a plan row") };
+        assert_eq!(task.line(), "Planning");
+
+        // Work started from it: the plan ended, and the page closes.
+        key(&mut app, 'E');
+        let work = json!([{"id": "o", "title": "o", "status": "done", "thread": "thread-o", "kind": "plan"}]);
+        let bot = json!({"id": "a", "name": "A", "position": 1, "work": work, "maxThreads": 1});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": bot})));
+        assert!(app.overlays.is_empty());
+    }
+
+    #[tokio::test]
     async fn the_rows_take_the_details_keys_and_a_heading_opens_its_bots_details() {
         let mut app = test_app();
         bot(&mut app, "a", 1, &[("a1", "working"), ("a3", "waiting"), ("a5", "waiting")]);
@@ -219,11 +262,9 @@ mod tests {
         assert_eq!(app.selected.as_deref(), Some("c"));
         app.on_key(KeyEvent::from(KeyCode::Esc));
         assert_eq!(on_row(&app), "c");
-        // What needs you leads to its bot's chat, where the card waits.
+        // What needs you opens its thread, of its own bot, where the card waits.
         key(&mut app, 'j');
-        app.selected = Some("a".into());
         enter(&mut app);
-        assert!(app.overlays.is_empty());
-        assert_eq!((app.selected.as_deref(), app.focus, app.chat_page), (Some("c"), Focus::Chat, true));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.bot == "c" && s.thread == "thread-c1"));
     }
 }

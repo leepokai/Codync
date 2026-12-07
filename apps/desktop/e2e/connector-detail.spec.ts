@@ -55,6 +55,7 @@ test('opening a connector connects nothing until Connect', async () => {
     const connect = sheet.getByRole('button', { name: 'Connect', exact: true })
     await expect(connect).toBeEnabled()
     // Long enough for the old sheet's install to have landed.
+    // eslint-disable-next-line no-restricted-syntax -- checks that no install happens: nothing to wait for.
     await page.waitForTimeout(3000)
     expect(await installedFrom(page, name), 'opening it installed nothing').toHaveLength(0)
 
@@ -91,6 +92,8 @@ test('Connect shows where it runs and its keys before connecting', async () => {
     await expect(sheet.getByText('Runs', { exact: true })).toHaveCount(0)
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(sheet.getByText('Runs', { exact: true })).toBeVisible()
+    // The first runnable choice leads: the local package where Docker is installed, so pick the hosted one by name.
+    await sheet.getByRole('button', { name: 'Hosted by GitHub', exact: true }).click()
     await expect(sheet.getByPlaceholder('Authorization', { exact: true })).toBeVisible()
     expect(await installedFrom(page, registryName)).toHaveLength(0)
   } finally {
@@ -128,6 +131,7 @@ test("a chat's connection request opens the connector's page, which connects onl
     const sheet = page.locator('.modal-content', { has: page.locator('.connector-detail') })
     await expect(sheet.getByRole('heading', { name: title })).toBeVisible()
     await expect(sheet.getByText('Not connected', { exact: true })).toBeVisible()
+    // eslint-disable-next-line no-restricted-syntax -- checks that opening it installs nothing: no state to wait for.
     await page.waitForTimeout(3000)
     expect(await installedFrom(page, registryName), 'opening it installed nothing').toHaveLength(0)
 

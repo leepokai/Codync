@@ -1,14 +1,16 @@
-//! The composer's `/` commands, all of them while the draft is just `/partial`: Fast mode runs here
-//! (`updateBot`); a skill fills in `/<id> `, which the host turns into "read this skill first"
-//! (`market::expand_command`). A group offers the same, over its members. A bot's own chat also lists its agent's
-//! commands (`agentCommands`), which fill in `/<name> ` and go to the agent as typed. A `/` later in the text
-//! (`slash_trigger`, the same rule as the desktop's and the phones') offers only the skills: the others work only
-//! at the start of a message.
+//! The composer's `/` commands, all of them while the draft is just `/partial`: Codync's built-in ones run here or
+//! fill in; a skill fills in `/<id> `, which the host turns into "read this skill first" (`market::expand_command`).
+//! A group offers its members' skills. A bot's own chat also lists its agent's commands (`agentCommands`), which fill
+//! in `/<name> ` and go to the agent as typed. A `/` later in the text (`slash_trigger`, the same rule as the desktop's
+//! and the phones') offers only the skills, Codync's and the agent's own the host can hand over by file (`skill`): the
+//! others work only at the start of a message. A command shows as a capsule (the chip style) where it acts
+//! (`capsule_pieces`; docs/design/visual-language.md, "Slash commands").
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
 use super::{After, App, Bot, Editor};
+use crate::agent::bot::CommandSource;
 use crate::analytics::reported::{ChipPlace, Reported};
 
 /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
@@ -16,21 +18,34 @@ const SIDE_SINCE: &str = "2.55.0";
 /// The first host that reads a `/<skill id>` later in a message, not only at its start.
 const MID_TEXT_SKILL_SINCE: &str = "2.57.1";
 
+/// The first host that draws `/new`'s *New session* divider: with an older one only ^k's confirmed one shows.
+const NEW_SESSION_SINCE: &str = "2.57.3";
+
+/// What `/new` says in the list, the same on every client.
+const NEW_SESSION_DETAIL: &str = "Start over with a fresh context; the messages above stay in the chat";
+
 /// What picking a command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlashAction {
-    Fast,
     DevServers,
     /// A read-only question answered from the chat so far (`chat::side`), filled in as `/side `.
     Side,
+    /// The bot's agent starts a new session (`newSession`), under the chat's *New session* divider.
+    NewSession,
+    /// A plan thread on a topic (`chat::work::plan`), filled in as `/plan `.
+    Plan,
     Skill,
-    /// One of the agent's own commands; `title` names the agent.
-    Agent,
+    /// One of the agent's own commands; `title` names the agent. `skill`: one of its skills the host hands over by
+    /// file, which counts later in the text too. `source`: where it comes from, which its row names.
+    Agent {
+        skill: bool,
+        source: CommandSource,
+    },
 }
 
-/// A skill's `/<id>` leading the draft: one piece the caret stays off and Backspace takes whole.
-pub struct Chip<'a> {
-    /// `/<id>`, the chip.
+/// A command's `/<name>` leading the draft: one piece the caret stays off and Backspace takes whole.
+pub struct LeadingCapsule<'a> {
+    /// `/<name>`, the capsule.
     pub head: &'a str,
     /// What follows it, its space first.
     pub rest: &'a str,
@@ -46,16 +61,26 @@ pub struct SlashCommand {
 }
 
 impl SlashCommand {
-    /// The row's text after `/name`.
+    /// A skill: Codync's, or the agent's own the host hands over by file. It is listed later in the text too, and is a
+    /// capsule there.
+    fn is_skill(&self) -> bool {
+        matches!(self.action, SlashAction::Skill | SlashAction::Agent { skill: true, .. })
+    }
+
+    /// The row's text after `/name`: a built-in command's title, else where the command comes from (the other apps'
+    /// row icon, in words: the agent's name for its own commands and skills), then what it does.
     pub fn about(&self) -> String {
-        match self.action {
-            SlashAction::Skill | SlashAction::Agent if self.detail.is_empty() => self.title.clone(),
-            SlashAction::Skill => self.detail.replace('\n', " "),
-            SlashAction::Agent => format!("{} · {}", self.title, self.detail.replace('\n', " ")),
-            SlashAction::Fast | SlashAction::DevServers | SlashAction::Side => {
-                format!("{} · {}", self.title, self.detail)
-            }
-        }
+        let label = match self.action {
+            SlashAction::Skill => "Codync",
+            SlashAction::Agent { source: CommandSource::Command | CommandSource::Skill, .. }
+            | SlashAction::DevServers
+            | SlashAction::Side
+            | SlashAction::NewSession
+            | SlashAction::Plan => self.title.as_str(),
+            SlashAction::Agent { source: CommandSource::Plugin, .. } => "plugin",
+            SlashAction::Agent { source: CommandSource::Mcp, .. } => "MCP",
+        };
+        if self.detail.is_empty() { label.to_owned() } else { format!("{label} · {}", self.detail.replace('\n', " ")) }
     }
 }
 
@@ -104,31 +129,13 @@ pub fn slash_trigger(text: &str, cursor: usize) -> Option<SlashTrigger<'_>> {
 }
 
 impl App {
-    /// The bots the commands reach: the selected bot, or a group's members.
-    fn reached(&self) -> Vec<&Bot> {
-        let Some(bot) = self.bot() else { return vec![] };
+    /// The bots `bot`'s commands reach: the bot, or a group's members.
+    fn reached<'a>(&'a self, bot: &'a Bot) -> Vec<&'a Bot> {
         if bot.group { bot.members.iter().filter_map(|m| self.bots.get(m)).collect() } else { vec![bot] }
     }
 
-    /// The bots `/fast` sets: those reached that offer Fast mode.
-    fn fast_bots(&self) -> Vec<&Bot> {
-        self.reached().into_iter().filter(|b| b.fast_shown()).collect()
-    }
-
-    /// Fast mode, when the bot (or any member of a group) offers it.
+    /// Codync's own commands the chat offers.
     fn built_in(&self) -> Vec<SlashCommand> {
-        let bots = self.fast_bots();
-        let detail = match bots.as_slice() {
-            [] => None,
-            [bot] if self.bot().is_some_and(|b| !b.group) => Some(bot.fast_detail()),
-            _ => Some(group_fast_detail(&bots)),
-        };
-        let fast = detail.map(|detail| SlashCommand {
-            name: "fast".into(),
-            title: "Fast mode".into(),
-            detail,
-            action: SlashAction::Fast,
-        });
         let servers = self.bot().filter(|bot| !bot.dev_servers.is_empty()).map(|bot| SlashCommand {
             name: "servers".into(),
             title: "Dev servers".into(),
@@ -145,7 +152,24 @@ impl App {
                     action: SlashAction::Side,
                 }
             });
-        fast.into_iter().chain(servers).chain(side).collect()
+        // The same as the bot's menu, without its confirm: typing it is the ask. Only a bot's own chat.
+        let new_session = self
+            .bot()
+            .filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, NEW_SESSION_SINCE))
+            .map(|_| SlashCommand {
+                name: "new".into(),
+                title: "New session".into(),
+                detail: NEW_SESSION_DETAIL.into(),
+                action: SlashAction::NewSession,
+            });
+        // A bot's own chat, on a host that has plan threads.
+        let plan = self.bot().filter(|bot| !bot.group && self.plan_threads).map(|_| SlashCommand {
+            name: "plan".into(),
+            title: "Plan".into(),
+            detail: "Plan it in a read-only thread before any work starts".into(),
+            action: SlashAction::Plan,
+        });
+        servers.into_iter().chain(side).chain(new_session).chain(plan).collect()
     }
 
     /// Built-in commands, then the skills the bot (or any member of a group) has on, whose name
@@ -162,36 +186,55 @@ impl App {
             // Later in the text only skills, and only on a host that reads them there.
             .filter(|c| {
                 place == SlashPlace::WholeDraft
-                    || (c.action == SlashAction::Skill
-                        && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
+                    || (c.is_skill() && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE))
             })
             .filter(|c| {
                 // An agent command's title is its agent's name, which would match every one of them.
                 c.name.to_lowercase().contains(&query)
-                    || (c.action != SlashAction::Agent && c.title.to_lowercase().contains(&query))
+                    || (!matches!(c.action, SlashAction::Agent { .. }) && c.title.to_lowercase().contains(&query))
             })
             .collect()
     }
 
-    /// `text` as runs, `true` for each `/<id>` word naming a skill the chat offers (the desktop's `draftPieces`): one
-    /// starting the text or following whitespace, up to the next whitespace. A text starting with another `/name` (the
-    /// agent's own command) has none; one later in the text counts only in the user's own words (`market::Words`) and
-    /// on a host that reads it there, the host's rule (`market::expand_command`).
-    pub fn skill_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
-        let ids: Vec<String> = self.skill_ids().collect();
-        let is_skill = |word: &str| word.strip_prefix('/').is_some_and(|id| ids.iter().any(|s| s == id));
-        let first = text.split(char::is_whitespace).next().unwrap_or_default();
-        if first.starts_with('/') && !is_skill(first) {
-            return vec![(false, text)];
-        }
-        let later =
-            words == crate::market::Words::User && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
+    /// `text` as runs, `true` for each `/<name>` word drawn as a capsule (the desktop's `draftPieces`), one starting
+    /// the text or following whitespace, up to the next whitespace: any command the chat offers leading it, and a skill
+    /// later in the text too. Only a text that starts with no `/name`, or with a Codync skill, has those: after any
+    /// other the agent gets the text as typed. One later in the text counts only in the user's own words
+    /// (`market::Words`) and on a host that reads it there, the host's rule (`market::expand_command`).
+    pub fn capsule_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
+        self.pieces(text, words, &self.all_commands())
+    }
+
+    /// [`Self::capsule_pieces`] for a message in one of `bot`'s threads: its skills and its agent's commands, not
+    /// Codync's own (`/side`, `/new`, `/plan`: its chat's), as the apps' thread bubbles draw them.
+    pub fn thread_capsule_pieces<'a>(
+        &self,
+        bot: &Bot,
+        text: &'a str,
+        words: crate::market::Words,
+    ) -> Vec<(bool, &'a str)> {
+        self.pieces(text, words, &self.chat_commands(bot, &[]))
+    }
+
+    fn pieces<'a>(
+        &self,
+        text: &'a str,
+        words: crate::market::Words,
+        commands: &[SlashCommand],
+    ) -> Vec<(bool, &'a str)> {
+        let lead = crate::market::slash_command(text).map(|(name, _)| name);
+        let later = lead.is_none_or(|name| is_codync_skill(commands, name))
+            && words == crate::market::Words::User
+            && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
         let (mut pieces, mut from, mut start) = (Vec::new(), 0, 0);
         for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
             if !c.is_whitespace() {
                 continue;
             }
-            if (start == 0 || later) && is_skill(&text[start..i]) {
+            let capsule = text[start..i].strip_prefix('/').is_some_and(|name| {
+                commands.iter().any(|command| command.name == name && (start == 0 || later && command.is_skill()))
+            });
+            if capsule {
                 if from < start {
                     pieces.push((false, &text[from..start]));
                 }
@@ -206,40 +249,42 @@ impl App {
         pieces
     }
 
-    /// The ids of the skills the chat offers.
-    fn skill_ids(&self) -> impl Iterator<Item = String> {
-        self.all_commands().into_iter().filter(|c| c.action == SlashAction::Skill).map(|c| c.name)
-    }
-
-    /// The skill leading the draft as one chip: its `/<id>` and then the space the list fills in (`/name` alone is still
-    /// being written, and `/name` and a new line is no chip).
-    fn draft_chip<'a>(&self, text: &'a str) -> Option<Chip<'a>> {
+    /// The command leading the draft as one capsule: its `/<name>` and then the space the list fills in (`/name` alone is
+    /// still being written, and `/name` and a new line is no capsule).
+    fn leading_capsule<'a>(&self, text: &'a str) -> Option<LeadingCapsule<'a>> {
         let (name, _) = crate::market::slash_command(text)?;
         let (head, rest) = text.split_at(1 + name.len());
-        (rest.starts_with(' ') && self.skill_ids().any(|id| id == name)).then_some(Chip { head, rest })
+        (rest.starts_with(' ') && self.all_commands().iter().any(|c| c.name == name))
+            .then_some(LeadingCapsule { head, rest })
     }
 
-    /// A key that deletes back from right after the draft's chip (Backspace, ^H and the word and line cuts) takes the
-    /// whole skill out, leaving what was typed after it; Backspace or ^H at the end of a skill's `/<id>` later in the
-    /// text takes that whole word (the desktop's chip goes the same way). Returns whether it did.
-    pub(super) fn chip_key(&mut self, k: KeyEvent) -> bool {
+    /// A key that deletes back from right after the draft's leading capsule (Backspace, ^H and the word and line cuts) takes the
+    /// whole command out, leaving what was typed after it; Backspace or ^H at the end of a capsule's `/<name>` later in
+    /// the text takes that whole word (the desktop's capsule goes the same way). Returns whether it did.
+    pub(super) fn capsule_key(&mut self, k: KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let backspace = k.code == KeyCode::Backspace || ctrl && k.code == KeyCode::Char('h');
         if !(backspace || ctrl && matches!(k.code, KeyCode::Char('w' | 'u'))) {
             return false;
         }
         let draft = self.draft();
-        let edited = match self.draft_chip(&draft.text) {
+        let edited = match self.leading_capsule(&draft.text) {
             Some(chip) if draft.cursor == chip.head.len() + 1 => {
                 Some((ChipPlace::Start, Editor { text: chip.rest[1..].to_owned(), cursor: 0 }))
             }
             _ if backspace => {
-                slash_trigger(&draft.text, draft.cursor).filter(|t| self.skill_ids().any(|id| id == t.query)).map(|t| {
-                    let place = if t.start == 0 { ChipPlace::Start } else { ChipPlace::Text };
-                    (
-                        place,
-                        Editor { text: format!("{}{}", &draft.text[..t.start], &draft.text[t.end..]), cursor: t.start },
-                    )
+                // The capsule drawn there (`capsule_pieces`), so Backspace takes whole only what shows as one.
+                let mut end = 0;
+                let start = self.capsule_pieces(&draft.text, crate::market::Words::User).into_iter().find_map(
+                    |(chip, piece)| {
+                        end += piece.len();
+                        (chip && end == draft.cursor).then(|| end - piece.len())
+                    },
+                );
+                start.map(|start| {
+                    let place = if start == 0 { ChipPlace::Start } else { ChipPlace::Text };
+                    let text = format!("{}{}", &draft.text[..start], &draft.text[draft.cursor..]);
+                    (place, Editor { text, cursor: start })
                 })
             }
             _ => None,
@@ -250,10 +295,10 @@ impl App {
         true
     }
 
-    /// The caret stays after the chip: the skill is one piece, not text to edit inside.
-    pub(super) fn keep_off_chip(&mut self) {
+    /// The caret stays after the leading capsule: the command is one piece, not text to edit inside.
+    pub(super) fn keep_off_capsule(&mut self) {
         let draft = self.draft();
-        let Some(chip) = self.draft_chip(&draft.text) else { return };
+        let Some(chip) = self.leading_capsule(&draft.text) else { return };
         if draft.cursor <= chip.head.len()
             && let Some(e) = self.selected.clone().and_then(|key| self.drafts.get_mut(&key))
         {
@@ -263,7 +308,14 @@ impl App {
 
     /// Every command the chat offers, before the `/partial` filter.
     fn all_commands(&self) -> Vec<SlashCommand> {
-        let bots = self.reached();
+        let built_in = self.built_in();
+        let rest = self.bot().map(|bot| self.chat_commands(bot, &built_in)).unwrap_or_default();
+        built_in.into_iter().chain(rest).collect()
+    }
+
+    /// `bot`'s skills (a group's: its members') and its agent's commands, but for those named like one of `built_in`.
+    fn chat_commands(&self, bot: &Bot, built_in: &[SlashCommand]) -> Vec<SlashCommand> {
+        let bots = self.reached(bot);
         let skills = self.plugins.1.iter().filter_map(|s| {
             let id = s["id"].as_str()?;
             bots.iter().any(|b| b.skills.iter().any(|on| on == id)).then(|| SlashCommand {
@@ -273,16 +325,18 @@ impl App {
                 action: SlashAction::Skill,
             })
         });
-        let agent = self.bot().filter(|b| !b.group).into_iter().flat_map(|bot| {
+        let agent = Some(bot).filter(|b| !b.group).into_iter().flat_map(|bot| {
             let named = self.agent_name(bot.agent_step.as_deref().unwrap_or(&bot.backend));
-            bot.agent_commands.iter().map(move |(name, detail)| SlashCommand {
-                name: name.clone(),
+            bot.agent_commands.iter().map(move |c| SlashCommand {
+                name: c.name.clone(),
                 title: named.clone(),
-                detail: detail.clone(),
-                action: SlashAction::Agent,
+                detail: c.about.clone(),
+                action: SlashAction::Agent { skill: c.skill, source: c.source },
             })
         });
-        self.built_in().into_iter().chain(skills).chain(agent).collect()
+        // An agent's command named like one of Codync's is the host's (`agent/bot/commands.rs` hides it there too).
+        let agent = agent.filter(|c| built_in.iter().all(|b| b.name != c.name));
+        skills.chain(agent).collect()
     }
 
     /// Whether Esc closed the list on this chat's `draft`.
@@ -323,7 +377,7 @@ impl App {
             KeyCode::Esc => self.slash_closed = self.selected.clone().map(|key| (key, typed)),
             KeyCode::Tab | KeyCode::Enter => {
                 let picked = &commands[sel];
-                let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent);
+                let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent { .. });
                 if k.code == KeyCode::Enter && (place == SlashPlace::MidText || fills && query == picked.name) {
                     return false;
                 }
@@ -334,7 +388,7 @@ impl App {
         true
     }
 
-    /// A draft that is just a built-in command (`/fast`) runs it instead of being sent.
+    /// A draft that is just a built-in command (`/new`) runs it instead of being sent.
     /// Returns whether it did.
     pub(super) fn built_in_command(&mut self, text: &str) -> bool {
         let Some(name) = text.strip_prefix('/') else { return false };
@@ -345,22 +399,18 @@ impl App {
 
     fn run_slash(&mut self, command: &SlashCommand) {
         let fill = match command.action {
-            // Each bot's own setting, so it holds in its own chat too.
-            SlashAction::Fast => {
-                let bots = self.fast_bots();
-                let on = !bots.is_empty() && bots.iter().all(|b| b.fast_mode);
-                for b in bots {
-                    self.call("updateBot", json!({"id": b.id, "fastMode": !on}), After::Nothing);
-                }
-                self.flash(if on { "Fast mode off" } else { "Fast mode on" });
-                Editor::default()
-            }
             SlashAction::DevServers => {
                 self.open_dev_servers();
                 Editor::default()
             }
+            SlashAction::NewSession => {
+                if let Some(bot) = self.bot().map(|b| b.id.clone()) {
+                    self.call("newSession", json!({"botId": bot, "via": "command"}), After::Nothing);
+                }
+                Editor::default()
+            }
             // In place of the `/partial`, wherever it is in the text.
-            SlashAction::Skill | SlashAction::Agent | SlashAction::Side => {
+            SlashAction::Skill | SlashAction::Agent { .. } | SlashAction::Side | SlashAction::Plan => {
                 let draft = self.draft();
                 slash_trigger(&draft.text, draft.cursor).map_or_else(
                     || Editor::with(&format!("/{} ", command.name)),
@@ -382,15 +432,9 @@ impl App {
     }
 }
 
-/// A group's Fast mode: on when every member offering it has it on; then the first member whose
-/// agent refused it says why.
-fn group_fast_detail(bots: &[&Bot]) -> String {
-    if !bots.iter().all(|b| b.fast_mode) {
-        return "Turn on for every bot here: faster replies and more usage".into();
-    }
-    bots.iter()
-        .find_map(|b| b.fast_refusal().map(|why| format!("{}: {why}", b.name)))
-        .unwrap_or_else(|| "Turn off for every bot here and return to standard speed".into())
+/// `id` is one of Codync's skills among `commands`: the only kind the host reads leading a message with more after it.
+fn is_codync_skill(commands: &[SlashCommand], id: &str) -> bool {
+    commands.iter().any(|c| c.action == SlashAction::Skill && c.name == id)
 }
 
 #[cfg(test)]
@@ -424,14 +468,11 @@ mod tests {
         let mut app =
             app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf", "docx"], "fastModeSupport": "offered"}));
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["fast", "side", "pdf", "docx"], "only skills the bot has on");
+        assert_eq!(names(&app), ["side", "new", "pdf", "docx"], "only skills the bot has on, no Fast mode row");
         app.drafts.insert("b".into(), super::Editor::with("/new"));
-        assert!(names(&app).is_empty(), "a new session is in the ^k menu");
-        app.bots.get_mut("b").expect("the bot").fast_support = "unknown".into();
-        app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["fast", "side", "pdf", "docx"], "offered until the agent says otherwise");
-        app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
-        assert_eq!(names(&app), ["side", "pdf", "docx"], "no Fast mode on offer");
+        assert_eq!(names(&app), ["new"], "the bot menu's New session, as a command");
+        app.drafts.insert("b".into(), super::Editor::with("/fa"));
+        assert!(names(&app).is_empty(), "Fast mode is the bot's setting, not a command");
     }
 
     #[test]
@@ -504,7 +545,7 @@ mod tests {
         assert!(names(&app).is_empty(), "the list closes once the name is done");
         app.drafts.insert("b".into(), super::Editor::with("/pdf"));
         assert!(!app.slash_key(key(KeyCode::Enter)), "a skill already typed out sends");
-        app.drafts.insert("b".into(), super::Editor::with("/fa"));
+        app.drafts.insert("b".into(), super::Editor::with("/ne"));
         assert!(app.slash_key(key(KeyCode::Tab)), "a built-in command runs");
         assert_eq!(app.draft().text, "", "and the draft clears");
     }
@@ -517,8 +558,8 @@ mod tests {
             &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "fastModeSupport": "unsupported", "agentCommands": commands}),
         );
         app.drafts.insert("b".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["side", "pdf", "review", "compact", "plan"]);
-        let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
+        assert_eq!(names(&app), ["side", "new", "pdf", "review", "compact", "plan"]);
+        let about: Vec<String> = app.slash_commands().iter().skip(3).map(super::SlashCommand::about).collect();
         assert_eq!(about, ["custom · Review the changes", "custom", "custom · what to plan"], "marked with the agent");
         app.drafts.insert("b".into(), super::Editor::with("/cust"));
         assert!(names(&app).is_empty(), "the agent's name isn't a command's");
@@ -527,10 +568,88 @@ mod tests {
         assert_eq!(app.draft().text, "/review ");
         app.drafts.insert("b".into(), super::Editor::with("/review"));
         assert!(!app.slash_key(key(KeyCode::Enter)), "a command already typed out sends");
+
+        // A host with plan threads: `/plan` is Codync's, beside `/side`, and the agent's own `plan` is hidden.
+        app.plan_threads = true;
+        app.drafts.insert("b".into(), super::Editor::with("/"));
+        assert_eq!(names(&app), ["side", "new", "plan", "pdf", "review", "compact"]);
+        app.drafts.insert("b".into(), super::Editor::with("/pla"));
+        assert!(app.slash_key(key(KeyCode::Enter)), "Return fills it in");
+        assert_eq!(app.draft().text, "/plan ");
     }
 
     #[tokio::test]
-    async fn a_group_offers_its_members_fast_mode_and_skills() {
+    async fn each_agent_row_names_where_its_command_comes_from() {
+        let commands = json!([{"name": "compact", "description": "Shrink"},
+            {"name": "eli5", "description": "Explain", "skill": true},
+            {"name": "gstack:review", "skill": true, "source": "plugin"},
+            {"name": "mcp:github:pr", "description": "A PR", "source": "mcp"},
+            {"name": "old", "skill": true}]);
+        let mut app = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "agentCommands": commands}),
+        );
+        app.drafts.insert("b".into(), super::Editor::with("/"));
+        let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
+        assert_eq!(
+            about,
+            ["Codync · PDFs", "custom · Shrink", "custom · Explain", "plugin", "MCP · A PR", "custom"],
+            "Codync's skill, the agent's name for its commands and skills, then the other sources in words"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_agents_own_skills_are_offered_later_in_the_text_too() {
+        let commands = json!([{"name": "eli5", "description": "Explain simply", "skill": true}, {"name": "compact"}]);
+        let mut app = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "fastModeSupport": "unsupported", "agentCommands": commands}),
+        );
+        app.drafts.insert("b".into(), super::Editor::with("explain /"));
+        assert_eq!(names(&app), ["pdf", "eli5"], "the agent's skill, not its other commands");
+        app.drafts.insert("b".into(), super::Editor::with("explain /el"));
+        assert!(app.slash_key(key(KeyCode::Tab)), "Tab picks it");
+        assert_eq!(app.draft().text, "explain /eli5 ");
+        let pieces = app.capsule_pieces("explain /eli5 now", crate::market::Words::User);
+        assert_eq!(pieces, [(false, "explain "), (true, "/eli5"), (false, " now")], "drawn as a chip");
+        let leading = app.capsule_pieces("/eli5 this with /pdf", crate::market::Words::User);
+        assert_eq!(
+            leading,
+            [(true, "/eli5"), (false, " this with /pdf")],
+            "starting it, the agent's skill is a chip that runs as typed, so nothing after it asks"
+        );
+        assert_eq!(app.capsule_pieces("/eli5", crate::market::Words::User), [(true, "/eli5")], "typed in full");
+        assert_eq!(
+            app.capsule_pieces("/compact /pdf", crate::market::Words::User),
+            [(true, "/compact"), (false, " /pdf")],
+            "the agent's command leads as a capsule, and goes as typed: no skill after it"
+        );
+        assert_eq!(
+            app.capsule_pieces("then /compact it", crate::market::Words::User),
+            [(false, "then /compact it")],
+            "a command that is no skill acts only leading the message"
+        );
+        let plugin = json!([{"name": "eli5:eli5", "description": "(eli5) Explain simply", "skill": true}]);
+        let with_plugin = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": [], "fastModeSupport": "unsupported", "agentCommands": plugin}),
+        );
+        assert_eq!(
+            with_plugin.capsule_pieces("/eli5:eli5 this", crate::market::Words::User),
+            [(true, "/eli5:eli5"), (false, " this")],
+            "a plugin's skill leads as one chip, name and all"
+        );
+        assert_eq!(app.leading_capsule("/eli5 x").map(|c| c.head), Some("/eli5"), "one chip");
+        app.drafts.insert("b".into(), super::Editor { text: "/eli5".into(), cursor: 5 });
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "typed in full, Backspace takes it whole");
+        assert_eq!(app.draft().text, "");
+        app.drafts.insert("b".into(), super::Editor { text: "/eli5 x".into(), cursor: 6 });
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "right after the chip and its space");
+        assert_eq!(app.draft().text, "x");
+        app.drafts.insert("b".into(), super::Editor { text: "explain /eli5".into(), cursor: 13 });
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "Backspace takes it whole");
+        assert_eq!(app.draft().text, "explain ");
+    }
+
+    #[tokio::test]
+    async fn a_group_offers_its_members_skills() {
         let mut app = app_with(&json!({"id": "b", "name": "Bea", "skills": ["docx"], "fastModeSupport": "offered"}));
         let members = [("c", "Cal", json!(["xlsx", "docx"])), ("d", "Dot", json!([]))];
         for (id, name, skills) in members {
@@ -541,26 +660,8 @@ mod tests {
         app.bots.insert("g".into(), Bot::parse(&group).expect("a group parses"));
         app.selected = Some("g".into());
         app.drafts.insert("g".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["fast", "docx", "xlsx"], "every member's skills, once each");
-        let detail = |app: &super::App| app.slash_commands().remove(0).detail;
-        assert!(detail(&app).starts_with("Turn on for every bot here"));
-        app.bots.get_mut("b").expect("Bea").fast_mode = true;
-        assert!(detail(&app).starts_with("Turn on"), "on only when every member has it on");
-        app.bots.get_mut("d").expect("Dot").fast_support = "unsupported".into();
-        app.bots.get_mut("c").expect("Cal").fast_mode = true;
-        assert!(detail(&app).starts_with("Turn off for every bot here"), "Dot has no Fast mode to count");
-        let cal = app.bots.get_mut("c").expect("Cal");
-        (cal.fast_support, cal.fast_issue) = ("refused".into(), Some("requires extra usage".into()));
-        assert!(detail(&app).starts_with("Cal: The agent turned it off: requires extra usage"));
-        assert!(app.built_in_command("/fast"), "a bare /fast runs in a group too");
-        assert_eq!(app.hint.as_ref().map(|(text, _)| text.as_str()), Some("Fast mode off"));
-        for id in ["b", "c"] {
-            let bot = app.bots.get_mut(id).expect("a member");
-            (bot.fast_mode, bot.fast_support) = (false, "unsupported".into());
-        }
-        app.drafts.insert("g".into(), super::Editor::with("/"));
-        assert_eq!(names(&app), ["docx", "xlsx"], "no member offers Fast mode");
-        assert!(!app.built_in_command("/fast"), "then it reaches the bots as typed");
+        assert_eq!(names(&app), ["docx", "xlsx"], "every member's skills, once each, and no Fast mode");
+        assert!(!app.built_in_command("/fast"), "it reaches the bots as typed");
     }
 
     #[tokio::test]
@@ -585,70 +686,114 @@ mod tests {
         let mut app = app_with(
             &json!({"id": "b", "name": "Bot", "skills": ["pdf"], "fastModeSupport": "offered", "agentCommands": commands}),
         );
-        let head = |text| app.draft_chip(text).map(|c| c.head);
+        let head = |text| app.leading_capsule(text).map(|c| c.head);
         assert_eq!(head("/pdf merge"), Some("/pdf"));
-        assert_eq!(head("/gstack x"), None, "an agent's own command stays text");
-        assert_eq!(head("/side why"), None, "so does a side question");
-        assert_eq!(head("/fast "), None, "Fast mode runs, never sits in the box");
+        assert_eq!(head("/gstack x"), Some("/gstack"), "an agent's own command is a capsule leading the box");
+        assert_eq!(head("/side why"), Some("/side"), "so is a side question");
+        assert_eq!(head("/fast "), None, "no command by that name");
         assert_eq!(head("/pd merge"), None);
         assert_eq!(head("/pdf\nmerge"), None, "only the space the list fills in");
-        assert!(app.draft_chip("/pdf").is_none(), "only once its space is typed");
+        assert!(app.leading_capsule("/pdf").is_none(), "only once its space is typed");
 
         let skills = |app: &super::App, text, words| -> Vec<String> {
-            app.skill_pieces(text, words).into_iter().filter(|p| p.0).map(|p| p.1.to_owned()).collect()
+            app.capsule_pieces(text, words).into_iter().filter(|p| p.0).map(|p| p.1.to_owned()).collect()
         };
         assert_eq!(skills(&app, "/pdf merge\nthen /pdf and/pdf /pdfx", crate::market::Words::User), ["/pdf", "/pdf"]);
-        assert!(
-            skills(&app, "/gstack keep /pdf", crate::market::Words::User).is_empty(),
-            "the agent's own command goes as typed"
+        assert_eq!(
+            skills(&app, "/gstack keep /pdf", crate::market::Words::User),
+            ["/gstack"],
+            "the agent's own command goes as typed: no skill after it"
         );
+        assert!(skills(&app, "/unknown /pdf", crate::market::Words::User).is_empty(), "nor after an unlisted one");
+        assert!(skills(&app, "keep /gstack", crate::market::Words::User).is_empty(), "a command only leading");
         assert_eq!(
             skills(&app, "/pdf with /pdf", crate::market::Words::Written),
             ["/pdf"],
             "the host's words: only a leading one"
         );
-        let pieces = app.skill_pieces("use /pdf now", crate::market::Words::User);
+        let pieces = app.capsule_pieces("use /pdf now", crate::market::Words::User);
         assert_eq!(pieces, [(false, "use "), (true, "/pdf"), (false, " now")]);
 
         app.drafts.insert("b".into(), super::Editor::with("/pdf ab"));
         app.drafts.get_mut("b").expect("the draft").cursor = 2;
-        app.keep_off_chip();
+        app.keep_off_capsule();
         assert_eq!(app.draft().cursor, 5, "the caret can't sit inside the chip");
-        assert!(app.chip_key(key(KeyCode::Backspace)), "Backspace right after it");
+        assert!(app.capsule_key(key(KeyCode::Backspace)), "Backspace right after it");
         assert_eq!(app.draft().text, "ab", "the words after it stay");
-        assert!(!app.chip_key(key(KeyCode::Backspace)), "no chip left");
+        assert!(!app.capsule_key(key(KeyCode::Backspace)), "no chip left");
 
         // ^H, which many terminals send for Backspace, does the same.
         app.drafts.insert("b".into(), super::Editor::with("/pdf ab"));
         app.drafts.get_mut("b").expect("the draft").cursor = 5;
-        assert!(app.chip_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)));
+        assert!(app.capsule_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)));
         assert_eq!(app.draft().text, "ab");
 
         // Later in the text, Backspace at the end of a skill's word takes the word.
         app.drafts.insert("b".into(), super::Editor::with("merge /pdf now"));
         app.drafts.get_mut("b").expect("the draft").cursor = 10;
-        assert!(app.chip_key(key(KeyCode::Backspace)));
+        assert!(app.capsule_key(key(KeyCode::Backspace)));
         assert_eq!((app.draft().text.as_str(), app.draft().cursor), ("merge  now", 6));
         app.drafts.insert("b".into(), super::Editor::with("see a/pdf /pd"));
         for cursor in [9, 13] {
             app.drafts.get_mut("b").expect("the draft").cursor = cursor;
-            assert!(!app.chip_key(key(KeyCode::Backspace)), "inside a word, or not a skill");
+            assert!(!app.capsule_key(key(KeyCode::Backspace)), "inside a word, or not a skill");
         }
     }
 
     #[tokio::test]
     async fn sending_just_a_built_in_command_runs_it() {
         let mut app = app_with(&json!({"id": "b", "name": "Bot", "fastModeSupport": "offered"}));
-        assert!(!app.built_in_command("/fast please"), "only the bare command");
-        assert!(!app.built_in_command("/new"), "reaches the agent as typed");
+        assert!(!app.built_in_command("/fast"), "Fast mode isn't a command: it reaches the agent");
+        assert!(app.built_in_command("/new"), "a bare /new starts a new session, with no confirm");
+        assert_eq!(app.draft().text, "");
         app.drafts.insert("b".into(), super::Editor::with("/si"));
         assert!(app.slash_commands().iter().any(|c| c.name == "side"), "a side question is listed");
         assert!(app.built_in_command("/side"), "a bare /side fills in the question");
         assert_eq!(app.draft().text, "/side ");
         app.host_version = "2.54.0".into();
         assert!(!app.built_in_command("/side"), "an older host would run it as a turn");
-        assert!(app.built_in_command("/fast"));
-        app.bots.get_mut("b").expect("the bot").fast_support = "unsupported".into();
-        assert!(!app.built_in_command("/fast"), "without Fast mode it reaches the agent");
+        assert!(!app.built_in_command("/new"), "an older host draws no divider: ^k's New session, with its confirm");
+        assert!(!app.built_in_command("/plan"), "a host without plan threads: it reaches the agent");
+        assert_eq!(app.capsule_pieces("/plan x", crate::market::Words::User), [(false, "/plan x")], "nor a capsule");
+        app.plan_threads = true;
+        assert!(app.built_in_command("/plan"), "a bare /plan fills in the topic");
+        assert_eq!(app.draft().text, "/plan ");
+    }
+
+    #[tokio::test]
+    async fn a_sent_plan_or_side_question_leads_with_its_capsule() {
+        let mut app = app_with(&json!({"id": "b", "name": "Bot", "skills": ["pdf"]}));
+        app.plan_threads = true;
+        let written = crate::market::Words::Written;
+        for words in [crate::market::Words::User, written] {
+            assert_eq!(app.capsule_pieces("/plan the launch", words), [(true, "/plan"), (false, " the launch")]);
+            assert_eq!(app.capsule_pieces("/side why /pdf", words), [(true, "/side"), (false, " why /pdf")]);
+        }
+        assert_eq!(app.capsule_pieces("/pdf then /pdf", written), [(true, "/pdf"), (false, " then /pdf")]);
+        assert_eq!(app.capsule_pieces("so /plan it", crate::market::Words::User), [(false, "so /plan it")]);
+    }
+
+    #[tokio::test]
+    async fn a_threads_message_draws_its_bots_skills_and_agent_commands_but_not_codyncs_own() {
+        let commands = json!([{"name": "ego-browser", "skill": true}, {"name": "review"}]);
+        let mut app = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "agentCommands": commands}),
+        );
+        app.plan_threads = true;
+        // Read from wherever the thread is open: its bot's commands, not the selected chat's.
+        app.selected = None;
+        let bot = app.bots["b"].clone();
+        let user = crate::market::Words::User;
+        assert_eq!(
+            app.thread_capsule_pieces(&bot, "/ego-browser 看我的 e2b", user),
+            [(true, "/ego-browser"), (false, " 看我的 e2b")]
+        );
+        assert_eq!(
+            app.thread_capsule_pieces(&bot, "/pdf then /pdf", user),
+            [(true, "/pdf"), (false, " then "), (true, "/pdf")]
+        );
+        assert_eq!(app.thread_capsule_pieces(&bot, "/review it", user), [(true, "/review"), (false, " it")]);
+        assert_eq!(app.thread_capsule_pieces(&bot, "/plan x", user), [(false, "/plan x")], "the bot's own chat's");
+        assert_eq!(app.thread_capsule_pieces(&bot, "/new", user), [(false, "/new")]);
     }
 }

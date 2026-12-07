@@ -1,0 +1,46 @@
+# The bot answers a thread's choice card for the user on their word (docs/features/work.md, Answering a card for the
+# user): the card shows the choice with "Answered for you". Both phones, already paired to the worktree's sandbox, in
+# English:
+#   node tools/maestro-run.mjs --flows answer-for-user.yaml   (passes -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - decision
+onFlowComplete:
+  - runScript:
+      file: answer-for-user.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: answer-for-user.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible:
+      id: decision-card
+    timeout: 20000
+- runScript:
+    file: answer-for-user.js
+    env:
+      ANSWER: "true"
+- extendedWaitUntil:
+    visible: "B · Answered for you"
+    timeout: 20000
+- assertVisible:
+    id: decision-outcome
+- runScript:
+    file: answer-for-user.js
+    env:
+      VERIFY: "true"

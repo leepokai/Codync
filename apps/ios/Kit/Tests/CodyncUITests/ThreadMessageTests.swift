@@ -28,7 +28,7 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(store.threadEntries["thread-1"]?.first?.data.status == "sending")
     // The computer's copy takes its place.
     #expect(await until { store.threadEntries["thread-1"]?.map(\.id) == ["e1"] })
-    #expect(await fake.bodies["send"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "text": "Also the docs", "clientNonce": "n1"])
+    #expect(await fake.bodies["send"] == ["botId": "b1", "taskId": "i1", "text": "Also the docs", "clientNonce": "n1"])
     #expect(store.entries.isEmpty)
 }
 
@@ -41,12 +41,12 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     let queued = try #require(store.threadEntries["thread-1"]?.first)
 
     store.steer(queued, in: thread)
-    #expect(await until { await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "entryId": "q1"] })
+    #expect(await until { await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"] })
     #expect(await until { store.answering["q1"] == nil })
 
     store.unqueue(queued, in: thread)
     #expect(store.threadEntries["thread-1"]?.threadTranscript.rest.isEmpty == true)
-    #expect(await until { await fake.bodies["unqueue"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "entryId": "q1"] })
+    #expect(await until { await fake.bodies["unqueue"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"] })
     // A refusal puts it back.
     await fake.refuse("unqueue", "It was sent already")
     var other = queued
@@ -83,8 +83,7 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(store.entries.isEmpty)
 }
 
-/// A message's files go to the thread's own uploads (`upload` names the task), then with it, under both names of its
-/// task; one whose files this app no longer holds can't go again.
+/// A message's files go to the thread's own uploads (`upload` names the task), then with it; one whose files this app no longer holds can't go again.
 @MainActor @Test func filesToAThreadAreUploadedForItsTask() async throws {
     let (store, fake, suite) = await threadStore()
     defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
@@ -99,7 +98,7 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     let upload = try await json("upload")
     #expect(upload["botId"] as? String == "b1" && upload["taskId"] as? String == "i1")
     let send = try await json("send")
-    #expect(send["taskId"] as? String == "i1" && send["itemId"] as? String == "i1")
+    #expect(send["taskId"] as? String == "i1" && send["itemId"] == nil)
     #expect((send["attachments"] as? [String])?.count == 1)
     #expect(await until { store.outgoingFiles["n4"] == nil })
 
@@ -112,46 +111,21 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(store.lastError == "This message's files aren't on this device anymore. Delete it and attach them again.")
 }
 
-/// Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-/// What names a task or a bot's thread settings goes out under both names (`taskId` and `itemId`, `maxThreads` and
-/// `maxAgents`) whatever the host's version, so one not known yet or left from the last connection never sends a
-/// thread's message to the chat. Only a thread's transcript is asked for by the version (`taskEntries` before).
-@Test func aTaskIsNamedForEitherHostAndATranscriptAskedForByItsVersion() async throws {
+/// A task and a thread go out under their own names only (`minHost` is past the hosts that said `item` and `task`).
+@Test func aTaskAndAThreadGoOutUnderTheirOwnNames() async throws {
     let fake = FakeRemote(.ready(.direct))
-    var client = HostClient(transport: fake)
-    #expect(client.speaksThreads)
-    for version in [nil, "2.50.3", HostClient.threadsHost] {
-        client.hostVersion = version
-        try await client.steer(botId: "b1", entryId: "q1", taskId: "i1")
-        #expect(await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "entryId": "q1"])
-        try await client.stopWork(botId: "b1", taskId: "i1")
-        #expect(await fake.bodies["stopWork"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
-        try await client.workCutIn(botId: "b1", taskId: "i1", insteadOf: "i2")
-        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1", "insteadOf": "i2"])
-        // A plain cut-in: the host picks the thread that started last to give way.
-        try await client.workCutIn(botId: "b1", taskId: "i1")
-        #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "itemId": "i1"])
-        // Start anyway is its own method, which only hosts that name a task `taskId` know: it goes as it is.
-        try await client.work("workStartAnyway", botId: "b1", taskId: "i1")
-        #expect(await fake.bodies["workStartAnyway"] == ["botId": "b1", "taskId": "i1"])
-
-        let update = OldHostWire.request("updateBot", Data(#"{"id":"b1","maxThreads":2,"threadWorktrees":false}"#.utf8), speaksThreads: client.speaksThreads)
-        let fields = try #require(JSONSerialization.jsonObject(with: update.body) as? [String: Any])
-        #expect(update.method == "updateBot")
-        #expect(fields["maxAgents"] as? Int == 2 && fields["taskWorktrees"] as? Bool == false)
-        #expect(fields["maxThreads"] as? Int == 2 && fields["threadWorktrees"] as? Bool == false)
-        // Hosts before 2.57.0 (goes when minHost reaches 2.57.0): a thread's setup carries the permission they require.
-        let started = OldHostWire.request("startThread", Data(#"{"text":"x","setup":{"approval":{"mode":"approveAll"}}}"#.utf8), speaksThreads: client.speaksThreads)
-        let setup = try #require((JSONSerialization.jsonObject(with: started.body) as? [String: Any])?["setup"] as? [String: Any])
-        #expect(setup["approval"] as? [String: String] == ["mode": "approveAll", "permission": "auto"])
-        // A call that names no task or thread goes as it is.
-        #expect(OldHostWire.request("markRead", Data("{}".utf8), speaksThreads: client.speaksThreads).body == Data("{}".utf8))
-    }
-
+    let client = HostClient(transport: fake)
+    try await client.steer(botId: "b1", entryId: "q1", taskId: "i1")
+    #expect(await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"])
+    try await client.stopWork(botId: "b1", taskId: "i1")
+    #expect(await fake.bodies["stopWork"] == ["botId": "b1", "taskId": "i1"])
+    try await client.workCutIn(botId: "b1", taskId: "i1", insteadOf: "i2")
+    #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1", "insteadOf": "i2"])
+    // A plain cut-in: the host picks the thread that started last to give way.
+    try await client.workCutIn(botId: "b1", taskId: "i1")
+    #expect(await fake.bodies["workCutIn"] == ["botId": "b1", "taskId": "i1"])
+    try await client.work("workStartAnyway", botId: "b1", taskId: "i1")
+    #expect(await fake.bodies["workStartAnyway"] == ["botId": "b1", "taskId": "i1"])
     _ = try? await client.threadEntries(botId: "b1", threadId: "thread-1")
     #expect(await fake.bodies["threadEntries"] == ["botId": "b1", "threadId": "thread-1"])
-    client.hostVersion = "2.50.3"
-    #expect(!client.speaksThreads)
-    _ = try? await client.threadEntries(botId: "b1", threadId: "task-1")
-    #expect(await fake.bodies["taskEntries"] == ["botId": "b1", "taskId": "task-1"])
 }

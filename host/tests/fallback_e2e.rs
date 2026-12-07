@@ -107,6 +107,119 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     assert!(text.contains("Codex reached its usage limit (resets in 1 h)"), "{text}");
 }
 
+/// #783: the chat says the next agent carried on only once it started; a start that fails says so instead.
+#[tokio::test]
+async fn a_next_agent_that_cant_start_is_not_said_to_carry_on() {
+    let host = Host::start().await;
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    // The fallback's script isn't there yet.
+    let script = host.home.join("standin.py");
+    let standin = format!("{} standin", common::python_agent(&script));
+    host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": standin}]})).await;
+    std::fs::write(host.workspace(&bot).join("primary.limit"), "").unwrap();
+
+    host.call("send", json!({"botId": bot, "text": "Fix the login tests"})).await;
+    let failed = wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
+    let text = failed["data"]["text"].as_str().expect("text is a string");
+    assert!(text.starts_with("Couldn't start the agent"), "{text}");
+    let switches = |history: &Value| -> Vec<Value> {
+        let entries = history["entries"].as_array().expect("entries is a list");
+        entries.iter().filter(|e| e["data"]["agentSwitch"].is_object()).map(|e| e["data"]["text"].clone()).collect()
+    };
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(switches(&history), [] as [Value; 0], "no agent carried on: {history}");
+
+    // It can start now: the next message says the move once, when the fallback answers it.
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+    std::fs::copy(fixture, &script).unwrap();
+    host.reply(&bot, "Fix the login tests").await;
+    let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered");
+    let history = host.call("history", json!({"botId": bot})).await;
+    let line = "Custom command reached its usage limit (resets in 1 h). Codex carried on.";
+    assert_eq!(switches(&history), vec![json!(line)], "{history}");
+}
+
+/// #783: a fallback that can't start passes the turn on, and the one line names the agent the turn first left.
+#[tokio::test]
+async fn a_move_past_an_agent_that_cant_start_is_told_once_from_the_first_agent() {
+    let host = Host::start().await;
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let missing = format!("{} middle", common::python_agent(&host.home.join("middle.py")));
+    let fallbacks =
+        json!([{"backend": "gemini", "command": missing}, {"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    std::fs::write(host.workspace(&bot).join("primary.limit"), "").unwrap();
+
+    host.reply(&bot, "Fix the login tests").await;
+    let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered");
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let lines: Vec<_> = entries.iter().filter(|e| e["data"]["agentSwitch"].is_object()).collect();
+    assert_eq!(lines.len(), 1, "{history}");
+    assert_eq!(lines[0]["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(lines[0]["data"]["agentSwitch"]["from"], "custom");
+}
+
+/// #783: a move that never reached a started agent, whose next turn comes back round to the agent it left, says
+/// nothing: the bot is where it was.
+#[tokio::test]
+async fn a_move_that_comes_back_round_to_the_agent_it_left_says_nothing() {
+    let host = Host::start().await;
+    let missing = format!("{} standin", common::python_agent(&host.home.join("standin.py")));
+    let bot = json!({
+        "name": "Relay", "backend": "custom", "command": agent("primary"), "model": "missing", "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": missing}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    host.call("send", json!({"botId": bot, "text": "Hello"})).await;
+    wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
+
+    // The bot's own agent has its model now: the next message goes back to it.
+    host.call("updateBot", json!({"id": bot, "model": null})).await;
+    host.reply(&bot, "Now").await;
+    let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "primary answered");
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(!entries.iter().any(|e| e["data"]["agentSwitch"].is_object()), "no agent carried on: {history}");
+}
+
+#[tokio::test]
+async fn a_vibe_budget_error_hands_the_turn_to_the_next_agent() {
+    for error in [
+        json!({"code": -31001, "message": "You're out of Vibe allowance.", "data": {"reason": "usage_limit"}}),
+        json!({"code": -32603, "message": "Vibe budget exhausted."}),
+    ] {
+        let host = Host::start().await;
+        let bot =
+            json!({"name": "Relay", "backend": "vibe", "command": agent("vibe"), "connectors": [], "notify": false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": agent("standin")}]}))
+            .await;
+        std::fs::write(host.workspace(&bot).join("vibe.error.json"), error.to_string()).unwrap();
+
+        let request = "Finish the login tests";
+        host.call("send", json!({"botId": bot, "text": request})).await;
+        let reply = wait_for(&host, &bot, "finished turn", |e| {
+            e["data"]["style"] == "error" || (e["kind"] == "agent" && e["data"]["final"] == true)
+        })
+        .await;
+        assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+        let notice = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+        let switch = &notice["data"]["agentSwitch"];
+        assert_eq!(switch["from"], "vibe");
+        assert_eq!(switch["to"], "codex");
+        assert_eq!(switch["reason"], "usageLimit");
+        assert!(last_prompt(&host, &bot, "standin").contains(request));
+    }
+}
+
 #[tokio::test]
 async fn a_fallback_without_the_bots_mode_doesnt_take_the_turn() {
     let host = Host::start().await;
@@ -432,6 +545,25 @@ async fn a_sign_in_error_inside_a_refusal_hands_the_turn_over() {
 }
 
 #[tokio::test]
+async fn a_quota_notice_before_a_refusal_hands_the_turn_over() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Anti", "backend": "custom", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.quota"), "").unwrap();
+
+    host.reply(&bot, "Fix the build").await;
+    let reply = wait_for(&host, &bot, "turn end", |e| {
+        (e["kind"] == "agent" && e["data"]["final"] == true) || e["data"]["text"] == "The agent declined to continue."
+    })
+    .await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "usageLimit");
+    assert_eq!(bot_value(&host, &bot).await["resting"][0]["reason"], "usageLimit");
+}
+
+#[tokio::test]
 async fn an_error_inside_a_refusal_holds_the_message_or_says_what_it_is() {
     let host = Host::start().await;
     let bot =
@@ -678,9 +810,7 @@ mod other_logins {
         let gemini = bin.join("gemini");
         std::fs::write(&gemini, format!("#!/bin/sh\nexec {}\n", agent("primary"))).expect("write the test file");
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
-        let path =
-            std::env::join_paths([bin.as_path(), std::path::Path::new("/usr/bin"), std::path::Path::new("/bin")]);
-        Host::start_with(&[("PATH", path.expect("test paths hold no path separator").as_os_str())]).await
+        Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await
     }
 
     /// A bot on Gemini CLI, moved by the user to a login profile of it after one message.

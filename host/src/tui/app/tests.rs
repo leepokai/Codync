@@ -80,7 +80,7 @@ async fn a_reload_keeps_the_cursor_on_the_row_it_picked() {
         let follow_ups: Vec<Value> = follow_ups.iter().map(|id| json!({"id": id, "note": "Check the build"})).collect();
         let listing = json!({"routines": [{"id": "r1"}, {"id": "r2"}], "followUps": follow_ups, "runs": []});
         app.on_sheet_reply(Reply::Routines("b".into()), Ok(listing));
-        list(app).picked(&[], None).map(|row| row.id().to_owned()).unwrap_or_default()
+        list(app).picked(BotWork::default()).map(|row| row.id().to_owned()).unwrap_or_default()
     }
 
     let mut app = test_app();
@@ -278,6 +278,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
     terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw roster");
     let badge = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::LeadAgent)).expect("lead badge").0;
+    assert_eq!(terminal.backend().buffer()[(badge.x, badge.y)].symbol(), "★", "the click lands on the star");
     app.on_mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: badge.x,
@@ -359,4 +360,59 @@ async fn an_open_thread_with_a_white_or_red_dot_is_marked_seen_once_and_amber_wa
     assert_eq!(app.thread_to_mark(), None, "not resent on the next tick");
     app.reading.insert("thread-1".into(), Receipt::RetryAt(Instant::now()));
     assert_eq!(app.thread_to_mark().as_deref(), Some("thread-1"));
+}
+
+#[tokio::test]
+async fn install_is_offered_only_when_it_can_help() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::{Terminal, backend::TestBackend};
+    let mut app = test_app();
+    app.error = Some(crate::tui::net::NOT_INSTALLED.into());
+    assert!(app.offers_install(), "no host here: installing starts one");
+    // Another user's host holds the port and refuses this user's token: a new install can't take the port.
+    app.error = Some(crate::tui::net::token_refused());
+    assert!(!app.offers_install());
+    app.on_key(KeyEvent::from(KeyCode::Char('I')));
+    assert!(app.hint.is_none(), "I starts no install");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
+    terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw roster");
+    let lines: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+    assert!(lines.contains("isn't yours"), "{lines}");
+    assert!(!lines.contains("Press I"), "{lines}");
+    app.on_this_computer = false;
+    app.error = Some(crate::tui::net::NOT_INSTALLED.into());
+    assert!(!app.offers_install(), "another computer's host isn't installed from here");
+}
+
+#[tokio::test]
+async fn a_both_memories_confirm_turns_its_memory_on_only_when_confirmed() {
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    let (base, mut requests) = recording_host().await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+    let ask = |turn_on| {
+        Overlay::Confirm(Confirm {
+            title: String::new(),
+            detail: String::new(),
+            note: String::new(),
+            button: "Turn on",
+            act: ConfirmAct::KeepBothMemories { bot: "b".into(), turn_on },
+        })
+    };
+
+    app.overlays.push(ask(BothOn::Codync));
+    app.overlay_key(KeyEvent::from(KeyCode::Enter));
+    let mut sent = [next_request(&mut requests).await, next_request(&mut requests).await];
+    sent.sort();
+    assert!(sent[0].starts_with("POST /api/track") && sent[0].contains(r#""confirmed":true"#), "{sent:?}");
+    assert!(sent[1].starts_with("POST /api/updateBot") && sent[1].contains(r#""codyncMemory":true"#), "{sent:?}");
+
+    app.overlays.push(ask(BothOn::Harness));
+    app.overlay_key(KeyEvent::from(KeyCode::Esc));
+    let sent = next_request(&mut requests).await;
+    assert!(sent.starts_with("POST /api/track") && sent.contains(r#""confirmed":false"#), "{sent}");
+    let more = tokio::time::timeout(Duration::from_millis(300), requests.recv()).await;
+    assert!(more.is_err(), "Cancel changes nothing: {more:?}");
+    assert!(app.overlays.is_empty());
 }

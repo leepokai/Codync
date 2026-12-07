@@ -73,12 +73,14 @@ pub fn linked(cfg: &BotConfig) -> Option<&str> {
     state(cfg).and_then(|(project, state)| (state == State::On).then_some(project))
 }
 
-/// The login profile (none: the default login) of each place the bot runs Codex: its own agent, a fallback or its
-/// threads'.
+/// The login profile (none: the default login) of each place the bot runs Codex: its own agent, a fallback, its
+/// threads' or dreaming's.
 fn codex_logins(cfg: &BotConfig) -> Vec<Option<&str>> {
     std::iter::once((cfg.backend.as_str(), cfg.login_profile.as_deref()))
         .chain(cfg.fallbacks.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())))
-        .chain(cfg.thread_agent.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())))
+        .chain(
+            cfg.thread_agent.iter().chain(&cfg.dream_agent).map(|f| (f.backend.as_str(), f.login_profile.as_deref())),
+        )
         .filter(|(agent, _)| *agent == "codex")
         .map(|(_, profile)| profile)
         .collect()
@@ -97,7 +99,7 @@ fn codex_configs(store: &Store, cfg: &BotConfig) -> Vec<PathBuf> {
 
 /// Where the Claude Code login of `cfg`'s chat keeps the user's settings: its `CLAUDE_CONFIG_DIR` (its login
 /// profile's, the one saved for Claude Code, or the host's), else the home folder's.
-fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
+pub(crate) fn claude_home(store: &Store, cfg: &BotConfig) -> Option<ClaudeHome> {
     let profile = cfg.login_profile.as_deref();
     let set = crate::agent::auth::launch_value(store, "claude", profile, "CLAUDE_CONFIG_DIR").unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's CLAUDE_CONFIG_DIR");
@@ -220,30 +222,9 @@ fn file_wire(
     v
 }
 
-/// Why a project file couldn't be linked, for analytics.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Reason {
-    /// The file system refused it (on Windows: links need Developer Mode).
-    Permission,
-    Other,
-}
-
-impl Reason {
-    fn of(error: &anyhow::Error) -> Self {
-        /// Windows' "a required privilege is not held by the client": a link without Developer Mode.
-        const PRIVILEGE_NOT_HELD: i32 = 1314;
-        let refused = error.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|io| {
-            io.kind() == std::io::ErrorKind::PermissionDenied
-                || (cfg!(windows) && io.raw_os_error() == Some(PRIVILEGE_NOT_HELD))
-        });
-        if refused { Self::Permission } else { Self::Other }
-    }
-}
-
 fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't link the project's agent settings");
-    let properties = Map::from_iter([("reason".to_owned(), json!(Reason::of(error)))]);
+    let properties = Map::from_iter([("reason".to_owned(), json!(analytics::LinkFailure::of(error)))]);
     analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
 }
 

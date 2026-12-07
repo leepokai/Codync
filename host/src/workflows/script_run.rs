@@ -3,21 +3,21 @@
 use super::graph::BotState;
 use super::limits::{
     MAX_ERROR_CHARS, MAX_INPUT, MAX_PARALLEL, MAX_SCRIPT_CALLS, MAX_STAGES, MAX_TEXT, SCRIPT_JSON_DEPTH,
-    SCRIPT_LOOP_LIMIT, SCRIPT_RECURSION_LIMIT, SCRIPT_REPLY_CAP, SCRIPT_STACK_LIMIT, SCRIPT_WALL,
+    SCRIPT_LOOP_LIMIT, SCRIPT_RECURSION_LIMIT, SCRIPT_STACK_LIMIT,
 };
 use super::model::{OutputTarget, new_id};
 use super::run::{self, Effects, Push};
+use super::script_child::{self, ChildEnd, WorkerCall, WorkerFresh, WorkerNote, WorkerReply, WorkerRequest};
 use super::store;
 use crate::hub::Hub;
 use crate::remote::push::AlertKind;
 use crate::store::{EntryKind, Lane, now_ms};
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use boa_engine::object::builtins::JsPromise;
 use boa_engine::property::Attribute;
 use boa_engine::vm::RuntimeLimits;
 use boa_engine::{Context, JsError, JsNativeError, JsResult, JsValue, NativeFunction, Source, js_string};
 use rusqlite::{OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -125,7 +125,12 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     let script = rewrite(&row.script);
     match interpret(script, row.payload, calls) {
         Ok(host) => Ok(ReplayBody::Ready(host)),
-        Err(error) => Ok(ReplayBody::Failed(error.to_string())),
+        Err(error) => {
+            if let Some(end) = error.downcast_ref::<ChildEnd>() {
+                end.report(hub);
+            }
+            Ok(ReplayBody::Failed(error.to_string()))
+        }
     }
 }
 
@@ -272,28 +277,7 @@ fn interpret(script: String, payload: String, calls: HashMap<i64, Call>) -> Resu
             })
             .collect(),
     };
-    let payload = serde_json::to_vec(&request)?;
-    let exe = std::env::current_exe().context("couldn't find the host to run this script")?;
-    let mut child = std::process::Command::new(exe)
-        .arg("workflow-script")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .context("couldn't start the workflow script")?;
-    let stdout = child.stdout.take().context("couldn't read the workflow script")?;
-    let reader = std::thread::spawn(move || drain_stdout(stdout));
-    if let Some(mut stdin) = child.stdin.take() {
-        use std::io::Write as _;
-        if let Err(error) = stdin.write_all(&payload) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return Err(error.into());
-        }
-    }
-    let bytes = finish_child(child, reader, SCRIPT_WALL)?;
-    let reply: WorkerReply = serde_json::from_slice(&bytes).context("This workflow's script didn't finish")?;
+    let reply = script_child::run(&request)?;
     if let Some(error) = reply.error {
         bail!(error);
     }
@@ -309,65 +293,8 @@ fn interpret(script: String, payload: String, calls: HashMap<i64, Call>) -> Resu
     })
 }
 
-fn drain_stdout(mut stdout: std::process::ChildStdout) -> (Vec<u8>, bool) {
-    use std::io::Read as _;
-    let mut bytes = Vec::new();
-    let mut buf = [0u8; 8192];
-    let mut overflow = false;
-    loop {
-        match stdout.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if overflow {
-                    continue;
-                }
-                let room = SCRIPT_REPLY_CAP.saturating_sub(bytes.len());
-                if n > room {
-                    bytes.extend_from_slice(&buf[..room]);
-                    overflow = true;
-                } else {
-                    bytes.extend_from_slice(&buf[..n]);
-                }
-            }
-        }
-    }
-    (bytes, overflow)
-}
-
-fn finish_child(
-    mut child: std::process::Child,
-    reader: std::thread::JoinHandle<(Vec<u8>, bool)>,
-    wall: std::time::Duration,
-) -> Result<Vec<u8>> {
-    let started = std::time::Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().context("couldn't watch the workflow script")? {
-            break status;
-        }
-        if started.elapsed() > wall {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            bail!("This workflow's script didn't finish");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
-    let (bytes, overflow) = reader.join().map_err(|_| anyhow::anyhow!("couldn't read the workflow script"))?;
-    if overflow {
-        bail!("This workflow's script sent too much");
-    }
-    if !status.success() {
-        bail!("This workflow's script didn't finish");
-    }
-    Ok(bytes)
-}
-
-/// Entry point for `codync-host workflow-script`. Caps memory, runs one replay, writes JSON.
-pub fn worker() -> Result<()> {
-    cap_memory();
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes)?;
-    let request: WorkerRequest = serde_json::from_slice(&bytes)?;
+/// The `workflow-script` child's side of `interpret`: one replay of `request`, as its reply.
+pub(super) fn answer(request: WorkerRequest) -> WorkerReply {
     let calls = request
         .calls
         .into_iter()
@@ -375,7 +302,7 @@ pub fn worker() -> Result<()> {
             (call.index, Call { status: call.status, output: call.output, error: call.error, schema: call.schema })
         })
         .collect();
-    let reply = match interpret_here(&request.script, request.payload, calls) {
+    match interpret_here(&request.script, request.payload, calls) {
         Ok(host) => WorkerReply {
             fresh: host.fresh.into_iter().map(WorkerFresh::from_fresh).collect(),
             notes: host.notes.into_iter().map(|note| WorkerNote { kind: note.kind, text: note.text }).collect(),
@@ -392,113 +319,7 @@ pub fn worker() -> Result<()> {
             output: None,
             error: Some(error.to_string()),
         },
-    };
-    serde_json::to_writer(std::io::stdout(), &reply)?;
-    Ok(())
-}
-
-fn cap_memory() {
-    #[cfg(unix)]
-    {
-        let cap = super::limits::script_memory_limit(virtual_size());
-        let limit = libc::rlimit { rlim_cur: cap, rlim_max: cap };
-        // SAFETY: `setrlimit` changes only this process, and `limit` lives until the call returns.
-        unsafe {
-            let _ = libc::setrlimit(libc::RLIMIT_AS, std::ptr::from_ref(&limit));
-        }
     }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
-        // SAFETY: the job is created for this process and only sets its memory limit.
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return;
-            }
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-            let cap = super::limits::script_memory_limit(committed());
-            limits.ProcessMemoryLimit = usize::try_from(cap).unwrap_or(usize::MAX);
-            let size = u32::try_from(size_of_val(&limits)).unwrap_or(0);
-            if SetInformationJobObject(job, JobObjectExtendedLimitInformation, std::ptr::from_ref(&limits).cast(), size)
-                == 0
-            {
-                return;
-            }
-            let _ = AssignProcessToJobObject(job, GetCurrentProcess());
-        }
-    }
-}
-
-/// Virtual address space this process already occupies.
-/// Linux reports it. Other Unix hosts have no reading that `RLIMIT_AS` can sit above.
-#[cfg(target_os = "linux")]
-fn virtual_size() -> u64 {
-    let Ok(text) = std::fs::read_to_string("/proc/self/statm") else { return 0 };
-    let Some(pages) = text.split_whitespace().next().and_then(|text| text.parse::<u64>().ok()) else {
-        return 0;
-    };
-    // SAFETY: `sysconf` only reads the page size. It takes no pointer.
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    let Ok(page) = u64::try_from(page) else { return 0 };
-    pages.saturating_mul(page)
-}
-
-#[cfg(all(unix, not(target_os = "linux")))]
-fn virtual_size() -> u64 {
-    0
-}
-
-/// Memory this process has already committed. The job limit sits above it.
-#[cfg(windows)]
-fn committed() -> u64 {
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut counters = PROCESS_MEMORY_COUNTERS {
-        cb: u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS>()).unwrap_or(0),
-        ..Default::default()
-    };
-    // SAFETY: `counters` is a valid buffer, and the handle is this process.
-    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) };
-    if ok == 0 {
-        return 0;
-    }
-    u64::try_from(counters.PagefileUsage).unwrap_or(0)
-}
-
-#[derive(Serialize, Deserialize)]
-struct WorkerRequest {
-    script: String,
-    payload: String,
-    calls: Vec<WorkerCall>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct WorkerCall {
-    index: i64,
-    status: String,
-    output: Option<String>,
-    error: Option<String>,
-    schema: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct WorkerFresh {
-    index: i64,
-    kind: String,
-    bot: String,
-    prompt: String,
-    label: String,
-    phase: String,
-    schema: Option<String>,
-    target: String,
-    text: String,
-    fail: Option<String>,
 }
 
 impl WorkerFresh {
@@ -531,22 +352,6 @@ impl WorkerFresh {
             fail: self.fail,
         }
     }
-}
-
-#[derive(Serialize, Deserialize)]
-struct WorkerNote {
-    kind: String,
-    text: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct WorkerReply {
-    fresh: Vec<WorkerFresh>,
-    notes: Vec<WorkerNote>,
-    fatal: Option<String>,
-    phase: Option<String>,
-    output: Option<String>,
-    error: Option<String>,
 }
 
 impl Host {
@@ -1342,7 +1147,7 @@ pub fn start_script(
 
 #[cfg(test)]
 mod tests {
-    use super::{drain_stdout, finish_child, interpret, run_open, script_request};
+    use super::{interpret, run_open, script_request};
     use std::collections::HashMap;
 
     #[test]
@@ -1353,40 +1158,6 @@ mod tests {
         };
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{error}");
         assert!(error.to_string().contains("didn't finish"), "{error}");
-    }
-
-    #[test]
-    fn a_long_child_reply_is_read_while_it_runs() {
-        let mut child = bulk_writer()
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("writer");
-        let stdout = child.stdout.take().expect("stdout");
-        let reader = std::thread::spawn(move || drain_stdout(stdout));
-        let bytes = finish_child(child, reader, std::time::Duration::from_secs(30)).expect("reply");
-        assert_eq!(bytes.len(), 200 * 1024);
-    }
-
-    /// Writes 200 KiB of zeros to stdout. `dd` on Unix, PowerShell on Windows.
-    fn bulk_writer() -> std::process::Command {
-        #[cfg(unix)]
-        {
-            let mut command = std::process::Command::new("/bin/dd");
-            command.args(["if=/dev/zero", "bs=1024", "count=200"]);
-            command
-        }
-        #[cfg(windows)]
-        {
-            let mut command = std::process::Command::new("powershell.exe");
-            command.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$out = [Console]::OpenStandardOutput(); $buf = New-Object byte[] 1024; foreach ($i in 1..200) { $out.Write($buf, 0, $buf.Length) }",
-            ]);
-            command
-        }
     }
 
     #[test]

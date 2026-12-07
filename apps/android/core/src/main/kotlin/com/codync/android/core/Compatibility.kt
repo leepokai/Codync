@@ -7,14 +7,14 @@ package com.codync.android.core
 sealed interface VersionMismatch {
     /** This app is older than the host's `minApp`. */
     data class UpdateApp(val minimum: String) : VersionMismatch
-    /** The host is older than `MIN_HOST`. */
-    data class UpdateHost(val version: String, val minimum: String) : VersionMismatch
+    /** The host is older than `MIN_HOST`; [version] is null when it refused the channel without saying its version. */
+    data class UpdateHost(val version: String?, val minimum: String) : VersionMismatch
     /** The Codync cloud turned this app version away (`426`), saying why: an emergency floor. */
     data class AppFloor(val reason: String) : VersionMismatch
 
     companion object {
         /** The oldest host this app works with; raise it only when a core flow needs something older hosts lack. */
-        const val MIN_HOST = "2.26.0"
+        const val MIN_HOST = "2.58.1"
 
         /** An unknown version is never a reason to lock someone out. */
         fun check(app: String, hostVersion: String?, minApp: String?, minHost: String = MIN_HOST): VersionMismatch? = when {
@@ -23,6 +23,20 @@ sealed interface VersionMismatch {
             AppVersion.isBelow(hostVersion, minHost) -> UpdateHost(hostVersion, minHost)
             else -> null
         }
+    }
+}
+
+/**
+ * A computer turned this app's channel handshake away (`reject unsupportedVersion`, or close 4400 with no reject;
+ * remote-relay §6.2). Hosts from 2.58.1 say their [hostVersion] and [minApp]; an older host says neither, and can't
+ * speak the X-Wing channel. The reject isn't signed: it only picks which notice shows, and nothing retries another version.
+ */
+data class VersionRefusal(val hostVersion: String?, val minApp: String?) {
+    /** Which side updates: a host that names no version is older than [VersionMismatch.MIN_HOST], else this app is behind. */
+    fun mismatch(app: String): VersionMismatch = when {
+        hostVersion == null -> VersionMismatch.UpdateHost(null, VersionMismatch.MIN_HOST)
+        minApp != null && AppVersion.isBelow(app, minApp) -> VersionMismatch.UpdateApp(minApp)
+        else -> VersionMismatch.UpdateApp(hostVersion)
     }
 }
 

@@ -80,6 +80,10 @@ class ConnectionPresentationTest {
         assertEquals("Waking the computer…", statusText(waking))
         assertEquals("Waking the computer…", connectionLabel(waking))
         assertTrue(waking.isWaking && waking.isAsleep && !waking.unreachable)
+        assertFalse(waking.canReconnect)
+        // Reconnect: offline or unreachable, not without access.
+        assertTrue(state(LinkState.ComputerOffline(null)).canReconnect && state(LinkState.Failed("Connection closed.")).canReconnect)
+        assertFalse(state(LinkState.Failed("Revoked", 403)).canReconnect)
         assertEquals("Offline", statusText(cloudState(LinkState.ComputerOffline(null), "starting")))
         assertEquals("Offline", statusText(cloudState(LinkState.ComputerOffline(null), "running")))
         // An action waits out the relay waking it, and only that.
@@ -99,6 +103,20 @@ class ConnectionPresentationTest {
         assertEquals(VersionMismatch.AppFloor("Update Codync: security fix."), floor.mismatch)
         assertEquals("Needs update", statusText(floor))
         assertEquals(VersionMismatch.AppFloor("Fix"), state(LinkState.Ready(HostRoute.Direct)).copy(appFloor = "Fix").mismatch)
+    }
+
+    @Test fun aComputerRefusingThisAppsChannelNamesTheSideToUpdate() {
+        // A host from before 2.58.1 names no version: update Codync on that computer, with no Update now over a channel it refused.
+        val canUpdate = buildJsonObject { put("version", "2.57.0"); put("canUpdate", true) }
+        val old = state(LinkState.Failed("Update Codync on that computer.", 426, VersionRefusal(null, null))).copy(hello = canUpdate)
+        assertEquals(VersionMismatch.UpdateHost(null, VersionMismatch.MIN_HOST), old.mismatch)
+        assertFalse(old.canUpdateHost)
+        assertEquals("Needs update", statusText(old))
+        assertFalse(old.canReconnect)
+        assertTrue(cantWait(old.connection) is VersionRefused)
+        // A newer host names its minApp above this app: update this app.
+        val newer = state(LinkState.Failed("Update Codync to keep using it.", 426, VersionRefusal("99.0.0", "99.0.0")))
+        assertEquals(VersionMismatch.UpdateApp("99.0.0"), newer.mismatch)
     }
 
     @Test fun theHeaderSummarizesTheComputers() {

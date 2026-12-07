@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub fn router(hub: Arc<Hub>) -> Router {
@@ -64,7 +65,21 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or_default();
-    is_loopback(peer.ip()) && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes())
+    let local = is_loopback(peer.ip());
+    let ok = local && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes());
+    if local && !ok && !given.is_empty() {
+        report_rejected_token(hub);
+    }
+    ok
+}
+
+/// A program on this computer sent a token this host doesn't hold: most often another user's Codync on the same
+/// port (`local_token_rejected`), whose terminal UI showed only "invalid token". Once per host run.
+fn report_rejected_token(hub: &Hub) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    if !REPORTED.swap(true, Ordering::Relaxed) {
+        crate::analytics::capture(hub, crate::analytics::Event::LocalTokenRejected, serde_json::Map::new());
+    }
 }
 
 fn unauthorized() -> ApiError {

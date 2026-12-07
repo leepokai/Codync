@@ -34,7 +34,7 @@ Choose **+** (**Set up a routine**) in the routine list, or press `n` in the ter
 
 - **Name** and **Instruction**: what the bot should do each time it runs.
 - **When to run**: **Schedule** or **Webhook**.
-- **Run settings**: the **Folder** and the **Timeout** (on the desktop the Folder comes before When to run). **Folder** is where its runs work. Without one a run works in the bot's folder; with one, each run works in that folder in a thread of its own (on the Threads page), so it can work in a project while the bot stays in its own folder. In the terminal UI type the folder's full path. If the folder is gone when a run starts, the run fails and says so. A routine of a bot that worked in a project before it [moved to its own folder](/docs/bots#bots-that-worked-in-a-project) got that project as its folder, so its runs still work there, unless the bot has computer use or **Manage the team** on.
+- **Folder** and **Timeout**: on the iPhone and Android both are under **Run settings**; on the desktop **Folder** follows the instruction and **Run settings** holds the **Timeout**. **Folder** is where its runs work. Without one a run works in the bot's folder; with one, each run works in that folder in a thread of its own (on the Threads page), so it can work in a project while the bot stays in its own folder. In the terminal UI type the folder's full path. If the folder is gone when a run starts, the run fails and says so. A routine of a bot that worked in a project before it [moved to its own folder](/docs/bots#bots-that-worked-in-a-project) got that project as its folder, so its runs still work there, unless the bot has computer use or **Manage the team** on.
 
 Choose **Create routine** to save it (desktop: ⌘S or Ctrl+S; terminal UI: Ctrl+S). Open a routine from the list to change it, then choose **Save changes**.
 
@@ -42,7 +42,7 @@ For a schedule, pick how often it repeats (**Hourly**, **Daily**, **Weekdays**, 
 
 In the terminal UI you type when it runs: `daily 09:00`, `weekdays 09:00`, `weekly mon 09:00`, `hourly :30`, `every 2h`, a date and time like `2026-11-02 14:30`, a cron expression, or `webhook`. Add a time zone at the end; Tab completes it.
 
-If the bot set up triggers the editor doesn't offer, the editor shows them as **Set by bot** and keeps them until you pick Schedule or Webhook instead.
+If the bot set up triggers the editor doesn't offer (a one-off time, an interval, several triggers), the editor keeps them as a third choice, shown with the routine's schedule (**Set by bot** in the desktop's picker), with the note "Set up by the bot. Pick Schedule or Webhook to replace it." They stay until you pick Schedule or Webhook instead.
 
 ## Triggers
 
@@ -79,7 +79,6 @@ The routine list also shows what each routine is doing, such as Queued, Running,
 
 - **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time and doesn't see your conversation with the bot: it knows the bot's instructions, its memory and the routine's own prompt, and what a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
 - **Its turn in the event box.** A run waits for a free thread like the bot's other tasks (**Threads at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
-- **In the chat instead.** A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat (a routine with a **Folder** still runs in a thread), one at a time, each in a fresh session that doesn't see your conversation; a message you send during a run waits until the run ends, and the run's steps are in **Full conversation**.
 - **No backlog.** Runs that came due while the host couldn't run them don't pile up. The routine runs once, then keeps its schedule.
 - **Approvals.** A run follows the bot's **Permissions**: what needs your approval waits for you on a card in the chat, within its timeout.
 
@@ -117,7 +116,7 @@ Codync doesn't register the webhook with the other service. You (or the bot, wit
 - **GitHub:** set the Payload URL to the routine's URL, the content type to `application/json`, and the secret to the key. GitHub's test ping succeeds without running the routine. Each delivery reaches the routine with its event (such as `pull_request.opened`), repository and sender, so the bot can set up an event trigger for just the events you want.
 - **Other services:** an event trigger can also match a JSON delivery by its `source` and `event` fields. Codync recognizes GitHub's deliveries by itself; for other senders, the JSON they post has to carry those fields.
 - A delivery that arrives twice with the same delivery ID runs once. Bodies can be up to 64 KB.
-- Deliveries that arrive while the bot is busy, or while a run of the routine is under way, wait their turn, up to 16 per routine, and each runs once, in the order it arrived. While 16 already wait, a new delivery is refused (`409`). The local URL leaves trying again to the sender; deliveries to the public URL are kept by the Codync cloud and tried again, after 30 seconds and then at doubling waits up to 15 minutes, for up to 72 hours. The sender has already been told its delivery was accepted, so it doesn't see a delivery that runs late or expires.
+- Deliveries that arrive while the bot is busy, or while a run of the routine is under way, wait their turn, and each runs once, in the order it arrived. With **Limit queued routine runs** on in the bot's [Limits](/docs/bots#limits) (16 unless you change it), a new delivery is refused (`409`) while that many already wait; off, up to 1,000 can wait, so a flood of deliveries can't fill your disk. The local URL leaves trying again to the sender; deliveries to the public URL are kept by the Codync cloud and tried again, after 30 seconds and then at doubling waits up to 15 minutes, for up to 72 hours. The sender has already been told its delivery was accepted, so it doesn't see a delivery that runs late or expires.
 - Replacing the key stops the old one at once. Senders using it stop working until they get the new key.
 
 The run's prompt tells the bot that the delivery's contents are untrusted data to read, and that it shouldn't follow them as instructions. Still, keep secrets out of routine instructions and payloads.

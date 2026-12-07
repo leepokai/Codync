@@ -3,7 +3,6 @@
   position: absolute;
   z-index: 3;
   inset: 0 0 auto;
-  isolation: isolate;
 }
 .roster {
   padding-top: 54px;
@@ -11,42 +10,20 @@
   padding-bottom: 14px;
   scroll-timeline: --roster block;
 }
-/* The fade comes in as the roster scrolls under the header; at rest it stays off the first row. It reaches 18px below
-   the header, in two parts: the header's own (::before) and what hangs over the list (::after). A part inherits the
-   header's window drag, so the one over the list is no-drag: as a drag area it would take the clicks on the list's
-   first row before the page sees them. The stops are in px from the header's top (54px tall, as .roster's padding). */
-.sidebar-header::before,
-.sidebar-header::after {
-  content: '';
+/* The list's top edge (`.scroll-edge`): one box from the window's top to 42px below the header (54px tall, as .roster's
+   padding), so nothing changes where the header ends. It sits beside the header, not in it, so it isn't a window drag
+   area over the list's first row; it comes in as the roster scrolls under the header and at rest stays off the first row. */
+.sidebar-edge {
   position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  backdrop-filter: blur(16px);
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 96px;
+  --edge-fill: var(--surface);
+  --edge-solid: 38px;
   opacity: 0;
-  animation: header-fade linear both;
+  animation: edge-shown linear both;
   animation-timeline: --roster;
   animation-range: 0 24px;
-}
-.sidebar-header::before {
-  inset: 0;
-  background: linear-gradient(to bottom, var(--surface) 36px, transparent 72px);
-  -webkit-mask-image: linear-gradient(to bottom, black 46.8px, transparent 72px);
-  mask-image: linear-gradient(to bottom, black 46.8px, transparent 72px);
-}
-.sidebar-header::after {
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: 18px;
-  -webkit-app-region: no-drag;
-  background: linear-gradient(to bottom, var(--surface) -18px, transparent 18px);
-  -webkit-mask-image: linear-gradient(to bottom, black -7.2px, transparent 18px);
-  mask-image: linear-gradient(to bottom, black -7.2px, transparent 18px);
-}
-@keyframes header-fade {
-  to {
-    opacity: 1;
-  }
 }
 .sidebar-header .sidebar-header-action {
   border-radius: 50% !important;
@@ -55,10 +32,6 @@
 }
 .sidebar-header .sidebar-header-action:hover {
   background: rgba(var(--text-rgb), 0.05);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .sidebar-header::before,
-  .sidebar-header::after { backdrop-filter: none; }
 }
 
 /* The roster's computer summary and filter (ComputerFilterHeader). */

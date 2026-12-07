@@ -18,6 +18,11 @@ const REGISTER_WINDOW_MS = 60_000
 const REGISTER_LIMIT = 10
 const REJECT_LIMIT = 30
 const PLATFORMS = ['macos', 'linux', 'windows'] as const
+/**
+ * A host's mailbox key (`boxKey`, remote-relay.md §1): X-Wing (1216 bytes) from host 2.58.1, X25519 (32 bytes) before
+ * it. The relay only stores it, so it takes both.
+ */
+const BOX_KEY_LENGTHS: readonly number[] = [32, 1216]
 
 /** Equal-length compare. A length mismatch is a miss; the token is not a secret length. */
 function sameToken(given: string, expected: string): boolean {
@@ -87,7 +92,8 @@ interface Registration {
 /** The register body's fields, checked. */
 function parseRegister(body: Record<string, unknown>): Registration {
   const { boxKey, name, version, platform, device } = body
-  if (!fromB64url(boxKey, 32) || typeof name !== 'string' || !name.trim() || name.length > 100) refuse(400, 'badRequest', 'Invalid register')
+  const box = fromB64url(boxKey)
+  if (!box || !BOX_KEY_LENGTHS.includes(box.length) || typeof name !== 'string' || !name.trim() || name.length > 100) refuse(400, 'badRequest', 'Invalid register')
   if (typeof version !== 'string' || !version.trim() || version.length > 32) refuse(400, 'badRequest', 'Invalid register')
   if (typeof platform !== 'string' || !PLATFORMS.includes(platform as (typeof PLATFORMS)[number])) refuse(400, 'badRequest', 'Invalid platform')
   if (device != null && (typeof device !== 'string' || device.length > 32)) refuse(400, 'badRequest', 'Invalid device')

@@ -38,6 +38,8 @@ pub fn settle(cfg: &mut BotConfig, before: &BotConfig, patch: &Value) {
         cfg.harness_memory = false;
     }
     cfg.harness_memory &= switchable(cfg);
+    // Codync's memory goes off only for the harness's own, never leaving the bot without one.
+    cfg.codync_memory |= !kept(cfg);
 }
 
 /// Sets the harness's own memory for one launch of the bot's agent: off, unless the user kept it on.
@@ -66,7 +68,7 @@ async fn set_in_folder(backend: &str, folder: &str, on: bool) {
     {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(error = format!("{error:#}"), "couldn't set the harness's own memory"),
-        Err(error) => tracing::warn!(%error, "couldn't set the harness's own memory"),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't set the harness's own memory"),
     }
 }
 
@@ -118,5 +120,24 @@ mod tests {
         let mut none = bot("codex");
         settle(&mut none, &bot("codex"), &json!({"harnessMemory": true}));
         assert!(!none.harness_memory, "no switch to keep on");
+    }
+
+    #[test]
+    fn codyncs_memory_goes_off_only_beside_the_harnesss_own() {
+        let bot = |backend: &str, harness: bool| -> BotConfig {
+            serde_json::from_value(json!({"id": "a", "name": "B", "backend": backend, "cwd": "/work/app",
+                "harnessMemory": harness, "codyncMemory": false}))
+            .unwrap()
+        };
+        assert!(!crate::chat::memory::on(&bot("claude", true)), "Claude Code's own memory alone");
+        assert!(crate::chat::memory::on(&bot("claude", false)), "never no memory at all");
+        assert!(crate::chat::memory::on(&bot("codex", true)), "no switch for Codex's: Codync's stays");
+        let mut off = bot("claude", true);
+        off.harness_memory = false;
+        settle(&mut off, &bot("claude", true), &json!({"harnessMemory": false}));
+        assert!(off.codync_memory, "turning the harness's off brings Codync's back");
+        let default: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w"})).unwrap();
+        assert!(default.codync_memory && default.remember_person);
     }
 }

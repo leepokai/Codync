@@ -301,3 +301,13 @@ fn an_account_is_in_use_by_a_thread_that_works_on_it() {
     assert_eq!(users(&store, "a2").expect("bots"), ["Own"], "its agent runs on it until its task ends");
     assert_eq!(users(&store, "gone").expect("bots"), Vec::<String>::new(), "a thread that ended holds nothing");
 }
+
+#[test]
+fn a_slot_that_cant_be_set_up_reports_its_agent_and_why() {
+    let refused = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied)).context("linking");
+    let sent = crate::analytics::tests::queued(|hub| setup_failed(hub, "claude", &refused));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["event"], "login_profile_setup_failed");
+    assert_eq!(sent[0]["properties"]["agent"], "claude");
+    assert_eq!(sent[0]["properties"]["reason"], "permission");
+}

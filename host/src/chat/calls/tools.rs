@@ -40,6 +40,7 @@ pub async fn call(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &
             "recent_messages" => Ok(recent(hub, &cfg, args["count"].as_i64().unwrap_or(6))),
             "answer_approval" => answer(hub, &cfg, args["option"].as_str().unwrap_or_default()),
             "stop_bot" => stop(hub, &cfg),
+            // With Codync's memory off the memory tool answers so itself.
             "search_memory" if !cfg.is_group() => {
                 crate::chat::memory::tool_call(hub, &cfg.id, "search_memory", args).await
             }
@@ -115,8 +116,26 @@ pub(super) fn waiting(recent: &[Entry]) -> Option<Waiting<'_>> {
 
 /// What an approval card asks and its options' names.
 pub(super) fn approval(data: &Value) -> (&str, Vec<&str>) {
-    let request = data["title"].as_str().or_else(|| data["command"].as_str()).unwrap_or_default();
-    (request, data["options"].as_array().into_iter().flatten().filter_map(|o| o["name"].as_str()).collect())
+    let request = (data["tool"]["title"].as_str().or_else(|| data["title"].as_str()))
+        .or_else(|| data["command"].as_str())
+        .unwrap_or_default();
+    (request, data["options"].as_array().into_iter().flatten().map(option_word).filter(|w| !w.is_empty()).collect())
+}
+
+/// What the voice calls an option: the agent's own name for it, else the standard words for its kind (Codync's own
+/// cards send no names, for clients to label them in the app's language).
+fn option_word(o: &Value) -> &str {
+    let name = o["name"].as_str().map(str::trim).unwrap_or_default();
+    if !name.is_empty() {
+        return name;
+    }
+    match o["kind"].as_str() {
+        Some("allow_once") => "Allow once",
+        Some("allow_always") => "Always allow",
+        Some("reject_once") => "Deny",
+        Some("reject_always") => "Never",
+        _ => "",
+    }
 }
 
 fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
@@ -133,20 +152,22 @@ fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
     let owner = crate::chat::work::card_actor(card);
     let option_id = pick["optionId"].as_str().map(str::to_owned);
     hub.send_cmd(&owner, Cmd::Permission { entry_id: card.id.clone(), option_id })?;
-    Ok(json!({"answered": pick["name"]}))
+    Ok(json!({"answered": option_word(pick)}))
 }
 
 fn option_name(o: &Value) -> String {
-    o["name"].as_str().unwrap_or_default().to_lowercase()
+    option_word(o).to_lowercase()
 }
 
 /// The option the user picked by name (any case) or id, else the one whose name holds what they said or the other
-/// way round.
+/// way round. An option with no words to say is picked by its id only.
 fn pick<'a>(options: &'a [Value], wanted: &str) -> Option<&'a Value> {
     let lower = wanted.to_lowercase();
-    options.iter().find(|o| option_name(o) == lower || o["optionId"] == wanted).or_else(|| {
-        let near =
-            |o: &&Value| !lower.is_empty() && (option_name(o).contains(&lower) || lower.contains(&option_name(o)));
+    let named = |o: &&Value| !option_name(o).is_empty();
+    options.iter().find(|o| (named(o) && option_name(o) == lower) || o["optionId"] == wanted).or_else(|| {
+        let near = |o: &&Value| {
+            named(o) && !lower.is_empty() && (option_name(o).contains(&lower) || lower.contains(&option_name(o)))
+        };
         options.iter().find(near)
     })
 }
@@ -187,6 +208,24 @@ mod tests {
     }
 
     #[test]
+    fn a_nameless_option_is_called_by_its_kind_and_never_matches_everything() {
+        let options = [
+            json!({"optionId": "allow", "name": "", "kind": "allow_once"}),
+            json!({"optionId": "deny", "name": " ", "kind": "reject_once"}),
+            json!({"optionId": "odd", "name": "", "kind": "other"}),
+        ];
+        let picked = |wanted: &str| pick(&options, wanted).map(|o| o["optionId"].as_str().unwrap().to_owned());
+        assert_eq!(picked("deny").as_deref(), Some("deny"));
+        assert_eq!(picked("allow once").as_deref(), Some("allow"));
+        assert_eq!(picked("maybe"), None, "a blank name is in no answer");
+        assert_eq!(picked("odd").as_deref(), Some("odd"), "an option with no words, by its id");
+        assert_eq!(approval(&json!({"title": "Start", "options": options})).1, ["Allow once", "Deny"]);
+        let labeled =
+            json!({"title": "mcp__github__create_pull_request", "tool": {"title": "GitHub · Create pull request"}});
+        assert_eq!(approval(&labeled).0, "GitHub · Create pull request");
+    }
+
+    #[test]
     fn the_status_names_what_waits_for_approval_and_a_groups_busy_member() {
         let hub = context::tests::hub();
         let bot = context::tests::bot("b1", "Mika", "/tmp");
@@ -209,8 +248,8 @@ mod tests {
 
         let group =
             BotConfig { kind: BotKind::Group, members: vec!["b1".into()], ..context::tests::bot("g", "Team", "") };
-        // Its member answers it from its reply thread there.
-        hub.set_runtime(&crate::chat::group::thread::id("g", "b1"), |rt| {
+        // Its member answers it from its group chat there.
+        hub.set_runtime(&crate::chat::group::chats::id("g", "b1"), |rt| {
             rt.status = crate::hub::BotStatus::Working;
             rt.activity = "Running tests".into();
             rt.lane = Some(Lane::main("g"));

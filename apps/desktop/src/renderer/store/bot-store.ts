@@ -20,6 +20,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
@@ -35,6 +36,7 @@ import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
 import { filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -47,6 +49,9 @@ export interface SendOptions {
   /** The voice call it was said in. */
   call?: string | null
 }
+
+/** What became of the bot's folder in a rewind (`rewind`'s `folder`). */
+export type RewindFolder = 'kept' | 'restored' | 'unavailable' | 'failed'
 
 /** A thread, as the computer is asked about it: the bot and its task, never the thread's own id. */
 export interface ThreadRef {
@@ -186,8 +191,9 @@ export class BotStore extends BotSync {
     }
   }
 
-  stop(botId: string) {
-    this.perform((c) => c.call('stop', { botId }), true)
+  /** `doubleEsc`: the user pressed Esc twice in the chat (`useDoubleEsc`), which analytics tells from a press on Stop. */
+  stop(botId: string, via?: 'doubleEsc') {
+    this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
   }
 
   /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
@@ -207,9 +213,29 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
-  /** The bot's agent starts over with a fresh context; the chat stays. */
-  newSession(botId: string) {
-    this.perform((c) => c.call('newSession', { botId }))
+  /** What rewinding to `entry` offers (`rewindPoint`): whether the bot's folder can go back too. One in a `thread` is
+   *  named by its bot and task. */
+  async rewindPoint(entry: Entry, thread?: ThreadRef): Promise<{ folder: boolean }> {
+    const client = await this.ready()
+    return client.call<{ folder: boolean }>('rewindPoint', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id })
+  }
+
+  /** Takes the chat back to the user's `entry` (`rewind`): the computer's updates take it and what followed it out of
+   *  every client, and its text goes back to the message box (`draftKey`). With `folder`, the bot's folder goes back
+   *  too; when it couldn't, the dialog says so. */
+  rewind(entry: Entry, { folder, thread, draftKey }: { folder: boolean; thread?: ThreadRef; draftKey: string }): Promise<boolean> {
+    return this.perform(async (c) => {
+      const res = await c.call<{ text: string; folder: RewindFolder }>('rewind', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, folder })
+      this.composerDrafts.set(draftKey, refilled(res.text, this.composerDrafts.get(draftKey)))
+      if (res.folder === 'unavailable') this.lastError = "The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is."
+      else if (res.folder === 'failed') this.lastError = "The chat was rewound, but the bot's folder couldn't go back."
+      this.changed()
+    })
+  }
+
+  /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
+  newSession(botId: string, via: 'menu' | 'command' = 'menu') {
+    this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
@@ -288,6 +314,11 @@ export class BotStore extends BotSync {
   /** A new thread can name its place in a git project here (`startThread` with `setup.place`). */
   get startsThreadsInPlace() {
     return this.hello?.threadPlace === true
+  }
+
+  /** Plan threads here: `/plan`, the + menu's Plan, `readPlan`. */
+  get hasPlanThreads() {
+    return this.hello?.planThreads === true
   }
 
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
@@ -423,6 +454,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -490,8 +522,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })
@@ -596,7 +628,7 @@ export class BotStore extends BotSync {
     if (runId) this.answer(entry, 'retry', (c) => c.call('retryRoutineRun', { botId: entry.botId, runId }))
   }
 
-  /** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+  /** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
   continueChain(entry: Entry) {
     this.answer(entry, 'continue', (c) => c.call('continueChain', { entryId: entry.id }))
   }
@@ -634,6 +666,11 @@ export class BotStore extends BotSync {
   /** Whether the bot's harness keeps its own memory on beside Codync's. */
   setHarnessMemory(bot: Bot, harnessMemory: boolean) {
     this.patchBot(bot, { harnessMemory })
+  }
+
+  /** A memory setting of the bot's: Codync's own memory, remembering the person, or how dreaming runs. */
+  setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamAgent' | 'dreamModelRule' | 'dreamModels' | 'dreamIdleMinutes' | 'dreamBatch'>) {
+    this.patchBot(bot, patch)
   }
 
   /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
@@ -691,7 +728,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()
@@ -741,9 +778,15 @@ export class BotStore extends BotSync {
     return entries
   }
 
+  /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */
+  async readPlan(botId: string, taskId: string, version?: number): Promise<PlanText> {
+    const raw = await (await this.ready()).call('readPlan', { botId, taskId, ...(version === undefined ? {} : { version }) })
+    return normalizePlanText(raw)
+  }
+
   /** Stops one working task of the bot's box, or all of them without `taskId`. */
-  stopWork(botId: string, taskId?: string) {
-    this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
+  stopWork(botId: string, taskId?: string, via?: 'doubleEsc') {
+    this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
   }
 
   /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a

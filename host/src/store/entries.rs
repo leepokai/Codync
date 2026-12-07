@@ -1,6 +1,6 @@
 //! The `entries` table: the transcript of every chat.
 
-use super::model::{Entry, EntryKind, Lane, thread_ids};
+use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
@@ -149,6 +149,32 @@ impl Store {
         Ok(updated)
     }
 
+    /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
+    /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let mut c = self.db.locked();
+        let tx = c.transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare(&format!(
+                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut updated = Vec::with_capacity(ids.len());
+        for id in ids {
+            let rev = next_rev(&tx)?;
+            tx.execute(
+                "UPDATE entries SET rev = ?2, updated_at = ?3,
+                   data = json_set(data, '$.removed', json('true'), '$.rewound', json('true')) WHERE id = ?1",
+                params![id, rev, now_ms()],
+            )?;
+            updated.push(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?);
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
     /// Moves an entry back in time, for tests of what happens to old entries.
     #[cfg(test)]
     pub fn backdate_entry(&self, id: &str, created_at: i64) {
@@ -160,6 +186,19 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry);
         logged("entry", row.optional()).flatten()
+    }
+
+    /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).
+    pub fn has_artifact_card(&self, bot_id: &str, artifact: &str) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.artifact.id') = ?2 AND {NOT_REMOVED} LIMIT 1"
+            ),
+            params![bot_id, artifact],
+            |_| Ok(()),
+        );
+        logged("artifact card", row.optional()).is_some_and(|found| found.is_some())
     }
 
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
@@ -227,7 +266,7 @@ impl Store {
     /// newest `cap` entries per bot and pages older ones in with `history`.
     pub fn entries_since(&self, since: i64, cap: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let threads = thread_ids("bot_id");
+        let threads = side_ids("bot_id");
         let sql = if since == 0 {
             format!(
                 "SELECT {ENTRY_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id ORDER BY seq DESC) AS rn FROM entries
@@ -423,7 +462,8 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 ORDER BY seq DESC LIMIT 1"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 AND {NOT_REMOVED}
+                 ORDER BY seq DESC LIMIT 1"
             ),
             params![lane.chat, kind.as_str(), after_seq],
             row_entry,
@@ -431,12 +471,14 @@ impl Store {
         logged("last entry of kind", row.optional()).flatten()
     }
 
-    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there).
+    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there); its lines about a task it started
+    /// from a group (`chat::group::work`) are the host's, not replies, and leave its read position.
     pub fn last_spoke(&self, lane: &Lane, bot: &str) -> i64 {
         let c = self.db.locked();
         let n = c.query_row(
             "SELECT COALESCE(MAX(seq), 0) FROM entries WHERE bot_id = ?1 AND kind = 'agent'
-               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2",
+               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2
+               AND json_extract(data, '$.groupTask') IS NULL",
             params![lane.chat, bot],
             |r| r.get(0),
         );

@@ -46,6 +46,11 @@ pub enum Reported {
     WindowOpened,
     /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
     ComposerPageupScrolledChat,
+    /// A message box's saved draft came back without some of its files: their kept copies were gone or unreadable.
+    DraftFilesRestoreFailed {
+        /// How many of its files were left out (0: the whole store of kept files couldn't be read).
+        files: u32,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -126,6 +131,24 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    /// A member's line in a group about a task it started there was opened (desktop click).
+    GroupTaskOpened {
+        /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
+        found: bool,
+    },
+    /// A chat's `Planning · …` notice opened its plan thread (desktop click).
+    PlanNoticeOpened {
+        /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
+        panel: bool,
+    },
+    /// A row of a task that needs the user was opened (desktop click, phone tap, terminal Return).
+    NeedsYouOpened {
+        target: NeedsYouTarget,
+    },
+    /// A row of a bot's threads outside its seats was opened (desktop click, terminal Return).
+    OutsideThreadOpened {
+        kind: OutsideThread,
+    },
     VoiceCallStarted {
         engine: Engine,
     },
@@ -148,6 +171,12 @@ pub enum Reported {
         outcome: WindowRecoveryOutcome,
     },
     SshStepAfterDisconnect,
+    SshConnectProblem {
+        problem: SshProblem,
+    },
+    ComputerHeadingTapped {
+        target: ComputerHeadingTarget,
+    },
     ReachAccountAnswered {
         outcome: ReachOutcome,
         /// Why adding the computer failed.
@@ -181,6 +210,13 @@ pub enum Reported {
         outcome: CloudKeyRemoveOutcome,
         provider: CloudProvider,
     },
+    CloudComputerImported {
+        outcome: CloudImportOutcome,
+        provider: CloudProvider,
+    },
+    CloudBotsMoved {
+        outcome: CloudMoveOutcome,
+    },
     CloudSnapshotsDeleted {
         outcome: CloudDeleteOutcome,
         provider: CloudProvider,
@@ -201,7 +237,17 @@ pub enum Reported {
         ask: Option<u8>,
         opened: bool,
     },
+    /// `confirmed`: the user went on to keep both memories on; false, they kept one.
+    MemoryBothOnAnswered {
+        confirmed: bool,
+    },
     WhatsNewShown,
+    IslandCompositionReset,
+    /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
+    /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
+    MessageCopied {
+        part: CopiedPart,
+    },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
         agent: codync_network::AgentKind,
@@ -234,10 +280,26 @@ pub enum Reported {
         source: ThreadSource,
         bot_status: bool,
     },
+    /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
+    /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
+    MarkdownMarkerShown,
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
         grouped: bool,
+    },
+    /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
+    ChannelVersionRefused {
+        needs: VersionNeeds,
+    },
+    /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
+    HiddenSectionToggled {
+        open: bool,
+    },
+    /// A hidden bot was shown in the Bots list again: from its row's menu in the Hidden section (`list`) or the
+    /// terminal's command palette (`palette`).
+    BotUnhidden {
+        source: UnhideSource,
     },
     DesktopNotificationsSet {
         on: bool,
@@ -246,6 +308,11 @@ pub enum Reported {
     /// Where it stood (`start` | `text`); never which skill.
     SkillChipRemoved {
         place: ChipPlace,
+    },
+    /// A sent message that starts with a `/command` found no bot to read its commands from: its bubble drew them as
+    /// plain text. Where the bubble was (`chat` | `thread`); never the text.
+    CommandBubbleUnresolved {
+        r#where: BubblePlace,
     },
     DesktopNotificationOpened {
         kind: AlertKind,
@@ -265,6 +332,16 @@ pub enum AlertKind {
     Other,
 }
 
+/// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnhideSource {
+    List,
+    Palette,
+    #[serde(other)]
+    Other,
+}
+
 /// Where a removed skill chip stood in the message box (`market::SkillPlace`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -275,12 +352,42 @@ pub enum ChipPlace {
     Other,
 }
 
+/// Where a message's bubble was drawn (`Reported::CommandBubbleUnresolved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BubblePlace {
+    Chat,
+    Thread,
+    #[serde(other)]
+    Other,
+}
+
 /// What came of a desktop window whose page crashed: it loaded again, or crashed too often and stays down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// What a tap on a computer's heading did; the desktop sends only Reconnect (an offline computer tried again at once).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerHeadingTarget {
+    Reconnect,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH computer isn't connected: it doesn't answer, a computer that had the host no longer runs it, or it never had it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshProblem {
+    Unreachable,
+    HostMissing,
+    NotInstalled,
     #[serde(other)]
     Other,
 }
@@ -347,6 +454,8 @@ pub enum Link {
     WhatsNewFilm,
     /// A thread's pull request, from its header or its row's menu.
     PullRequest,
+    /// A web or mail link in a chat reply's Markdown.
+    Markdown,
     #[serde(other)]
     Other,
 }
@@ -483,6 +592,8 @@ pub enum Screen {
     Thread,
     /// Every bot's work on one page.
     AllWork,
+    /// A thread's Usage, from its header's plan usage ring.
+    ThreadUsage,
     #[serde(other)]
     Other,
 }
@@ -493,6 +604,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// What a message's Copy copied: the text selected in it, or the whole message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiedPart {
+    Selection,
+    Whole,
     #[serde(other)]
     Other,
 }
@@ -610,6 +731,30 @@ pub enum CloudCreateOutcome {
     Other,
 }
 
+/// How adding a machine from the provider account ended: added, turned down by the cloud with what to fix (the
+/// account's limit, the key), or failed otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudImportOutcome {
+    Imported,
+    Refused,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How moving the bots of the host an added machine ran before went: moved, or which side failed (the old host's
+/// export, which leaves its data where it was, or the import into Codync's host).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudMoveOutcome {
+    Moved,
+    ExportFailed,
+    ImportFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// How renaming a Codync Cloud computer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -650,6 +795,7 @@ pub enum CloudKeyRemoveOutcome {
 pub enum CloudProvider {
     Boat,
     Instabox,
+    E2b,
     #[default]
     #[serde(other)]
     Other,
@@ -679,6 +825,42 @@ pub enum SetupFailure {
     CliRefused,
     CliMissing,
     Write,
+    #[serde(other)]
+    Other,
+}
+
+/// Which kind of thread outside a bot's seats a row opened (`outside_thread_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutsideThread {
+    /// A task's thread that takes no seat: one the user or an outside app started.
+    Thread,
+    /// A group chat: the row opens its group.
+    Reply,
+    #[serde(other)]
+    Other,
+}
+
+/// What opening a row of a task that needs the user showed (`needs_you_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeedsYouTarget {
+    /// Its thread, where the card it waits on shows.
+    Thread,
+    /// The bot's chat at its card (a task with no thread).
+    Card,
+    /// The bot's chat, with no card there to show: the row led nowhere (fixed in 2.58.1).
+    NoCard,
+    #[serde(other)]
+    Other,
+}
+
+/// Which side has to update after a refused handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionNeeds {
+    Host,
+    App,
     #[serde(other)]
     Other,
 }
@@ -799,6 +981,7 @@ mod tests {
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
+            (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -824,6 +1007,7 @@ mod tests {
                 Event::StarPromptAnswered,
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (
@@ -851,6 +1035,10 @@ mod tests {
                 Event::ConversationFindSearched,
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
+            (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
+            (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
             (
                 json!({"event": "voice_call_quality", "app": "desktop", "engine": "gemini", "ready_ms": 1200,
@@ -878,6 +1066,18 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),
+                Event::ComputerHeadingTapped,
+            ),
             (json!({"event": "continued_without_account", "app": "desktop"}), Event::ContinuedWithoutAccount),
             (json!({"event": "kofi_invite_shown", "app": "tui"}), Event::KofiInviteShown),
             (json!({"event": "kofi_invite_shown", "app": "tui", "ask": 2}), Event::KofiInviteShown),
@@ -886,7 +1086,13 @@ mod tests {
                 json!({"event": "kofi_invite_answered", "app": "desktop", "ask": 1, "opened": false}),
                 Event::KofiInviteAnswered,
             ),
+            (
+                json!({"event": "memory_both_on_answered", "app": "tui", "confirmed": false}),
+                Event::MemoryBothOnAnswered,
+            ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
+            (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,
@@ -907,8 +1113,19 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (
+                json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
+                Event::ChannelVersionRefused,
+            ),
+            (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
+            (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
+                Event::CommandBubbleUnresolved,
+            ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,
@@ -946,6 +1163,11 @@ mod tests {
                 json!({"event": "cloud_snapshots_deleted", "app": "desktop", "outcome": "refused", "provider": "boat"}),
                 Event::CloudSnapshotsDeleted,
             ),
+            (
+                json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
+                Event::CloudComputerImported,
+            ),
+            (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "own_relay"}),
                 Event::ReachAccountAnswered,

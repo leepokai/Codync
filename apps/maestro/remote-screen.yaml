@@ -1,0 +1,99 @@
+# The remote screen with the soft keyboard up, on the phones, in portrait and landscape. It asserts the key row only on
+# Android; whether the row sits right on the keyboard (the computer's screen fitting above it in portrait, overlaid in
+# landscape) is judged from the remote-screen-keyboard* screenshots. Needs a live screen the
+# phones can control: a sandbox host (docs/guides/dev-app.md#worktree-sandboxes) with the stand-in screen helper
+# connected in place of Codync Screen (ffmpeg on PATH), and the phone paired with it, so run it apart from `welcome`;
+# the flow makes its own bot there:
+#   (cd apps/desktop && node e2e/screen-helper-stand-in.mjs ~/.codync-dev-<sandbox name>/screen.sock) &
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags remote-screen \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - remote-screen
+onFlowComplete:
+  - runScript:
+      file: remote-screen.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: remote-screen.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
+- tapOn: ${output.bot.name}
+# The chat's Computer button opens the screen full screen.
+- tapOn: "Computer"
+# Android's first immersive screen shows a system hint over it.
+- runFlow:
+    when:
+      visible: "Got it"
+    commands:
+      - tapOn: "Got it"
+- extendedWaitUntil:
+    visible: "Rotate"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Take over"
+    commands:
+      - tapOn: "Take over"
+# Live once the stand-in answers; the keyboard button comes with control.
+- extendedWaitUntil:
+    visible: "Keyboard"
+    timeout: 60000
+- tapOn: "Keyboard"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+# The key row (Maestro finds its keys on Android; on iOS they sit in a horizontal ScrollView it doesn't list).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "cmd"
+      - assertVisible: "tab"
+- takeScreenshot: remote-screen-keyboard
+- tapOn: "Rotate"
+# Maestro's iOS view tree doesn't find the rotated page's buttons (its keyboard stays up, as the screenshot shows), so
+# only Android checks the keyboard after the turn.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Hide keyboard"
+          commands:
+            - tapOn: "Keyboard"
+      - extendedWaitUntil:
+          visible: "Hide keyboard"
+          timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: remote-screen-keyboard-landscape
+# Back upright: on iOS by where Rotate sits, for the same reason.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Rotate"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "94%,69%"

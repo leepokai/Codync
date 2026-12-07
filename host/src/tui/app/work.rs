@@ -14,6 +14,9 @@ use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
+/// An open plan's row line between its turns (a catalog phrase).
+pub const PLAN_OPEN_LINE: &str = "Planning";
+
 /// The status in a word (a catalog phrase).
 pub fn word(status: WorkStatus) -> &'static str {
     match status {
@@ -70,6 +73,8 @@ pub struct WorkTask {
     pub seat: Option<bool>,
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
+    /// The name of the group chat its bot started it from (`add_task` there).
+    pub from_group: Option<String>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -89,6 +94,88 @@ pub struct WorkTask {
     pub pinned: bool,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
+    /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
+    /// activity says more), for a phase this terminal doesn't know, and from an older host.
+    pub phase: Option<&'static str>,
+    /// Work, or a plan thread (`kind`), which only reads and keeps a plan.
+    pub kind: TaskKind,
+    /// A plan's latest saved plan (`planDoc`); none before the first save.
+    pub plan_doc: Option<PlanDoc>,
+    /// A plan's working threads, started from it (`started`), oldest first.
+    pub started: Vec<String>,
+    /// The plan a working thread was started from (`fromPlan`).
+    pub from_plan: Option<FromPlan>,
+    /// What keeps a plan's agent from changing anything (`hold`).
+    pub hold: Option<Hold>,
+    /// A plan's start card waits for the user (`startCard`).
+    pub start_card: bool,
+    /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
+    pub plan_open: bool,
+}
+
+/// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskKind {
+    #[default]
+    Work,
+    Plan,
+}
+
+/// A plan's latest saved version (`work[].planDoc`).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDoc {
+    pub version: i64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub saved_at: i64,
+}
+
+/// The plan a working thread was started from (`work[].fromPlan`): the plan's task and the version it works from.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct FromPlan {
+    pub task: String,
+    pub version: i64,
+}
+
+/// What keeps a plan thread's agent read only (`work[].hold`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Hold {
+    /// The agent's own read-only mode, and Codync's check.
+    Mode,
+    /// Codync answers every request the agent makes.
+    Gate,
+    /// The agent can't be held: it works on a throwaway copy of the folder.
+    Copy,
+}
+
+impl Hold {
+    /// What holds it, as the apps explain the read-only line (a catalog phrase).
+    pub fn explained(self) -> &'static str {
+        match self {
+            Self::Mode => "The agent's read-only mode and Codync's check keep it from changing anything.",
+            Self::Gate => "Codync answers every request it makes: only reading and read-only commands go through.",
+            Self::Copy => {
+                "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes \
+                 reaches your files."
+            }
+        }
+    }
+}
+
+/// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
+fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
+    match (phase.as_str()?, awaiting.as_str()) {
+        ("background", _) => Some("In the background"),
+        ("awaiting", Some("user")) => Some("Needs you"),
+        ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
+        ("awaiting", Some("resend")) => Some("Waiting to resend"),
+        ("settling", _) => Some("Writing its report"),
+        _ => None,
+    }
 }
 
 /// A thread on a fallback step (`work[].fallback`): the login it runs on, and the one it fell back from (its head).
@@ -98,6 +185,9 @@ pub struct ThreadFallback {
     pub login_profile: Option<String>,
     pub head_agent: String,
     pub head_login_profile: Option<String>,
+    /// The step's model and the head's: what tells two steps on one login apart.
+    pub model: Option<String>,
+    pub head_model: Option<String>,
     /// How long the head rests, and why; none once it doesn't.
     pub head_rest: Option<(i64, crate::agent::fallback::Reason)>,
     /// The head rests no more: the thread's next message goes back to it.
@@ -113,6 +203,8 @@ impl ThreadFallback {
             login_profile: login(v),
             head_agent: v["head"]["agent"].as_str()?.to_owned(),
             head_login_profile: login(&v["head"]),
+            model: v["model"].as_str().map(str::to_owned),
+            head_model: v["head"]["model"].as_str().map(str::to_owned),
             head_rest: rest["until"].as_i64().zip(crate::agent::fallback::Reason::deserialize(&rest["reason"]).ok()),
             head_back: v["headBack"] == true,
         })
@@ -171,6 +263,7 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
@@ -180,7 +273,25 @@ impl WorkTask {
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
             fallback: ThreadFallback::parse(&v["fallback"]),
+            phase: phase_words(&v["phase"], &v["awaiting"]),
+            kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),
+            plan_doc: PlanDoc::deserialize(&v["planDoc"]).ok(),
+            started: v["started"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect(),
+            from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
+            hold: Hold::deserialize(&v["hold"]).ok(),
+            start_card: v["startCard"] == true,
+            plan_open: v["planOpen"] == true,
         })
+    }
+
+    /// A plan thread: it reads and plans, and is listed under Plans.
+    pub fn is_plan(&self) -> bool {
+        self.kind == TaskKind::Plan
     }
 
     /// The share of its thread's context window in use, 0 to 100, when its agent says.
@@ -239,8 +350,13 @@ impl WorkTask {
             // Its thread may hold it while the limit resets.
             status if self.limit_reset().is_some() && !status.ended() => self.wait_text(),
             WorkStatus::Waiting => self.wait_text(),
-            WorkStatus::Working if !self.activity.is_empty() => tr(&self.activity).into_owned(),
+            WorkStatus::Working => match self.phase {
+                Some(words) => tr(words).into_owned(),
+                None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
+                None => tr(word(WorkStatus::Working)).into_owned(),
+            },
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
     }
@@ -341,10 +457,62 @@ pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
+/// A bot's group chat at work (`bot.groupChats`): it answers in `group`, outside the bot's box and seats.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupChat {
+    pub group: String,
+    /// Working, or waiting on the user (a card in its group).
+    pub status: WorkStatus,
+    #[serde(default)]
+    pub activity: String,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+}
+
+impl GroupChat {
+    /// A bot's `groupChats`; none from a host before them.
+    pub fn list(v: &Value) -> Vec<Self> {
+        Vec::deserialize(v).unwrap_or_default()
+    }
+
+    /// Its line beside its group: it needs the user, else what it does.
+    pub fn line(&self) -> String {
+        match (self.status, self.activity.as_str()) {
+            (WorkStatus::NeedsYou, _) => tr("Needs you").into_owned(),
+            (_, "") => tr("Replying in the group").into_owned(),
+            (_, activity) => tr(activity).into_owned(),
+        }
+    }
+}
+
+/// What a bot's Details page lists of its work: its box, its ceiling and its group chats at work.
+#[derive(Clone, Copy, Default)]
+pub struct BotWork<'a> {
+    pub work: &'a [WorkTask],
+    /// The most threads it runs at once; `None` from a host before the box.
+    pub max_threads: Option<Threads>,
+    pub group_chats: &'a [GroupChat],
+}
+
+impl<'a> BotWork<'a> {
+    /// `bot`'s; nothing for a bot this terminal doesn't have.
+    pub fn of(bot: Option<&'a super::Bot>) -> Self {
+        bot.map_or_else(Self::default, |b| Self {
+            work: &b.work,
+            max_threads: b.max_threads,
+            group_chats: &b.group_chats,
+        })
+    }
+}
+
 /// The Details page's sections of tasks, each in the order its rows show.
 pub struct Sections<'a> {
-    /// The threads that run now: tasks that need the user, then the working ones.
+    /// The threads that run now in the bot's seats: tasks that need the user, then the working ones.
     pub threads: Vec<&'a WorkTask>,
+    /// The threads that run now outside its seats (`seat: false`: one the user or an outside app started), in the
+    /// same order: listed in Threads after the seated ones, each marked outside the limit.
+    pub outside: Vec<&'a WorkTask>,
     /// What waits for a thread, in the order it will be taken.
     pub waiting: Vec<&'a WorkTask>,
     /// Tasks that ended in the last day, newest first.
@@ -354,10 +522,15 @@ pub struct Sections<'a> {
 impl<'a> Sections<'a> {
     pub fn of(work: &'a [WorkTask]) -> Self {
         let of = |status| work.iter().filter(move |i| i.status == status);
+        let (threads, mut outside): (Vec<_>, Vec<_>) =
+            of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
+        // Open plans after them: a plan not started yet stays in Threads, never in Recent.
+        outside.extend(work.iter().filter(|i| i.plan_open));
         Self {
-            threads: of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).collect(),
+            threads,
+            outside,
             waiting: of(WorkStatus::Waiting).collect(),
-            recent: work.iter().filter(|i| i.status.ended()).collect(),
+            recent: work.iter().filter(|i| i.status.ended() && !i.plan_open).collect(),
         }
     }
 }
@@ -391,7 +564,8 @@ impl Background {
                 Self { what, since: None, needs_you, stops }
             }
             Some(one) if waiting == 0 => {
-                let what = if one.activity.is_empty() { one.title.clone() } else { tr(&one.activity).into_owned() };
+                let said = one.phase.or_else(|| Some(one.activity.as_str()).filter(|a| !a.is_empty()));
+                let what = said.map_or_else(|| one.title.clone(), |said| tr(said).into_owned());
                 Self { what, since: one.started_at, needs_you, stops }
             }
             _ => Self { what: counts(work), since: None, needs_you, stops },
@@ -483,6 +657,22 @@ mod tests {
     }
 
     #[test]
+    fn a_working_thread_says_what_it_does_between_turns_as_its_host_decides() {
+        let line = |phase: Value, awaiting: Value| {
+            let mut v = json!({"id": "i", "status": "working", "activity": "Reading files"});
+            v["phase"] = phase;
+            v["awaiting"] = awaiting;
+            WorkTask::parse(&v).expect("a task").line()
+        };
+        assert_eq!(line(json!("background"), Value::Null), "In the background");
+        assert_eq!(line(json!("awaiting"), json!("chat")), "Waiting for the chat's answer");
+        assert_eq!(line(json!("awaiting"), json!("resend")), "Waiting to resend");
+        assert_eq!(line(json!("settling"), Value::Null), "Writing its report");
+        assert_eq!(line(json!("turn"), Value::Null), "Reading files", "a turn's activity says more");
+        assert_eq!(line(json!("future"), Value::Null), "Reading files", "one this terminal doesn't know");
+    }
+
+    #[test]
     fn a_task_waiting_for_a_limit_says_when_it_resends_and_a_pinned_one_on_a_fallback_parses() {
         let at = crate::store::now_ms() + 3_600_000;
         let waits = |status: &str| {
@@ -512,6 +702,8 @@ mod tests {
                 login_profile: None,
                 head_agent: "claude".into(),
                 head_login_profile: Some("a1".into()),
+                model: None,
+                head_model: None,
                 head_rest: Some((at, crate::agent::fallback::Reason::UsageLimit)),
                 head_back: false,
             })

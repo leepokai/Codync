@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+// Picks the after-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
+// Rules: docs/guides/after-change-tiers.md. Usage:
+//   node tools/after-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
+//   --commit <sha> replays a past commit: its own diff, and the history before it.
+import { execFileSync } from 'node:child_process'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const TIERS = ['light', 'standard', 'full']
+// A light code change: at most this many changed lines over at most this many files, in one area.
+export const LIGHT_LINES = 40
+export const LIGHT_FILES = 3
+
+// What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux and Windows.
+// `specs: 'all'` runs the whole Playwright suite, `'match'` the specs whose names match the path, `'none'` none.
+// `inert` paths never count toward the tier; paths with neither specs nor phones count toward it but walk no app.
+// `tags` names Maestro tags a path's words can't (`screen` is a stop word).
+export const RULES = [
+  // Paths that never run in an app: their own checks (site build, CI) are enough. Markdown compiled into a program is code.
+  { area: 'docs', test: /^(?!host\/(src|crates)\/|apps\/[^/]+\/src\/)(docs\/.*|.*\.md|LICENSE.*)$/, inert: true },
+  { area: 'ci', test: /^\.github\//, inert: true },
+  { area: 'agent-config', test: /^(\.claude|\.agents|\.githooks)\//, inert: true },
+  { area: 'web', test: /^web\//, inert: true },
+  // Programs of their own: no app to walk, but a large change gets the panel and a fix pass that runs their tests.
+  { area: 'tools', test: /^tools\// },
+  { area: 'workers', test: /^(relay|private-relay|discord)\// },
+  // Lint settings: the lint run is their check.
+  { area: 'lint', test: /(eslint\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
+  // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.
+  { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', platforms: 'all', specs: 'all' },
+  { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', platforms: 'all', specs: 'all' },
+  { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/src\/screen\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
+  {
+    area: 'wire',
+    test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay|crypto|identity|push))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|RelayCrypto|XWing)\.kt$)/,
+    full: 'protocol / wire',
+    specs: 'all',
+  },
+  // The standard tier. Unit tests run in the fix pass; they pick no app test of their own.
+  { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
+  { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/[^/]+\.spec\.ts$/, specs: 'self' },
+  // The remote screen viewer, the layer it opens in (FadeLayer) and the stand-in screen helper its flow runs on.
+  {
+    area: 'phones',
+    test: /^apps\/(ios\/Kit\/Sources\/CodyncUI\/(Screen\/|Chrome\.swift$)|android\/app\/src\/main\/kotlin\/com\/codync\/android\/Screen[A-Z][^/]*\.kt$|desktop\/e2e\/screen-helper-stand-in\.mjs$)/,
+    specs: 'none',
+    phones: 'match',
+    tags: ['remote-screen'],
+  },
+  { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/(sandbox|phone|overlay)\.tsx?$|^apps\/desktop\/e2e\/playwright/, specs: 'all' },
+  { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\//, specs: 'match' },
+  { area: 'desktop', test: /^apps\/desktop\/src\/renderer\/demo\//, specs: 'none' },
+  { area: 'desktop', test: /^apps\/desktop\/src\/(renderer\/views|shared)\//, specs: 'match' },
+  { area: 'desktop', test: /^apps\/desktop\//, specs: 'all' },
+  { area: 'tui', test: /^host\/src\/tui\//, specs: 'none' },
+  // Host paths every chat goes through: their own names pick no meaningful spec.
+  { area: 'host', test: /^host\/(Cargo\.(toml|lock)|crates\/agent\/|src\/(main\.rs|hub\.rs|hub\/|store\/|agent\/(mod\.rs|bot\/)))/, specs: 'all', phones: 'smoke' },
+  { area: 'host', test: /^host\//, specs: 'match', phones: 'match' },
+  { area: 'cloud', test: /^cloud\//, specs: 'match', phones: 'match' },
+  { area: 'phones', test: /^apps\/maestro\/[^/]+\.ya?ml$/, specs: 'none', phones: 'self' },
+  { area: 'phones', test: /^apps\/(ios|android|maestro|shared)\//, specs: 'none', phones: 'match' },
+]
+const OTHER = { area: 'other', specs: 'all', phones: 'smoke' }
+
+// Words in a path that name no feature.
+const STOP = new Set(`src renderer view views component components store lib main index app apps host crate crates test tests
+  spec ts tsx js mjs rs swift kt kts yaml yml json css desktop ios android kit codync codyncui codynckit ui core java kotlin
+  pokai com dev sources source mod util utils helper helpers type types model models screen screens shared e2e api
+  the and of to on in a an new`.split(/\s+/))
+
+// Words too common in paths to tie one to a test: a path picked by these alone counts as unmapped.
+const GENERIC = new Set(['bot', 'agent', 'chat', 'work', 'host'])
+
+const singular = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)
+/** The feature words of a path or file name: `views/chat/ConnectorDetail.tsx` → connector, detail, chat. */
+export const words = (path) =>
+  path
+    .replace(/\.[a-z]+$/i, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .map((w) => singular(w.toLowerCase()))
+    .filter((w) => w.length > 1 && !STOP.has(w))
+
+/** The words of a path that can tie it to a test. */
+const featureWords = (path) => new Set(words(path).filter((w) => !GENERIC.has(w)))
+
+/** A test named `a-b-c` matches when its first word or two of its words are among the changed words. */
+const matches = (name, changed) => {
+  const own = words(name)
+  if (!own.length) return false
+  const hits = own.filter((w) => changed.has(w)).length
+  return changed.has(own[0]) || hits >= Math.min(2, own.length)
+}
+
+const SPEC = /^apps\/desktop\/e2e\/([^/]+\.spec\.ts)$/
+const FLOW = /^apps\/maestro\/([^/]+\.ya?ml)$/
+// Commits larger than this say little about which test goes with which file.
+export const HISTORY_FILES = 30
+
+/** Tests (by `pattern`'s file name) changed in an earlier commit together with `path`. */
+const coChanged = (history, path, pattern) =>
+  history.filter((files) => files.includes(path)).flatMap((files) => files.map((f) => f.match(pattern)?.[1]).filter(Boolean))
+
+export const classify = (path) => {
+  const rule = RULES.find((r) => r.test.test(path)) ?? OTHER
+  return { specs: 'none', phones: 'none', platforms: 'this', ...rule, test: undefined }
+}
+
+/** The tier from what changed, raised or forced by the caller. `asked` is the tier the caller forced or raised to. */
+const pickTier = (runtime, changed, { force, atLeast }) => {
+  const reasons = []
+  const areas = [...new Set(runtime.filter((k) => k.area !== 'unit-tests').map((k) => k.area))]
+  const lines = runtime.reduce((n, k) => n + k.lines, 0)
+  const fullBy = [...new Set(runtime.filter((k) => k.full).map((k) => k.full))]
+  let tier
+  if (fullBy.length) {
+    tier = 'full'
+    reasons.push(`full: ${fullBy.join(', ')} (${runtime.filter((k) => k.full).map((k) => k.path).slice(0, 5).join(', ')})`)
+  } else if (!runtime.length) {
+    tier = 'light'
+    reasons.push(changed.length ? 'light: only docs, CI, agent config or the site changed' : 'light: nothing but a version bump changed')
+  } else if (areas.length <= 1 && runtime.length <= LIGHT_FILES && lines <= LIGHT_LINES) {
+    tier = 'light'
+    reasons.push(`light: ${lines} changed lines in ${runtime.length} file(s), one area (${areas[0] ?? 'unit tests'})`)
+  } else {
+    tier = 'standard'
+    reasons.push(`standard: ${lines} changed lines in ${runtime.length} file(s), areas ${areas.join(', ')}`)
+  }
+  const raised = atLeast && TIERS.indexOf(atLeast) > TIERS.indexOf(tier) ? atLeast : null
+  const asked = force ?? (atLeast && TIERS.indexOf(atLeast) >= TIERS.indexOf(tier) ? atLeast : null)
+  const wanted = force ?? raised
+  if (wanted && wanted !== tier) {
+    reasons.push(`forced to ${wanted} (the plan picked ${tier})`)
+    tier = wanted
+  }
+  return { tier, asked, reasons, areas, lines }
+}
+
+/**
+ * Desktop specs: the ones a path's own words name, and the ones edited in the same small commits as it before.
+ * The whole suite runs in the full tier, and in the standard tier for a path that reaches every view or names no spec;
+ * a light change runs only the specs that name it. A picked list always has the smoke spec.
+ */
+const pickSpecs = (runtime, tier, specs, history) => {
+  const named = new Set()
+  const unmapped = []
+  let whole = tier === 'full'
+  for (const k of runtime) {
+    if (k.specs === 'none') continue
+    if (k.specs === 'self') {
+      named.add(k.path.split('/').pop())
+      continue
+    }
+    if (k.specs === 'all' && tier !== 'light') {
+      whole = true
+      continue
+    }
+    // 'match', and in the light tier 'all' too: the specs that name the path.
+    const own = featureWords(k.path)
+    const hit = new Set([...specs.filter((s) => matches(s.replace(/\.spec\.ts$/, ''), own)), ...coChanged(history, k.path, SPEC)])
+    if (hit.size) hit.forEach((s) => named.add(s))
+    else unmapped.push(k.path)
+  }
+  const reasons = []
+  if (unmapped.length && tier !== 'light') {
+    whole = true
+    reasons.push(`whole Playwright suite: no spec matches ${unmapped.slice(0, 5).join(', ')}`)
+  }
+  if (!whole && runtime.some((k) => k.specs !== 'none')) named.add('smoke.spec.ts')
+  return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped, reasons }
+}
+
+/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack.md says. */
+const pickTags = (runtime, tier, flows, history) => {
+  const tags = new Set()
+  const phoneKinds = runtime.filter((k) => k.phones !== 'none')
+  for (const k of phoneKinds) {
+    k.tags?.forEach((t) => tags.add(t))
+    if (k.phones === 'self') flows.filter((f) => f.name === k.path.split('/').pop()).forEach((f) => f.tags.forEach((t) => tags.add(t)))
+    if (k.phones === 'match') {
+      const own = featureWords(k.path)
+      const together = new Set(coChanged(history, k.path, FLOW))
+      for (const f of flows) if (together.has(f.name) || matches(f.name.replace(/\.ya?ml$/, ''), own)) f.tags.forEach((t) => tags.add(t))
+      for (const t of new Set(flows.flatMap((f) => f.tags))) if (matches(t, own)) tags.add(t)
+    }
+  }
+  const touchesPhones = phoneKinds.some((k) => k.area === 'phones')
+  if (tier !== 'light' && (phoneKinds.length || tier === 'full')) tags.add('smoke')
+  if (tier === 'light' && touchesPhones && !tags.size) tags.add('smoke')
+  const known = new Set(flows.flatMap((f) => f.tags))
+  return [...tags].filter((t) => known.has(t)).sort()
+}
+
+/**
+ * The plan for a set of changed files. `files`: [{path, lines, versionOnly}]; `specs`: Playwright spec names
+ * (`foo.spec.ts`); `flows`: Maestro flows [{name, tags}]; `history`: the file lists of earlier small commits.
+ * Pure, so tests feed it canned input.
+ */
+export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
+  const changed = files.filter((f) => !f.versionOnly)
+  const kinds = changed.map((f) => ({ ...f, ...classify(f.path) }))
+  const runtime = kinds.filter((k) => !k.inert)
+  const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
+  const desktop = pickSpecs(runtime, tier, specs, history)
+  reasons.push(...desktop.reasons)
+  // Linux and Windows too for platform code, packaging and the main process, or when someone asked for the full tier.
+  const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
+  return {
+    tier,
+    reasons,
+    areas,
+    lines,
+    files: changed.map((f) => f.path),
+    // Only Markdown docs changed: the change is its own docs update, so the workflow's docs step has nothing to do.
+    docsOnly: kinds.length > 0 && kinds.every((k) => k.area === 'docs'),
+    review: tier === 'light' ? 'single' : 'panel',
+    e2e: {
+      // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
+      walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),
+      platforms,
+      wholeSuite: desktop.whole,
+      specs: desktop.specs,
+      maestro: pickTags(runtime, tier, flows, history),
+      unmapped: desktop.unmapped,
+    },
+  }
+}
+
+// ---- Reading the worktree ----
+
+// A git hook sets GIT_DIR, GIT_INDEX_FILE and the like, and they beat `-C`: a git call meant for `dir` would then run
+// against the hook's repository instead (a scratch `git init` once turned the shared checkout bare). Drop them.
+export const gitEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX|NAMESPACE|CEILING_DIRECTORIES)$/.test(k)),
+)
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', maxBuffer: 64 << 20, env: gitEnv })
+
+// The lines tools/bump-version.py writes (its SPOTS), by file: a change made only of these is a version bump.
+const VERSION_LINES = {
+  'apps/project.yml': /^\s*MARKETING_VERSION: [\d.]+$/,
+  'apps/Codync.xcodeproj/project.pbxproj': /^\s*MARKETING_VERSION = [\d.]+;$/,
+  'host/Cargo.toml': /^version = "[\d.]+"$/,
+  'host/Cargo.lock': /^version = "[\d.]+"$/,
+  'apps/desktop/package.json': /^ {2}"version": "[\d.]+",$/,
+  'apps/desktop/package-lock.json': /^\s*"version": "[\d.]+",$/,
+}
+
+/** Whether a unified diff (`-U0`) of `path` changes only its version lines. */
+export const versionOnly = (path, diff) => {
+  const pattern = VERSION_LINES[path]
+  if (!pattern) return false
+  const body = diff.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l))
+  return body.length > 0 && body.every((l) => pattern.test(l.slice(1)))
+}
+
+/** Where a worktree's change starts: the merge base with `base`, so commits added to `base` since don't count. */
+export const forkPoint = (dir, base) => git(dir, 'merge-base', base, 'HEAD').trim()
+
+/**
+ * Changed files with their changed line counts: since `from` (committed and uncommitted, plus untracked files), or,
+ * with `commit`, that commit alone.
+ */
+export const changedFiles = (dir, from, commit) => {
+  const range = commit ? [`${commit}^`, commit] : [from]
+  const out = new Map()
+  for (const line of git(dir, 'diff', '--numstat', ...range).split('\n').filter(Boolean)) {
+    const [add, del, ...rest] = line.split('\t')
+    const path = rest.join('\t').replace(/^(.*)\{.* => (.*)\}(.*)$/, '$1$2$3').replace(/^.* => /, '')
+    out.set(path, { path, lines: (Number(add) || 0) + (Number(del) || 0) })
+  }
+  const untracked = commit ? '' : git(dir, 'ls-files', '--others', '--exclude-standard')
+  for (const path of untracked.split('\n').filter(Boolean)) {
+    let lines = 1
+    try {
+      lines = readFileSync(join(dir, path), 'utf8').split('\n').length
+    } catch {
+      // Unreadable (a socket, a broken link): count it as one line.
+    }
+    out.set(path, { path, lines })
+  }
+  // A version bump touches packaging files on version lines only: not a packaging change.
+  for (const f of out.values()) {
+    if (VERSION_LINES[f.path]) f.versionOnly = versionOnly(f.path, git(dir, 'diff', '-U0', ...range, '--', f.path))
+  }
+  return [...out.values()]
+}
+
+/** File lists of the last commits before `ref` that touched at most HISTORY_FILES files. */
+export const history = (dir, ref, count = 2000) =>
+  git(dir, 'log', '--no-merges', '--format=tformat:@', '--name-only', `-${count}`, ref)
+    .split('@\n')
+    .map((c) => c.split('\n').filter(Boolean))
+    .filter((files) => files.length && files.length <= HISTORY_FILES)
+
+const flowTags = (file) => {
+  const text = readFileSync(file, 'utf8')
+  const block = text.match(/^tags:\s*\n((?:\s+-\s+.*\n?)+)/m)
+  return block ? block[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean) : []
+}
+
+export const inventory = (dir) => ({
+  specs: readdirSync(join(dir, 'apps/desktop/e2e')).filter((f) => f.endsWith('.spec.ts')),
+  flows: readdirSync(join(dir, 'apps/maestro'))
+    .filter((f) => /\.ya?ml$/.test(f))
+    .map((name) => ({ name, tags: flowTags(join(dir, 'apps/maestro', name)) })),
+})
+
+const FLAGS = ['base', 'tier', 'at-least', 'dir', 'commit']
+
+const cli = () => {
+  const args = process.argv.slice(2)
+  for (let i = 0; i < args.length; i += 2) {
+    if (!FLAGS.includes(args[i]?.replace(/^--/, '')) || !args[i].startsWith('--') || args[i + 1] === undefined) {
+      throw new Error(`unknown or incomplete option ${args[i]}: takes ${FLAGS.map((f) => `--${f} <value>`).join(', ')}`)
+    }
+  }
+  const opt = (name) => {
+    const i = args.indexOf(`--${name}`)
+    return i >= 0 ? args[i + 1] : undefined
+  }
+  const dir = resolve(opt('dir') ?? git(process.cwd(), 'rev-parse', '--show-toplevel').trim())
+  const base = opt('base') ?? 'origin/dev'
+  const force = opt('tier')
+  const atLeast = opt('at-least')
+  for (const t of [force, atLeast]) if (t && !TIERS.includes(t)) throw new Error(`--tier and --at-least take one of ${TIERS.join(', ')}`)
+  const commit = opt('commit')
+  const from = commit ? `${commit}^` : forkPoint(dir, base)
+  const files = changedFiles(dir, from, commit)
+  console.log(JSON.stringify({ base: from, ...plan({ files, ...inventory(dir), history: history(dir, from), force, atLeast }) }, null, 2))
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) cli()

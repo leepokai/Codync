@@ -8,6 +8,8 @@
 import type { Answer } from "../host-calls";
 import { accountDeleted, assistantView, register, rename, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
+import * as tasks from "./assistant-tasks";
+import type { Computer } from "./assistant-tasks";
 import { ALL_TOOLS, type Assistant, FAN_OUT, INBOX_WAIT_MAX_SECS } from "./assistant-tools";
 import { ApiError, type Ctx } from "./common";
 
@@ -19,6 +21,8 @@ const SERVER_INFO = { name: "codync", title: "Codync", version: "2", websiteUrl:
 /** The tool list is the same for everyone and changes only with a deploy. */
 const TOOLS_TTL_MS = 3_600_000;
 const SCOPES = ["profile", "email"];
+/** Tools and the Tasks extension: work that runs on answers a declaring client with a task it polls or listens to. */
+const CAPABILITIES = { tools: {}, extensions: { [tasks.TASKS]: {} } };
 const DOCS = "https://codync.dev/docs/cloud-assistants";
 const WHOAMI_NOTE =
   "Your address in the user's Codync account, the same on every computer: bots' chats show you by label. The user " +
@@ -31,7 +35,8 @@ const INSTRUCTIONS =
   "can take minutes: after messaging one, tell the user what you asked for and call check_inbox when they come back " +
   "or ask, instead of waiting in a loop. Every result says how many letters wait for you (unread). To run a coding agent yourself, " +
   "call worker_capabilities (what the user lets you do on that computer: Auto unless they changed it there), " +
-  "then thread_launch, thread_wait and thread_read. Approvals are always the user's, in Codync. These calls pass " +
+  "then thread_launch, thread_wait and thread_read. When your client handles MCP tasks, starting work answers with a " +
+  "task your client follows, so you needn't wait in a loop. Approvals are always the user's, in Codync. These calls pass " +
   "through the Codync cloud, which can read them: they are not end-to-end encrypted.";
 
 const CORS = {
@@ -108,7 +113,7 @@ export async function mcp(c: Ctx): Promise<Response> {
       return json(
         success(id, {
           supportedVersions: PROTOCOLS,
-          capabilities: { tools: {} },
+          capabilities: CAPABILITIES,
           instructions: INSTRUCTIONS,
           ttlMs: TOOLS_TTL_MS,
           cacheScope: "public",
@@ -119,7 +124,7 @@ export async function mcp(c: Ctx): Promise<Response> {
       return json(
         success(id, {
           protocolVersion: typeof asked === "string" && LEGACY.includes(asked) ? asked : LEGACY[0],
-          capabilities: { tools: {} },
+          capabilities: CAPABILITIES,
           serverInfo: SERVER_INFO,
           instructions: INSTRUCTIONS,
         }),
@@ -139,16 +144,50 @@ export async function mcp(c: Ctx): Promise<Response> {
         if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
         // Its address on the account, given on its first call.
         const me = await register(c.env, who.user, who.client, c.now);
-        const result = await tool(c, who, me, name, args as Record<string, unknown>);
+        // A client that declares the Tasks extension on this call may get a task for work that runs on.
+        const declared = tasks.declared(meta);
+        const result = await tool(c, who, me, name, args as Record<string, unknown>, declared);
+        if (declared && (result as { resultType?: unknown } | null)?.resultType === "task") {
+          return json(success(id, result as Record<string, unknown>));
+        }
         return json(success(id, { content: [{ type: "text", text: JSON.stringify(result) }] }));
       } catch (e) {
         if (!(e instanceof ToolError)) throw e;
         return json(success(id, { content: [{ type: "text", text: e.message }], isError: true }));
       }
     }
+    case "tasks/get":
+    case "tasks/update":
+    case "tasks/cancel":
+    case "subscriptions/listen":
+      return taskMethod(c, who, id, msg.method as string, msg.params ?? {});
     default:
       return json(failure(id, -32601, "Method not found"));
   }
+}
+
+/** The Tasks extension's methods, on the computer that holds each task (`assistant-tasks.ts`). */
+async function taskMethod(c: Ctx, who: Assistant, id: unknown, method: string, params: Record<string, unknown>): Promise<Response> {
+  try {
+    if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
+    const me = await register(c.env, who.user, who.client, c.now);
+    const computers = await accountComputers(c, who.user);
+    const askHost: tasks.Ask = (computer, tool, args) => ask(c, computer, who, me, tool, args);
+    if (method === "subscriptions/listen") return await tasks.listen(c, id, params, computers, askHost, CORS);
+    return json(success(id, await tasks.method(method, params, computers, askHost)));
+  } catch (e) {
+    if (e instanceof tasks.RpcError) return json(failure(id, e.code, e.message, e.data));
+    throw e;
+  }
+}
+
+async function accountComputers(c: Ctx, user: string): Promise<Computer[]> {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, name, online, last_seen_at FROM computers WHERE owner_user_id = ? AND status = 'active' ORDER BY claimed_at",
+  )
+    .bind(user)
+    .all<Computer>();
+  return results;
 }
 
 /** Every result is complete (no follow-up rounds) and names this server. */
@@ -163,14 +202,14 @@ const failure = (id: unknown, code: number, message: string, data?: unknown) => 
   error: data === undefined ? { code, message } : { code, message, data },
 });
 
-interface Computer {
-  id: string;
-  name: string;
-  online: number;
-  last_seen_at: number | null;
-}
-
-async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args: Record<string, unknown>): Promise<unknown> {
+async function tool(
+  c: Ctx,
+  who: Assistant,
+  me: AssistantRow,
+  name: string,
+  args: Record<string, unknown>,
+  declared: boolean,
+): Promise<unknown> {
   const user = who.user;
   if (name === "whoami") return whoami(me);
   if (name === "set_name") {
@@ -178,11 +217,7 @@ async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args
     if (!done.ok) throw new ToolError(done.error);
     return whoami(done.assistant);
   }
-  const { results: all } = await c.env.DB.prepare(
-    "SELECT id, name, online, last_seen_at FROM computers WHERE owner_user_id = ? AND status = 'active' ORDER BY claimed_at",
-  )
-    .bind(user)
-    .all<Computer>();
+  const all = await accountComputers(c, user);
   if (name === "list_computers") {
     return { computers: all.map((x) => ({ name: x.name, online: !!x.online, lastSeenAt: x.last_seen_at })) };
   }
@@ -196,7 +231,7 @@ async function tool(c: Ctx, who: Assistant, me: AssistantRow, name: string, args
     const computers = await askEach(c, online, who, me, name, rest);
     return { computers, ...unread(me, computers) };
   }
-  return ask(c, pick(all, online, wanted), who, me, name, rest);
+  return ask(c, pick(all, online, wanted), who, me, name, rest, declared);
 }
 
 const whoami = (me: AssistantRow) => ({ ...assistantView(me), shown: `${me.address}@cloud`, note: WHOAMI_NOTE });
@@ -263,15 +298,19 @@ async function ask(
   me: AssistantRow,
   tool: string,
   args: Record<string, unknown>,
+  declared = false,
 ): Promise<unknown> {
   const res = await c.env.RELAY.get(c.env.RELAY.idFromName(computer.id)).fetch(
     new Request("https://do/internal/assistant", {
       method: "POST",
       headers: { "X-Codync-Internal": "1" },
-      body: JSON.stringify({ user: who.user, client: who.client, address: me.address, label: me.label, tool, args }),
+      body: JSON.stringify({ user: who.user, client: who.client, address: me.address, label: me.label, tool, args, tasks: declared }),
     }),
   );
   const a = (await res.json()) as Answer;
+  // A task is named for the client with its computer, so the task methods find their way back.
+  const result = a.result as { resultType?: unknown; taskId?: unknown } | undefined;
+  if (a.ok && result?.resultType === "task") return tasks.wrapped(computer, result as Record<string, unknown>);
   if (a.ok) return a.result;
   if (a.code === "offline") {
     throw new HostError("offline", `${computer.name} is offline: Codync isn't running there, or it can't reach the internet.`);

@@ -29,7 +29,7 @@ class LiveRoutinesTest {
         try {
             val bots = runBlocking { HostClient.bots(channel) }
             val parent = bots.single { it.name == "Android chat acceptance" }
-            val response = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = "Routine acceptance " + UUID.randomUUID().toString().take(6), mode = AgentMode.APPROVE_ALL).body()) }
+            val response = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = "Routine acceptance " + UUID.randomUUID().toString().take(6), mode = AgentMode.APPROVE_ALL).body(null)) }
             val bot = HostClient.decode(response.jsonObject.getValue("bot").jsonObject)
             clone = bot
             val store = compose.computerStore()

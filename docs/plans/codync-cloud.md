@@ -6,7 +6,7 @@ Status (2026-11-09): released in 2.43.1 and open on `main` to every signed-in ac
 - **Free, and users bring their own cloud** (owner, 2026-11-06; how, 2026-11-08): Codync charges nothing; each user
   connects their own Boat account with an API key they paste once, which Codync keeps sealed:
   [Bring your own cloud](#bring-your-own-cloud). Paragraphs below that put the machine on Codync's own provider
-  account (one Worker key, Codync paying, TOS-8) predate this; the BYOC section wins where they differ.
+  account (one Cloudflare Worker key, Codync paying, TOS-8) predate this; the BYOC section wins where they differ.
 - **Backend: Boat (boat.dev) first** (owner, 2026-10-24): cheapest sleeping machine with the clearest terms
   (see [Boat first](#boat-first)). Asian VPSs for always-on tiers and Fly Machines stay the next adapters;
   InstaBox and Cloudflare are on hold.
@@ -17,7 +17,7 @@ Status (2026-11-09): released in 2.43.1 and open on `main` to every signed-in ac
 ## Bring your own cloud
 
 Built 2026-11-08 on `feat/cloud-boat`. The user's cloud computer is a machine on **their own account with a cloud
-provider** (Boat or InstaBox): the provider bills them, Codync bills nothing and has no provider account for users.
+provider** (Boat, InstaBox or E2B): the provider bills them, Codync bills nothing and has no provider account for users.
 Codync still runs it: creates it, claims it, puts it to sleep and wakes it.
 
 ### Where each secret lives
@@ -26,7 +26,7 @@ Rule: a secret lives in exactly one place, the one that has to use it while nobo
 
 | Secret | Lives in | Why there | Never seen by |
 |---|---|---|---|
-| The provider's API key (Boat, InstaBox) | the Worker, sealed in D1 (`cloud_credentials`) | wakes for routines, webhooks, mailbox messages and `wakeAt` happen with every device closed and the machine stopped | the machine, the relay, the apps once it's saved, logs |
+| The provider's API key (Boat, InstaBox, E2B) | the Cloudflare Worker, sealed in D1 (`cloud_credentials`) | wakes for routines, webhooks, mailbox messages and `wakeAt` happen with every device closed and the machine stopped | the machine, the relay, the apps once it's saved, logs |
 | Agent sign-ins and API keys (Claude Code, Codex…) | the cloud computer: the agent's own folders, or the host vault (`agent/auth.rs`) | the agent uses them; they go there over the end-to-end channel | Codync's servers |
 | Voice keys (OpenAI, Gemini) | the host vault on the cloud computer (already built) | the host mints per-call credentials | Codync's servers |
 | Device keys | each device's Keychain / Keystore (already built) | they sign the device's requests | everyone else |
@@ -49,7 +49,7 @@ boat api-key create codync --env <id> --ttl never \
 ```
 
 `--env` takes the environment's id, not its name (Boat answers `api_key_sandbox_forbidden` to the name; checked
-2026-11-08). The apps show these lines as the Worker words them (each provider's `setup` in `GET /v1/cloud-computers`),
+2026-11-08). The apps show these lines as the Cloudflare Worker words them (each provider's `setup` in `GET /v1/cloud-computers`),
 with a link to Boat's dashboard, which does the same with a form.
 
 - It can't run commands, read or write files, SSH or stream the desktop (no `exec`, `file.*`, `ssh`, `desktop`),
@@ -91,13 +91,13 @@ Then it is sealed and replaces the earlier key. Each refusal says what to fix, i
 - `cloud_credentials(user_id, provider, sealed, key_id, hint, problem, …)`, one row per user and provider.
 - AES-256-GCM (WebCrypto, `src/secrets.ts`), a random 96-bit IV per seal, and the user id and provider as
   associated data, so a row copied to another account doesn't open.
-- Keys: the Worker secret `CLOUD_SECRET_KEYS`, `id:base64` entries; the first seals, all open, and each row records
+- Keys: the Cloudflare Worker secret `CLOUD_SECRET_KEYS`, `id:base64` entries; the first seals, all open, and each row records
   its `key_id`. Rotating = put a new key first. A row is sealed again only when its user saves their key again, so an
   old entry stays while any row's `key_id` names it; a re-seal pass in the cron comes with the first real rotation.
   `wrangler secret put` can't be read back: keep each environment's value in its `.env` file
   ([local secrets](../guides/dev-app.md#local-secrets)), since losing it leaves every key unopenable.
 - `hint` (`boat_…9abc`, as Boat lists keys) is the only part ever returned or logged.
-- A D1 export, Time Travel copy or SQL read gives ciphertext. The running Worker can open it, as it must to wake a
+- A D1 export, Time Travel copy or SQL read gives ciphertext. The running Cloudflare Worker can open it, as it must to wake a
   computer unattended.
 
 ### Using it
@@ -136,12 +136,12 @@ Then it is sealed and replaces the earlier key. Each refusal says what to fix, i
 ### More than one provider
 
 Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要直接在 UI 上面綁定死只有這一個", then
-"幫我支援一下這個 cloud 服務"). Nothing in the apps names a provider:
+"幫我支援一下這個 cloud 服務"), E2B the third (2026-12-07, [E2B](codync-cloud-providers.md#e2b-as-the-third-byoc-provider-built-2026-12-07)). Nothing in the apps names a provider:
 
 - `GET /v1/cloud-computers` lists `providers`, each `{provider, name, region, plan, keyPrompt, setup: {page, steps,
   commands}, credential, offer?: {label, detail, url}}`, from `PROVIDERS` in `cloud-credentials.ts`. `plan` is what it
   costs and `setup.steps` how to make the key on the provider's site (older clouds leave both out); `offer` is the
-  provider's own free plan (InstaBox only). A new provider shows up in every app with no release. The apps' *New cloud
+  provider's own free plan (InstaBox, E2B). A new provider shows up in every app with no release. The apps' *New cloud
   computer* walks three steps in one sheet: provider (where it runs, what it costs) → *Connect {provider}* (the steps,
   the provider's page, the key; the commands folded under *Use the command line instead*) → name and Create.
 - Keys are per provider (`PUT/DELETE /v1/cloud-credentials/:provider`, one `cloud_credentials` row each).
@@ -166,12 +166,13 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
   and remove. A key the provider turned down for its own sake (revoked, expired) sends its row to *Connect*; one turned
   down for the plan or the account still creates, which tries again. At the limit **+** still opens, with *Create* off
   and why, so every provider's key stays in reach.
-- The Worker speaks to providers only through a `Driver` (`cloud/machines/src/types.ts`; `drivers` in its index): the
+- The Cloudflare Worker speaks to providers only through a `Driver` (`cloud/machines/src/types.ts`; `drivers` in its index): the
   same verbs for each (`create`, `get`, `sleep`, `wake`, `destroy`, `checkKey`, `checkAdmin`, and readers that turn
-  answers into `Machine`/`Outcome`), plus members present or not for what differs in kind, which the Worker decides
+  answers into `Machine`/`Outcome`), plus members present or not for what differs in kind, which the Cloudflare Worker decides
   from, never from a provider's name:
-  - `setup`: Boat has none and takes the claim ticket and setup script in the create call; InstaBox takes nothing at
-    create, so once the machine runs (`setUp`, on the apps' reads while it prepares and the cron's) one `exec` writes a
+  - `setup`: Boat takes the claim ticket and setup script in the create call (`setsUpAtCreate`), so its `setup` serves
+    only machines added from the account ([adding machines already there](codync-cloud-providers.md#adding-machines-already-in-the-provider-account-built-2026-12-07));
+    InstaBox and E2B take nothing at create, so once the machine runs (`setUp`, on the apps' reads while it prepares and the cron's) one `exec` writes a
     new ticket (the host has its whole 30 minutes to install and claim) and starts the script detached. One InstaBox
     paused before it got them is started again for it.
   - `backup`: Boat drops a stopped sandbox's own snapshot after 14 days, so it gets a never-expiring backup on day 10
@@ -180,10 +181,11 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
     that can't be deleted yet keeps the computer listed, so the delete can be tried again.
   - `deleteHistory`: Boat keeps automatic snapshots of earlier states (*Delete snapshots* erases them); InstaBox keeps
     none, so there is only the backup (if any) to erase.
-  - Sleep: Boat stops (the disk is kept, memory isn't); InstaBox pauses (memory and processes kept, back in seconds).
+  - Sleep: Boat stops (the disk is kept, memory isn't); InstaBox and E2B pause (memory and processes kept, back in
+    seconds). E2B also pauses a sandbox once its run's timeout passes, so the cron renews it while it runs (`keepAwake`).
     InstaBox also pauses a machine idle for 30 minutes on its own (a free machine can't turn that off): the next wake
     starts it, as after Codync's own sleep.
-- Adding a provider: a driver beside `boat.ts` and `instabox.ts`, registered in `drivers`, a `PROVIDERS` entry (name,
+- Adding a provider: a driver beside `boat.ts`, `instabox.ts` and `e2b.ts`, registered in `drivers`, a `PROVIDERS` entry (name,
   region, `plan`, key prompt, how to make the key: `setup.steps` on its page, the last one "Copy the key and paste it
   below.", and `setup.commands`; its free plan (`offer`) if any; every `plan`, step, `label` and `detail` sentence added
   to every language catalog) and its base URL override for tests in `sendWith`. No migration: no CHECK
@@ -191,7 +193,7 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
 
 ### What Codync can still do
 
-The Worker, and so whoever controls Codync's Cloudflare account, can open the key and create, stop, resume and delete
+The Cloudflare Worker, and so whoever controls Codync's Cloudflare account, can open the key and create, stop, resume and delete
 sandboxes in the user's `codync` environment on Boat, including a new one from the backup with its own setup script:
 that's how it provisions. It can't reach their other Boat sandboxes or their account. On InstaBox it can do the same
 to every machine of the key's workspace, and run commands there (`exec`). It also keeps each cloud computer's vault
@@ -238,25 +240,25 @@ What changes against the generic design below:
 | Topic | On Boat |
 |---|---|
 | Image | Boat's stock image (it already has systemd with linger, Node, Claude Code, Codex); each user's sandbox is created `noEnv` (no account secrets inside), without auto-stop or monitoring, with the one-time claim ticket written to `~/.codync/managed.json` by Boat's `files`, and a setup script that runs the public host install and `codync-host install`. A saved template snapshot can replace the setup script later if the ~9 s install matters |
-| Sleep | no memory-keeping pause. When the host reports idle over the relay, the Worker calls `stop` (disk snapshot); Boat has no idle timer of its own |
-| Wake | the relay DO asks the Worker, which calls `resume`: a reboot in "a few seconds" for any amount of data (lazy hydration), then systemd starts the host, which registers and connects. The 102 s reconnect bug doesn't apply (a reboot, not a pause); boot-to-`relay ready` is the number to measure |
+| Sleep | no memory-keeping pause. When the host reports idle over the relay, the Cloudflare Worker calls `stop` (disk snapshot); Boat has no idle timer of its own |
+| Wake | the relay DO asks the Cloudflare Worker, which calls `resume`: a reboot in "a few seconds" for any amount of data (lazy hydration), then systemd starts the host, which registers and connects. The 102 s reconnect bug doesn't apply (a reboot, not a pause); boot-to-`relay ready` is the number to measure |
 | Start budget | create, fork and resume each count as a start, account-wide: 12/min, 60/h, 200/day on the $20 plan up to 90/600/2,400 on $2,000, raised for committed accounts. Budget = users × wakes per user per day; jitter routine wakes off the top of the hour; on `429`, keep the mailbox and retry |
-| Long sleep | Boat's automatic snapshots aren't permanent: a stopped sandbox's newest one expires 14 days after the stop (email on day 11); only saved snapshots never expire. On day 10 of a stop the Worker saves a saved snapshot: plans include 10 per $20 of plan (50 on $100, 250 on $500), then $1.70/month each whatever the size, and a new sandbox starts from one in seconds. R2 is cheaper per GB ($0.015/GB-month, so ~$0.18 for 12 GB, free egress) but needs an export (a resume, a start), an upload and a slower restore: add it only once long-idle users outnumber the included saved snapshots |
+| Long sleep | Boat's automatic snapshots aren't permanent: a stopped sandbox's newest one expires 14 days after the stop (email on day 11); only saved snapshots never expire. On day 10 of a stop the Cloudflare Worker saves a saved snapshot: plans include 10 per $20 of plan (50 on $100, 250 on $500), then $1.70/month each whatever the size, and a new sandbox starts from one in seconds. R2 is cheaper per GB ($0.015/GB-month, so ~$0.18 for 12 GB, free egress) but needs an export (a resume, a start), an upload and a slower restore: add it only once long-idle users outnumber the included saved snapshots |
 | Capacity | `--fail-fast` answers in ~1.5 s when no machine is ready (`503 no_ready_machine`, nothing billed, no start counted): retry, then tell the phone "starting…" |
 | Region | EU only (Germany, Finland, France); fine for chat from Asia, slower for live terminals |
 | Plan | $20/month (paid back as compute) covers the prototype and the first users; trial: 7 days, card, 25 h total, 2 sandboxes, auto-stop ≤2 h |
 
 ### Build order on Boat
 
-1. **Provision for a signed-in user** (no app UI yet): Worker `POST/GET/DELETE /v1/cloud-computers` (Clerk),
+1. **Provision for a signed-in user** (no app UI yet): Cloudflare Worker `POST/GET/DELETE /v1/cloud-computers` (Clerk),
    D1 `cloud_machines`, the Boat calls in `cloud/machines/`
    (sans-I/O), and in the host a first-boot claim from `~/.codync/managed.json` (written by Boat's `files` before
    the sandbox is ready, deleted once used) plus `Approval::Auto`. The computer then appears in the account's
    Computers list on every app, as *Codync Cloud* with a cloud icon (`device: "cloud"`; the machine's own hostname
    changes on every wake, owner 2026-11-02); "Ask for access" is approved by the host itself. Tested end to end against a local
-   Worker that the sandbox reaches through `boat forward --reverse`, so nothing is deployed (passed 2026-10-24:
+   Cloudflare Worker that the sandbox reaches through `boat forward --reverse`, so nothing is deployed (passed 2026-10-24:
    [trial log §11](codync-cloud-boat-trial.md#11-phase-1-end-to-end-2026-10-24)).
-2. **Sleep and wake**: host idle → `stop`; relay DO → Worker → `resume` on a device connection, mailbox item, hook
+2. **Sleep and wake**: host idle → `stop`; relay DO → Cloudflare Worker → `resume` on a device connection, mailbox item, hook
    or `wakeAt`; 14-day snapshot policy; start-limit budget. Sleep and wake are built and passed on Boat on
    2026-10-24 ([trial log §12](codync-cloud-boat-trial.md#12-phase-2-sleep-and-wake-2026-10-24)), with the day-10
    backup and the update before sleep (`POST /v1/host/sleep` answers `{update}`); backups, a cold wake and a
@@ -268,7 +270,7 @@ What changes against the generic design below:
    computer instead of the "Ask for access" tap, a sleeping computer shown as ready ("wakes when you message")
    rather than offline, delete), user manual.
 
-The app UI talks to the Worker, never to a provider: the Worker lists the offers it can provision (provider,
+The app UI talks to the Cloudflare Worker, never to a provider: the Cloudflare Worker lists the offers it can provision (provider,
 region, wake speed, size) and the apps show them as choices, so adding InstaBox or Fly to `codync-cloud`
 later shows up as new options (for example "Europe, wakes in seconds" on Boat beside "Asia, wakes in under a
 second" on Fly) with no app release needed for the provider itself.
@@ -300,7 +302,7 @@ second" on Fly) with no app release needed for the provider itself.
 - **Users can delete them** (owner, 2026-10-24): *Delete snapshots* erases the saved history (earlier snapshots
   and the backup) and keeps the computer, only while it is awake (asleep, its snapshot is all it has).
   *Delete cloud computer* erases the machine, all its snapshots and the backup (Boat keeps saved snapshots after
-  their sandbox is deleted, so the Worker deletes the backup itself).
+  their sandbox is deleted, so the Cloudflare Worker deletes the backup itself).
 - A provider that keeps no history of earlier states and no backup (InstaBox: a stopped or paused machine keeps its
   disks until it is deleted) has nothing for *Delete snapshots* to erase: the cloud computer's `snapshots` is false and
   the apps don't offer it.
@@ -314,7 +316,7 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
    Store and Google Play have that phone app, and `MIN_APP` only rises on renames and removals.
 2. For cloud computers, do what MausBot does with its homes: Codync's cloud owns the host version instead of the
    host's own updater (`managed.json` turns automatic updates off). Every signed-in request from an app to the
-   Worker carries the app's version (MausBot: `x-openmausbot-version`), so the Worker knows which versions an
+   Cloudflare Worker carries the app's version (MausBot: `x-openmausbot-version`), so the Cloudflare Worker knows which versions an
    account's devices run; it upgrades that account's cloud host (Boat exec `codync-host update`, ideally right before
    it sleeps) only to a release every device used in the last 30 days can talk to, rolls a release out machine by
    machine and stops on a failed health check. Contracts stay additive, and an app too old for a feature gets an
@@ -328,16 +330,16 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
 
 ### How the cloud learns each app's version
 
-- Every request an app makes to the Worker carries `Codync-App: <platform>/<version>; minHost=<version>`
+- Every request an app makes to the Cloudflare Worker carries `Codync-App: <platform>/<version>; minHost=<version>`
   (`ios/2.25.0; minHost=2.20.1`, `android/…`, `desktop/…`; the terminal UI runs on the host and needs none). That
-  includes the relay WebSocket upgrade every app opens to reach a computer (`/v1/relay/device/…`), so the Worker sees
-  it on every connection, not only on sign-in. The app names its own `minHost`, so the Worker never has to look it up.
-- Those requests are signed by the device key, so the Worker stores the version on that device's row
+  includes the relay WebSocket upgrade every app opens to reach a computer (`/v1/relay/device/…`), so the Cloudflare Worker sees
+  it on every connection, not only on sign-in. The app names its own `minHost`, so the Cloudflare Worker never has to look it up.
+- Those requests are signed by the device key, so the Cloudflare Worker stores the version on that device's row
   (`devices.app_version`, `min_host`, `app_seen_at`): per account it knows which versions its devices ran in the
   last 30 days.
 - Apps released before this send nothing. Unknown never holds an update or blocks an app (the compatibility rule:
   an unknown is not a reason to lock someone out).
-- Each release's `minApp` comes from the release itself: the Worker's cron reads its channel's latest
+- Each release's `minApp` comes from the release itself: the Cloudflare Worker's cron reads its channel's latest
   `codync-host-compat.json` (the version and `MIN_APP` from `host/src/compat.rs`; GitHub on main, the
   [dev release channel](../guides/development.md#dev-release-channel) on dev) and keeps each version it sees
   (`host_releases`). It is its own asset, not a field in the signed manifest, which would break older hosts
@@ -358,7 +360,7 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   phone, or a phone that updates past the host). The target must also be at least the highest `minHost` among the
   devices of the last 30 days.
 - **An app that needs a newer host updates the cloud computer first** (owner, 2026-10-24): as soon as a device
-  connects with a `minHost` above the cloud host, the Worker tells the host (`cloud.changed`), and the host installs
+  connects with a `minHost` above the cloud host, the Cloudflare Worker tells the host (`cloud.changed`), and the host installs
   exactly that version at once, even mid-task (bots' sessions resume). Exactly that version is the oldest release
   the new app works with, so the account's older apps keep working. When `dev` bumped past it before it was released,
   the order is the oldest release in `host_releases` above it. Measured on Boat: the app connected, and the host
@@ -375,15 +377,15 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
 
 ### Cloud hard update (雲端強更新, emergencies only)
 
-- Trigger: an operator decision for a security hole or a critical bug: Worker settings `HOST_FLOOR` (minimum host
+- Trigger: an operator decision for a security hole or a critical bug: Cloudflare Worker settings `HOST_FLOOR` (minimum host
   version) and `HOST_FLOOR_REASON`, and only if needed `APP_FLOOR_IOS` / `APP_FLOOR_ANDROID` / `APP_FLOOR_DESKTOP`
   with `APP_FLOOR_REASON`.
 - Hosts: every cloud host below `HOST_FLOOR` gets an update order with `force` in its state; the cron tells awake
   ones within 15 minutes, and a sleeping one reads it when it next wakes and connects (seconds before devices do a
-  lot; the relay doesn't refuse them). For self-hosted computers the Worker refuses registration below the floor
+  lot; the relay doesn't refuse them). For self-hosted computers the Cloudflare Worker refuses registration below the floor
   (`426 hostUpdateRequired` with the reason), their apps show the existing *Update Codync on <computer>*, and the
   host starts an update check as soon as it is refused.
-- Apps: below their platform's floor, every Worker request and relay connection is answered `426
+- Apps: below their platform's floor, every Cloudflare Worker request and relay connection is answered `426
   appUpdateRequired` with the reason; the apps show the blocking *Update this app* card with it (App Store
   expedited review, Google Play, the desktop updater).
 - Prefer fixes that keep compatibility, so only hosts move; raise `appFloor` only when the app itself is vulnerable
@@ -406,10 +408,10 @@ the cloud; apps ask the host to catch up). Not adopted: the soft update above st
 
 ### Encryption
 
-- **In transit**: already end to end (X25519, ChaCha20-Poly1305): the relay sees ciphertext only.
+- **In transit**: already end to end (X-Wing: ML-KEM-768 + X25519, ChaCha20-Poly1305): the relay sees ciphertext only.
 - **At rest, to add**: keep `~/.codync` (transcripts, identity key) and the agent sign-in folders (`~/.claude`,
-  `~/.codex`, …) in an encrypted folder (fscrypt or gocryptfs) whose key is never on the disk. The Worker keeps one
-  key per machine (sealed with a Worker secret) and writes it to `/tmp` through Boat's files API on every start or
+  `~/.codex`, …) in an encrypted folder (fscrypt or gocryptfs) whose key is never on the disk. The Cloudflare Worker keeps one
+  key per machine (sealed with a Cloudflare Worker secret) and writes it to `/tmp` through Boat's files API on every start or
   resume (`/tmp` isn't in snapshots); the host unlocks the folder before it starts. A snapshot copy, wherever Boat
   stores it, is then ciphertext. Cost: one extra API call per wake.
 - **For comparison**: MausBot's homes get encryption at rest from Fly volumes (on by default), pass machine secrets
@@ -453,14 +455,14 @@ InstaBox key holder through `exec`. Decided (owner, 2026-11-09, after comparing 
   root command the owner approves, if users need them. Whoever can run commands as `user` (the provider; on InstaBox
   any holder of the workspace key, Codync included, through `exec`) can still become root: that is the provider's side
   of the line, as before. A managed host that can `sudo -n true` logs a warning and reports it (`cloud_keeper_checked`).
-- **The vault key off the disk.** The Worker makes one key per cloud computer at create, sealed with
+- **The vault key off the disk.** The Cloudflare Worker makes one key per cloud computer at create, sealed with
   `CLOUD_SECRET_KEYS`; the first claim names the keeper's Ed25519 key (`keeperKey`, once), and only a request that key
   signs gets the vault key (`GET /v1/keeper/vault-key`). The keeper fetches it at each start (retrying every 2 to 5 s
   for its first ten minutes, while a new computer's claim may land, then up to every minute) and keeps it in memory;
   its `secrets.json` (XChaCha20-Poly1305, the slot and kind as associated data) is ciphertext on disk and in every
   snapshot. The keeper's signing key is on the disk too (`identity.json`), so a copy of the disk (a snapshot, a
   backup) can still fetch the vault key, until deleting the computer erases it. Follow-up: tie the request to
-  something off the disk (the provider's attestation, a per-boot secret the Worker hands over through the provider's
+  something off the disk (the provider's attestation, a per-boot secret the Cloudflare Worker hands over through the provider's
   API). Until it unlocks, a host operation that needs a secret waits up to 15 s, then says the keeper is still getting
   its key.
 - **Use without seeing.** A secret is *proxied* or *visible*. A proxied one never leaves the keeper: a client asks
@@ -480,7 +482,7 @@ InstaBox key holder through `exec`. Decided (owner, 2026-11-09, after comparing 
   release, replaces its own binary and exits for systemd to restart it.
 
 Still readable by agents, by design: their own subscription sign-ins (`~/.claude`, `~/.codex`: the CLIs need them),
-the visible secrets above, and the workspace. No outside service: the Worker is the key custodian; Cloudflare AI
+the visible secrets above, and the workspace. No outside service: the Cloudflare Worker is the key custodian; Cloudflare AI
 Gateway is the candidate if spend limits or one-tap revocation are wanted later.
 
 #### Prior art: agent sandboxes
@@ -514,8 +516,13 @@ Read 2026-11-09 from their source:
 
 ## Architecture
 
+This section, Flows and Changes were written before bring your own cloud and Boat: where they name Fly,
+`HOME=/data`, Cloudflare Workflows, `cloud/src/fly.ts`/`instabox.ts` or `wake.ts`, the code now has synchronous create
+(`cloud/src/routes/cloud-computers.ts`), one provider `Driver` (`cloud/machines/src/`) and `cloud/src/relay-wake.ts`.
+The [cloud agent infra plan](cloud-agent-infra.md) rewrites them as it changes those parts.
+
 ```
-            ┌──────────── Codync cloud Worker (cloud/, Cloudflare) ────────────┐
+            ┌──────────── Codync Cloudflare Worker (cloud/) ───────────────────┐
             │ accounts (Clerk) · cloud_machines (D1) · provisioning workflow   │
             │ provider token (secret) · rollout · backups · health             │
             └───────┬──────────────────────────────┬───────────────────────────┘
@@ -524,7 +531,7 @@ Read 2026-11-09 from their source:
   ┌── one per user: Fly app (own private network) or InstaBox machine ──┐
   │  machine: codync-cloud image, `codync-host serve`, HOME=/data        │
   │  volume /data: ~/.codync, repos, agent sign-ins                      │──outbound WSS──▶ relay DO ◀── phone / desktop
-  │  (Fly only) https://<app>.fly.dev → /health, /channel                │◀──wake: GET /health (Fly) or Worker resume (InstaBox)
+  │  (Fly only) https://<app>.fly.dev → /health, /channel                │◀──wake: GET /health (Fly) or Cloudflare Worker resume (InstaBox)
   └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -532,15 +539,15 @@ Read 2026-11-09 from their source:
 |---|---|---|
 | Isolation | one Fly app per user, created with its own private network | one machine per user |
 | Machine | Firecracker; root disk reset on every cold start; no systemd: the image's entrypoint is `codync-host serve` (under `tini`), `HOME=/data` on a volume | Firecracker; full Debian VM with systemd and a persistent root disk; `codync-host install` as today |
-| Image | `codync-cloud` Dockerfile in this repo: static host, Node 22, Claude Code, Codex, git, gh; published per release; the Worker rolls it out machine by machine and reverts on a failed health check | snapshot built from the same script; hosts self-update or the Worker re-images |
+| Image | `codync-cloud` Dockerfile in this repo: static host, Node 22, Claude Code, Codex, git, gh; published per release; the Cloudflare Worker rolls it out machine by machine and reverts on a failed health check | snapshot built from the same script; hosts self-update or the Cloudflare Worker re-images |
 | Size / region | shared-cpu-2x 2 GB (suspend works up to 2 GB; bigger machines stop instead), region nearest the user (Tokyo/Singapore for Taiwan) | 2 vCPU / 4 GiB, US only |
-| Sleep | the host decides it is idle, tells the relay when to wake it, then suspends itself through the machine's local `/.fly/api` socket (no token); stop above 2 GB. Fly's own auto-stop stays off: it counts only proxy traffic, and the host's relay socket is outbound | the host tells the relay; the relay asks the Worker, which calls InstaBox suspend |
-| Wake | the relay DO sends `GET https://<app>.fly.dev/health`; Fly's proxy resumes the machine (hundreds of ms per Fly) or boots it | the relay asks the Worker, which calls InstaBox resume (8.3 s measured from the dashboard) |
+| Sleep | the host decides it is idle, tells the relay when to wake it, then suspends itself through the machine's local `/.fly/api` socket (no token); stop above 2 GB. Fly's own auto-stop stays off: it counts only proxy traffic, and the host's relay socket is outbound | the host tells the relay; the relay asks the Cloudflare Worker, which calls InstaBox suspend |
+| Wake | the relay DO sends `GET https://<app>.fly.dev/health`; Fly's proxy resumes the machine (hundreds of ms per Fly) or boots it | the relay asks the Cloudflare Worker, which calls InstaBox resume (8.3 s measured from the dashboard) |
 | Backups | daily volume snapshots (Fly) | InstaBox snapshots |
 | Terms | standard "internal use, no sublicensing" wording; Fly's own blueprint recommends one app per user for user environments, and MausBot sells this on Fly: low risk, a confirmation email is cheap | no reselling access; its terms also cover the end users of services you run (§4c): same reading, confirm with InsForge |
 
 Both keep the data path unchanged (host ↔ relay Durable Object ↔ devices, end-to-end encrypted) and keep
-every provider call inside one file of the Worker (`cloud/src/fly.ts` or `cloud/src/instabox.ts`), with
+every provider call inside one file of the Cloudflare Worker (`cloud/src/fly.ts` or `cloud/src/instabox.ts`), with
 `provider` stored in `cloud_machines`. No interface until a second provider ships.
 
 On Fly the machine is also reachable at `https://<app>.fly.dev`. Requests arrive from Fly's proxy, not
@@ -550,7 +557,7 @@ request wakes a sleeping machine by itself.
 
 ### Flows
 
-1. **Provision** (Worker, Cloudflare Workflows, ~1 min): create the app/machine and volume in the
+1. **Provision** (Cloudflare Worker, Cloudflare Workflows, ~1 min): create the app/machine and volume in the
    user's region → start it with `CODYNC_MANAGED=1`, `CODYNC_APPROVAL=auto` and a one-time claim
    ticket (claim ID + nonce for this user, as a provider secret) → on first boot the host makes its
    identity, signs the claim itself and completes it with a new host-signed call → D1 `cloud_machines`
@@ -581,7 +588,7 @@ request wakes a sleeping machine by itself.
 
 ## Trust and privacy
 
-Self-hosted Codync keeps the cloud unable to grant access. Codync Cloud can't: Codync's Worker provisions the
+Self-hosted Codync keeps the cloud unable to grant access. Codync Cloud can't: Codync's Cloudflare Worker provisions the
 user's machine (with their key, limited as in [What Codync can still do](#what-codync-can-still-do)), the machine
 runs `Approval::Auto`, and the provider operates the hardware. Say so in the product and the privacy policy: the
 user's code, agent sign-ins and transcripts live on a machine in their own account with the provider that Codync
@@ -616,7 +623,7 @@ Containers pricing), 20 GB disk, "asleep" = awake 4 h a day:
 | InstaBox 2 vCPU / 4 GiB (US) | $15.3 | $5.0 | Team $500/month (usage included); Pro $20 for ≤5 machines |
 | Fly shared-cpu-2x 2 GB, Tokyo | $20.5 | ~$6.4 (suspend) | none |
 | Fly shared-cpu-2x 4 GB, Tokyo | $36.2 | ~$9 (stop, cold boot) | none |
-| Cloudflare Containers standard-1 (½ vCPU, 4 GiB) | ~$28 + CPU | ~$6 | Workers Paid $5 (already paid) |
+| Cloudflare Containers standard-1 (½ vCPU, 4 GiB) | ~$28 + CPU | ~$6 | Cloudflare Workers Paid $5 (already paid) |
 | Cloudflare Containers custom 1 vCPU / 3 GiB + R2 backup | ~$20 + CPU | ~$6 (cold wake) | same |
 
 Cloudflare bills memory while running at about $6.6/GiB·month (custom sizes need 3 GiB per vCPU) and starts
@@ -687,11 +694,11 @@ public.
 |---|---|
 | **Fly.io, one Fly app per customer** with one always-on machine, a volume at `/data` (`HOME=/data`), TLS at `<app>.fly.dev`, each app in its own private network | Fly Machines deserve a prototype next to InstaBox: mature company, Tokyo/Singapore, a production precedent for exactly this product (Fly's terms still say "internal use": ask anyway) |
 | Sleeping plans: the Admin **suspends** the machine (memory kept, first request wakes it, measured 0.72 s) or stops it (~20 s to wake) | Same shape as our sleep/wake; Fly also wakes a machine on any inbound request, so a phone's direct `/channel` connection to `https://<app>.fly.dev` could wake it with no relay change. Fly documents suspend for machines up to 2 GB, likely why Starter is 2 GB; Fly's root disk is wiped on restart, so everything (agent sign-ins, repos) lives on the volume |
-| **Sleep handshake**: the Admin reads a signed `power` endpoint (busy codes: turn, routine run, call, maintenance, recent use in the last 10 min, just woke, next run within 5 min; `nextDueAt`) and asks `sleep`; the machine answers 409 while busy. The Admin starts a sleeping machine a minute before `nextDueAt`; resume is noticed as a clock jump | Copy this for host change (3): the host owns the idle decision, the Worker only carries it out. Our channel for it is the relay socket the host already holds |
+| **Sleep handshake**: the Admin reads a signed `power` endpoint (busy codes: turn, routine run, call, maintenance, recent use in the last 10 min, just woke, next run within 5 min; `nextDueAt`) and asks `sleep`; the machine answers 409 while busy. The Admin starts a sleeping machine a minute before `nextDueAt`; resume is noticed as a clock jump | Copy this for host change (3): the host owns the idle decision, the Cloudflare Worker only carries it out. Our channel for it is the relay socket the host already holds |
 | One Docker image (`cloud-home`, published to GHCR per commit) with the agent CLIs baked in; the Admin rolls a new image out one machine at a time and reverts on a failed health check | Managed machines should get updates from us in a staged rollout, not each host's self-updater |
 | Server on loopback, Caddy the only listener; proxied requests are never the loopback owner; secrets passed over a pipe, never in the environment agents inherit | Matches our finding on InstaBox ports; adopt "a request with `X-Forwarded-For` is never loopback" in the host |
 | **Memory admission**: a new agent process waits until memory fits one more (~700 MB each, measured 361–623 MB per OpenCode thread), idle agents stop first, the newest busy one is stopped before the box freezes, and the chat says it was memory, not the provider | Required for us too: a 4 GiB box fits ~4 busy bots. Add to the host before launch |
-| Pairing: the Admin signs (HMAC with a per-machine bootstrap secret) a request that opens one single-use pairing window; only the owner's devices may connect | Our equivalent is the Worker-driven claim + `Approval::Auto`; same trust trade-off, stated the same way |
+| Pairing: the Admin signs (HMAC with a per-machine bootstrap secret) a request that opens one single-use pairing window; only the owner's devices may connect | Our equivalent is the Cloudflare Worker-driven claim + `Approval::Auto`; same trust trade-off, stated the same way |
 | Health: the Admin polls a signed `health` read every 5 min: fixed codes and counts only (failed turns by cause, routines, engine sign-in state, memory, disk), never content | Worth copying for support |
 | One-time **move** of the desktop's bots to the Cloud, local copy frozen ("one home"); optional "Let my bots use this Mac" (folders, apps, home internet for sites that block data centres) | Move fits our one-computer focus (add in Beta); lending the Mac is multi-computer work, later |
 | Bundled extras through relays with scoped tokens (cloud desktops, voice, a Claude trial credit) | Not for v1; the pattern works for our voice later |
@@ -700,7 +707,8 @@ public.
 
 - InstaBox launched 2026-10-14; pricing and free-tier limits changed within its first week; sign-up is
   invite-only. Keep the seam thin and a second provider evaluated.
-- One provider account for all users: its suspension takes every cloud computer down.
+- ~~One provider account for all users~~: bring your own cloud replaced it; a provider suspending one user's account
+  takes only that user's cloud computers down.
 - InstaBox is US-only for now: fine for chat from Asia, slower for heavy terminal use. Fly has Tokyo and Singapore.
 - Fly resets the root disk on a cold start: anything a user installs outside `/data` disappears; point package managers' user prefixes at the volume and say so.
 - Wake latency is the product: measure it end to end before launch.
@@ -711,7 +719,7 @@ public.
    Fly.io for a written OK; run the same pause/resume/reconnect test on a Fly Machine (one app per user,
    as MausBot does) and pick the backend on the numbers; ship the two host fixes, they help self-hosted
    users too.
-1. **Prototype** (no store, internal accounts): Worker provisioning + claim + auto-approve, one test
+1. **Prototype** (no store, internal accounts): Cloudflare Worker provisioning + claim + auto-approve, one test
    machine per developer, agent sign-in from the phone, Codync-driven sleep/wake with measured latency.
 2. **Beta**: abuse checks; InsForge terms signed.
 3. **Launch**: release with the client UI on every platform, App Review.
@@ -719,11 +727,11 @@ public.
 
 ## Delivery
 
-The Worker gates it: with `CLOUD_SECRET_KEYS` unset the apps show no Codync Cloud section, so shipping the code
+The Cloudflare Worker gates it: with `CLOUD_SECRET_KEYS` unset the apps show no Codync Cloud section, so shipping the code
 changes nothing; with it set, every signed-in account has Codync Cloud (no allowlist, the owner's call on 2026-11-09).
 
 1. **Dark merge into `dev`**: the branch split into reviewable commits that pass the pre-commit checks, the
-   `after-change` workflow with full e2e (it touches the host, every client and the Worker), `npm run deploy:dev`
+   `after-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
    with migrations `0007`–`0009` on the dev D1 and dev's own `CLOUD_SECRET_KEYS`, then `npm run e2e:cloud` and the iPhone and
    Android apps against dev.
 2. **Launch on `main`**: done on 2026-11-09 with 2.43.1, the owner's call: migrations `0007`–`0009`, production's own

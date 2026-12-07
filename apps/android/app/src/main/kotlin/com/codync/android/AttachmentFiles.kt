@@ -2,12 +2,15 @@ package com.codync.android
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.codync.android.core.*
@@ -111,10 +114,34 @@ class AttachmentFiles(private val context: Context, private val directory: File)
 
     private fun uri(shared: File) = FileProvider.getUriForFile(context, context.packageName + ".files", shared)
 
+    /**
+     * A copy of [source] named [name] in the phone's Downloads/Codync, through MediaStore (no storage permission from
+     * Android 10, the app's minimum); a name already there gets a number. Blocking: call it off the main thread.
+     */
+    fun saveToDownloads(source: File, name: String) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, cleanName(name))
+            put(MediaStore.Downloads.MIME_TYPE, mimeType(name))
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Codync")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val target = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "Downloads refused the file." }
+        try {
+            checkNotNull(resolver.openOutputStream(target)) { "Couldn't open the file in Downloads." }.use { output ->
+                source.inputStream().use { it.copyTo(output) }
+            }
+            resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (error: Exception) {
+            resolver.delete(target, null, null)
+            throw error
+        }
+    }
+
     /** The system share sheet for a file in a `shareFolder`. */
     fun open(shared: File, name: String) {
         val uri = uri(shared)
-        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(shared.extension.lowercase()) ?: "application/octet-stream"
+        val type = mimeType(shared.name)
         val intent = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(intent, "Share $name").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
@@ -140,6 +167,10 @@ class AttachmentFiles(private val context: Context, private val directory: File)
             }
             return (name?.takeIf { it.isNotBlank() } ?: "file") to size
         }
+
+        /** The MIME type [name]'s extension names; `application/octet-stream` when it names none. */
+        fun mimeType(name: String): String =
+            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
         fun cleanName(value: String): String {
             val name = value.substringAfterLast('/').substringAfterLast('\\').trim().trimStart('.').filter { !it.isISOControl() }

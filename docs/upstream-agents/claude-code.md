@@ -1,0 +1,84 @@
+# Claude Code
+
+Codync drives Claude Code through its own adapter (`codync-host agent-native claude`,
+[native adapters](../architecture/native-adapters.md)): `claude -p` on stream-json, one process per session. Rows here
+are Claude Code's own behavior; the adapter is ours, so a defect of the adapter is fixed in it, not listed. Rules:
+[README](README.md).
+
+| Defect | Codync's patch | Upstream | Drop when |
+|---|---|---|---|
+| A running session's system prompt can't change (`--append-system-prompt` is read at start) | `host/src/agent/bot/mod.rs`, `host/src/agent/bot/session.rs`: always `_meta.systemPrompt`; after a compaction, `session/load` again, which starts the session's process again with the new prompt | none | Claude Code takes a new system prompt mid-session |
+| A process that exits mid-session ends it ("The Claude Code session has ended") | `host/crates/agent/src/acp.rs`, `host/src/agent/bot/lifecycle.rs`: `session/close` so the next turn loads it again (any adapter's uncategorized -32603) | none | Keep: a crash can always happen |
+| Opens a session without checking the login | `host/src/agent/auth.rs`: the adapter reports `claude auth status --json` on `_auth/status_update` (`native/claude/agent.rs`), and only that counts | none | A session fails when signed out |
+| `claude auth status` can take more than 8 s on Windows | `host/src/agent/auth.rs`, `host/crates/agent/src/backends/sign_in.rs`: waits 8 s for the adapter's report (which gives the CLI 20 s), then runs the check itself for 15 s | [investigation](../investigations/windows-claude-sign-in-2026-10-20.md) | The CLI answers fast everywhere |
+| Defers MCP tools behind tool search: a bot called `message_bot` without its schema ("botId is required"), and `edit_memory` ("This tool's input schema was not in your prompt") | `host/src/chat/team.rs`: `list_bots` and `message_bot`, and `host/src/chat/memory/tools.rs`: the four memory tools, carry `_meta {"anthropic/alwaysLoad": true}` | `memory_tool` (a call that never reaches the host isn't counted: watch `ok` calls of `edit_memory` per day) | Keep: small tools a bot needs in every turn |
+| `claude auth status` still says signed in when the token was revoked | `host/crates/agent/src/backends/sign_in.rs`, `host/src/agent/bot/sign_in.rs`: a prompt refused for auth wins until a sign-in finishes | none | The status check notices |
+| A process keeps the credentials it started with | `host/src/agent/bot/sign_in.rs`: restart after a turn that failed signing in | none | Claude Code reads them again |
+| Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/acp.rs`: close stdin first, 10 s `EXIT_GRACE` | none | Keep: a graceful stop costs nothing |
+| An API it can't reach (the computer offline, a firewall) arrives as `server_error`, "API Error: Connection refused … (ECONNREFUSED)" (seen through claude-agent-acp 0.114.0), the same category as an overload | `host/src/agent/fallback/network.rs`, `host/src/agent/bot/fallback.rs` (`went_offline`): before moving on, the host checks the network itself; offline, the turn waits for it on the same chain | none | A distinct `errorKind` for a connection failure |
+| A usage limit arrives as `rate_limit` / `billing_error` text | `host/src/agent/fallback/reason.rs`: matches the Agent SDK's usage-limit prefixes | none | A distinct `errorKind` |
+| Behind a gateway, a stream's start (`message_start` / `response.created`) becomes a `usage_update` with `used: 0` before the model answers ([#496](https://github.com/leepokai/Codync/issues/496)) | `host/src/agent/bot/compaction.rs`: `record_usage` ignores a zero, so it is neither a fall read as a compaction nor the saved baseline | none | The adapter sends usage only once the model reports it |
+| Background shells it reported (`task_started`) get no end when Claude Code drops them as its session goes on after the turn was cut off (2026-12-05: 7 shells of a thread, gone for hours, still listed), so the thread read as `background` with nothing running | `host/crates/agent/src/native/claude.rs`: the adapter ends as `lost` a task Claude Code no longer lists in `system/background_tasks_changed`, and every task when its process exits (`Reader::listed`, `lose_running`; [#774](https://github.com/leepokai/Codync/issues/774)) | [#774](https://github.com/leepokai/Codync/issues/774) | Every reported task gets its end |
+| `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
+
+## Subagents
+
+Not a defect: what Codync reads to show which subagent did each step and what it cost. Claude Code runs a subagent as
+the parent's `Agent` tool call; the adapter sends it as a tool call with `_meta.claudeCode.toolName` `Agent`, kind
+`think`, on the parent's session (first checked through claude-agent-acp 0.113.0 on 2026-11-27; the native adapter
+sends the same fields, read from `parent_tool_use_id` and `tool_use_result`):
+
+- Every tool call the subagent makes (its `SubagentHandback` too) carries `_meta.claudeCode.parentToolUseId`, the
+  `Agent` call's `toolCallId`. The subagent's own text never arrives.
+- The `Agent` call's updates stream `rawInput` (`subagent_type`, `run_in_background`). When a foreground subagent
+  ends, one update's `_meta.claudeCode.toolResponse` holds `agentId`, `agentType`, `resolvedModel`, `totalTokens`,
+  `totalDurationMs` and `totalToolUseCount`. A background one's `toolResponse` is `{isAsync: true, status:
+  "async_launched", agentId, …}`, with no type and no totals ever; its later calls still name the `Agent` call.
+  The adapter holds the turn that launched it open until it finishes (in 0.113.0 nearly every `Agent` call is
+  launched this way), so its steps nest in that turn's; it never shows among the `async_task_*` work.
+- `host/crates/agent/src/events/claude.rs` reads these into `ToolCall.parent` and `ToolCall.subagent`; the host keeps
+  them on the tool entries (`agent/bot/tool_entry.rs`, `merge_subagent`).
+
+Declaring `clientCapabilities.subagents` switches the adapter to ACP child sessions (`subagent_update`, the child's
+calls under its own `sessionId`, no `Agent` call on the parent) and still reports no usage per child. Codync leaves it
+off: the host holds one session per connection (permissions, replay and session-wide updates assume it), and it would
+gain nothing. OpenCode 1.19.5 (one `task` tool call) and codex-acp 2.9.0 (`Start subagent` / `Complete subagent`
+calls with none of the child's activity) send no such link, so their steps stay flat.
+
+## Background work
+
+What a thread reads while Claude runs work apart from its turn. Claude Code's stream reports it as `system` lines
+`task_started` (`task_id`, `task_type`, `description`, `tool_use_id`), `task_progress` and `task_notification`
+(`status`); the adapter sends them as `async_task_spawned`, `async_task_progress` and `async_task_state_update`, the
+extension claude-agent-acp offered JetBrains AIR (`_meta.jetbrains.air` `asyncTasks` in its `initialize` answer), so the
+host's reading (`host/crates/agent/src/events/task.rs`) stayed as it was. How the host uses it:
+[background work its agent reports](../features/work.md#background-work-its-agent-reports). The captures in
+`host/crates/agent/tests/fixtures/claude-background/` are from claude-agent-acp 0.113.0 (2026-11-27); the native reader's
+own test is `claude_background_tasks_start_report_progress_once_and_end` (`host/crates/agent/src/native/tests.rs`).
+
+Claude Code 2.1.337 also writes `system/background_tasks_changed` (the whole list, `tasks: [{task_id, task_type,
+description}]`) as work goes to the background and ends, and reports a foreground command as a task too
+(`is_backgrounded: false`, started and ended within its tool call). A background end that comes after the model's
+last request of a turn began (`system/status` `requesting`) is queued: Claude Code answers it with a turn of its own
+right after the `result` (a new `system/init`, then the turn); one that comes earlier reaches the model within the
+turn (a `user` line with the `<task-notification>`). The captures `native/fixtures/claude-2.1.337-background-heard.jsonl`
+and `-unheard.jsonl` show both; `host/tests/native_claude_e2e.rs` drives the adapter on them.
+
+## Prompt cache across a reopen
+
+A session reopened in a new process (`session/load`) sends the same prompt prefix, so its first turn reads the
+provider's cache while that is warm: measured on Codync Dev's turns (2026-12-03), 12 of 12 first turns after an idle
+stop, 31–60 minutes into a one-hour cache, wrote only the new message (0.8k–31k tokens against 256k–862k read). The
+host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adapter::resume_reads_cache`,
+[idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)). Claude Code's changelog has broken this before
+(2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
+(`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.
+
+## Read only (plan threads)
+
+Checked 2026-12-05 through claude-agent-acp 0.114.0 (Claude Code behavior, not the adapter's) for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).
+Plan mode stops edits, but runs read-only commands (`ls`, `git status`) and any command an `allow` rule covers without
+asking, in Plan and Manual alike. A session `_meta.settings` with `permissions.ask: ["Bash"]` makes every command ask
+(an `ask` rule beats an `allow` from the same settings), and `permissions.deny` for `Edit`/`Write` removes those tools.
+Leaving Plan (ExitPlanMode) asks as a permission request of kind `switch_mode`, titled "Approve Plan" (the native adapter keeps both, `native/claude.rs`); refusing it ends
+the turn with `stopReason: cancelled`. A project's `.claude` settings are ignored in a folder Claude Code doesn't trust.

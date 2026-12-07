@@ -62,7 +62,7 @@ private fun AppStore.moveSections(ids: List<String>, section: String?, method: S
 private fun AppStore.showSectionMoves() = mutableState.update { it.copy(bots = withSeenThreads(withMoves(mirrorBots, pendingSectionMoves), seenThreads)) }
 
 fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
-    val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body())
+    val result = callHost(if (draft.id == null) "createBot" else "updateBot", draft.body(saved(draft)))
     val bot = HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
     withContext(Dispatchers.IO) { requireNotNull(database).receive(bot) }
     refresh()
@@ -71,10 +71,13 @@ fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
     onSaved()
 }
 
+/** The bot [draft] edits as the host has it; null for a new one. */
+private fun AppStore.saved(draft: BotDraft): Bot? = draft.id?.let { id -> state.value.bots.firstOrNull { it.id == id } }
+
 /** A saved bot's settings from its details, saved as they're edited; [done] gets the error, or null once it took. */
 fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action("settings:" + draft.id) {
     try {
-        receiveReply(callHost("updateBot", draft.body()))
+        receiveReply(callHost("updateBot", draft.body(saved(draft))))
         done(null)
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (error: Exception) { done(error.message ?: "Couldn't save the changes.") }
@@ -90,16 +93,6 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
     // A new bot or group opens its chat; an edit stays where it was made (iOS `BotEditorView.save`).
     if (draft.id == null) openBot(bot.id)
     onSaved()
-}
-
-/** `/fast`: a bot's own Fast mode, or a group's members' together (each member's own setting, so it holds in their chats too). */
-fun AppStore.toggleFastMode(bot: Bot) {
-    if (bot.kind != "group") return setFastMode(bot, !bot.fastMode)
-    val group = GroupFastMode(bot.memberBots(state.value.bots))
-    for (member in group.members) setFastMode(member, group.state == FastModeState.Off)
-}
-private fun AppStore.setFastMode(bot: Bot, on: Boolean) {
-    command("updateBot", buildJsonObject { put("id", bot.id); put("fastMode", on) }, "roster:" + bot.id)
 }
 
 /** Whether the bot's chat uses its default project's agent settings (`setProjectSettings`); [fromOffer]: answered on the chat's
@@ -144,8 +137,17 @@ fun AppStore.cancelResend(botId: String, taskId: String? = null) =
 /** Busy while a waiting turn of the bot's chat, or of its task [taskId]'s thread, is being cancelled. */
 internal fun cancelResendKey(botId: String, taskId: String? = null) = "cancelResend:" + botId + (taskId?.let { "/$it" } ?: "")
 
-/** The bot's agent starts over with a fresh context; the chat stays. */
-fun AppStore.newSession(bot: Bot) = command("newSession", body("botId" to bot.id), "newSession:" + bot.id)
+/** Where the user started a bot's new session (`newSession`'s `via`, iOS `NewSessionVia`). */
+enum class NewSessionVia(val wire: String) {
+    /** New session in the bot's menu, after its confirm. */
+    Menu("menu"),
+    /** `/new` sent alone in the bot's chat. */
+    Command("command"),
+}
+
+/** The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. */
+fun AppStore.newSession(bot: Bot, via: NewSessionVia = NewSessionVia.Menu) =
+    command("newSession", body("botId" to bot.id, "via" to via.wire), "newSession:" + bot.id)
 
 fun AppStore.deleteBot(bot: Bot, onDeleted: () -> Unit) = action("delete:" + bot.id) {
     val active = ready()
@@ -166,13 +168,8 @@ suspend fun AppStore.devServerLogs(botId: String, id: String): String =
 /** A host call for the screens that keep their own state (memory): waits for the connection first. */
 internal suspend fun AppStore.hostCall(method: String, body: JsonObject, timeoutMillis: Long = 240_000): JsonElement = callHost(method, body, timeoutMillis)
 
-/** Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0. The call in the names either host takes ([hostCallFor]). */
-internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement {
-    val active = ready()
-    // Read once the link is ready: a reconnect waited out above may have reached an updated host.
-    val (named, sent) = hostCallFor(state.value.hello?.text("version"), method, body)
-    return active.call(named, sent, timeoutMillis)
-}
+internal suspend fun AppStore.callHost(method: String, body: JsonObject, timeoutMillis: Long = 20_000): JsonElement =
+    ready().call(method, body, timeoutMillis)
 internal suspend fun AppStore.hostFiles(): HostFiles = HostFiles(ready())
 
 fun AppStore.loadRoutines(botId: String) = action("routines:$botId") { receiveRoutines(botId) }
@@ -325,8 +322,17 @@ internal fun AppStore.showAutoOrder(on: Boolean) =
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 
 /** Whether this computer's bot-started threads show their status marks (iOS `showsBotThreadStatus`): its switch, always on an
- *  older host, which has none and hides nothing, and hidden until its hello says which. */
-internal fun showsBotThreadStatus(hello: JsonObject?): Boolean = hello?.let { botThreadStatus(it) ?: true } ?: false
+ *  older host, which has none and hides nothing; before its hello, as the mirror last kept it ([cached]), else hidden. */
+internal fun showsBotThreadStatus(hello: JsonObject?, cached: Boolean? = null): Boolean = knownBotThreadStatus(hello, cached) ?: false
+
+/** *Show bot threads' status* as far as known: [showsBotThreadStatus]'s answer, null while neither the hello nor the mirror's copy says. */
+private fun knownBotThreadStatus(hello: JsonObject?, cached: Boolean?): Boolean? = hello?.let { botThreadStatus(it) ?: true } ?: cached
+
+/** [showsBotThreadStatus] for this computer: its hello's, or the mirror's copy until one comes, so the Threads list opens in its last order. */
+internal val AppState.showsBotThreadStatus: Boolean get() = knownBotThreadStatus ?: false
+
+/** This computer's switch as far as known, which the mirror keeps (iOS `knownBotThreadStatus`): null while unknown. */
+internal val AppState.knownBotThreadStatus: Boolean? get() = knownBotThreadStatus(hello, cachedBotThreadStatus)
 
 /** Turns *Show bot threads' status* on or off for every device of the account, shown at once and put back if the computer refuses. */
 internal fun AppStore.setBotThreadStatus(on: Boolean) {
@@ -394,6 +400,11 @@ internal fun AppState.heardThreadKeepDays(days: Int): AppState = withThreadKeepD
 /** Whether the bot's harness keeps its own memory on beside Codync's (iOS `setHarnessMemory`). */
 internal fun AppStore.setHarnessMemory(bot: Bot, on: Boolean) =
     command("updateBot", buildJsonObject { put("id", bot.id); put("harnessMemory", on) }, "memory:" + bot.id)
+
+/** One of the bot's memory settings (iOS `setMemorySetting`): `codyncMemory`, `rememberPerson`, `dreamAgent` (null: the
+ * bot's own), `dreamModelRule`, `dreamModels` (the whole map), `dreamIdleMinutes` or `dreamBatch`. */
+internal fun AppStore.setMemorySetting(bot: Bot, key: String, value: JsonElement) =
+    command("updateBot", buildJsonObject { put("id", bot.id); put(key, value) }, "memory:" + bot.id)
 
 /** Whether the bot uses what all the user's bots share (iOS `setSharedMemory`). */
 internal fun AppStore.setSharedMemory(bot: Bot, shared: Boolean) =

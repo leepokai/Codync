@@ -14,18 +14,20 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod catalog;
+mod codex_login;
 mod install_info;
 mod search_path;
 mod sign_in;
 mod workbuddy;
 pub use catalog::HARNESSES;
+pub(crate) use codex_login::codex_login;
 pub use install_info::install_info;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
-pub use search_path::{hydrate_path, on_path, which, which_in};
+pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};
 pub use sign_in::{
-    SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, note_prompt_refused,
-    refresh_sign_in, run_cli, set_signed_in, signed_in,
+    SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, end_checks,
+    note_prompt_refused, refresh_sign_in, run_cli, set_signed_in, signed_in,
 };
 pub use workbuddy::{apply_process_env, move_saved_session_aside, session_proves_sign_in};
 
@@ -34,9 +36,11 @@ pub struct Harness {
     pub name: &'static str,
     /// CLI names that mean "installed on this machine".
     pub bins: &'static [&'static str],
-    /// The installed CLI's native ACP mode (`{bin}` = resolved binary path).
+    /// The installed CLI's native ACP mode (`{bin}` = resolved binary path), or Codync's own adapter for it when it
+    /// starts with [`CODYNC`] (the app's binary, which runs [`native::run`](crate::native::run)).
     pub local: Option<&'static str>,
-    /// Entry in the ACP registry (adapter or pinned build).
+    /// Entry in the ACP registry (adapter or pinned build); for a harness Codync adapts itself only its id, which bots
+    /// and clients still name it by, never started.
     pub registry: Option<&'static str>,
     /// What to tell someone setting it up by hand.
     pub setup: &'static str,
@@ -48,6 +52,10 @@ pub struct Harness {
     /// How to tell whether it's signed in without starting it.
     pub signed_in: Option<SignInCheck>,
 }
+
+/// A [`Harness::local`] that starts with this runs the app's own binary, whose `agent-native <harness> <cli>`
+/// subcommand serves [`native::run`](crate::native::run).
+pub const CODYNC: &str = "{codync}";
 
 impl Harness {
     /// A backend id is this harness's: its own id or its registry entry's.
@@ -107,7 +115,7 @@ pub fn list() -> Vec<Value> {
     let registry = registry::agents();
     let mut out: Vec<Value> = HARNESSES
         .iter()
-        .filter(|h| workbuddy::offered(h.id))
+        .filter(|h| catalog::offered(h.id))
         .map(|h| {
             let path = installed_cli(h);
             let reg = h.registry.and_then(|id| registry.iter().find(|a| a["id"] == id));
@@ -128,6 +136,7 @@ pub fn list() -> Vec<Value> {
                 "node": node.map(node::State::name),
                 "command": h.local.unwrap_or_default(),
                 "registry": h.registry,
+                "cheapest": crate::models_chain::cheapest_model(h.id),
                 "curated": true,
             })
         })
@@ -213,11 +222,16 @@ pub fn is_known(id: &str) -> bool {
     harness(id).is_some() || registry::agent(id).is_some()
 }
 
-/// Ways to start this backend, best first: the installed CLI's own ACP mode, then the
-/// registry build, for a CLI that isn't installed, has no ACP mode of its own, or is too old for it.
+/// Ways to start this backend, best first: the installed CLI's own ACP mode (Codync's own adapter for Claude Code and
+/// Codex), then the registry build, for a CLI that isn't installed, has no ACP mode of its own, or is too old for it.
+/// A harness Codync adapts itself never falls back to a registry build.
 pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
     let h = harness(id);
-    let build = h.map_or(Some(id), |h| h.registry).and_then(registry::agent);
+    let build = match h {
+        Some(h) if adapted_natively(h) => None,
+        Some(h) => h.registry.and_then(registry::agent),
+        None => registry::agent(id),
+    };
     let out: Vec<_> = local_candidate(id)
         .map(registry::Candidate::Ready)
         .into_iter()
@@ -275,9 +289,21 @@ fn installed_cli(h: &Harness) -> Option<std::path::PathBuf> {
 fn local_candidate(id: &str) -> Option<registry::Cmd> {
     let h = harness(id)?;
     let template = h.local?;
-    let path = installed_cli(h)?;
+    let cli = shell::quote(&installed_cli(h)?.to_string_lossy());
+    if let Some(args) = template.strip_prefix(CODYNC) {
+        let app = crate::setup::get().exe.as_ref()?;
+        return Some(registry::Cmd {
+            program: shell::quote(&app.to_string_lossy()),
+            args: args.trim().replace("{bin}", &cli),
+        });
+    }
     let args = template.strip_prefix("{bin}").unwrap_or(template).trim().to_owned();
-    Some(registry::Cmd { program: shell::quote(&path.to_string_lossy()), args })
+    Some(registry::Cmd { program: cli, args })
+}
+
+/// Whether Codync's own adapter drives the harness ([`native`](crate::native)), never a registry build.
+fn adapted_natively(h: &Harness) -> bool {
+    h.local.is_some_and(|l| l.starts_with(CODYNC))
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compactionLabel, compactionMenu, fitSize, parseTypedSize } from './compaction-options.ts'
+import { compactionLabel, compactionMenu, compactionValue, fitSize, parseTypedSize } from './compaction-options.ts'
 
 const million = { min: 50_000, max: 960_000, step: 10_000, presets: [100_000, 200_000, 300_000] }
 
@@ -39,4 +39,13 @@ test('before the window is known the sizes wait for the next reply', () => {
 test('the pill shows a preset translated and a size as it is', () => {
   assert.deepEqual(compactionLabel('off'), { title: 'Auto (default)', verbatim: false })
   assert.deepEqual(compactionLabel(350_000), { title: '350K', verbatim: true })
+  assert.deepEqual(compactionLabel('off', 400_000), { title: 'Default', verbatim: false, own: '400K' })
+  assert.deepEqual(compactionLabel('early', 400_000), { title: 'Early', verbatim: false })
+})
+
+test("the panel's footer shows the value alone: Auto as the agent's own size where it is known", () => {
+  assert.deepEqual(compactionValue('off'), { title: 'Auto', verbatim: false })
+  assert.deepEqual(compactionValue('off', 400_000), { title: '400K', verbatim: true })
+  assert.deepEqual(compactionValue(350_000, 400_000), { title: '350K', verbatim: true })
+  assert.deepEqual(compactionValue('nearLimit', 400_000), { title: 'Near the limit', verbatim: false })
 })

@@ -170,3 +170,23 @@ test('a size asked for before the input channel opens reaches the computer once 
   assert.deepEqual(input.sent.map((m) => JSON.parse(m)), [{ type: 'view', display: 0, long: 800, short: 500 }])
   session.close()
 })
+
+test('moves and scrolls go unordered, clicks and typing reliable, and scrolls fall back while input-fast is closed', async () => {
+  const { client } = host()
+  const session = new ScreenSession(client, false, display)
+  void session.start()
+  await settle()
+  const channel = (label: string) => FakePeer.last!.channels.find((c) => c.label === label)!
+  const [input, fast] = [channel('input'), channel('input-fast')]
+  const types = (c: FakeChannel) => c.sent.map((m) => (JSON.parse(m) as { type: string }).type)
+  session.send({ type: 'move', x: 1, y: 1 })
+  session.send({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 3, units: 'pixel' })
+  session.send({ type: 'down', x: 1, y: 1, button: 'left', count: 1, modifiers: [] })
+  session.send({ type: 'text', text: 'a' })
+  assert.deepEqual(types(fast), ['move', 'scroll'])
+  assert.deepEqual(types(input), ['down', 'text'])
+  fast.readyState = 'closed'
+  session.send({ type: 'scroll', x: 1, y: 1, dx: 0, dy: 3, units: 'pixel' })
+  assert.deepEqual(types(input), ['down', 'text', 'scroll'])
+  session.close()
+})

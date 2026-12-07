@@ -75,6 +75,7 @@ pub fn install(port: u16) -> Result<()> {
     ensure!(supervisor.is_file(), "{} is missing; reinstall Codync", supervisor.display());
     std::fs::create_dir_all(data_dir()).context("creating the data directory")?;
     stop()?;
+    super::ensure_port_free(port)?;
     let args = ["serve".to_owned(), "--port".to_owned(), port.to_string()];
     let command = format!("\"{}\" {}", supervisor.display(), args.join(" "));
     // The registry API, not `reg.exe`: its output is in the console's code page (GBK, Shift-JIS…).

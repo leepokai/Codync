@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
 use super::super::l10n::{fill, tr};
-use super::super::manage::{Fetched, ThreadSheet};
+use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
 use super::chat::{composer_lines, file_names};
@@ -17,7 +17,7 @@ use super::queue::{QueueKeys, queued_rows};
 use super::set_cursor;
 use super::style::theme;
 use super::time::elapsed;
-use super::trace::push_nested;
+use super::trace::{push_nested, thread_user_step};
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
@@ -49,6 +49,29 @@ fn window_title(label: &str) -> &str {
         return "Session";
     }
     label.split_once(" · ").map_or(label, |(_, model)| model)
+}
+
+/// A plan thread's heading lines under how it stands: that it only reads and what holds it; then, on a plan or a
+/// working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
+    let t = theme();
+    let mut out = vec![];
+    if task.is_plan() {
+        let mut line = vec![Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel))];
+        if let Some(hold) = task.hold {
+            line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
+        }
+        out.push(Line::from(line));
+    }
+    for (i, link) in links.iter().enumerate() {
+        let on = picked == Some(i);
+        let (mark, mark_style, style) = if on { ("▌", t.amber, t.bold) } else { ("↳", t.dim, t.secondary) };
+        out.push(Line::from(vec![
+            Span::styled(format!("{mark} "), mark_style.patch(t.panel)),
+            Span::styled(link.text.clone(), style.patch(t.panel)),
+        ]));
+    }
+    out
 }
 
 /// What a thread was told shows this many lines until `T` unfolds it.
@@ -97,6 +120,8 @@ enum Keys {
     Typing,
     /// What the thread put in the chat is picked: `opens` an artifact, `saves` its file or artifact.
     Picked { opens: bool, saves: bool },
+    /// A link of the heading is picked.
+    Link,
     /// The page's, with `tab` when it has such entries.
     Reading { lines: bool },
 }
@@ -116,9 +141,16 @@ impl FallbackKeys {
     }
 }
 
+/// What a plan thread's page offers: `plan`, its plan, which `P` shows; `links`, heading links `l` picks.
+#[derive(Clone, Copy, Default)]
+struct PlanKeys {
+    plan: bool,
+    links: bool,
+}
+
 /// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
-/// names it anew; `fallback`: what it does about its fallback.
-fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys) -> String {
+/// names it anew; `fallback`: what it does about its fallback; `plan`: what it has of a plan's.
+fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys, plan: PlanKeys) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -126,18 +158,23 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: Fallba
             let save = if saves { "f saves · " } else { "" };
             return format!(" {open}{save}↵ shows it in the chat · tab ⇧tab another · esc");
         }
+        Keys::Link => return format!(" {} · l {} · esc", tr("↵ opens"), tr("another")),
         Keys::Reading { lines } => lines,
     };
     let stop = if fallback.resend { Some(tr("X cancels the resend")) } else { live.then(|| tr("X stops")) };
     let back = fallback.back.then(|| tr("b switches back"));
     let follow = fallback.follow.then(|| tr("F follows the bot"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
+    let shows = plan.plan.then(|| tr("P the plan"));
+    let link = plan.links.then(|| tr("l picks a link"));
     let pr = pr.then(|| tr("p opens the PR"));
     let rename = renames.then(|| tr("R renames"));
     let keys: Vec<_> = stop
         .into_iter()
         .chain(back)
         .chain(follow)
+        .chain(shows)
+        .chain(link)
         .chain(tab)
         .chain(pr)
         .chain(rename)
@@ -225,6 +262,9 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 secondary,
             ));
         }
+        if let Some(group) = &task.from_group {
+            line.push(Span::styled(format!(" · {}", fill(&tr("From group {name}"), &[("name", group)])), secondary));
+        }
         // Its pull request's number in its state's color, then the state and checks.
         if let Some(pr) = s.pr(Some(task)) {
             let (number, state) = pull_words(pr);
@@ -253,10 +293,21 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else {
         put(buf, inner.x, inner.y, inner.width, &tr("Work"), t.bold.patch(t.panel));
     }
-    hline(buf, inner.x, inner.y + 2, inner.width, t.dim.patch(t.panel));
+    // A plan's read-only line, and the links between a plan and its working threads; at most a few, so the
+    // transcript keeps its room.
+    let links = app.thread_links(s);
+    let extra = task.map(|task| plan_heading(task, &links, s.link)).unwrap_or_default();
+    let shown = extra.len().min(usize::from(inner.height.saturating_sub(8)));
+    for (i, line) in extra.iter().take(shown).enumerate() {
+        put_line(buf, inner.x, inner.y + 2 + u(i), inner.width, line);
+    }
+    let top = inner.y + 2 + u(shown);
+    hline(buf, inner.x, top, inner.width, t.dim.patch(t.panel));
     let foot = inner.bottom() - 1;
     let keys = if talks && s.typing {
         Keys::Typing
+    } else if s.link.is_some_and(|at| at < links.len()) {
+        Keys::Link
     } else if let Some(e) = app.shared(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
         let opens = e.artifact().is_some();
         Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
@@ -274,6 +325,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
             task.is_some_and(|t| app.renames(t)),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
+            PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
         ),
         t.dim.patch(t.panel),
     );
@@ -300,7 +352,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         hline(buf, inner.x, bottom, inner.width, t.dim.patch(t.panel));
     }
 
-    let body = Rect::new(inner.x, inner.y + 3, inner.width, bottom.saturating_sub(inner.y + 3));
+    let body = Rect::new(inner.x, top + 1, inner.width, bottom.saturating_sub(top + 1));
     let (lines, picked) = detail_lines(app, s, usize::from(body.width));
     let h = usize::from(body.height);
     let max = lines.len().saturating_sub(h);
@@ -350,11 +402,26 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
+        } else if e.kind == Kind::Decision
+            && let Some(b) = app.bots.get(&s.bot)
+        {
+            // A plan thread's own card (its start card, its questions): drawn and answered as the chat's.
+            if !out.is_empty() {
+                out.push(Line::default());
+            }
+            out.extend(shared_entry_lines(app, b, e, width));
         } else if e.kind == Kind::User && e.data["from"] == "host" {
+            from_chat(&mut out, e, width, s.full);
             told(&mut out, e, width, s.full);
         } else if e.queued() {
             // The user's message that waits for its turn: over the composer, not here.
+        } else if e.kind == Kind::User
+            && let Some(b) = app.bots.get(&s.bot)
+        {
+            from_chat(&mut out, e, width, s.full);
+            out.push(thread_user_step(app, b, e, depth, width));
         } else {
+            from_chat(&mut out, e, width, s.full);
             push_nested(&mut out, app, e, depth, width, s.full);
         }
     }
@@ -367,9 +434,23 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
 
 /// What the thread was told (its task, a later one that follows it): quoted text, not a message of the user's.
 fn told(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
+    quoted(out, e.text(), width, full);
+}
+
+/// The chat's last messages a plan thread opened with (`planContext`, on its first message), folded as what a thread
+/// is told, under **From the chat**.
+fn from_chat(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
+    let Some(context) = e.data["planContext"].as_str().filter(|c| !c.trim().is_empty()) else { return };
+    let t = theme();
+    out.push(Line::from(vec![Span::styled(" ▏ ", t.dim), Span::styled(tr("From the chat").into_owned(), t.bold)]));
+    quoted(out, context, width, full);
+}
+
+/// `text` quoted, folded to `TOLD_LINES` unless `full`.
+fn quoted(out: &mut Vec<Line<'static>>, text: &str, width: usize, full: bool) {
     let t = theme();
     let bar = [Span::styled(" ▏ ", t.dim)];
-    let lines = md::wrap(&[Span::styled(e.text().trim().to_owned(), t.secondary)], width, &bar, &bar);
+    let lines = md::wrap(&[Span::styled(text.trim().to_owned(), t.secondary)], width, &bar, &bar);
     let hidden = if full { 0 } else { lines.len().saturating_sub(TOLD_LINES) };
     let shown = lines.len() - hidden;
     out.extend(lines.into_iter().take(shown));
@@ -397,29 +478,52 @@ mod tests {
         assert_eq!(words(State::Open, Some(Checks::Failing)), ("#7".into(), "In review ✗".into()));
         assert_eq!(words(State::Draft, None), ("#7".into(), "Draft".into()));
         assert!(
-            thread_keys(false, true, false, Keys::Reading { lines: false }, FallbackKeys::default())
-                .contains("p opens the PR")
+            thread_keys(
+                false,
+                true,
+                false,
+                Keys::Reading { lines: false },
+                FallbackKeys::default(),
+                PlanKeys::default()
+            )
+            .contains("p opens the PR")
         );
         assert!(
-            !thread_keys(false, false, false, Keys::Reading { lines: false }, FallbackKeys::default()).contains("PR")
+            !thread_keys(
+                false,
+                false,
+                false,
+                Keys::Reading { lines: false },
+                FallbackKeys::default(),
+                PlanKeys::default()
+            )
+            .contains("PR")
         );
         assert!(
-            thread_keys(false, false, true, Keys::Reading { lines: false }, FallbackKeys::default())
-                .contains("R renames")
+            thread_keys(
+                false,
+                false,
+                true,
+                Keys::Reading { lines: false },
+                FallbackKeys::default(),
+                PlanKeys::default()
+            )
+            .contains("R renames")
         );
     }
 
     #[test]
     fn a_thread_on_a_fallback_or_pinned_or_waiting_for_a_limit_hints_its_keys() {
         let reading = Keys::Reading { lines: false };
-        let plain = thread_keys(true, false, false, reading, FallbackKeys::default());
+        let plain = thread_keys(true, false, false, reading, FallbackKeys::default(), PlanKeys::default());
         assert!(plain.starts_with(" X stops") && !plain.contains("b switches") && !plain.contains("F follows"));
         let on = FallbackKeys { resend: false, back: true, follow: true };
         assert!(
-            thread_keys(true, false, false, reading, on).starts_with(" X stops · b switches back · F follows the bot")
+            thread_keys(true, false, false, reading, on, PlanKeys::default())
+                .starts_with(" X stops · b switches back · F follows the bot")
         );
         let waits = FallbackKeys { resend: true, back: false, follow: false };
-        let keys = thread_keys(true, false, false, reading, waits);
+        let keys = thread_keys(true, false, false, reading, waits, PlanKeys::default());
         assert!(keys.starts_with(" X cancels the resend") && !keys.contains("X stops"), "{keys}");
     }
 
@@ -494,7 +598,7 @@ mod tests {
         // Each as the chat draws it: the file and the artifact messages under their author, the cards whole, with their
         // keys.
         let (file, card, art) = (at(" A "), at("╭─ ◆ A wants to: Run tests"), at("▤ Artifact: Report"));
-        assert!(file == Some(0) && at("y Allow once") > card, "{lines:?}");
+        assert!(file == Some(0) && at("y Allow ") > card, "{lines:?}");
         assert!(card < at("Squash?") && at("F2 Merge") < art, "{lines:?}");
         let art = art.map(|at| at - 2);
         assert!(!lines.iter().any(|line| line.contains("The chat's own reply")), "only what this thread put there");
@@ -525,6 +629,8 @@ mod tests {
             {"id": "j", "title": "Docs", "status": "working", "thread": "thread-2"},
             {"id": "m", "title": "Build", "status": "working", "thread": "thread-5",
                 "startedBy": {"label": "Editor", "client": "c", "level": "ask"}},
+            {"id": "g", "title": "Ship", "status": "working", "thread": "thread-6",
+                "group": {"id": "grp", "name": "Crew"}},
             {"id": "k", "title": "Far", "status": "working", "thread": "thread-3",
                 "folder": format!("/private/tmp/{}/gitrepo", "x".repeat(120))},
             {"id": "o", "title": "Alone", "status": "working", "thread": "thread-4",
@@ -540,6 +646,7 @@ mod tests {
         assert_eq!(heading("i"), "◷ Working · ⎇ codync/fix-login");
         assert_eq!(heading("j"), "◷ Working", "a host that names no folder");
         assert_eq!(heading("m"), "◷ Working · Started by Editor (MCP)", "the outside app that started it");
+        assert_eq!(heading("g"), "◷ Working · From group Crew", "the group chat it was started from");
         assert_eq!(heading("o"), "◷ Working · Own folder", "the folder Codync made, not its path");
         let far = heading("k");
         assert!(
@@ -697,5 +804,68 @@ mod tests {
         );
         let lines = draw(&app, &ThreadSheet::new("a".into(), "i".into(), "thread-1".into()));
         assert!(at(&lines, "Background · probe, Sleep").is_some(), "several, by name: {lines:?}");
+    }
+
+    #[tokio::test]
+    async fn a_plan_thread_says_it_only_reads_links_its_work_and_draws_its_start_card() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
+                "kind": "plan", "hold": "gate", "started": ["w"], "startCard": true,
+                "planDoc": {"version": 2, "title": "Login", "savedAt": 5}},
+            {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w",
+                "fromPlan": {"task": "p", "version": 2}}]),
+        );
+        let entry = |seq: i64, kind: &str, data: serde_json::Value| {
+            json!({"type": "threadEntry", "rev": seq, "thread": "thread-p", "entry": {"id": format!("t{seq}"),
+                "botId": "thread-p", "seq": seq, "rev": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})
+        };
+        app.on_msg(Msg::Event(entry(
+            1,
+            "user",
+            json!({"text": "Plan the login fix", "status": "sent",
+            "planContext": "User: login is broken\nBot: I see the redirect"}),
+        )));
+        app.on_msg(Msg::Event(entry(
+            2,
+            "notice",
+            json!({"text": "Plan saved · v2 · Login",
+            "planDoc": {"version": 2, "title": "Login"}}),
+        )));
+        app.on_msg(Msg::Event(entry(
+            3,
+            "notice",
+            json!({"decision": true, "status": "pending",
+            "question": "Start working on this plan?", "choices": ["Start working", "Not yet"],
+            "planStart": {"version": 2}}),
+        )));
+        let area = Rect::new(0, 0, 160, 40);
+        let draw = |app: &App, sheet: &ThreadSheet| {
+            let lines = screen(area, |buf| thread_details(buf, area, app, sheet));
+            lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
+        };
+        let at = |lines: &[String], text: &str| lines.iter().position(|line| line.contains(text));
+        let mut plan =
+            ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "p".into(), "thread-p".into()) };
+        let lines = draw(&app, &plan);
+        let read_only =
+            at(&lines, "▤ Planning · read only · Codync answers every request").expect("the read-only line");
+        assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
+        let keys = lines.iter().find(|line| line.contains("T full")).cloned().unwrap_or_default();
+        assert!(keys.contains("P the plan · l picks a link"), "{keys}");
+        let context = at(&lines, "From the chat").expect("the chat it opened from, folded");
+        assert!(at(&lines, "login is broken") > Some(context) && at(&lines, "Plan the login fix") > Some(context));
+        assert!(at(&lines, "Plan saved · v2 · Login").is_some(), "{lines:?}");
+        assert!(at(&lines, "Start working on this plan?").is_some() && at(&lines, "F2 Not yet").is_some(), "{lines:?}");
+        plan.link = Some(0);
+        let lines = draw(&app, &plan);
+        assert!(at(&lines, "▌ Working · Fix login").is_some(), "the picked link: {lines:?}");
+        assert!(lines.iter().any(|line| line.starts_with("↵ opens · l another · esc")), "{lines:?}");
+
+        // The working thread names the plan it came from.
+        let lines = draw(&app, &ThreadSheet::new("a".into(), "w".into(), "thread-w".into()));
+        assert!(at(&lines, "↳ From plan · Plan login · v2").is_some(), "{lines:?}");
+        assert!(at(&lines, "Planning").is_none());
     }
 }

@@ -134,6 +134,7 @@ impl App {
                 }
                 self.sheet("renameLoginProfile", body, Reply::FieldsSaved);
             }
+            Submit::Memory(edit) => self.save_memory_edit(edit, f),
             // Saved above: its new variable takes the map apart.
             Submit::LoginProfileKeys { .. } => {}
         }

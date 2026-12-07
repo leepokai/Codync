@@ -1,6 +1,6 @@
 [package]
 name = "codync-network"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2024"
 # iroh 1.4 needs 1.91.
 rust-version = "1.91"
@@ -18,6 +18,8 @@ anyhow = "1"
 base64 = "0.23"
 getrandom = "0.4"
 iroh = { version = "1.4", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper"] }
+# Only to turn on its post-quantum preference under iroh (`tls-aws-lc-rs`).
+rustls = { version = "0.23.46", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -26,13 +28,16 @@ tracing = "0.1"
 [dev-dependencies]
 # Moves a computer in tests: a watched address the test sets (iroh's own watcher type).
 n0-watcher = "1"
+# Reads the key exchange a connection negotiated (iroh hands it out as noq's handshake data).
+noq-proto = { version = "1.4", default-features = false }
 
 # The TLS library under iroh. An app that already uses rustls with aws-lc-rs takes `tls-aws-lc-rs`
-# (with default-features = false): rustls can't pick a provider by itself when both are built in.
+# (with default-features = false): rustls can't pick a provider by itself when both are built in. Only aws-lc-rs has
+# ML-KEM, so `tls-aws-lc-rs` also makes computers agree on X25519MLKEM768 instead of classical X25519.
 [features]
 default = ["tls-ring"]
 tls-ring = ["iroh/tls-ring"]
-tls-aws-lc-rs = ["iroh/tls-aws-lc-rs"]
+tls-aws-lc-rs = ["iroh/tls-aws-lc-rs", "rustls/prefer-post-quantum"]
 
 # Written out instead of inherited, so the crate also builds on its own (like codync-mem).
 [lints.rust]

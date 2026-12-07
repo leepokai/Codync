@@ -8,7 +8,7 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "Screen")
 
 /// One live view of the computer's screen: a WebRTC peer that receives the
 /// display as H.264 and sends input over two data channels (`input` reliable,
-/// `input-fast` unordered for pointer moves). Signaling goes through the host
+/// `input-fast` unordered for pointer moves and scrolls). Signaling goes through the host
 /// API, with full trickle ICE when the host and helper support it.
 @MainActor
 @Observable
@@ -50,7 +50,7 @@ public final class ScreenSession {
     private static let maxRecoveryAttempts = 3
 
     static let factory: RTCPeerConnectionFactory = {
-        RTCInitializeSSL()
+        WebRtcSupport.prepare()
         return RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
     }()
 
@@ -304,10 +304,11 @@ public final class ScreenSession {
 
     // MARK: input
 
-    /// Sends one input event (display points). Pointer moves go unordered: a late move is useless.
+    /// Sends one input event (display points). Pointer moves and scrolls go unordered: a late move is useless and
+    /// a lost scroll step costs less than one stuck behind a lost packet. Clicks and keys stay reliable.
     public func send(_ event: [String: Any]) {
-        let isMove = event["type"] as? String == "move"
-        let channel = isMove ? (fast?.readyState == .open ? fast : reliable) : reliable
+        let lossy = ["move", "scroll"].contains(event["type"] as? String)
+        let channel = lossy ? (fast?.readyState == .open ? fast : reliable) : reliable
         guard let channel, channel.readyState == .open, let data = try? JSONSerialization.data(withJSONObject: event) else { return }
         channel.sendData(RTCDataBuffer(data: data, isBinary: false))
     }

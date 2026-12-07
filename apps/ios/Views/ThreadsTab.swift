@@ -35,14 +35,14 @@ struct ThreadsTab: View {
             Group {
                 if found?.isEmpty == true {
                     EmptyState(title: "No results", systemImage: "magnifyingglass")
-                } else if found == nil && sections.needsYou.isEmpty && sections.groups.isEmpty && sections.recent.isEmpty {
+                } else if found == nil && sections.needsYou.isEmpty && sections.groups.isEmpty && sections.byStatus.isEmpty && sections.recent.isEmpty {
                     EmptyState(title: "No threads right now", systemImage: "checklist",
                                message: "Tasks your bots work on show up here.")
                 } else {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
                                openDetails: { openDetails($0, on: $1) },
                                openChat: { item, task in
-                                   if task.status == .needsYou { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
+                                   if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
                                    accounts.selection = item.ref
                                },
                                thread: $thread,

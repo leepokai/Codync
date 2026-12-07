@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Spinner } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
-import { rowIn, useArrivals, type ChatItem } from './chat-items'
+import { isMine, rowIn, useRowArrivals } from './arrivals'
+import type { ChatItem } from './chat-items'
 import { MacChatButton } from './MacChatButton'
 
 const PAGE = 40
@@ -66,7 +67,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   const keepPlace = useRef<number | null>(null)
   const last = items[items.length - 1]
   const jump = usePresence(!following && items.length > 0, 200)
-  const arrivals = useArrivals(items.map((i) => i.id), following)
+  const arrivals = useRowArrivals(items, following)
 
   const toBottom = (smooth = false) => {
     const el = scroller.current
@@ -124,10 +125,10 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   })
 
   // A message the user sends brings the chat back to the newest.
-  const lastIsUser = last?.kind === 'entry' && last.entry.kind === 'user'
+  const lastIsMine = last !== undefined && isMine(last)
   useEffect(() => {
-    if (lastIsUser) setFollowing(true)
-  }, [last?.id, lastIsUser])
+    if (lastIsMine) setFollowing(true)
+  }, [last?.id, lastIsMine])
 
   // Rows that grow after layout (images, the text size) keep a follower at the bottom.
   useEffect(() => {

@@ -3,7 +3,7 @@ import Testing
 @testable import CodyncUI
 
 /// The links a reply's inline Markdown carries, as (visible text, destination).
-private func links(of source: String) -> [(String, String)] {
+@MainActor private func links(of source: String) -> [(String, String)] {
     let text = MarkdownText.inline(source)
     return text.runs.compactMap { run in
         run.link.map { (String(text[run.range].characters), $0.absoluteString) }
@@ -62,6 +62,25 @@ private func links(of source: String) -> [(String, String)] {
     ] {
         #expect(links(of: source).isEmpty, "\(source)")
     }
+}
+
+
+@MainActor @Test func markdownInsideABareUrlStaysPartOfThatUrl() {
+    let source = "open https://a.dev/**x**/y now"
+    let text = MarkdownText.inline(source)
+    #expect(String(text.characters) == source)
+    #expect(links(of: source).map(\.0) == ["https://a.dev/**x**/y"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev/**x**/y"])
+    #expect(links(of: "https://a.dev/_x_/y").map(\.1) == ["https://a.dev/_x_/y"])
+    let emphasized = links(of: "**see https://a.dev/x**")
+    #expect(emphasized.map(\.0) == ["https://a.dev/x"])
+    #expect(emphasized.map(\.1) == ["https://a.dev/x"])
+}
+
+@MainActor @Test func markdownLinkDestinationsKeepTheirMarkdownCharacters() {
+    let links = links(of: "[label](https://a.dev/**x**/y)")
+    #expect(links.map(\.0) == ["label"])
+    #expect(links.map(\.1) == ["https://a.dev/**x**/y"])
 }
 
 @MainActor @Test func gluedCjkLinksSinceItsProseHasNoSpaces() {

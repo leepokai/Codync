@@ -26,7 +26,8 @@ public struct MarkdownText: View, Equatable {
     /// Only web and mail links stay links: a path on the computer can't open on the phone (#779).
     /// Bare `http(s)` URLs link like Markdown ones, except inside code or a link that already is one.
     static func inline(_ s: String) -> AttributedString {
-        var text = MarkdownInline.parse(s)
+        let protected = MarkdownBareLinks.protectingMarkdown(in: s)
+        var text = MarkdownBareLinks.restoringMarkdown(in: MarkdownInline.parse(protected.text), base: protected.base)
         // Collected before the non-web strip below: a Markdown link's label never bare-linkifies,
         // even when its destination can't open and the link itself drops — as on the other clients.
         var blocked: [Range<AttributedString.Index>] = []

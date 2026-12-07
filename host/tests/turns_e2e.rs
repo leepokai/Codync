@@ -553,6 +553,33 @@ async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     host.wait_for(&bot, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["text"] == "still here").await;
 }
 
+/// A kept agent process that broke while it idled can't open the next session: the host starts the agent again once
+/// and the turn goes on in the new process, instead of failing every turn until the host restarts.
+#[tokio::test]
+async fn a_kept_agent_that_broke_while_idle_is_started_again() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Broken", "tests/fixtures/broken_idle_agent.py").await;
+    let pong = |e: &Value| e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("pong "));
+    host.call("send", json!({"botId": bot, "text": "hello"})).await;
+    let first = host.wait_for(&bot, Duration::from_mins(1), pong).await;
+    host.wait_idle().await;
+    // A new session asks the kept process for one, which it can no longer open.
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let second =
+        host.wait_for(&bot, Duration::from_mins(1), |e| pong(e) && e["data"]["text"] != first["data"]["text"]).await;
+    assert_ne!(first["data"]["text"], second["data"]["text"], "the answer came from a new process");
+    let failed = host
+        .entries(&bot)
+        .await
+        .into_iter()
+        .any(|e| e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.contains("Couldn't start")));
+    assert!(!failed, "the turn didn't fail");
+}
+
 #[tokio::test]
 async fn reasoning_is_per_bot_and_applies_with_default_and_legacy_models() {
     if common::python_missing() {

@@ -260,6 +260,9 @@ impl Actor {
         let pi = self.cfg.backend == "pi";
         let mut renamed =
             if pi { self.avoid_clashes(mcp_names::Agent::Pi, &mut servers).await } else { Renamed::new() };
+        // A process kept from an earlier turn can break while it idles (its files deleted under it, say). If it then
+        // can't open a session, one fresh start is tried before the turn fails (see `session/new` below).
+        let reused = self.conn.is_some();
         if self.conn.is_none() {
             let (hub, id) = (self.hub.clone(), self.cfg.id.clone());
             let progress = move |msg: &str| {
@@ -409,7 +412,23 @@ impl Actor {
         };
         let mut params = self.session_params(&servers, None);
         self.instruct(&mut params, instructions, &system);
-        let res = self.session_request("session/new", params).await?;
+        let res = match self.session_request("session/new", params).await {
+            Ok(res) => res,
+            // Only for the agent's own internal error, and only when a restart loses nothing: no background work,
+            // and every session it holds can be reopened.
+            Err(error)
+                if reused
+                    && broke_while_idle(&error)
+                    && !self.runs_in_background()
+                    && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some()) =>
+            {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "a running agent couldn't open a session; starting it again");
+                self.kill_agent().await;
+                // `conn` is gone, so this call starts a new process and won't come back here.
+                return Box::pin(self.ensure_session(slot)).await;
+            }
+            Err(error) => return Err(error),
+        };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
         context::adopt(&self.hub.store, &self.cfg, &sid, system.clone(), revision)?;
         if instructions == Instructions::ClaudeMeta {
@@ -531,4 +550,32 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
         }
     }
     about_agent
+}
+
+/// An agent's own internal error opening a session, with no limit, sign-in or model behind it: what a process that
+/// broke while it idled answers (Claude's adapter run from an npx cache cleared under it: "native binary not found").
+fn broke_while_idle(error: &anyhow::Error) -> bool {
+    error.chain().filter_map(|c| c.downcast_ref::<acp::RpcError>()).any(|r| r.code == acp::INTERNAL_ERROR)
+        && crate::agent::fallback::reason::of(error).is_none()
+        && !acp::needs_sign_in(error)
+}
+
+#[cfg(test)]
+mod broke_while_idle_tests {
+    use super::*;
+
+    fn rpc(code: i64, message: &str, kind: Option<&str>) -> anyhow::Error {
+        acp::RpcError { code, message: message.into(), kind: kind.map(Into::into) }.into()
+    }
+
+    #[test]
+    fn only_an_internal_error_with_nothing_behind_it_restarts_the_agent() {
+        let broken = "Internal error (Claude Code native binary not found at C:/npx/claude.exe)";
+        assert!(broke_while_idle(&rpc(acp::INTERNAL_ERROR, broken, None)));
+        assert!(!broke_while_idle(&rpc(acp::INTERNAL_ERROR, "Internal error", Some("rate_limit"))));
+        assert!(!broke_while_idle(&rpc(acp::INTERNAL_ERROR, "Internal error", Some("overloaded"))));
+        assert!(!broke_while_idle(&rpc(acp::AUTH_REQUIRED, "Authentication required", None)));
+        assert!(!broke_while_idle(&rpc(-32602, "Invalid params: cwd", None)));
+        assert!(!broke_while_idle(&anyhow::anyhow!("agent not running")));
+    }
 }

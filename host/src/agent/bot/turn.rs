@@ -457,7 +457,15 @@ impl Actor {
         if let Some(id) = self.last_text.take().filter(|_| !stopped)
             && let Some(mut e) = self.hub.store.entry(&id)
         {
-            let text = e.data["text"].as_str().map(str::to_owned);
+            let mut text = e.data["text"].as_str().map(str::to_owned);
+            // Outside a routine (whose run then says nothing), an answer with a parting pass is shown without it.
+            if !self.in_routine()
+                && let Some(kept) = text.as_deref().and_then(crate::chat::group::without_parting_pass)
+            {
+                e.data["text"] = kept.clone().into();
+                self.hub.set_entry(&id, &e.data);
+                text = Some(kept);
+            }
             // A pass stays in the trace: neither a room nor the user sees it (a bot request's reply goes back as it
             // is, from a thread too). A routine's pass may follow a line of text and the run still says
             // nothing.

@@ -21,7 +21,13 @@ const MAX_BYTES: u64 = 256 * 1024;
 /// digits made a dash, the way Claude Code names its project folders.
 pub fn memory_folder(folder: &str) -> Option<PathBuf> {
     let name: String = folder.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    dirs::home_dir().map(|home| home.join(".claude/projects").join(name).join("memory"))
+    claude_home().map(|home| home.join(".claude/projects").join(name).join("memory"))
+}
+
+/// Claude Code's home. `dirs::home_dir` is the real profile on Windows and ignores `HOME`, so a test that builds a
+/// disposable Claude directory sets `CODYNC_CLAUDE_HOME`. Unset, this is the profile.
+fn claude_home() -> Option<PathBuf> {
+    std::env::var_os("CODYNC_CLAUDE_HOME").map(PathBuf::from).or_else(dirs::home_dir)
 }
 
 /// `memoryImportSources`: the bot's folder and each of its projects that Claude Code keeps notes for, each note with

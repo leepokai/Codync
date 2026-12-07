@@ -5,22 +5,54 @@ import Foundation
 /// rule as the desktop's `bareUrlLength` and the terminal's `bare_url_len` (Android uses
 /// commonmark-java's autolink extension).
 enum MarkdownBareLinks {
-    /// The ranges of the bare web URLs `text` carries, in its own character indices.
-    static func links(in text: String) -> [Range<String.Index>] {
+    private struct BareSpan {
+        let range: Range<Int>
+        let usable: Bool
+        let protect: Bool
+    }
+
+    private struct EmphasisEnd {
+        let contentStart: Int
+        let closeStart: Int
+        let end: Int
+    }
+
+    private struct BareCandidate {
+        let scannedEnd: Int
+        let urlEnd: Int
+        let usable: Bool
+        let protect: Bool
+        let boundaryValid: Bool
+    }
+
+    /// The ranges of the bare web URLs inline Markdown source carries, in its own character indices.
+    static func sourceLinks(in text: String) -> [Range<String.Index>] {
+        let chars = Array(text)
+        return inlineBareSpans(in: chars, start: 0, end: chars.count, codeSpans: codeSpans(in: chars, end: chars.count))
+            .filter { $0.usable }
+            .map { text.index(text.startIndex, offsetBy: $0.range.lowerBound) ..< text.index(text.startIndex, offsetBy: $0.range.upperBound) }
+    }
+
+    /// The bare URLs in text Markdown already rendered. Unlike source scanning, no emphasis or
+    /// link construct is recognized here: markers visible after rendering are literal text.
+    static func renderedLinks(in text: String) -> [Range<String.Index>] {
         let chars = Array(text)
         var ranges: [Range<String.Index>] = []
-        var i = 0
-        while i < chars.count {
-            if let (scannedEnd, urlEnd) = scan(chars, from: i) {
-                ranges.append(text.index(text.startIndex, offsetBy: i) ..< text.index(text.startIndex, offsetBy: urlEnd))
-                i = scannedEnd
+        var index = 0
+        while index < chars.count {
+            if let bare = scanBare(in: chars, from: index, end: chars.count) {
+                if bare.usable {
+                    ranges.append(text.index(text.startIndex, offsetBy: index) ..< text.index(text.startIndex, offsetBy: bare.urlEnd))
+                }
+                if !bare.boundaryValid { index += 1 }
+                else if bare.usable { index = max(bare.urlEnd, index + 1) }
+                else { index = max(bare.scannedEnd, index + 1) }
             } else {
-                i += 1
+                index += 1
             }
         }
         return ranges
     }
-
 
     /// Protects every bare-looking URL before Markdown parsing. ASCII characters become same-width
     /// private-use placeholders, so Markdown can neither auto-link a glued URL nor eat markers inside
@@ -29,8 +61,13 @@ enum MarkdownBareLinks {
         let chars = Array(text)
         let base = protectionBase(in: chars)
         var protected = chars
-        for range in candidates(in: chars) where !isLinkDestination(chars, at: range.lowerBound) {
-            for index in range {
+        for span in inlineBareSpans(in: chars, start: 0, end: chars.count, codeSpans: codeSpans(in: chars, end: chars.count))
+        where span.protect && !isLinkDestination(chars, at: span.range.lowerBound) {
+            // A glued ASCII candidate must not auto-link, but it is prose, not a URL: hiding only
+            // its scheme leaves any Markdown later in that word available to the parser.
+            let scheme = schemeLength(chars, at: span.range.lowerBound) ?? 0
+            let upperBound = span.usable ? span.range.upperBound : min(span.range.lowerBound + scheme, span.range.upperBound)
+            for index in span.range.lowerBound ..< upperBound {
                 guard protected[index].unicodeScalars.count == 1,
                       let scalar = protected[index].unicodeScalars.first,
                       scalar.value >= 0x20, scalar.value <= 0x7E,
@@ -59,108 +96,243 @@ enum MarkdownBareLinks {
         return result
     }
 
-    /// Every `http(s)://` span, even one a digit glues to a word: protection also keeps Foundation
-    /// from auto-linking what the final scanner must reject. A `](` sequence ends the scan so a
-    /// URL in a Markdown link label never swallows that link's destination.
-    private static func candidates(in chars: [Character]) -> [Range<Int>] {
-        var ranges: [Range<Int>] = []
-        var index = 0
-        while index < chars.count {
-            guard let scheme = schemeLength(chars, at: index) else {
-                index += 1
+    /// Bare spans in inline source, with the same precedence as the desktop parser: a complete
+    /// Markdown construct that starts first wins; inside its content the scan recurses. This is
+    /// what keeps closing emphasis outside the URL without guessing emphasis state character by
+    /// character, while a URL outside emphasis keeps every marker it contains.
+    private static func inlineBareSpans(in chars: [Character], start: Int, end: Int, codeSpans: [Range<Int>]) -> [BareSpan] {
+        var spans: [BareSpan] = []
+        var index = start
+        while index < end {
+            if let code = codeSpan(in: codeSpans, at: index) {
+                index = max(code.upperBound, index + 1)
                 continue
             }
-            var end = index + scheme
-            while end < chars.count, !stops(chars[end]), !linkBoundary(chars, at: end) { end += 1 }
-            // A closing emphasis marker belongs to the Markdown around the URL, not to the URL,
-            // even when prose continues right after it (`**https://a.dev**正文`). Interior markers
-            // stay protected: only a marker of a kind already open before the URL can close it.
-            let urlEnd = closingEmphasis(in: chars, start: index, end: end) ?? end
-            let length = urlLength(chars[index ..< urlEnd])
-            if length > scheme { ranges.append(index ..< index + length) }
-            index = max(end, index + 1)
+            if let close = markdownLinkEnd(in: chars, at: index, end: end, codeSpans: codeSpans) {
+                index = close
+                continue
+            }
+            if let close = autolinkEnd(in: chars, at: index, end: end) {
+                index = close
+                continue
+            }
+            if let emphasis = emphasisEnd(in: chars, at: index, end: end, codeSpans: codeSpans) {
+                spans.append(contentsOf: inlineBareSpans(in: chars, start: emphasis.contentStart, end: emphasis.closeStart, codeSpans: codeSpans))
+                index = emphasis.end
+                continue
+            }
+            if let bare = scanBare(in: chars, from: index, end: end) {
+                if bare.protect {
+                    spans.append(BareSpan(range: index ..< bare.urlEnd, usable: bare.usable, protect: bare.protect))
+                }
+                if !bare.boundaryValid {
+                    // A glued ASCII candidate is no URL at all, so a later punctuation-separated
+                    // candidate in the same whitespace-delimited word can still be one.
+                    index += 1
+                } else if bare.usable {
+                    // Trailing punctuation stays outside the link and can itself be Markdown.
+                    index = max(bare.urlEnd, index + 1)
+                } else {
+                    index = max(bare.scannedEnd, index + 1)
+                }
+                continue
+            }
+            index += 1
         }
-        return ranges
+        return spans
     }
 
-    private static func linkBoundary(_ chars: [Character], at index: Int) -> Bool {
-        chars[index] == "]" && index + 1 < chars.count && chars[index + 1] == "("
-    }
-
-    /// The first position where an emphasis delimiter open around the candidate closes, if the
-    /// scanned span carries one. The scan keeps the rest of the delimiter run outside the URL.
-    private static func closingEmphasis(in chars: [Character], start: Int, end: Int) -> Int? {
-        let active = activeEmphasis(in: chars, before: start)
-        var closings: [Int] = []
-        if active.doubleStar, let close = lastDouble(in: chars, marker: "*", from: start, end: end) { closings.append(close) }
-        if active.doubleUnderscore, let close = lastDouble(in: chars, marker: "_", from: start, end: end) { closings.append(close) }
-        if active.star, let close = lastSingle(in: chars, marker: "*", from: start, end: end) { closings.append(close) }
-        if active.underscore, let close = lastSingle(in: chars, marker: "_", from: start, end: end) { closings.append(close) }
-        return closings.min()
-    }
-
-    /// The emphasis delimiters left open before the candidate, counting unescaped single and
-    /// double runs separately. This intentionally stays simple: it only keeps Markdown around a
-    /// bare URL from being swallowed, while a URL outside emphasis keeps every marker it contains.
-    private static func activeEmphasis(in chars: [Character], before start: Int) -> (doubleStar: Bool, doubleUnderscore: Bool, star: Bool, underscore: Bool) {
-        var doubleStar = false
-        var doubleUnderscore = false
-        var star = false
-        var underscore = false
+    /// Every closed backtick span in the source. Code is tokenized before emphasis, as on the
+    /// desktop, so markers inside it can never open or close emphasis outside it.
+    private static func codeSpans(in chars: [Character], end: Int) -> [Range<Int>] {
+        var spans: [Range<Int>] = []
         var index = 0
-        var codeDelimiter = 0
-        while index < start {
-            // Backtick runs are code, not emphasis. A closing run has the same length in CommonMark.
-            if chars[index] == "`", !escaped(in: chars, at: index) {
-                var end = index + 1
-                while end < start, chars[end] == "`" { end += 1 }
-                let length = end - index
-                if codeDelimiter == 0 { codeDelimiter = length }
-                else if codeDelimiter == length { codeDelimiter = 0 }
-                index = end
-                continue
-            }
-            guard codeDelimiter == 0 else {
-                index += 1
-                continue
-            }
-            // Destinations and earlier bare URLs can carry `*` or `_` as ordinary address text.
-            if schemeLength(chars, at: index) != nil {
-                var end = index + (schemeLength(chars, at: index) ?? 0)
-                while end < start, !stops(chars[end]), !linkBoundary(chars, at: end) { end += 1 }
-                index = max(end, index + 1)
-                continue
-            }
-            if chars[index] == "<" {
-                var end = index + 1
-                while end < start, chars[end] != ">", !chars[end].isWhitespace { end += 1 }
-                if end < start, chars[end] == ">" {
-                    index = end + 1
-                    continue
-                }
-            }
-            if chars[index] == "]", index + 1 < start, chars[index + 1] == "(" {
-                var end = index + 2
-                while end < start, chars[end] != ")" { end += 1 }
-                if end < start {
-                    index = end + 1
-                    continue
-                }
-            }
-            let marker = chars[index]
-            guard marker == "*" || marker == "_", !escaped(in: chars, at: index) else {
-                index += 1
-                continue
-            }
-            if index + 1 < start, chars[index + 1] == marker {
-                if marker == "*" { doubleStar.toggle() } else { doubleUnderscore.toggle() }
-                index += 2
+        while index < end {
+            if let close = codeEnd(in: chars, at: index, end: end) {
+                spans.append(index ..< close)
+                index = close
             } else {
-                if marker == "*" { star.toggle() } else { underscore.toggle() }
                 index += 1
             }
         }
-        return (doubleStar, doubleUnderscore, star, underscore)
+        return spans
+    }
+
+    /// The already tokenized code span containing `index`, if any. The spans are sorted and
+    /// disjoint, so a binary search keeps long messages with many code spans linear to scan.
+    private static func codeSpan(in codeSpans: [Range<Int>], at index: Int) -> Range<Int>? {
+        var low = 0
+        var high = codeSpans.count
+        while low < high {
+            let middle = (low + high) / 2
+            let span = codeSpans[middle]
+            if index < span.lowerBound { high = middle }
+            else if index >= span.upperBound { low = middle + 1 }
+            else { return span }
+        }
+        return nil
+    }
+
+    /// The end of a closed backtick run starting at `index`, or nil for a lone backtick. Code is
+    /// opaque here: markers inside it never affect URLs or emphasis outside it.
+    private static func codeEnd(in chars: [Character], at index: Int, end: Int) -> Int? {
+        guard index < end, chars[index] == "`", !escaped(in: chars, at: index) else { return nil }
+        var openEnd = index
+        while openEnd < end, chars[openEnd] == "`" { openEnd += 1 }
+        let length = openEnd - index
+        var cursor = openEnd
+        while cursor < end {
+            if chars[cursor] == "`" {
+                var closeEnd = cursor
+                while closeEnd < end, chars[closeEnd] == "`" { closeEnd += 1 }
+                if closeEnd - cursor == length { return closeEnd }
+                cursor = closeEnd
+            } else {
+                cursor += 1
+            }
+        }
+        return nil
+    }
+
+    /// The end of the desktop parser's inline-link shape, `[label](destination)` with a nonspace
+    /// destination. The whole construct is opaque to bare-link scanning, label included.
+    private static func markdownLinkEnd(in chars: [Character], at index: Int, end: Int, codeSpans: [Range<Int>]) -> Int? {
+        guard index < end, chars[index] == "[", !escaped(in: chars, at: index) else { return nil }
+        var close = index + 1
+        while close < end {
+            if let code = codeSpan(in: codeSpans, at: close) {
+                close = code.upperBound
+                continue
+            }
+            if chars[close] == "]", !escaped(in: chars, at: close) { break }
+            close += 1
+        }
+        guard close > index + 1, close + 1 < end, chars[close + 1] == "(" else { return nil }
+        let destinationStart = close + 2
+        var destinationEnd = destinationStart
+        while destinationEnd < end {
+            if let code = codeSpan(in: codeSpans, at: destinationEnd) {
+                destinationEnd = code.upperBound
+                continue
+            }
+            if chars[destinationEnd] == ")", !escaped(in: chars, at: destinationEnd) { break }
+            destinationEnd += 1
+        }
+        guard destinationEnd < end, destinationEnd > destinationStart else { return nil }
+        guard !chars[destinationStart ..< destinationEnd].contains(where: { $0.isWhitespace }) else { return nil }
+        return destinationEnd + 1
+    }
+
+    /// The end of an autolink such as `<https://a.dev>`, whose destination Markdown handles itself.
+    private static func autolinkEnd(in chars: [Character], at index: Int, end: Int) -> Int? {
+        guard index < end, chars[index] == "<", !escaped(in: chars, at: index) else { return nil }
+        var cursor = index + 1
+        while cursor < end, chars[cursor] != ">", !chars[cursor].isWhitespace { cursor += 1 }
+        guard cursor < end, chars[cursor] == ">", cursor > index + 1 else { return nil }
+        return cursor + 1
+    }
+
+    /// The inline emphasis shape beginning at `index`, using the desktop parser's ordered subset:
+    /// strong, strike, then single emphasis. Its content range is scanned recursively, so the
+    /// closing delimiter is a hard boundary for any bare URL inside.
+    private static func emphasisEnd(in chars: [Character], at index: Int, end: Int, codeSpans: [Range<Int>]) -> EmphasisEnd? {
+        guard !escaped(in: chars, at: index) else { return nil }
+        if let strong = doubleDelimiterEnd(in: chars, marker: "*", at: index, end: end, codeSpans: codeSpans) { return strong }
+        if let strong = doubleDelimiterEnd(in: chars, marker: "_", at: index, end: end, codeSpans: codeSpans) { return strong }
+        if let strike = doubleDelimiterEnd(in: chars, marker: "~", at: index, end: end, codeSpans: codeSpans) { return strike }
+        if let star = singleStarEnd(in: chars, at: index, end: end, codeSpans: codeSpans) { return star }
+        return singleUnderscoreEnd(in: chars, at: index, end: end, codeSpans: codeSpans)
+    }
+
+    /// `**x**`, `__x__` or `~~x~~`: the first unescaped pair closes the construct. Single markers
+    /// inside are nested emphasis or literal text, never a reason to reject the strong span.
+    private static func doubleDelimiterEnd(in chars: [Character], marker: Character, at index: Int, end: Int, codeSpans: [Range<Int>]) -> EmphasisEnd? {
+        guard index + 3 < end, chars[index] == marker, chars[index + 1] == marker else { return nil }
+        var cursor = index + 2
+        while cursor < end {
+            if let code = codeSpan(in: codeSpans, at: cursor) {
+                cursor = code.upperBound
+                continue
+            }
+            if chars[cursor] == marker {
+                if escaped(in: chars, at: cursor) || cursor + 1 >= end || chars[cursor + 1] != marker {
+                    cursor += 1
+                    continue
+                }
+                guard cursor > index + 2 else { return nil }
+                return EmphasisEnd(contentStart: index + 2, closeStart: cursor, end: cursor + 2)
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
+    /// `*x*` in the desktop subset: no whitespace just inside, no newline or other star inside.
+    private static func singleStarEnd(in chars: [Character], at index: Int, end: Int, codeSpans: [Range<Int>]) -> EmphasisEnd? {
+        guard index + 2 < end, chars[index] == "*", !chars[index + 1].isWhitespace else { return nil }
+        var cursor = index + 1
+        while cursor < end {
+            if let code = codeSpan(in: codeSpans, at: cursor) {
+                cursor = code.upperBound
+                continue
+            }
+            if chars[cursor] == "\n" { return nil }
+            if chars[cursor] == "*" {
+                if escaped(in: chars, at: cursor) {
+                    cursor += 1
+                    continue
+                }
+                guard cursor > index + 1, !chars[cursor - 1].isWhitespace else { return nil }
+                return EmphasisEnd(contentStart: index + 1, closeStart: cursor, end: cursor + 1)
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
+    /// `_x_` in the desktop subset: ASCII word characters can't touch its outside edges, and no
+    /// newline or other underscore is inside.
+    private static func singleUnderscoreEnd(in chars: [Character], at index: Int, end: Int, codeSpans: [Range<Int>]) -> EmphasisEnd? {
+        guard index + 2 < end, chars[index] == "_" else { return nil }
+        if index > 0, isASCIIWord(chars[index - 1]) { return nil }
+        var cursor = index + 1
+        while cursor < end {
+            if let code = codeSpan(in: codeSpans, at: cursor) {
+                cursor = code.upperBound
+                continue
+            }
+            if chars[cursor] == "\n" { return nil }
+            if chars[cursor] == "_" {
+                if escaped(in: chars, at: cursor) {
+                    cursor += 1
+                    continue
+                }
+                guard cursor > index + 1 else { return nil }
+                if cursor + 1 < end, isASCIIWord(chars[cursor + 1]) { return nil }
+                return EmphasisEnd(contentStart: index + 1, closeStart: cursor, end: cursor + 1)
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
+    private static func isASCIIWord(_ character: Character) -> Bool {
+        guard let ascii = character.asciiValue else { return false }
+        return (48 ... 57).contains(ascii) || (65 ... 90).contains(ascii) || (97 ... 122).contains(ascii) || ascii == 95
+    }
+
+    /// Whether a candidate is the destination of an inline Markdown link or autolink, whose real
+    /// destination must stay untouched (`[label](https://…)` and `<https://…>`). This is a second
+    /// guard for destination shapes the small inline scanner doesn't recognize.
+    private static func isLinkDestination(_ chars: [Character], at start: Int) -> Bool {
+        guard start > 0 else { return false }
+        if chars[start - 1] == "<" { return true }
+        var index = start
+        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
+        guard index > 0, chars[index - 1] == "(" else { return false }
+        index -= 1
+        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
+        return index > 0 && chars[index - 1] == "]"
     }
 
     private static func escaped(in chars: [Character], at index: Int) -> Bool {
@@ -171,44 +343,6 @@ enum MarkdownBareLinks {
             cursor -= 1
         }
         return backslashes % 2 == 1
-    }
-
-    private static func lastDouble(in chars: [Character], marker: Character, from start: Int, end: Int) -> Int? {
-        guard end - start >= 2 else { return nil }
-        var position = end - 2
-        while position >= start {
-            if chars[position] == marker, chars[position + 1] == marker,
-               position + 2 >= end || chars[position + 2] != marker {
-                return position
-            }
-            position -= 1
-        }
-        return nil
-    }
-
-    private static func lastSingle(in chars: [Character], marker: Character, from start: Int, end: Int) -> Int? {
-        guard end > start else { return nil }
-        var position = end - 1
-        while position >= start {
-            let pairedBefore = position > start && chars[position - 1] == marker
-            let pairedAfter = position + 1 < end && chars[position + 1] == marker
-            if chars[position] == marker, !pairedBefore, !pairedAfter { return position }
-            position -= 1
-        }
-        return nil
-    }
-
-    /// Whether a candidate is the destination of an inline Markdown link or autolink, whose real
-    /// destination must stay untouched (`[label](https://…)` and `<https://…>`).
-    private static func isLinkDestination(_ chars: [Character], at start: Int) -> Bool {
-        guard start > 0 else { return false }
-        if chars[start - 1] == "<" { return true }
-        var index = start
-        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
-        guard index > 0, chars[index - 1] == "(" else { return false }
-        index -= 1
-        while index > 0, chars[index - 1].isWhitespace { index -= 1 }
-        return index > 0 && chars[index - 1] == "]"
     }
 
     /// A private-use page outside the source's own characters, so protection cannot collide with prose.
@@ -225,27 +359,29 @@ enum MarkdownBareLinks {
         return 0xE000
     }
 
-    /// `(scanned end, URL end)` when a usable bare URL starts at `start`, nil otherwise. The URL
-    /// end trims trailing punctuation; the scanned end is where the next scan resumes.
-    private static func scan(_ chars: [Character], from start: Int) -> (Int, Int)? {
+    /// The candidate at `start`, when a bare-looking URL starts there. A glued
+    /// ASCII letter/digit makes it unusable but still protected, because Foundation could otherwise
+    /// auto-link text the final scanner must reject. An invalid host is neither usable nor protected.
+    private static func scanBare(in chars: [Character], from start: Int, end limit: Int) -> BareCandidate? {
         guard let scheme = schemeLength(chars, at: start) else { return nil }
-        // Only a glued ASCII letter or digit keeps it plain (`xhttps://…` is a word, not a URL);
-        // glued CJK or punctuation links, as Android's autolink library treats them — CJK prose
-        // doesn't space before a URL.
-        if start > 0 {
-            let before = chars[start - 1]
-            if let ascii = before.asciiValue {
-                let digit = (48 ... 57).contains(ascii)
-                let letter = (65 ... 90).contains(ascii) || (97 ... 122).contains(ascii)
-                if digit || letter { return nil }
-            }
-        }
         var end = start + scheme
-        while end < chars.count, !stops(chars[end]) { end += 1 }
-        guard end > start + scheme, isHostStart(chars[start + scheme]) else { return nil }
+        while end < limit, !stops(chars[end]) { end += 1 }
+        guard end > start + scheme else { return nil }
         let length = urlLength(chars[start ..< end])
         guard length > scheme else { return nil }
-        return (end, start + length)
+        let boundaryValid = !gluedASCII(chars, before: start)
+        let hostValid = isHostStart(chars[start + scheme])
+        return BareCandidate(scannedEnd: end, urlEnd: start + length, usable: boundaryValid && hostValid, protect: hostValid, boundaryValid: boundaryValid)
+    }
+
+    /// Only a glued ASCII letter or digit keeps it plain (`xhttps://…` is a word, not a URL);
+    /// glued CJK or punctuation links, as Android's autolink library treats them — CJK prose
+    /// doesn't space before a URL.
+    private static func gluedASCII(_ chars: [Character], before start: Int) -> Bool {
+        guard start > 0, let ascii = chars[start - 1].asciiValue else { return false }
+        let digit = (48 ... 57).contains(ascii)
+        let letter = (65 ... 90).contains(ascii) || (97 ... 122).contains(ascii)
+        return digit || letter
     }
 
     /// The length of `http://` or `https://` at `at` (either case), nil when neither is there.

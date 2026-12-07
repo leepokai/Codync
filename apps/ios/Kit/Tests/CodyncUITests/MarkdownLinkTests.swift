@@ -91,6 +91,30 @@ import Testing
     #expect(links(of: source).map(\.1) == ["https://a.dev/a*b/c"])
 }
 
+@MainActor @Test func aLoneBacktickDoesNotHideClosingEmphasis() {
+    let source = "a lone ` then **https://a.dev**正文"
+    let text = MarkdownText.inline(source)
+    #expect(String(text.characters) == "a lone ` then https://a.dev正文")
+    #expect(links(of: source).map(\.0) == ["https://a.dev"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev"])
+}
+
+@MainActor @Test func separateBoldUrlsDoNotShareEmphasisState() {
+    let source = "**https://a.dev** and **https://b.dev**正文"
+    let text = MarkdownText.inline(source)
+    #expect(String(text.characters) == "https://a.dev and https://b.dev正文")
+    #expect(links(of: source).map(\.0) == ["https://a.dev", "https://b.dev"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev", "https://b.dev"])
+}
+
+@MainActor @Test func nestedEmphasisStillClosesStrongAroundABareUrl() {
+    let source = "**see *emph* https://a.dev/x**正文"
+    let text = MarkdownText.inline(source)
+    #expect(String(text.characters) == "see emph https://a.dev/x正文")
+    #expect(links(of: source).map(\.0) == ["https://a.dev/x"])
+    #expect(links(of: source).map(\.1) == ["https://a.dev/x"])
+}
+
 @MainActor @Test func markdownLinkDestinationsKeepTheirMarkdownCharacters() {
     let links = links(of: "[label](https://a.dev/**x**/y)")
     #expect(links.map(\.0) == ["label"])
@@ -119,7 +143,7 @@ import Testing
 
 @Test func aLongSuffixOfClosingBracketsTrimsWithoutRecountingIt() throws {
     let source = "https://a.dev/" + String(repeating: ")", count: 5000)
-    let ranges = MarkdownBareLinks.links(in: source)
+    let ranges = MarkdownBareLinks.sourceLinks(in: source)
     let range = try #require(ranges.first)
     #expect(ranges.count == 1)
     #expect(String(source[range]) == "https://a.dev/")

@@ -38,6 +38,8 @@
     "event:bot.bot.devServers[].startedAt": "number",
     "event:bot.bot.devServers[].status": "string",
     "event:bot.bot.dot": "string",
+    "event:bot.bot.dreamAgent": "null",
+    "event:bot.bot.dreamModelRule": "string",
     "event:bot.bot.fallbacks": "array",
     "event:bot.bot.fastMode": "bool",
     "event:bot.bot.fastModeIssue": "null",

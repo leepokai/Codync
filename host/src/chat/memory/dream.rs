@@ -1,7 +1,8 @@
 //! Dreaming in the host: when a bot's run starts, what it reads, and running its model on the bot's own harness.
 //! What a run may change is the crate's decision (`codync_mem::dream`).
 
-use crate::chat::{naming, oneshot};
+use crate::chat::naming;
+use crate::chat::oneshot::{self, JobModel};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Store};
 use anyhow::{Result, anyhow};
@@ -327,9 +328,18 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
-    report["model"] = cfg.dream_model.clone().unwrap_or_else(|| "auto".into()).into();
+    // The agent and model it runs on, which its usage brake and failures are about too.
+    let (job, model) = crate::agent::fallback::dreaming(&cfg);
+    report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
+    report["rule"] =
+        if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
+    report["model"] = match model {
+        JobModel::Cheapest => "cheapest",
+        JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
+    }
+    .into();
     // Dreaming never spends the user's last headroom.
-    if crate::usage::background_waits(hub, &cfg) {
+    if crate::usage::background_waits(hub, &job) {
         let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
         crate::analytics::capture(hub, crate::analytics::Event::BackgroundWaited, properties);
         report["outcome"] = "waited".into();
@@ -364,7 +374,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         material = format!("{line}\n\n{material}");
     }
     report["inputChars"] = (system.chars().count() + material.chars().count()).into();
-    let raw = oneshot::one_shot_on(hub, &cfg, &system, &material, cfg.dream_model.as_deref()).await?;
+    let raw = oneshot::one_shot_on(hub, &job, &system, &material, model).await?;
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));

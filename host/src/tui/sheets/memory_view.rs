@@ -59,7 +59,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, memory: &MemorySheet) {
             Section::Dreams => {
                 dreams(buf, body, dream_settings(app, memory).as_deref(), memory);
                 if app.bots.get(&memory.bot).is_some_and(|b| b.codync_memory) {
-                    "←→ section · ↑↓ move · d model · i quiet time · b messages · r refresh · Esc close"
+                    "←→ section · ↑↓ move · g agent · d model · e model for this agent · i quiet time · b messages · r refresh · Esc close"
                 } else {
                     "←→ section · ↑↓ move · r refresh · Esc close"
                 }
@@ -218,18 +218,41 @@ fn entry_keys(app: &App, memory: &MemorySheet) -> String {
     keys + " · Esc close"
 }
 
-/// The bot's dreaming settings, one line: its model, quiet time and messages a run.
+/// The bot's dreaming settings, one line: the agent and model it runs on, quiet time and messages a run.
 fn dream_settings(app: &App, memory: &MemorySheet) -> Option<String> {
     app.bots.get(&memory.bot).map(|b| {
         if !b.codync_memory {
             return tr("Dreaming is off while Codync's memory is off.").into_owned();
         }
         let (idle, batch) = (crate::chat::memory::DREAM_IDLE_MINUTES.into(), crate::chat::memory::DREAM_BATCH.into());
-        tr("Model {model} · after {idle} quiet minutes · up to {batch} messages a run")
-            .replace("{model}", b.dream_model.as_deref().unwrap_or(&tr("Auto")))
+        let (agent, model) = dream_runs_on(app, b);
+        tr("Agent {agent} · model {model} · after {idle} quiet minutes · up to {batch} messages a run")
+            .replace("{agent}", &agent)
+            .replace("{model}", &model)
             .replace("{idle}", &b.dream_idle_minutes.unwrap_or(idle).to_string())
             .replace("{batch}", &b.dream_batch.unwrap_or(batch).to_string())
     })
+}
+
+/// The agent and model dreaming runs on, as `agent::fallback::dreaming` picks them, with the choice that picked them.
+fn dream_runs_on(app: &App, b: &crate::tui::app::Bot) -> (String, String) {
+    use crate::store::DreamModelRule::{Cheapest, PerAgent, Same};
+    let default = || tr("Default").into_owned();
+    if let Some(step) = &b.dream_agent {
+        return (app.agent_name(&step.backend), step.model.clone().unwrap_or_else(default));
+    }
+    let own = tr("Same as this bot · {name}").replace("{name}", &app.agent_name(&b.backend));
+    let agent = codync_agent::backends::agent_id(&b.backend);
+    let cheapest = || match codync_agent::models_chain::cheapest_model(agent) {
+        Some(model) => tr("Cheapest · {name}").replace("{name}", model),
+        None => tr("Cheapest · uses the bot's model").into_owned(),
+    };
+    let model = match b.dream_model_rule {
+        Same => tr("Same as the bot · {name}").replace("{name}", &b.model.clone().unwrap_or_else(default)),
+        PerAgent => b.dream_models.get(agent).map_or_else(cheapest, |m| tr("Per agent · {name}").replace("{name}", m)),
+        Cheapest => cheapest(),
+    };
+    (own, model)
 }
 
 /// What dreaming did under what it does (the other apps' info sheet, short).

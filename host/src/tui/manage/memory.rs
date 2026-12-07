@@ -8,6 +8,7 @@ use super::memory_edit::{NoteRef, note_fields};
 use super::s;
 use super::{Import, Page, Reply, Scroll};
 use crate::chat::memory::{DREAM_BATCH, DREAM_IDLE_MINUTES};
+use crate::store::Fallback;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
@@ -251,7 +252,7 @@ impl App {
             KeyCode::Char('m') if !m.busy => return self.harness_memory_key(m),
             KeyCode::Char('p') if !m.busy && m.section == Section::Yours => return Some(self.person_switch(m)),
             KeyCode::Char('c') if !m.busy && m.section == Section::Bot => return self.codync_switch(m),
-            KeyCode::Char('d' | 'i' | 'b') if !m.busy && m.section == Section::Dreams => {
+            KeyCode::Char('g' | 'd' | 'e' | 'i' | 'b') if !m.busy && m.section == Section::Dreams => {
                 self.dream_setting(&mut m, k.code);
             }
             KeyCode::Char('I') if m.section == Section::Bot => self.open_import(&mut m),
@@ -307,20 +308,56 @@ impl App {
         self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
     }
 
-    /// `d`, `i`, `b`: dreaming's next model (Auto, then the agent's own but its default, which Auto is), quiet time
-    /// or messages a run. Nothing while Codync's memory is off, as the bot doesn't dream.
+    /// `g`, `d`, `e`, `i`, `b`: dreaming's next agent (the bot's, then each agent on its default login), model (the
+    /// fixed agent's, else the rule), the model for the bot's agent under Per agent, quiet time or messages a run.
+    /// Nothing while Codync's memory is off, as the bot doesn't dream.
     fn dream_setting(&mut self, m: &mut MemorySheet, key: KeyCode) {
         let Some(bot) = self.bots.get(&m.bot).filter(|b| b.codync_memory) else { return };
+        let agent = codync_agent::backends::agent_id(&bot.backend).to_owned();
         let patch = match key {
+            KeyCode::Char('g') => {
+                let mut agents: Vec<Option<String>> = vec![None];
+                agents.extend(self.step_agents().into_iter().map(Some));
+                let now = bot.dream_agent.as_ref().map(|f| f.backend.clone());
+                let at = agents.iter().position(|a| *a == now).unwrap_or(0);
+                let fixed = agents[(at + 1) % agents.len()].clone().map(|backend| {
+                    // The bot's own agent keeps its login; each on its cheapest model.
+                    let login_profile = (backend == bot.backend).then(|| bot.login_profile.clone()).flatten();
+                    let model = codync_agent::models_chain::cheapest_model(codync_agent::backends::agent_id(&backend));
+                    Fallback { backend, login_profile, model: model.map(str::to_owned), ..Fallback::default() }
+                });
+                json!({"id": m.bot, "dreamAgent": fixed})
+            }
+            KeyCode::Char('d') if bot.dream_agent.is_some() => {
+                let mut step = bot.dream_agent.clone().unwrap_or_default();
+                self.cycle_step_model(&mut step);
+                json!({"id": m.bot, "dreamAgent": step})
+            }
             KeyCode::Char('d') => {
-                // Until the agent's models come there is nothing to step to.
-                let Some(Some(list)) = self.models_for(&bot.backend, bot.login_profile.as_deref()) else { return };
-                let mut models: Vec<Option<String>> = vec![None];
-                models.extend(
-                    list.iter().filter(|m| !m.name.to_lowercase().starts_with("default")).map(|m| Some(m.id.clone())),
-                );
-                let at = models.iter().position(|m| *m == bot.dream_model).unwrap_or(0);
-                json!({"id": m.bot, "dreamModel": models[(at + 1) % models.len()]})
+                use crate::store::DreamModelRule::{Cheapest, PerAgent, Same};
+                let rule = match bot.dream_model_rule {
+                    Same => Cheapest,
+                    Cheapest => PerAgent,
+                    PerAgent => Same,
+                };
+                json!({"id": m.bot, "dreamModelRule": rule})
+            }
+            KeyCode::Char('e') => {
+                if bot.dream_agent.is_some() || bot.dream_model_rule != crate::store::DreamModelRule::PerAgent {
+                    return;
+                }
+                let (backend, login) = (bot.backend.clone(), bot.login_profile.clone());
+                let mut models = bot.dream_models.clone();
+                self.want_models(&backend, login.as_deref());
+                let now = models.get(&agent).cloned().unwrap_or_default();
+                // The empty choice, the agent's default in other lists, is the cheapest here: none named.
+                let Some(next) = self.cycle_model(&backend, login.as_deref(), &now, 1) else { return };
+                if next.is_empty() {
+                    models.remove(&agent);
+                } else {
+                    models.insert(agent, next);
+                }
+                json!({"id": m.bot, "dreamModels": models})
             }
             KeyCode::Char('i') => {
                 let now = bot.dream_idle_minutes.unwrap_or(DREAM_IDLE_MINUTES.into());

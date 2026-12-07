@@ -46,19 +46,22 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
 /// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
 /// open a session without them, before that session is created.
 pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
-    job(hub, cfg, system, user, tools, None).await
+    job(hub, cfg, system, user, tools, JobModel::Cheapest).await
 }
 
-/// [`one_shot`] on `model` of the bot's agent, the one the user picked for the job (dreaming's `dreamModel`), in
-/// place of the job's own (Claude's `haiku`); `None`: as [`one_shot`].
-pub async fn one_shot_on(
-    hub: &Arc<Hub>,
-    cfg: &BotConfig,
-    system: &str,
-    user: &str,
-    model: Option<&str>,
-) -> Result<String> {
-    job(hub, cfg, system, user, Tools::On, model.filter(|m| !m.is_empty())).await
+/// Which model a background job runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobModel {
+    /// The agent's cheapest (`codync_agent::models_chain::cheapest_model`): Claude's `haiku`, or behind a gateway,
+    /// which may serve none (#772), the bot's. The other agents have none and run the bot's.
+    Cheapest,
+    /// The model and options the config names, as the bot's own runs (dreaming's picked one).
+    AsSet,
+}
+
+/// [`one_shot`] on the model `model` says (dreaming's, `agent::fallback::dreaming`).
+pub async fn one_shot_on(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, model: JobModel) -> Result<String> {
+    job(hub, cfg, system, user, Tools::On, model).await
 }
 
 async fn job(
@@ -67,21 +70,9 @@ async fn job(
     system: &str,
     user: &str,
     tools: Tools,
-    model: Option<&str>,
+    model: JobModel,
 ) -> Result<String> {
-    // A picked model runs as the bot's own would, through `select_model` on any harness.
-    let picked;
-    let cfg = match model {
-        Some(model) => {
-            picked = BotConfig {
-                model: Some(model.to_owned()),
-                model_options: std::collections::BTreeMap::default(),
-                ..cfg.clone()
-            };
-            &picked
-        }
-        None => cfg,
-    };
+    let as_set = model == JobModel::AsSet;
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -118,7 +109,7 @@ async fn job(
         let mut params = json!({"cwd": cwd, "mcpServers": []});
         let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
-                let (meta, gateway) = claude_job(hub, cfg, system, &env, model.is_some()).await?;
+                let (meta, gateway) = claude_job(hub, cfg, system, &env, as_set).await?;
                 params["_meta"] = meta;
                 (user.to_owned(), gateway)
             }
@@ -133,8 +124,8 @@ async fn job(
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
-        // also Claude's behind a gateway, which may serve no `haiku` (#772).
-        if conn.adapter() != Adapter::Claude || gateway || model.is_some() {
+        // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
+        if conn.adapter() != Adapter::Claude || gateway || as_set {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
         let prompt =
@@ -172,7 +163,7 @@ async fn job(
 const BASE_URL: &str = "ANTHROPIC_BASE_URL";
 
 /// Claude's job: its `_meta`, with the env of the login's `settings.json` (#772), and whether its requests go to a
-/// gateway, where the job runs on the bot's model rather than `haiku`.
+/// gateway, where the job runs on the bot's model rather than the cheapest.
 async fn claude_job(
     hub: &Arc<Hub>,
     cfg: &BotConfig,
@@ -187,12 +178,12 @@ async fn claude_job(
     })
     .await?;
     let gateway = behind_gateway(&settings.env, launch_env);
-    // A model the user picked for the job is set on the session (`select_model`), as behind a gateway.
+    // A model the config names for the job is set on the session (`select_model`), as behind a gateway.
     let model = if picked { None } else { job_model(gateway, settings.model, cfg.model.as_deref()) };
     Ok((acp::claude::job_meta(system, settings.env, model), gateway))
 }
 
-/// Whether Claude's requests go to a gateway, which may serve no `haiku` (#772): the login's settings or the launch
+/// Whether Claude's requests go to a gateway, which may serve no cheapest model (#772): the login's settings or the launch
 /// environment set [`BASE_URL`]. Codync's own keeper doesn't count: its upstream is Anthropic.
 fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, launch_env: &[(String, String)]) -> bool {
     settings_env.contains_key(BASE_URL)
@@ -200,11 +191,11 @@ fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, lau
             && !crate::agent::auth::through_keeper(launch_env, BASE_URL))
 }
 
-/// The model Claude's job runs on: `haiku`, or behind a gateway the bot's (`None`: `select_model` picks it), else
+/// The model Claude's job runs on: its cheapest (`haiku`), or behind a gateway the bot's (`None`: `select_model` picks it), else
 /// the one the login's settings name (an empty `bot_model` names none, as for `select_model`).
 fn job_model(gateway: bool, settings_model: Option<String>, bot_model: Option<&str>) -> Option<String> {
     if !gateway {
-        return Some("haiku".into());
+        return codync_agent::models_chain::cheapest_model("claude").map(str::to_owned);
     }
     settings_model.filter(|_| bot_model.is_none_or(str::is_empty))
 }

@@ -136,6 +136,7 @@ pub fn list() -> Vec<Value> {
                 "node": node.map(node::State::name),
                 "command": h.local.unwrap_or_default(),
                 "registry": h.registry,
+                "cheapest": crate::models_chain::cheapest_model(h.id),
                 "curated": true,
             })
         })

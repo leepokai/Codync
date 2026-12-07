@@ -15,13 +15,14 @@ pub mod rest;
 
 pub use reason::Reason;
 
+use crate::chat::oneshot::JobModel;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Fallback, Store};
+use crate::store::{BotConfig, DreamModelRule, Fallback, Store};
 use anyhow::{Result, bail};
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Most fallbacks a bot has.
 pub const MAX_FALLBACKS: usize = 3;
@@ -65,6 +66,23 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
     let Some(agent) = &cfg.thread_agent else { return cfg.clone() };
     let other = agent.backend != cfg.backend;
     BotConfig { fast_mode: cfg.fast_mode && !other, fallbacks: cfg.thread_fallbacks.clone(), ..on(cfg, agent) }
+}
+
+/// The bot as dreaming runs it, and on which model: the agent the user fixed for it (`dream_agent`) on its login and
+/// model, alone (no fallbacks, no Fast mode); else the bot's own agent on the model `dream_model_rule` picks.
+pub fn dreaming(cfg: &BotConfig) -> (BotConfig, JobModel) {
+    if let Some(agent) = &cfg.dream_agent {
+        return (BotConfig { fallbacks: Vec::new(), fast_mode: false, ..on(cfg, agent) }, JobModel::AsSet);
+    }
+    let agent = codync_agent::backends::agent_id(&cfg.backend);
+    match cfg.dream_model_rule {
+        DreamModelRule::Same => (cfg.clone(), JobModel::AsSet),
+        DreamModelRule::PerAgent if let Some(model) = cfg.dream_models.get(agent) => {
+            let picked = BotConfig { model: Some(model.clone()), model_options: BTreeMap::new(), ..cfg.clone() };
+            (picked, JobModel::AsSet)
+        }
+        DreamModelRule::Cheapest | DreamModelRule::PerAgent => (cfg.clone(), JobModel::Cheapest),
+    }
 }
 
 /// The rest of the agent heading `cfg`'s chain at `now`: its login's, else its own model's on it. None: it can answer
@@ -338,6 +356,31 @@ mod tests {
             })
             .collect();
         cfg
+    }
+
+    #[test]
+    fn dreaming_runs_the_fixed_agent_alone_or_the_bots_on_its_rules_model() {
+        let mut cfg = bot(&[("codex", None)]);
+        cfg.model_options.insert("effort".into(), "high".into());
+        cfg.fast_mode = true;
+        let run = |cfg: &BotConfig| {
+            let (job, model) = dreaming(cfg);
+            (job.backend, job.model, job.model_options.len(), model)
+        };
+        // Cheapest, the default: the job's own cheap model, on the bot's agent as it is.
+        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::Cheapest));
+        cfg.dream_model_rule = DreamModelRule::Same;
+        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::AsSet), "the bot's model, options");
+        cfg.dream_model_rule = DreamModelRule::PerAgent;
+        cfg.dream_models.insert("codex".into(), "gpt-6-luna".into());
+        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::Cheapest), "none for Claude");
+        cfg.dream_models.insert("claude".into(), "sonnet".into());
+        assert_eq!(run(&cfg), ("claude".into(), Some("sonnet".into()), 0, JobModel::AsSet), "Claude's own pick");
+        cfg.dream_agent =
+            Some(Fallback { backend: "codex".into(), model: Some("gpt-6-luna".into()), ..Fallback::default() });
+        let (job, model) = dreaming(&cfg);
+        assert_eq!((job.backend.as_str(), job.model.as_deref(), model), ("codex", Some("gpt-6-luna"), JobModel::AsSet));
+        assert!(job.fallbacks.is_empty() && !job.fast_mode, "alone, whatever the bot's chain and rule");
     }
 
     #[test]

@@ -52,5 +52,20 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     {
         bail!("unknown threads' agent {}", agent.backend);
     }
-    crate::agent::fallback::check(&crate::agent::fallback::threads(cfg))
+    crate::agent::fallback::check(&crate::agent::fallback::threads(cfg))?;
+    // Dreaming's own agent, and the agents its models are picked for.
+    if let Some(agent) = &cfg.dream_agent
+        && agent.command.as_deref().map(str::trim).unwrap_or_default().is_empty()
+        && !codync_agent::backends::is_known(&agent.backend)
+    {
+        bail!("unknown dreaming agent {}", agent.backend);
+    }
+    if let Some((agent, _)) = cfg.dream_models.iter().find(|(agent, model)| {
+        codync_agent::backends::agent_id(agent) != agent.as_str()
+            || !codync_agent::backends::is_known(agent)
+            || model.trim().is_empty()
+    }) {
+        bail!("dreamModels maps a known agent's id to a model; {agent} isn't one, or its model is empty");
+    }
+    Ok(())
 }

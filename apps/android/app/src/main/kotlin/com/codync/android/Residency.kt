@@ -707,9 +707,9 @@ private fun stubField(text: String, name: String): String? {
 internal fun stubAuthor(text: String): String? = stubField(text, "author")
 
 /**
- * Characters of a payload a quote's fields use. The host keeps at most 4,000 characters of a selected part (500 of a
- * whole message), so a bounded slice from the field reaches the end of a quote; a row that cuts it short still gives
- * the id, which is written first.
+ * Characters of a payload a quote's fields use. The host keeps at most 4,000 bytes of a selected part (500 of a whole
+ * message); JSON escaping can make the text longer than its bytes, so 5,000 covers ordinary quotes, and a slice cut
+ * inside the text still gives the id, which is written first.
  */
 internal const val REPLY_TO_FRAGMENT_CHARS = 5_000
 
@@ -759,6 +759,7 @@ internal fun stubReplyTo(text: String): JsonObject? {
             }
             text.startsWith("true", i) -> { if (key.text == "part") part = true; i += 4 }
             text.startsWith("false", i) -> i += 5
+            text.startsWith("null", i) -> i += 4
             else -> break
         }
     }
@@ -838,7 +839,9 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     replyTo: JsonObject? = null): JsonObject {
     // `author` is left to the row's projection (the mirror's query): a head or a tail
     // cannot tell the row's own name from the one inside its `replyTo`, and a user's message carries only the quote's.
-    val copyable = STUB_KEPT_KEYS - "author"
+    // `replyTo` is left to [stubReplyTo] the same way: a head copy would keep whatever length the slice holds and could
+    // keep a quote with no id, which the bounded rebuild leaves out.
+    val copyable = STUB_KEPT_KEYS - "author" - "replyTo"
     val fromHead = if (offerAnswers) copyable else copyable - ANSWER_KEYS
     // Answers sit with the card's fields. A value that only finishes in the tail is not copied: an unproven route's
     // options often land there, and offering them would answer under a thread nothing checked.

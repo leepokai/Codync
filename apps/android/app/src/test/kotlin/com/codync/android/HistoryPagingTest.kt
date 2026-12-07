@@ -106,6 +106,7 @@ class HistoryPagingTest {
         assertEquals("e-42", kept.replyTo?.id)
         assertEquals("user", kept.replyTo?.author)
         assertEquals(quoted, kept.replyTo?.text)
+        assertTrue("the kept quote is charged to the window", retainedStubChars(kept) >= quoted.length)
     }
 
     @Test fun `a quote cut off inside its text still gives the id it answered`() {
@@ -120,6 +121,13 @@ class HistoryPagingTest {
     @Test fun `a quote with no id is not kept`() {
         assertNull(stubReplyTo("\"replyTo\":{\"author\":\"u\",\"text\":\"hi\"}"))
         assertNull(stubReplyTo("\"replyTo\":{\"id\":\"\",\"text\":\"hi\"}"))
+    }
+
+    @Test fun `a quote that holds a null field still gives the fields after it`() {
+        val quote = stubReplyTo("\"replyTo\":{\"id\":\"e-9\",\"artifact\":null,\"text\":\"t\",\"part\":true}")
+        assertEquals("e-9", quote?.get("id")?.jsonPrimitive?.content)
+        assertEquals("t", quote?.get("text")?.jsonPrimitive?.content)
+        assertEquals(true, quote?.get("part")?.jsonPrimitive?.content?.toBoolean())
     }
 
     @Test fun `a normal row is not a stub and a tool row shows its output`() {

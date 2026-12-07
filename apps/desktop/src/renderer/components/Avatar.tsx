@@ -294,13 +294,56 @@ export function BotOrGroupAvatar({ bot, members = [], size = 44, animated = true
   return isGroup(bot) && !bot.customIcon ? <GroupAvatar members={members} size={size} animated={animated} /> : <BotAvatar bot={bot} size={size} animated={animated} />
 }
 
+/** A group's members as their agents' pictures, in the same cluster as `GroupAvatar`. */
+function GroupAgentFaces({ registries, size }: { registries: string[]; size: number }) {
+  const place = (registry: string, side: number, corner: CSSProperties, key: string) => (
+    <div key={key} className="avatar-slot" style={corner}>
+      <AgentIcon registry={registry} size={side} />
+    </div>
+  )
+  let content
+  switch (registries.length) {
+    case 0:
+      content = <div className="avatar-empty"><Icon name="person.2" size={size * 0.4} /></div>
+      break
+    case 1:
+      content = <AgentIcon registry={registries[0]!} size={size} />
+      break
+    case 2:
+      content = [place(registries[1]!, size * 0.66, { top: 0, right: 0 }, '1'), place(registries[0]!, size * 0.66, { bottom: 0, left: 0 }, '0')]
+      break
+    case 3:
+      content = [
+        place(registries[0]!, size * 0.55, { top: 0, left: (size - size * 0.55) / 2 }, '0'),
+        place(registries[1]!, size * 0.55, { bottom: 0, left: 0 }, '1'),
+        place(registries[2]!, size * 0.55, { bottom: 0, right: 0 }, '2'),
+      ]
+      break
+    default:
+      content = [
+        place(registries[0]!, size * 0.5, { top: 0, left: 0 }, '0'),
+        place(registries[1]!, size * 0.5, { top: 0, right: 0 }, '1'),
+        place(registries[2]!, size * 0.5, { bottom: 0, left: 0 }, '2'),
+        registries.length === 4 ? (
+          place(registries[3]!, size * 0.5, { bottom: 0, right: 0 }, '3')
+        ) : (
+          <div key="more" className="avatar-more" style={{ width: size * 0.5, height: size * 0.5, fontSize: size * 0.24 }}>
+            +{registries.length - 3}
+          </div>
+        ),
+      ]
+  }
+  return <div aria-hidden className="avatar-frame" style={{ width: size, height: size }}>{content}</div>
+}
+
 /** Avatar with the needs-you badge (the row's notification dot says what is unread). A group shows its members; `agent`
- * (a registry id) puts the agent's logo in the bottom-left corner. */
-export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }: { bot: Bot; members?: Bot[]; size?: number; agent?: string | null }) {
+ * (a registry id) puts the agent's logo in the bottom-left corner. `portrait` shows only each agent's picture. */
+export function AvatarWithStatus({ bot, members = [], size = 44, agent = null, portrait = false, memberRegistries = null }: { bot: Bot; members?: Bot[]; size?: number; agent?: string | null; portrait?: boolean; memberRegistries?: string[] | null }) {
+  const face = portrait && agent
   return (
     <div className={`avatar-frame ${bot.lead ? 'lead-avatar' : ''}`} style={{ width: size, height: size }}>
-      <BotOrGroupAvatar bot={bot} members={members} size={size} />
-      {agent ? (
+      {portrait && isGroup(bot) ? <GroupAgentFaces registries={memberRegistries ?? []} size={size} /> : face ? <AgentIcon registry={agent} size={size} /> : <BotOrGroupAvatar bot={bot} members={members} size={size} />}
+      {agent && !portrait ? (
         <span className="avatar-agent" style={{ width: size * 0.4, height: size * 0.4 }}>
           <AgentIcon registry={agent} size={size * 0.28} />
         </span>

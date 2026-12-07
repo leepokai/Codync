@@ -24,4 +24,7 @@ rect = icons.ET.fromstring('<rect xmlns="http://www.w3.org/2000/svg" x="5" y="15
 assert icons.path_data(rect) == "M5 15h10v10h-10z", icons.path_data(rect)
 rect.set("rx", "2")
 assert icons.path_data(rect) is None
+assert icons.android_color("currentColor") == "#FF000000"
+assert icons.android_color("#37E1BE") == "#FF37E1BE"
+assert icons.android_color("#abc") == "#FFAABBCC"
 print("agent_icons: ok")

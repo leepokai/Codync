@@ -363,20 +363,29 @@ public struct BotAvatar: View {
 }
 
 /// Avatar with the roster's needs-you badge (the row's `NotificationDotView` says what is unread).
-/// A group shows its `members`.
+/// A group shows its `members`. `showsCharacter` is false when the caller draws the face
+/// (Doubao's portrait) and this view only adds the status badges.
 public struct AvatarWithStatus: View {
     let bot: Bot
     let members: [Bot]
     let size: CGFloat
+    let showsCharacter: Bool
 
-    public init(bot: Bot, members: [Bot] = [], size: CGFloat = 44) {
+    public init(bot: Bot, members: [Bot] = [], size: CGFloat = 44, showsCharacter: Bool = true) {
         self.bot = bot
         self.members = members
         self.size = size
+        self.showsCharacter = showsCharacter
     }
 
     public var body: some View {
-        BotAvatar(bot: bot, members: members, size: size)
+        Group {
+            if showsCharacter {
+                BotAvatar(bot: bot, members: members, size: size)
+            } else {
+                Color.clear.frame(width: size, height: size).accessibilityHidden(true)
+            }
+        }
             .overlay(alignment: bot.lead ? .topTrailing : .bottomTrailing) {
                 if bot.needsYouOutside {
                     Image(systemName: "exclamationmark")

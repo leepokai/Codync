@@ -1349,8 +1349,9 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
 
 - A thread never changes or takes out a line of memory, the bot's own tasks included, also in a turn the user's
   message to the thread started. What the user asks the bot to forget, the bot does in the chat.
-- A thread takes text and files, but no quoted message, voice or command. A message sent right as a host restart
-  comes is marked failed and has to be sent again.
+- A thread takes text, files, its bot's skills and its agent's commands, but no quoted message, voice or Codync's
+  own commands (`/side`, `/new`, `/plan`: [in a thread](marketplace.md#commands)). A message sent right as a host
+  restart comes is marked failed and has to be sent again.
 - A waiting message's files stay with the thread a task leaves (it gave way, or got a new brief): the task starts
   again with the message's words and the names of its files, not the files.
 - A turn that ended with a message of the user's still waiting reports nothing of its own: its last message stays
